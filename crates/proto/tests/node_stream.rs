@@ -38,30 +38,12 @@ impl NodeService for Hub {
         Err(Status::unimplemented("not part of this test"))
     }
 
-    type ServiceStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::ServiceDown, Status>> + Send>>;
+    type TunnelStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::TunnelDown, Status>> + Send>>;
 
-    async fn service_stream(
+    async fn tunnel(
         &self,
-        _: Request<Streaming<saarthi_proto::node::v2::ServiceUp>>,
-    ) -> Result<Response<Self::ServiceStreamStream>, Status> {
-        Err(Status::unimplemented("not part of this test"))
-    }
-
-    type TerminalStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::TerminalIn, Status>> + Send>>;
-
-    async fn terminal_stream(
-        &self,
-        _: Request<Streaming<saarthi_proto::node::v2::TerminalOut>>,
-    ) -> Result<Response<Self::TerminalStreamStream>, Status> {
-        Err(Status::unimplemented("not part of this test"))
-    }
-
-    type ExecStreamStream = Pin<Box<dyn Stream<Item = Result<saarthi_proto::node::v2::ExecIn, Status>> + Send>>;
-
-    async fn exec_stream(
-        &self,
-        _: Request<Streaming<saarthi_proto::node::v2::ExecOut>>,
-    ) -> Result<Response<Self::ExecStreamStream>, Status> {
+        _: Request<Streaming<saarthi_proto::node::v2::TunnelUp>>,
+    ) -> Result<Response<Self::TunnelStream>, Status> {
         Err(Status::unimplemented("not part of this test"))
     }
 

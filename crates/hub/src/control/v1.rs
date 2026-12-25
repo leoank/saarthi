@@ -5,11 +5,16 @@ use std::time::Duration;
 
 use saarthi_proto::control::v1::control_service_server::ControlService;
 use saarthi_proto::control::v1::*;
+use saarthi_proto::control::v2;
 use saarthi_proto::event::v2::{Event, Reason};
-use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::node::v2::open_tunnel::What;
+use saarthi_proto::node::v2::tunnel_down::Body as Down;
+use saarthi_proto::node::v2::tunnel_up::Body as Up;
+use saarthi_proto::node::v2::{CommandResult, ExecOut, HttpHeader, HttpStatus, TerminalIn, TerminalOut};
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::events::Span;
@@ -52,6 +57,32 @@ fn started((id, r): (String, CommandResult)) -> Response<CommandResponse> {
 /// What there is to read is the whole answer, so a node's refusal is a failure.
 fn read(r: CommandResult) -> Result<CommandResult, Status> {
     if r.ok { Ok(r) } else { Err(Status::failed_precondition(r.error)) }
+}
+
+/// What a client sends, where a message of v1 may say two things.
+fn apart<T: Send + 'static>(
+    mut from: impl tokio_stream::Stream<Item = Result<T, Status>> + Send + Unpin + 'static,
+    parts: fn(T) -> [Option<Down>; 2],
+) -> Stream_<Down> {
+    async_stream(move |tx| async move {
+        while let Some(m) = from.next().await {
+            let all = match m {
+                Ok(m) => parts(m).map(|p| p.map(Ok)),
+                Err(e) => [Some(Err(e)), None],
+            };
+            for m in all.into_iter().flatten() {
+                if tx.send(m).await.is_err() {
+                    return;
+                }
+            }
+        }
+    })
+}
+
+/// The window's size of a message that has one.
+fn size(m: &TerminalIn) -> Option<v2::Size> {
+    let size = v2::Size { cols: m.cols, rows: m.rows, width_px: m.width_px, height_px: m.height_px };
+    (m.cols > 0 && m.rows > 0).then_some(size)
 }
 
 impl Hub {
@@ -538,31 +569,114 @@ impl ControlService for Hub {
         Ok(Response::new(RegisterPushResponse {}))
     }
 
-    type TerminalStream = crate::terminal::ToClientStream;
+    type TerminalStream = Stream_<TerminalOut>;
 
     async fn terminal(
         &self,
         request: Request<tonic::Streaming<TerminalUp>>,
     ) -> Result<Response<Self::TerminalStream>, Status> {
         let client = self.client(&request)?;
-        crate::terminal::open(self, &client, request.into_inner()).await.map(Response::new)
+        let mut inbound = request.into_inner();
+        let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty stream"))?;
+        let early = first.r#in.clone().unwrap_or_default();
+        let open = v2::terminal_up::Open { shell: first.shell_id, size: size(&early), ..Default::default() };
+        let early = TerminalIn { input: early.input, ..Default::default() };
+        let down = tokio_stream::iter([Ok(early)]).chain(inbound.map(|m| m.map(|m| m.r#in.unwrap_or_default())));
+        // A message of v1 may hold both.
+        let down = apart(down, |m| {
+            let up = |body| Down::Terminal(v2::TerminalUp { body: Some(body) });
+            let resize = size(&m).map(|s| up(v2::terminal_up::Body::Resize(s)));
+            [resize, (!m.input.is_empty()).then(|| up(v2::terminal_up::Body::Input(m.input)))]
+        });
+        let up = crate::tunnel::open(self, &client, &first.node_id, What::Terminal(open), down).await?;
+        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+            use v2::terminal_down::Body::*;
+            let out = match m {
+                Ok(Up::Terminal(m)) => match m.body? {
+                    Attached(shell_id) => TerminalOut { shell_id, ..Default::default() },
+                    Output(output) => TerminalOut { output, ..Default::default() },
+                    Ended(ended) => TerminalOut { ended, ..Default::default() },
+                },
+                Ok(Up::Failed(ended)) => TerminalOut { ended, ..Default::default() },
+                Ok(_) => return None,
+                Err(e) => return Some(Err(e)),
+            };
+            Some(Ok(out))
+        }))))
     }
 
-    type ExecStream = crate::exec::ToClientStream;
+    type ExecStream = Stream_<ExecOut>;
 
     async fn exec(&self, request: Request<tonic::Streaming<ExecUp>>) -> Result<Response<Self::ExecStream>, Status> {
         let client = self.client(&request)?;
-        crate::exec::open(self, &client, request.into_inner()).await.map(Response::new)
+        let mut inbound = request.into_inner();
+        let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty stream"))?;
+        let early = first.r#in.unwrap_or_default();
+        let down = tokio_stream::iter([Ok(early)]).chain(inbound.map(|m| m.map(|m| m.r#in.unwrap_or_default())));
+        let down = apart(down, |m| {
+            let up = |body| Down::Exec(v2::ExecUp { body: Some(body) });
+            let stdin = (!m.stdin.is_empty()).then(|| up(v2::exec_up::Body::Stdin(m.stdin)));
+            [stdin, m.eof.then(|| up(v2::exec_up::Body::Eof(Default::default())))]
+        });
+        let what = What::Exec(v2::exec_up::Open { command: first.command, ..Default::default() });
+        let up = crate::tunnel::open(self, &client, &first.node_id, what, down).await?;
+        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+            use v2::exec_down::Body::*;
+            let out = match m {
+                Ok(Up::Exec(m)) => match m.body? {
+                    Stdout(stdout) => ExecOut { stdout, ..Default::default() },
+                    Stderr(stderr) => ExecOut { stderr, ..Default::default() },
+                    Exited(code) => ExecOut { exited: true, code, ..Default::default() },
+                },
+                Ok(Up::Failed(error)) => ExecOut { exited: true, code: 255, error, ..Default::default() },
+                Ok(_) => return None,
+                Err(e) => return Some(Err(e)),
+            };
+            Some(Ok(out))
+        }))))
     }
 
-    type ServiceRequestStream = crate::services::ToClientStream;
+    type ServiceRequestStream = Stream_<ServiceResponsePart>;
 
     async fn service_request(
         &self,
         request: Request<tonic::Streaming<ServiceRequestPart>>,
     ) -> Result<Response<Self::ServiceRequestStream>, Status> {
         let client = self.client(&request)?;
-        crate::services::request(self, &client, request.into_inner()).await.map(Response::new)
+        let mut inbound = request.into_inner();
+        let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
+        let head =
+            first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
+        let headers = head.headers.into_iter().map(|h| v2::HttpHeader { name: h.name, value: h.value }).collect();
+        let what = What::Service(v2::service_up::Open {
+            node: String::new(),
+            service: head.service,
+            method: head.method,
+            path: head.path,
+            headers,
+            has_body: head.has_body,
+        });
+        let down = tokio_stream::iter([Ok(first.body)]).chain(inbound.map(|m| m.map(|m| m.body))).map(|m| {
+            m.map(|b| Down::Service(v2::ServiceUp { body: Some(v2::service_up::Body::BodyPiece(b)) }))
+        });
+        let up = crate::tunnel::open(self, &client, &first.node_id, what, down).await?;
+        Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
+            use v2::service_down::Body::*;
+            let part = match m {
+                Ok(Up::Service(m)) => match m.body? {
+                    Head(h) => {
+                        let headers = h.headers.into_iter().map(|h| HttpHeader { name: h.name, value: h.value });
+                        let head = HttpStatus { status: h.status, headers: headers.collect() };
+                        ServiceResponsePart { head: Some(head), body: Vec::new() }
+                    }
+                    BodyPiece(body) => ServiceResponsePart { head: None, body },
+                },
+                Ok(Up::Failed(why)) => return Some(Err(Status::unavailable(why))),
+                Ok(_) => return None,
+                Err(e) => return Some(Err(e)),
+            };
+            Some(Ok(part))
+        }))))
     }
 
     async fn list_refusals(

@@ -5,6 +5,7 @@ syntax = "proto3";
 package saarthi.node.v2;
 
 import "saarthi/event/v1/event.proto";
+import "saarthi/control/v2/nodes.proto";
 import "saarthi/event/v2/event.proto";
 import "saarthi/shells/v1/shells.proto";
 
@@ -16,16 +17,9 @@ service NodeService {
   // A Claude API request of a session under one of the hub's tokens (ADR-0051): the hub
   // adds the token and relays it to Anthropic, streaming the answer back.
   rpc ClaudeApi(stream ClaudeApiRequest) returns (stream ClaudeApiResponse);
-  // A request to one of the node's local services (ADR-0052, ADR-0057), dialled back by the
-  // node after `OpenService`: its first message names the request; down come the request's
-  // body pieces, if it has a body; up go the answer's head and its body as it arrives.
-  rpc ServiceStream(stream ServiceUp) returns (stream ServiceDown);
-  // A client's terminal (ADR-0054), dialled back by the node after `OpenTerminal`: its first
-  // message names it; down comes what the client types and resizes, up the shell's output.
-  rpc TerminalStream(stream TerminalOut) returns (stream TerminalIn);
-  // A client's command (ADR-0084), dialled back by the node after `OpenExec`: its first
-  // message names it; down comes the command's stdin, up its stdout, stderr and exit.
-  rpc ExecStream(stream ExecOut) returns (stream ExecIn);
+  // What a client opened on the machine, dialled back by the node after `OpenTunnel`: the first message
+  // up names it, then both ways go what the client and the node say to each other, until either closes.
+  rpc Tunnel(stream TunnelUp) returns (stream TunnelDown);
   // The lines the hub has of one of the node's own sessions, in order and in parts, for a node that
   // lacks some of them: the transcript is gone, or behind, or the session is a fork about to start,
   // whose lines are those it inherits (ADR-0099).
@@ -143,20 +137,44 @@ message HubMessage {
     Registered registered = 1;
     Ack ack = 2;
     Command command = 3;
-    OpenService open_service = 4;
-    OpenTerminal open_terminal = 5;
-    OpenExec open_exec = 6;
-    SessionName session_name = 7;
+    OpenTunnel open_tunnel = 4;
+    SessionName session_name = 5;
   }
 }
 
-// A client's command on the node, with no terminal (ADR-0084), as `ssh host command` runs
-// one: run by the owner's shell with `-c`, in their home; the node dials `ExecStream` back
-// with `id`. Only with `--terminal`, as a shell.
-message OpenExec {
+// Something for a client on the machine: a shell, which the node attaches to one that its holder keeps
+// (ADR-0054, ADR-0078); a command, run by the owner's shell with `-c` in their home (ADR-0084), both only with
+// `--terminal`; or a request to one of its local services (ADR-0052). The node starts on it and dials
+// `Tunnel` back with `id`. The names of nodes in it are for the hub.
+message OpenTunnel {
   string id = 1;
-  string command = 2;
+  oneof what {
+    saarthi.control.v2.TerminalUp.Open terminal = 2;
+    saarthi.control.v2.ExecUp.Open exec = 3;
+    saarthi.control.v2.ServiceUp.Open service = 4;
+  }
 }
+
+message TunnelUp {
+  oneof body {
+    string id = 1;              // first
+    saarthi.control.v2.TerminalDown terminal = 2;
+    saarthi.control.v2.ExecDown exec = 3;
+    saarthi.control.v2.ServiceDown service = 4;
+    string failed = 5;          // last: why it could not be opened, or went wrong
+  }
+}
+
+// What the client sends after it has opened it.
+message TunnelDown {
+  oneof body {
+    saarthi.control.v2.TerminalUp terminal = 1;
+    saarthi.control.v2.ExecUp exec = 2;
+    saarthi.control.v2.ServiceUp service = 3;
+  }
+}
+
+// From here to `HttpStatus` the words of `control.v1` for the same, which goes with it.
 
 // Down a command: what goes to its stdin, as it comes; `eof` closes its stdin.
 message ExecIn {
@@ -166,22 +184,12 @@ message ExecIn {
 
 // Up a command: its output as it comes, then once how it ended.
 message ExecOut {
-  string id = 1;                // the first message only
+  reserved 1;
   bytes stdout = 2;
   bytes stderr = 3;
   bool exited = 4;              // it ended: `code`, or `error` when it could not run
   int32 code = 5;               // its exit status; 128 + the signal that killed it
   string error = 6;             // why it could not run, or the node refused it
-}
-
-// A client's terminal on the node (ADR-0054): the node attaches it to a shell its holder
-// keeps, a new one or `shell_id` (ADR-0078), and dials `TerminalStream` back with `id`.
-message OpenTerminal {
-  string id = 1;
-  uint32 cols = 2;
-  uint32 rows = 3;
-  // The shell to attach to, as the holder names it (ADR-0078); empty for a new one.
-  string shell_id = 4;
 }
 
 // Down a terminal: keystrokes for the shell, and a new window size when it changes.
@@ -195,17 +203,10 @@ message TerminalIn {
 
 // Up a terminal: the shell's output, and once, why it ended.
 message TerminalOut {
-  string id = 1;                // the first message only
+  reserved 1;
   bytes output = 2;
   string ended = 3;             // the shell exited or could not start, and why
   string shell_id = 4;          // once attached: the shell, to attach to it again (ADR-0078)
-}
-
-// A client's request to one of the node's services (ADR-0052, ADR-0057): the node starts on
-// it and dials `ServiceStream` back with `id`.
-message OpenService {
-  string id = 1;
-  ServiceRequestHead head = 2;
 }
 
 message ServiceRequestHead {
@@ -213,18 +214,7 @@ message ServiceRequestHead {
   string method = 2;
   string path = 3;              // with its query
   repeated HttpHeader headers = 4;
-  bool has_body = 5;            // the body follows on ServiceStream; false: none
-}
-
-message ServiceUp {
-  string id = 1;                // the first message only
-  HttpStatus head = 2;          // the answer's status and headers, once, before its body
-  bytes body = 3;               // in pieces of at most 1 MB
-  string error = 4;             // the service could not be reached: instead of a head
-}
-
-message ServiceDown {
-  bytes body = 1;               // the request's body, in pieces of at most 1 MB
+  bool has_body = 5;            // the body follows; false: none
 }
 
 message HttpStatus {

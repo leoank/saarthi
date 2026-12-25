@@ -19,8 +19,6 @@ fn the_committed_code_is_what_the_definitions_give() {
             &[
                 "event/v1/event",
                 "event/v2/event",
-                "node/v2/node",
-                "control/v1/control",
                 "control/v2/accounts",
                 "control/v2/admin",
                 "control/v2/errors",
@@ -31,6 +29,8 @@ fn the_committed_code_is_what_the_definitions_give() {
                 "control/v2/sessions",
                 "control/v2/stats",
                 "control/v2/watch",
+                "node/v2/node",
+                "control/v1/control",
                 "shells/v1/shells",
             ]
             .map(|p| root.join(format!("proto/saarthi/{p}.proto"))),

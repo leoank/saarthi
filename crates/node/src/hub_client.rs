@@ -4,10 +4,7 @@
 use std::sync::Arc;
 
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
-use saarthi_proto::node::v2::{
-    AccountReply, AccountRequest, Author, ExecIn, ExecOut, ServiceDown, ServiceUp, SessionTranscriptRequest,
-    TerminalIn, TerminalOut,
-};
+use saarthi_proto::node::v2::{AccountReply, AccountRequest, Author, SessionTranscriptRequest, TunnelDown, TunnelUp};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::Channel;
@@ -70,20 +67,10 @@ impl HubClient {
         }
     }
 
-    /// Dials back to the hub for a service request (ADR-0052): `up` starts with the request's id; what
-    /// is returned carries its body down.
-    pub async fn service_stream(&self, up: ReceiverStream<ServiceUp>) -> Answer<Streaming<ServiceDown>> {
-        self.answer(self.client().await?.service_stream(self.authed(up)?).await).await
-    }
-
-    /// The same for a client's terminal (ADR-0054).
-    pub async fn terminal_stream(&self, up: ReceiverStream<TerminalOut>) -> Answer<Streaming<TerminalIn>> {
-        self.answer(self.client().await?.terminal_stream(self.authed(up)?).await).await
-    }
-
-    /// The same for a client's command (ADR-0084).
-    pub async fn exec_stream(&self, up: ReceiverStream<ExecOut>) -> Answer<Streaming<ExecIn>> {
-        self.answer(self.client().await?.exec_stream(self.authed(up)?).await).await
+    /// Dials back to the hub for what a client opened (ADR-0052): `up` starts with its id; what the client
+    /// sends is returned.
+    pub async fn tunnel(&self, up: ReceiverStream<TunnelUp>) -> Answer<Streaming<TunnelDown>> {
+        self.answer(self.client().await?.tunnel(self.authed(up)?).await).await
     }
 
     /// The Claude account a session started at this machine's terminal runs under (ADR-0046): `name`, or

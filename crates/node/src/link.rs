@@ -516,18 +516,10 @@ async fn stream(
                 }
                 Some(hub_message::Body::Command(cmd)) => commands.take(own(cmd, outbox.ids())),
                 Some(hub_message::Body::SessionName(name)) => outbox.ids().bind(&name.harness_session, &name.id),
-                // A client's request to a local service: answered over a stream of its own,
-                // so the link keeps flowing (ADR-0052).
-                Some(hub_message::Body::OpenService(open)) => {
-                    tokio::spawn(crate::services::open(parts.services.clone(), cfg.hub.clone(), open));
-                }
-                // A client's shell, on a stream of its own (ADR-0054).
-                Some(hub_message::Body::OpenTerminal(open)) => {
-                    tokio::spawn(crate::terminal::open(cfg.hub.clone(), open, cfg.terminal.clone(), cfg.shells.clone()));
-                }
-                // A client's command, as `ssh host command` runs one (ADR-0084).
-                Some(hub_message::Body::OpenExec(open)) => {
-                    tokio::spawn(crate::exec::open(cfg.hub.clone(), open, cfg.terminal.is_some()));
+                // What a client opened: served over a stream of its own, so the link keeps flowing (ADR-0052).
+                Some(hub_message::Body::OpenTunnel(open)) => {
+                    let (services, shell) = (parts.services.clone(), cfg.terminal.clone());
+                    tokio::spawn(crate::tunnel::open(cfg.hub.clone(), open, services, shell, cfg.shells.clone()));
                 }
                 Some(hub_message::Body::Registered(_)) => bail!("registered twice on one stream"),
                 None => bail!("the hub closed the link"),

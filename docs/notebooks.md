@@ -22,8 +22,8 @@ ADR-0036; the session that recorded them is [[AGS-20261114-rapbh2]].
   (ADR-0056).
 
 ```
-phone app ──ServiceRequest──▶ hub ──OpenService on Link──▶ node
-                              hub ◀──ServiceStream (id)─── node ──unix socket──▶ yajna serve
+phone app ──ServiceRequest──▶ hub ──OpenTunnel on Link──▶ node
+                              hub ◀──Tunnel (id)────────── node ──unix socket──▶ yajna serve
 ```
 
 ## What the owner asked for, and where it goes

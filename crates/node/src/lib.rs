@@ -37,6 +37,7 @@ pub mod spawner;
 pub mod tasks;
 pub mod terminal;
 pub mod transcript;
+pub mod tunnel;
 mod unacked;
 pub mod uploads;
 #[cfg(feature = "daemon")]

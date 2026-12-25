@@ -567,9 +567,10 @@ be joined, and the policy engine's entities.
 
 ## 8. Relays and notifications
 
-Three relays have one shape: the client opens a stream at the hub, the hub asks the node over
-its link, the node dials a stream back with the request's id within 20 s, and the hub joins
-the two.
+Three things a client opens on a machine go through one tunnel (`tunnel.rs` at the hub and at the node):
+the client opens a stream at the hub, the hub asks the node over its link with `OpenTunnel`, the node starts
+on it and dials `Tunnel` back with its id within 20 s, and the hub joins the two. Why something could not be
+opened is one message, `failed`, whatever it was.
 
 - **Services** (`ServiceRequest`, ADR-0052, 0057). An HTTP request to a named unix socket on the
   node, from its services file; the node can start the service and stop it when idle. yajna's

@@ -16,7 +16,7 @@ use saarthi_proto::event::v2;
 use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
-    Account, AccountReply, AccountRequest, Ack, ClaudeApiRequest, HubMessage, NodeMessage, Registered, ServiceUp,
+    Account, AccountReply, AccountRequest, Ack, ClaudeApiRequest, HubMessage, NodeMessage, Registered, TunnelUp,
     SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
 };
 use tokio::sync::{mpsc, oneshot};
@@ -124,61 +124,15 @@ impl NodeService for Hub {
         crate::claude_api::relay(self, &node, request.into_inner()).await.map(Response::new)
     }
 
-    type ServiceStreamStream = crate::services::ToNodeStream;
+    type TunnelStream = crate::tunnel::ToNodeStream;
 
-    async fn service_stream(
-        &self,
-        request: Request<Streaming<ServiceUp>>,
-    ) -> Result<Response<Self::ServiceStreamStream>, Status> {
+    async fn tunnel(&self, request: Request<Streaming<TunnelUp>>) -> Result<Response<Self::TunnelStream>, Status> {
         let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
         let Some(node) = self.tokens_name(auth) else {
             return Err(Status::unauthenticated("unknown node token"));
         };
-        let node_id = self
-            .db
-            .node_id(&node)
-            .await
-            .map_err(|e| Status::internal(format!("{e:#}")))?
-            .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::services::stream(self, &node_id, request.into_inner()).await.map(Response::new)
-    }
-
-    type TerminalStreamStream = crate::terminal::ToNodeStream;
-
-    async fn terminal_stream(
-        &self,
-        request: Request<Streaming<saarthi_proto::node::v2::TerminalOut>>,
-    ) -> Result<Response<Self::TerminalStreamStream>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
-        let node_id = self
-            .db
-            .node_id(&node)
-            .await
-            .map_err(|e| Status::internal(format!("{e:#}")))?
-            .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::terminal::stream(self, &node_id, request.into_inner()).await.map(Response::new)
-    }
-
-    type ExecStreamStream = crate::exec::ToNodeStream;
-
-    async fn exec_stream(
-        &self,
-        request: Request<Streaming<saarthi_proto::node::v2::ExecOut>>,
-    ) -> Result<Response<Self::ExecStreamStream>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
-        let node_id = self
-            .db
-            .node_id(&node)
-            .await
-            .map_err(|e| Status::internal(format!("{e:#}")))?
-            .ok_or_else(|| Status::failed_precondition("the node has not registered"))?;
-        crate::exec::stream(self, &node_id, request.into_inner()).await.map(Response::new)
+        let node_id = self.registered(&node).await?;
+        crate::tunnel::stream(self, &node_id, request.into_inner()).await.map(Response::new)
     }
 
     type SessionTranscriptStream = ReceiverStream<Result<SessionTranscriptPart, Status>>;

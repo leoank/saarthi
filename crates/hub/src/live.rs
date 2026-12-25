@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use saarthi_proto::control::v1::{ServiceResponsePart, Update};
+use saarthi_proto::control::v1::Update;
 use saarthi_proto::event::v1::LaunchProfile;
+use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{
-    Command, CommandResult, ExecIn, ExecOut, HubMessage, OpenExec, OpenService, OpenTerminal, ServiceDown,
-    ServiceRequestHead, TerminalIn, TerminalOut, command, hub_message,
+    Command, CommandResult, HubMessage, OpenTunnel, TunnelDown, command, hub_message, tunnel_up,
 };
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
 use tokio::time::Instant;
@@ -26,56 +26,28 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 /// `hub_client.rs`), before it starts anything, so its answer comes first.
 pub const CARRY_TIMEOUT: Duration = Duration::from_secs(4 * 60);
 
-/// How long a service request waits for the node to dial its stream back (ADR-0052).
-const SERVICE_DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a tunnel waits for the node to dial it back (ADR-0052).
+const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub type ToNode = mpsc::Sender<Result<HubMessage, Status>>;
 
-/// What a client's service request is answered through.
-pub type ToClient = mpsc::Sender<Result<ServiceResponsePart, Status>>;
+/// What comes up a tunnel for the client.
+pub type FromNode = mpsc::Receiver<Result<tunnel_up::Body, Status>>;
 
-/// The request body's pieces, for the node's stream.
-pub type BodyDown = mpsc::Receiver<Result<ServiceDown, Status>>;
+/// What goes down it, once the client has opened it.
+pub type FromClient = mpsc::Receiver<Result<TunnelDown, Status>>;
 
-/// What a client's terminal is answered through: the shell's output, then why it ended.
-pub type ToTerminalClient = mpsc::Sender<Result<TerminalOut, Status>>;
-
-/// What the client types and resizes, for the node's stream.
-pub type TerminalInput = mpsc::Receiver<Result<TerminalIn, Status>>;
-
-/// A terminal waiting for the node to dial its stream back (ADR-0054).
-pub struct PendingTerminal {
+/// A tunnel waiting for the node to dial it back.
+pub struct Waiting {
     pub node_id: String,
-    pub input: TerminalInput,
-    pub to_client: ToTerminalClient,
-}
-
-/// What a client's command is answered through: its output, then how it ended (ADR-0084).
-pub type ToExecClient = mpsc::Sender<Result<ExecOut, Status>>;
-
-/// The command's stdin, for the node's stream.
-pub type ExecInput = mpsc::Receiver<Result<ExecIn, Status>>;
-
-/// A command waiting for the node to dial its stream back (ADR-0084).
-pub struct PendingExec {
-    pub node_id: String,
-    pub input: ExecInput,
-    pub to_client: ToExecClient,
-}
-
-/// A service request waiting for the node to dial its stream back.
-pub struct PendingService {
-    pub node_id: String,
-    pub body: BodyDown,
-    pub to_client: ToClient,
+    pub down: FromClient,
+    pub to_client: mpsc::Sender<Result<tunnel_up::Body, Status>>,
 }
 
 pub struct Live {
     nodes: Mutex<HashMap<String, NodeLink>>,
     waiting: Mutex<HashMap<String, oneshot::Sender<CommandResult>>>,
-    services: Mutex<HashMap<String, PendingService>>,
-    terminals: Mutex<HashMap<String, PendingTerminal>>,
-    execs: Mutex<HashMap<String, PendingExec>>,
+    tunnels: Mutex<HashMap<String, Waiting>>,
     links: AtomicU64,
     /// The stream each node is served on, by its token's name, to be over before the next one's registration is taken.
     serving: Mutex<HashMap<String, Serving>>,
@@ -108,9 +80,7 @@ impl Live {
         Arc::new(Self {
             nodes: Mutex::new(HashMap::new()),
             waiting: Mutex::new(HashMap::new()),
-            services: Mutex::new(HashMap::new()),
-            terminals: Mutex::new(HashMap::new()),
-            execs: Mutex::new(HashMap::new()),
+            tunnels: Mutex::new(HashMap::new()),
             links: AtomicU64::new(0),
             serving: Mutex::new(HashMap::new()),
             updates: broadcast::channel(1024).0,
@@ -168,148 +138,54 @@ impl Live {
         self.nodes.lock().await.get(node_id).map(|n| n.services.clone())
     }
 
-    /// Asks a node to open one of its services for a client's request (ADR-0052, ADR-0057):
-    /// the request waits under a fresh id until the node dials its stream back, and is
-    /// answered with an error if it does not in time.
-    pub async fn open_service(
-        self: &Arc<Self>,
-        node_id: &str,
-        head: ServiceRequestHead,
-        body: BodyDown,
-        to_client: ToClient,
-    ) -> Result<(), Status> {
-        let tx = match self.nodes.lock().await.get(node_id) {
-            Some(n) if n.services.contains(&head.service) => n.tx.clone(),
-            Some(_) => {
-                return Err(Status::not_found(format!("the node offers no service named {}", head.service)));
-            }
-            None => return Err(Status::unavailable("the node is not connected")),
-        };
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        self.services.lock().await.insert(id.clone(), PendingService { node_id: node_id.to_string(), body, to_client });
-        let open = OpenService { id: id.clone(), head: Some(head) };
-        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenService(open)) })).await.is_err() {
-            self.services.lock().await.remove(&id);
-            return Err(Status::unavailable("the node went away"));
-        }
-        let live = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
-            if let Some(p) = live.services.lock().await.remove(&id) {
-                let _ =
-                    p.to_client.send(Err(Status::deadline_exceeded("the node did not open the service in time"))).await;
-            }
-        });
-        Ok(())
-    }
-
     /// Whether a linked node offers a shell.
     pub async fn terminal(&self, node_id: &str) -> bool {
         self.nodes.lock().await.get(node_id).is_some_and(|n| n.terminal)
     }
 
-    /// Asks a node to open a shell for a client (ADR-0054), as `open_service` does for a
-    /// request: it waits under a fresh id until the node dials its stream back.
-    pub async fn open_terminal(
+    /// Asks a node to open something for a client: it waits under a fresh id until the node dials its
+    /// tunnel back, and is answered with a failure if it does not in time.
+    pub async fn open_tunnel(
         self: &Arc<Self>,
         node_id: &str,
-        cols: u32,
-        rows: u32,
-        shell_id: String,
-        input: TerminalInput,
-        to_client: ToTerminalClient,
-    ) -> Result<(), Status> {
+        what: What,
+        down: FromClient,
+    ) -> Result<FromNode, Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
-            Some(n) if n.terminal => n.tx.clone(),
-            Some(_) => {
-                return Err(Status::failed_precondition("the node offers no terminal: it runs without --terminal"));
-            }
             None => return Err(Status::unavailable("the node is not connected")),
+            Some(n) => match &what {
+                What::Service(s) if !n.services.contains(&s.service) => {
+                    return Err(Status::not_found(format!("the node offers no service named {}", s.service)));
+                }
+                What::Terminal(_) | What::Exec(_) if !n.terminal => {
+                    return Err(Status::failed_precondition("the node offers no terminal: it runs without --terminal"));
+                }
+                _ => n.tx.clone(),
+            },
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
-        self.terminals
-            .lock()
-            .await
-            .insert(id.clone(), PendingTerminal { node_id: node_id.to_string(), input, to_client });
-        let open = OpenTerminal { id: id.clone(), cols, rows, shell_id };
-        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenTerminal(open)) })).await.is_err() {
-            self.terminals.lock().await.remove(&id);
+        let (to_client, from_node) = mpsc::channel(64);
+        self.tunnels.lock().await.insert(id.clone(), Waiting { node_id: node_id.to_string(), down, to_client });
+        let open = OpenTunnel { id: id.clone(), what: Some(what) };
+        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenTunnel(open)) })).await.is_err() {
+            self.tunnels.lock().await.remove(&id);
             return Err(Status::unavailable("the node went away"));
         }
         let live = self.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
-            if let Some(p) = live.terminals.lock().await.remove(&id) {
-                let _ = p
-                    .to_client
-                    .send(Err(Status::deadline_exceeded("the node did not open the terminal in time")))
-                    .await;
+            tokio::time::sleep(DIAL_TIMEOUT).await;
+            if let Some(w) = live.tunnels.lock().await.remove(&id) {
+                let _ = w.to_client.send(Err(Status::deadline_exceeded("the node did not open it in time"))).await;
             }
         });
-        Ok(())
+        Ok(from_node)
     }
 
-    /// Asks a node to run a client's command and dial its stream back (ADR-0084); only a node
-    /// that offers a terminal, as a command is as much as a shell.
-    pub async fn open_exec(
-        self: &Arc<Self>,
-        node_id: &str,
-        command: String,
-        input: ExecInput,
-        to_client: ToExecClient,
-    ) -> Result<(), Status> {
-        let tx = match self.nodes.lock().await.get(node_id) {
-            Some(n) if n.terminal => n.tx.clone(),
-            Some(_) => {
-                return Err(Status::failed_precondition(
-                    "the node runs no commands for clients: it runs without --terminal",
-                ));
-            }
-            None => return Err(Status::unavailable("the node is not connected")),
-        };
-        let id = uuid::Uuid::new_v4().simple().to_string();
-        self.execs.lock().await.insert(id.clone(), PendingExec { node_id: node_id.to_string(), input, to_client });
-        let open = OpenExec { id: id.clone(), command };
-        if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenExec(open)) })).await.is_err() {
-            self.execs.lock().await.remove(&id);
-            return Err(Status::unavailable("the node went away"));
-        }
-        let live = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(SERVICE_DIAL_TIMEOUT).await;
-            if let Some(p) = live.execs.lock().await.remove(&id) {
-                let _ = p
-                    .to_client
-                    .send(Err(Status::deadline_exceeded("the node did not start the command in time")))
-                    .await;
-            }
-        });
-        Ok(())
-    }
-
-    /// The command a node's `ExecStream` names, if it is waiting and is that node's.
-    pub async fn take_exec(&self, id: &str, node_id: &str) -> Option<PendingExec> {
-        let mut execs = self.execs.lock().await;
-        if execs.get(id).is_some_and(|p| p.node_id == node_id) {
-            return execs.remove(id);
-        }
-        None
-    }
-
-    /// The terminal a node's `TerminalStream` names, if it is waiting and is that node's.
-    pub async fn take_terminal(&self, id: &str, node_id: &str) -> Option<PendingTerminal> {
-        let mut terminals = self.terminals.lock().await;
-        if terminals.get(id).is_some_and(|p| p.node_id == node_id) {
-            return terminals.remove(id);
-        }
-        None
-    }
-
-    /// The request a node's `ServiceStream` names, if it is waiting and is that node's.
-    pub async fn take_service(&self, id: &str, node_id: &str) -> Option<PendingService> {
-        let mut services = self.services.lock().await;
-        if services.get(id).is_some_and(|p| p.node_id == node_id) {
-            return services.remove(id);
+    /// The tunnel a node dialled back, if it is waiting and is that node's.
+    pub async fn take_tunnel(&self, id: &str, node_id: &str) -> Option<Waiting> {
+        let mut tunnels = self.tunnels.lock().await;
+        if tunnels.get(id).is_some_and(|w| w.node_id == node_id) {
+            return tunnels.remove(id);
         }
         None
     }

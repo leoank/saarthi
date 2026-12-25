@@ -170,7 +170,7 @@ pub struct Register {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {
-    #[prost(oneof = "hub_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "hub_message::Body", tags = "1, 2, 3, 4, 5")]
     pub body: ::core::option::Option<hub_message::Body>,
 }
 /// Nested message and enum types in `HubMessage`.
@@ -184,24 +184,74 @@ pub mod hub_message {
         #[prost(message, tag = "3")]
         Command(super::Command),
         #[prost(message, tag = "4")]
-        OpenService(super::OpenService),
+        OpenTunnel(super::OpenTunnel),
         #[prost(message, tag = "5")]
-        OpenTerminal(super::OpenTerminal),
-        #[prost(message, tag = "6")]
-        OpenExec(super::OpenExec),
-        #[prost(message, tag = "7")]
         SessionName(super::SessionName),
     }
 }
-/// A client's command on the node, with no terminal (ADR-0084), as `ssh host command` runs
-/// one: run by the owner's shell with `-c`, in their home; the node dials `ExecStream` back
-/// with `id`. Only with `--terminal`, as a shell.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OpenExec {
+/// Something for a client on the machine: a shell, which the node attaches to one that its holder keeps
+/// (ADR-0054, ADR-0078); a command, run by the owner's shell with `-c` in their home (ADR-0084), both only with
+/// `--terminal`; or a request to one of its local services (ADR-0052). The node starts on it and dials
+/// `Tunnel` back with `id`. The names of nodes in it are for the hub.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct OpenTunnel {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub command: ::prost::alloc::string::String,
+    #[prost(oneof = "open_tunnel::What", tags = "2, 3, 4")]
+    pub what: ::core::option::Option<open_tunnel::What>,
+}
+/// Nested message and enum types in `OpenTunnel`.
+pub mod open_tunnel {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum What {
+        #[prost(message, tag = "2")]
+        Terminal(super::super::super::control::v2::terminal_up::Open),
+        #[prost(message, tag = "3")]
+        Exec(super::super::super::control::v2::exec_up::Open),
+        #[prost(message, tag = "4")]
+        Service(super::super::super::control::v2::service_up::Open),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TunnelUp {
+    #[prost(oneof = "tunnel_up::Body", tags = "1, 2, 3, 4, 5")]
+    pub body: ::core::option::Option<tunnel_up::Body>,
+}
+/// Nested message and enum types in `TunnelUp`.
+pub mod tunnel_up {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Body {
+        /// first
+        #[prost(string, tag = "1")]
+        Id(::prost::alloc::string::String),
+        #[prost(message, tag = "2")]
+        Terminal(super::super::super::control::v2::TerminalDown),
+        #[prost(message, tag = "3")]
+        Exec(super::super::super::control::v2::ExecDown),
+        #[prost(message, tag = "4")]
+        Service(super::super::super::control::v2::ServiceDown),
+        /// last: why it could not be opened, or went wrong
+        #[prost(string, tag = "5")]
+        Failed(::prost::alloc::string::String),
+    }
+}
+/// What the client sends after it has opened it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TunnelDown {
+    #[prost(oneof = "tunnel_down::Body", tags = "1, 2, 3")]
+    pub body: ::core::option::Option<tunnel_down::Body>,
+}
+/// Nested message and enum types in `TunnelDown`.
+pub mod tunnel_down {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Body {
+        #[prost(message, tag = "1")]
+        Terminal(super::super::super::control::v2::TerminalUp),
+        #[prost(message, tag = "2")]
+        Exec(super::super::super::control::v2::ExecUp),
+        #[prost(message, tag = "3")]
+        Service(super::super::super::control::v2::ServiceUp),
+    }
 }
 /// Down a command: what goes to its stdin, as it comes; `eof` closes its stdin.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -214,9 +264,6 @@ pub struct ExecIn {
 /// Up a command: its output as it comes, then once how it ended.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExecOut {
-    /// the first message only
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "2")]
     pub stdout: ::prost::alloc::vec::Vec<u8>,
     #[prost(bytes = "vec", tag = "3")]
@@ -230,20 +277,6 @@ pub struct ExecOut {
     /// why it could not run, or the node refused it
     #[prost(string, tag = "6")]
     pub error: ::prost::alloc::string::String,
-}
-/// A client's terminal on the node (ADR-0054): the node attaches it to a shell its holder
-/// keeps, a new one or `shell_id` (ADR-0078), and dials `TerminalStream` back with `id`.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OpenTerminal {
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "2")]
-    pub cols: u32,
-    #[prost(uint32, tag = "3")]
-    pub rows: u32,
-    /// The shell to attach to, as the holder names it (ADR-0078); empty for a new one.
-    #[prost(string, tag = "4")]
-    pub shell_id: ::prost::alloc::string::String,
 }
 /// Down a terminal: keystrokes for the shell, and a new window size when it changes.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -265,9 +298,6 @@ pub struct TerminalIn {
 /// Up a terminal: the shell's output, and once, why it ended.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TerminalOut {
-    /// the first message only
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "2")]
     pub output: ::prost::alloc::vec::Vec<u8>,
     /// the shell exited or could not start, and why
@@ -276,15 +306,6 @@ pub struct TerminalOut {
     /// once attached: the shell, to attach to it again (ADR-0078)
     #[prost(string, tag = "4")]
     pub shell_id: ::prost::alloc::string::String,
-}
-/// A client's request to one of the node's services (ADR-0052, ADR-0057): the node starts on
-/// it and dials `ServiceStream` back with `id`.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct OpenService {
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub head: ::core::option::Option<ServiceRequestHead>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServiceRequestHead {
@@ -298,30 +319,9 @@ pub struct ServiceRequestHead {
     pub path: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "4")]
     pub headers: ::prost::alloc::vec::Vec<HttpHeader>,
-    /// the body follows on ServiceStream; false: none
+    /// the body follows; false: none
     #[prost(bool, tag = "5")]
     pub has_body: bool,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ServiceUp {
-    /// the first message only
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    /// the answer's status and headers, once, before its body
-    #[prost(message, optional, tag = "2")]
-    pub head: ::core::option::Option<HttpStatus>,
-    /// in pieces of at most 1 MB
-    #[prost(bytes = "vec", tag = "3")]
-    pub body: ::prost::alloc::vec::Vec<u8>,
-    /// the service could not be reached: instead of a head
-    #[prost(string, tag = "4")]
-    pub error: ::prost::alloc::string::String,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ServiceDown {
-    /// the request's body, in pieces of at most 1 MB
-    #[prost(bytes = "vec", tag = "1")]
-    pub body: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HttpStatus {
@@ -894,14 +894,13 @@ pub mod node_service_client {
                 .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ClaudeApi"));
             self.inner.streaming(req, path, codec).await
         }
-        /// A request to one of the node's local services (ADR-0052, ADR-0057), dialled back by the
-        /// node after `OpenService`: its first message names the request; down come the request's
-        /// body pieces, if it has a body; up go the answer's head and its body as it arrives.
-        pub async fn service_stream(
+        /// What a client opened on the machine, dialled back by the node after `OpenTunnel`: the first message
+        /// up names it, then both ways go what the client and the node say to each other, until either closes.
+        pub async fn tunnel(
             &mut self,
-            request: impl tonic::IntoStreamingRequest<Message = super::ServiceUp>,
+            request: impl tonic::IntoStreamingRequest<Message = super::TunnelUp>,
         ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::ServiceDown>>,
+            tonic::Response<tonic::codec::Streaming<super::TunnelDown>>,
             tonic::Status,
         > {
             self.inner
@@ -914,65 +913,11 @@ pub mod node_service_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v2.NodeService/ServiceStream",
+                "/saarthi.node.v2.NodeService/Tunnel",
             );
             let mut req = request.into_streaming_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ServiceStream"));
-            self.inner.streaming(req, path, codec).await
-        }
-        /// A client's terminal (ADR-0054), dialled back by the node after `OpenTerminal`: its first
-        /// message names it; down comes what the client types and resizes, up the shell's output.
-        pub async fn terminal_stream(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<Message = super::TerminalOut>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::TerminalIn>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v2.NodeService/TerminalStream",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(
-                    GrpcMethod::new("saarthi.node.v2.NodeService", "TerminalStream"),
-                );
-            self.inner.streaming(req, path, codec).await
-        }
-        /// A client's command (ADR-0084), dialled back by the node after `OpenExec`: its first
-        /// message names it; down comes the command's stdin, up its stdout, stderr and exit.
-        pub async fn exec_stream(
-            &mut self,
-            request: impl tonic::IntoStreamingRequest<Message = super::ExecOut>,
-        ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::ExecIn>>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/saarthi.node.v2.NodeService/ExecStream",
-            );
-            let mut req = request.into_streaming_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "ExecStream"));
+                .insert(GrpcMethod::new("saarthi.node.v2.NodeService", "Tunnel"));
             self.inner.streaming(req, path, codec).await
         }
         /// The lines the hub has of one of the node's own sessions, in order and in parts, for a node that
@@ -1047,49 +992,18 @@ pub mod node_service_server {
             &self,
             request: tonic::Request<tonic::Streaming<super::ClaudeApiRequest>>,
         ) -> std::result::Result<tonic::Response<Self::ClaudeApiStream>, tonic::Status>;
-        /// Server streaming response type for the ServiceStream method.
-        type ServiceStreamStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::ServiceDown, tonic::Status>,
+        /// Server streaming response type for the Tunnel method.
+        type TunnelStream: tonic::codegen::tokio_stream::Stream<
+                Item = std::result::Result<super::TunnelDown, tonic::Status>,
             >
             + std::marker::Send
             + 'static;
-        /// A request to one of the node's local services (ADR-0052, ADR-0057), dialled back by the
-        /// node after `OpenService`: its first message names the request; down come the request's
-        /// body pieces, if it has a body; up go the answer's head and its body as it arrives.
-        async fn service_stream(
+        /// What a client opened on the machine, dialled back by the node after `OpenTunnel`: the first message
+        /// up names it, then both ways go what the client and the node say to each other, until either closes.
+        async fn tunnel(
             &self,
-            request: tonic::Request<tonic::Streaming<super::ServiceUp>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::ServiceStreamStream>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the TerminalStream method.
-        type TerminalStreamStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::TerminalIn, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// A client's terminal (ADR-0054), dialled back by the node after `OpenTerminal`: its first
-        /// message names it; down comes what the client types and resizes, up the shell's output.
-        async fn terminal_stream(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::TerminalOut>>,
-        ) -> std::result::Result<
-            tonic::Response<Self::TerminalStreamStream>,
-            tonic::Status,
-        >;
-        /// Server streaming response type for the ExecStream method.
-        type ExecStreamStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::ExecIn, tonic::Status>,
-            >
-            + std::marker::Send
-            + 'static;
-        /// A client's command (ADR-0084), dialled back by the node after `OpenExec`: its first
-        /// message names it; down comes the command's stdin, up its stdout, stderr and exit.
-        async fn exec_stream(
-            &self,
-            request: tonic::Request<tonic::Streaming<super::ExecOut>>,
-        ) -> std::result::Result<tonic::Response<Self::ExecStreamStream>, tonic::Status>;
+            request: tonic::Request<tonic::Streaming<super::TunnelUp>>,
+        ) -> std::result::Result<tonic::Response<Self::TunnelStream>, tonic::Status>;
         /// Server streaming response type for the SessionTranscript method.
         type SessionTranscriptStream: tonic::codegen::tokio_stream::Stream<
                 Item = std::result::Result<super::SessionTranscriptPart, tonic::Status>,
@@ -1322,26 +1236,24 @@ pub mod node_service_server {
                     };
                     Box::pin(fut)
                 }
-                "/saarthi.node.v2.NodeService/ServiceStream" => {
+                "/saarthi.node.v2.NodeService/Tunnel" => {
                     #[allow(non_camel_case_types)]
-                    struct ServiceStreamSvc<T: NodeService>(pub Arc<T>);
-                    impl<
-                        T: NodeService,
-                    > tonic::server::StreamingService<super::ServiceUp>
-                    for ServiceStreamSvc<T> {
-                        type Response = super::ServiceDown;
-                        type ResponseStream = T::ServiceStreamStream;
+                    struct TunnelSvc<T: NodeService>(pub Arc<T>);
+                    impl<T: NodeService> tonic::server::StreamingService<super::TunnelUp>
+                    for TunnelSvc<T> {
+                        type Response = super::TunnelDown;
+                        type ResponseStream = T::TunnelStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<tonic::Streaming<super::ServiceUp>>,
+                            request: tonic::Request<tonic::Streaming<super::TunnelUp>>,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as NodeService>::service_stream(&inner, request).await
+                                <T as NodeService>::tunnel(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1352,97 +1264,7 @@ pub mod node_service_server {
                     let max_encoding_message_size = self.max_encoding_message_size;
                     let inner = self.inner.clone();
                     let fut = async move {
-                        let method = ServiceStreamSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/saarthi.node.v2.NodeService/TerminalStream" => {
-                    #[allow(non_camel_case_types)]
-                    struct TerminalStreamSvc<T: NodeService>(pub Arc<T>);
-                    impl<
-                        T: NodeService,
-                    > tonic::server::StreamingService<super::TerminalOut>
-                    for TerminalStreamSvc<T> {
-                        type Response = super::TerminalIn;
-                        type ResponseStream = T::TerminalStreamStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<tonic::Streaming<super::TerminalOut>>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as NodeService>::terminal_stream(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = TerminalStreamSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.streaming(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/saarthi.node.v2.NodeService/ExecStream" => {
-                    #[allow(non_camel_case_types)]
-                    struct ExecStreamSvc<T: NodeService>(pub Arc<T>);
-                    impl<T: NodeService> tonic::server::StreamingService<super::ExecOut>
-                    for ExecStreamSvc<T> {
-                        type Response = super::ExecIn;
-                        type ResponseStream = T::ExecStreamStream;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::ResponseStream>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<tonic::Streaming<super::ExecOut>>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as NodeService>::exec_stream(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = ExecStreamSvc(inner);
+                        let method = TunnelSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

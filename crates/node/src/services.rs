@@ -1,7 +1,7 @@
 //! The node's local services (ADR-0052, ADR-0057): HTTP servers on unix sockets that the
 //! owner's clients reach through the hub, yajna's notebook server the first. A services file
-//! names each one; the node registers the names, and for each `OpenService` from the hub
-//! sends the request to the socket and streams the answer back over a `ServiceStream` it
+//! names each one; the node registers the names, and for each request that a client opens
+//! sends the request to the socket and streams the answer back over the tunnel it
 //! dials, starting the service first if it has a command and nothing answers.
 //!
 //! ```toml
@@ -21,13 +21,13 @@ use anyhow::{Context, Result, bail};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper_util::rt::TokioIo;
-use saarthi_proto::node::v2::{HttpHeader, HttpStatus, OpenService, ServiceUp};
+use saarthi_proto::control::v2::{HttpHeader, ServiceDown, ServiceUp, service_down, service_up};
+use saarthi_proto::node::v2::{tunnel_down, tunnel_up};
 use serde::Deserialize;
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc};
-use tokio_stream::wrappers::ReceiverStream;
 
-use crate::hub_client::HubClient;
+use crate::tunnel::{Tunnel, Up};
 
 /// A body goes up in pieces of at most this.
 const PIECE: usize = 1 << 20;
@@ -268,62 +268,38 @@ fn passes(name: &str) -> bool {
     )
 }
 
-/// Serves one `OpenService` from the hub: dials `ServiceStream` back naming it and, at the
-/// same time, sends the request to the service; the answer goes up the stream.
-pub async fn open(services: Arc<Services>, api: Arc<HubClient>, open: OpenService) {
-    let (up, up_rx) = mpsc::channel::<ServiceUp>(8);
-    let _ = up.send(ServiceUp { id: open.id.clone(), ..Default::default() }).await;
-    let head = open.head.unwrap_or_default();
-    // The stream back to the hub; its downward half carries the request's body, if any.
-    let (body_tx, body_rx) = mpsc::channel::<Vec<u8>>(8);
-    let call = {
-        let api = api.clone();
-        let id = open.id.clone();
-        tokio::spawn(async move {
-            let mut down = match api.service_stream(ReceiverStream::new(up_rx)).await {
-                Ok(s) => s,
-                Err(e) => {
-                    tracing::warn!(%id, error = %e, "the hub did not take a service stream");
-                    return;
-                }
-            };
-            loop {
-                match down.message().await {
-                    Ok(Some(m)) => {
-                        if body_tx.send(m.body).await.is_err() {
-                            return;
-                        }
-                    }
-                    _ => return,
-                }
-            }
-        })
-    };
-    let error = |why: String| ServiceUp { error: why, ..Default::default() };
+async fn say(up: &Up, body: service_down::Body) -> Result<()> {
+    let said = up.send(tunnel_up::Body::Service(ServiceDown { body: Some(body) })).await;
+    said.then_some(()).context("the hub closed the stream")
+}
+
+/// Serves a client's request, beginning before the hub has taken the tunnel (ADR-0057).
+pub async fn serve(services: &Services, head: service_up::Open, tunnel: Tunnel) {
+    let Tunnel { up, down, .. } = tunnel;
     let Some(service) = services.get(&head.service) else {
-        let _ = up.send(error(format!("the node has no service named {}", head.service))).await;
-        return;
+        return up.failed(format!("the node has no service named {}", head.service)).await;
     };
     service.begin();
-    let outcome = forward(&service, head, body_rx, &up).await;
+    let outcome = forward(&service, head, down, &up).await;
     service.end();
     if let Err(e) = outcome {
         tracing::info!(service = %service.name, error = %format!("{e:#}"), "a service request failed");
-        let _ = up.send(error(format!("{e:#}"))).await;
+        up.failed(format!("{e:#}")).await;
     }
-    drop(up);
-    let _ = call.await;
 }
 
 async fn forward(
     service: &Service,
-    head: saarthi_proto::node::v2::ServiceRequestHead,
-    mut body_rx: mpsc::Receiver<Vec<u8>>,
-    up: &mpsc::Sender<ServiceUp>,
+    head: service_up::Open,
+    mut down: mpsc::Receiver<tunnel_down::Body>,
+    up: &Up,
 ) -> Result<()> {
     let mut body = Vec::new();
     if head.has_body {
-        while let Some(piece) = body_rx.recv().await {
+        while let Some(m) = down.recv().await {
+            let tunnel_down::Body::Service(ServiceUp { body: Some(service_up::Body::BodyPiece(piece)) }) = m else {
+                continue;
+            };
             body.extend_from_slice(&piece);
             if body.len() > MAX_BODY {
                 bail!("the request body is too large");
@@ -344,7 +320,7 @@ async fn forward(
     // A loopback name, which a server guarding against DNS rebinding accepts.
     let req = req.header(hyper::header::HOST, "localhost").body(Full::new(Bytes::from(body)))?;
     let resp = sender.send_request(req).await?;
-    let status = HttpStatus {
+    let head = service_down::Head {
         status: resp.status().as_u16() as u32,
         headers: resp
             .headers()
@@ -353,13 +329,12 @@ async fn forward(
             .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
     };
-    let sent = |r: Result<(), _>| r.map_err(|_| anyhow::anyhow!("the hub closed the stream"));
-    sent(up.send(ServiceUp { head: Some(status), ..Default::default() }).await)?;
+    say(up, service_down::Body::Head(head)).await?;
     let mut b = resp.into_body();
     while let Some(frame) = b.frame().await {
         if let Ok(data) = frame?.into_data() {
             for piece in data.chunks(PIECE) {
-                sent(up.send(ServiceUp { body: piece.to_vec(), ..Default::default() }).await)?;
+                say(up, service_down::Body::BodyPiece(piece.to_vec())).await?;
             }
         }
     }
