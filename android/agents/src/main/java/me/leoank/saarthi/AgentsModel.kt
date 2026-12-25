@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import uniffi.saarthi_core.ContextUsage
+import uniffi.saarthi_core.CoreException
+import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelInUse
@@ -100,6 +102,9 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     internal var seenMs = System.currentTimeMillis()
     /** Which start of its stream is the latest, so an old stream's error says nothing. */
     internal var starts = 0
+
+    /** The last prompt it has, by whomever. */
+    internal fun lastPrompt(): uniffi.saarthi_core.Item? = view.lastPromptRow()?.let { view.rows(it, 1u).firstOrNull()?.item }
 
     internal fun changed(rows: UInt) {
         this.rows = rows.toInt()
@@ -210,51 +215,73 @@ class AgentsModel(val conn: Connection) {
     /** Opens what an item is folded in. */
     fun reveal(v: OpenSession, item: UInt) = v.changed(v.view.reveal(item))
 
-    /** Unsent drafts by node and session, kept across screens and launches. */
-    private val drafts: MutableMap<String, String> = runCatching {
-        val o = JSONObject(prefs.getString("drafts", "{}")!!)
-        o.keys().asSequence().associateWith { o.getString(it) }.toMutableMap()
-    }.getOrDefault(mutableMapOf())
+    /** What stands on each session's line, by "node/session"; "/" is the new-session form's. Kept across screens and launches,
+     *  with what the hub was last heard to have of it. */
+    private val drafts = HashMap<String, Draft>()
+    private val keptDrafts = runCatching { JSONObject(prefs.getString("drafts", "{}")!!) }.getOrDefault(JSONObject())
+    private val draftWaits = HashMap<String, Job>()
 
-    fun draft(nodeId: String, sessionId: String): String = drafts["$nodeId/$sessionId"].orEmpty()
-
-    /** When each draft was last typed in here, by key: a change from the hub does not
-     *  replace typing of the last two seconds (item 7). */
-    private val draftEdited = HashMap<String, Long>()
-    private val draftSaves = HashMap<String, Job>()
-
-    /** Keeps what is typed: on the phone at once, on the hub once typing pauses, for every
-     *  other client of the session (phase PHS-20261214-rk9bm8 item 7). */
-    fun setDraft(nodeId: String, sessionId: String, text: String) {
-        val key = "$nodeId/$sessionId"
-        if (drafts[key].orEmpty() == text) return
-        if (text.isEmpty()) drafts.remove(key) else drafts[key] = text
-        prefs.edit().putString("drafts", JSONObject(drafts.toMap()).toString()).apply()
-        draftEdited[key] = System.currentTimeMillis()
-        // A save still waiting is overtaken, even when the hub already has this text.
-        draftSaves.remove(key)?.cancel()
-        // What the hub has already, its own change coming back, needs no saving.
-        if (conn.drafts[key]?.text.orEmpty() == text) return
-        draftSaves[key] = conn.scope.launch {
-            delay(600)
-            conn.withHubQuietly { conn.drafts[key] = it.setDraft(nodeId, sessionId, text) }
+    fun draft(nodeId: String, sessionId: String): Draft = drafts.getOrPut("$nodeId/$sessionId") {
+        when (val k = keptDrafts.opt("$nodeId/$sessionId")) {
+            is JSONObject -> Draft(k.optString("text"), k.optString("agreed"), k.optLong("at"))
+            // As an older app kept it.
+            is String -> Draft(k)
+            else -> Draft()
         }
     }
 
-    /** The hub's draft for a session or the new-session form ("", ""), into [Connection.drafts]. */
+    /** Keeps what is typed: on the phone at once, on the hub once typing pauses, for every
+     *  other client of the session (phase PHS-20261214-rk9bm8 item 7). */
+    fun type(nodeId: String, sessionId: String, text: String) {
+        draft(nodeId, sessionId).typed(text, System.currentTimeMillis())
+        keep(nodeId, sessionId)
+    }
+
+    /** [said] went as something else than a prompt of [send]'s: an answer, or what a session was begun with. */
+    fun draftTaken(nodeId: String, sessionId: String, said: String) {
+        draft(nodeId, sessionId).taken(said, System.currentTimeMillis())
+        keep(nodeId, sessionId)
+    }
+
+    /** Writes a line down here, and on the hub in a while if it does not have it. */
+    private fun keep(nodeId: String, sessionId: String) {
+        val key = "$nodeId/$sessionId"
+        val d = drafts[key] ?: return
+        if (d.text.isEmpty() && d.agreed.isNullOrEmpty()) keptDrafts.remove(key)
+        else keptDrafts.put(key, JSONObject().put("text", d.text).put("agreed", d.agreed.orEmpty()).put("at", d.at))
+        prefs.edit().putString("drafts", keptDrafts.toString()).apply()
+        draftWaits.remove(key)?.cancel()
+        if (d.unsaved) draftWaits[key] = conn.scope.launch {
+            delay(600)
+            saveDraft(nodeId, sessionId)
+        }
+    }
+
+    /** One save at a time: what was typed, or sent, while one was on its way follows it, so that the hub has the last word last. */
+    private fun saveDraft(nodeId: String, sessionId: String) {
+        val h = conn.connection ?: return
+        val d = draft(nodeId, sessionId)
+        val text = d.save() ?: return
+        conn.scope.launch {
+            val got = runCatching { withTimeoutOrNull(SEND_WAIT_MS) { h.setDraft(nodeId, sessionId, text) } }.getOrNull()
+            d.saved(got?.updatedMs)
+            // Without an answer it is tried again when the link is back.
+            if (got != null) keep(nodeId, sessionId)
+        }
+    }
+
+    /** What the hub has for a session or the new-session form ("", ""), as it said by itself or was asked. */
+    private fun heard(i: DraftInfo, asked: Long = -1) {
+        val d = draft(i.nodeId, i.sessionId)
+        d.heard(i.text, i.updatedMs, asked)
+        if (d.text.isEmpty()) notSent.remove("${i.nodeId}/${i.sessionId}")
+        keep(i.nodeId, i.sessionId)
+    }
+
     fun loadDraft(nodeId: String, sessionId: String) = conn.withHubQuietly {
-        conn.drafts["$nodeId/$sessionId"] = it.getDraft(nodeId, sessionId)
+        val at = draft(nodeId, sessionId).at
+        heard(it.getDraft(nodeId, sessionId).copy(nodeId = nodeId, sessionId = sessionId), at)
     }
-
-    /** A prompt going out: a save of the box still waiting must not write it back as the
-     *  draft after the hub emptied it (item 7). */
-    private fun dropDraftSave(nodeId: String, sessionId: String) {
-        draftSaves.remove("$nodeId/$sessionId")?.cancel()
-    }
-
-    /** Whether the hub's draft should replace what this box holds. */
-    fun draftReplaces(nodeId: String, sessionId: String, incoming: String, local: String): Boolean =
-        uniffi.saarthi_core.draftReplaces(incoming, local, draftEdited["$nodeId/$sessionId"] ?: 0L, System.currentTimeMillis())
 
     /** The sessions open on this phone, by "node_session". */
     private val open = mutableStateMapOf<String, OpenSession>()
@@ -411,23 +438,20 @@ class AgentsModel(val conn: Connection) {
     fun allow(p: PendingInfo) = settle(p) { it.allow(p.nodeId, p.id) }
     fun deny(p: PendingInfo, message: String) = settle(p) { it.deny(p.nodeId, p.id, message) }
     fun answer(p: PendingInfo, answers: Map<String, List<String>>, sent: () -> Unit = {}) {
-        dropDraftSave(p.nodeId, p.sessionId)
         settle(p, sent) { it.answer(p.nodeId, p.id, answers) }
     }
 
     /** Answers a session's open question that the hub does not hold (phase item 27): the node
      *  types it into Claude Code's dialog at a saarthi run terminal. */
     fun answerQuestion(s: SessionInfo, answers: Map<String, List<String>>) {
-        dropDraftSave(s.nodeId, s.id)
         conn.withHub { conn.noted(it.answerQuestion(s.nodeId, s.id, answers)) }
     }
 
-    /** [sent]: the hub took it, so the bar may let it go. */
     /** While Claude works the node holds the prompt until the turn ends, in the session's
      *  queue (phase PHS-20261117-f22kxe item 7); an older node delivers it at once. */
-    fun prompt(s: SessionInfo, text: String, sent: () -> Unit) {
+    fun prompt(s: SessionInfo, text: String) {
         val photos = photosOf(s)
-        send(s, text, { this.photos.remove(key(s)); keepSent(s, photos); sent() }, photos.size) {
+        send(s, text, { this.photos.remove(key(s)); keepSent(s, photos) }, photos.size) {
             it.prompt(s.nodeId, s.id, text, s.busy, photos.map { p -> Photo(p.name, p.bytes) })
         }
     }
@@ -466,16 +490,16 @@ class AgentsModel(val conn: Connection) {
     fun outgoing(s: SessionInfo): Boolean = "${s.nodeId}/${s.id}" in outgoing
 
     /** Stops the turn, and puts what is on the line after it where that can go. */
-    fun interrupt(s: SessionInfo, text: String, sent: () -> Unit) {
+    fun interrupt(s: SessionInfo, text: String) {
         when (interrupts(text, photosOf(s).size, outgoing(s))) {
             Interrupts.Alone -> conn.withHub {
                 val going = outgoing(s)
                 conn.done(it.interrupt(s.nodeId, s.id, null), if (going) "Interrupted. Your prompt is still on its way." else "Interrupted")
             }
-            Interrupts.WithWords -> send(s, text.trim(), sent) { PromptSent(it.interrupt(s.nodeId, s.id, text.trim()), false) }
+            Interrupts.WithWords -> send(s, text.trim()) { PromptSent(it.interrupt(s.nodeId, s.id, text.trim()), false) }
             Interrupts.ThenPrompt -> {
                 conn.withHub { conn.done(it.interrupt(s.nodeId, s.id, null), "Interrupted") }
-                prompt(s, text.trim(), sent)
+                prompt(s, text.trim())
             }
         }
     }
@@ -507,18 +531,24 @@ class AgentsModel(val conn: Connection) {
      *  the real turn with two. It is sent once: a failure or no answer leaves it in the bar
      *  with the reason, for the person to send again, since a call that got no answer may
      *  still have arrived. */
-    private fun send(s: SessionInfo, text: String, sent: () -> Unit, photos: Int = 0, call: suspend (Hub) -> PromptSent) {
+    private fun send(s: SessionInfo, text: String, sent: () -> Unit = {}, photos: Int = 0, call: suspend (Hub) -> PromptSent) {
         val key = "${s.nodeId}/${s.id}"
         if (key in outgoing) {
             conn.say("Another prompt is still on its way: this one stays on the line")
             return
         }
-        dropDraftSave(s.nodeId, s.id)
         if (conn.demo != null) {
             notSent[key] = "The demo sends nothing · add a hub in Settings to prompt real sessions"
             return
         }
         outgoing[key] = text
+        val d = draft(s.nodeId, s.id)
+        val said = d.text
+        d.goes()
+        draftWaits.remove(key)?.cancel()
+        // Whether it arrived is seen in the session, if the hub does not say: by a prompt that was not there before.
+        val v = open[key(s)]
+        arrives[key] = Arrives(v?.lastPrompt()?.seq ?: 0uL, sent)
         notSent.remove(key)
         jobs.launch {
             var called = false
@@ -536,20 +566,40 @@ class AgentsModel(val conn: Connection) {
             }
             outgoing.remove(key)
             val error = outcome?.exceptionOrNull()
+            if (outcome?.isSuccess != true) d.failed()
             when {
-                outcome == null && called -> notSent[key] = "No answer from the hub in 45 s · it may still arrive, so look before sending again"
+                outcome == null && called || error is CoreException.Connection && called -> notSent[key] = "No answer from the hub · it goes from here once the session shows it"
                 outcome == null -> notSent[key] = "Not sent · no connection to the hub for 45 s"
                 error != null -> notSent[key] = "Not sent · ${if (error is Exception) conn.describe(error) else error.toString()}"
                 else -> {
                     val r = outcome.getOrThrow()
                     // A queued prompt shows in the queue above the bar, not as sent.
                     if (!r.queued) open[key(s)]?.sent(Sent(text, System.currentTimeMillis(), r.note.ifEmpty { null }, photos))
-                    if (draft(s.nodeId, s.id) == text) setDraft(s.nodeId, s.id, "")
+                    d.taken(said, System.currentTimeMillis())
                     sent()
                 }
             }
+            open[key(s)]?.let(::arrived)
+            keep(s.nodeId, s.id)
         }
     }
+
+    /** The last prompt a session had when one was sent to it, and what to do once that has arrived. */
+    private class Arrives(val after: ULong, val then: () -> Unit)
+    private val arrives = HashMap<String, Arrives>()
+
+    /** A prompt of which no answer came leaves the line when the session shows it, or its queue. */
+    private fun arrived(v: OpenSession) {
+        val key = "${v.nodeId}/${v.id}"
+        val d = drafts[key]?.takeIf { it.unsure != null } ?: return
+        val a = arrives[key] ?: return
+        val shown = listOfNotNull(v.lastPrompt()?.takeIf { it.seq > a.after }?.text) + queues[key(v.session)].orEmpty().map { it.text }
+        if (shown.none(d::shows)) return
+        notSent.remove(key)
+        a.then()
+        keep(v.nodeId, v.id)
+    }
+
     fun kill(s: SessionInfo) = conn.withHub { conn.done(it.kill(s.nodeId, s.id), "Killed") }
 
     /** Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
@@ -591,7 +641,6 @@ class AgentsModel(val conn: Connection) {
     /** [forked]: the new session's id, when the node's copy and the hub's had diverged and
      *  the hub's resumed as a new session (ADR-0066). */
     fun resume(s: SessionInfo, prompt: String, taken: (Boolean) -> Unit = {}, forked: (String) -> Unit = {}) = conn.withHub(taken) {
-        dropDraftSave(s.nodeId, s.id)
         // Under the token the session last ran under.
         val r = it.resume(s.nodeId, s.id, prompt.trim(), "", null)
         conn.done(r.note, "Resumed")
@@ -696,9 +745,9 @@ class AgentsModel(val conn: Connection) {
         val k = "${v.nodeId}_${v.id}"
         val mine = ++v.starts
         v.core.start(h, object : OpenedListener {
-            override fun onChanged() = conn.onMain { v.applied() }
+            override fun onChanged() = conn.onMain { v.applied(); arrived(v) }
             override fun onContext(context: ContextUsage) = conn.onMain { contexts[k] = context }
-            override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues[k] = queued }
+            override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues[k] = queued; arrived(v) }
             override fun onModel(model: ModelInUse) = conn.onMain { models[k] = model }
             override fun onUsage(totals: List<ModelTotals>) = conn.onMain {
                 v.usage.clear()
@@ -731,6 +780,9 @@ class AgentsModel(val conn: Connection) {
 
     init {
         conn.waiting = { outgoing.isNotEmpty() }
+        conn.onDraft = ::heard
+        // What was typed without a link, or saved without an answer.
+        conn.onConnected { for ((k, d) in drafts.toMap()) if (d.unsaved) keep(k.substringBefore('/'), k.substringAfter('/')) }
         conn.onConnected { h -> open.values.filter { it.shown > 0 || it.linger?.isActive == true }.forEach { startStream(h, it) } }
         conn.onDropped {
             open.values.forEach { it.core.stop(); persist(it) }

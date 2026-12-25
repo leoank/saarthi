@@ -81,16 +81,14 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         val last = conn.prefs.getString("last_node", null)
         val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
         val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
-        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", ""))
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", "").text)
     }
     val c = begun
     if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
     // The prompt is this person's draft, on the hub too (item 7).
-    LaunchedEffect(c.prompt.text) { model.setDraft("", "", c.prompt.text) }
-    val remote = conn.drafts["/"]
-    LaunchedEffect(remote) {
-        if (remote != null && model.draftReplaces("", "", remote.text, c.prompt.text)) c.prompt = TextFieldValue(remote.text, TextRange(remote.text.length))
-    }
+    val draft = model.draft("", "")
+    LaunchedEffect(c.prompt.text) { if (c.prompt.text != draft.text) model.type("", "", c.prompt.text) }
+    LaunchedEffect(draft.text) { if (c.prompt.text != draft.text) c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length)) }
     return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
@@ -102,6 +100,8 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
             conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, taken = { c.starting = false }) { id ->
                 c.belongs(id, project, node)
                 // Started: the draft is used up (item 7).
+                model.draftTaken("", "", said)
+                c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length))
                 c.started(said)
                 r.close()
                 spawned(node, id)

@@ -89,16 +89,10 @@ fun SessionScreen(
     var findAt by remember(nodeId, sessionId) { mutableStateOf<Int?>(null) }
     var findCount by remember(nodeId, sessionId) { mutableStateOf(0) }
     val clipboard = LocalClipboardManager.current
-    // The session's unsent draft, kept by the model so it outlives this screen.
-    var text by remember(nodeId, sessionId) { mutableStateOf(model.draft(nodeId, sessionId)) }
-    LaunchedEffect(nodeId, sessionId, text) { model.setDraft(nodeId, sessionId, text) }
-    // The draft the hub keeps, typed here or on another client (item 7): it replaces the box
-    // unless this one was typed in just now.
-    LaunchedEffect(nodeId, sessionId) { model.loadDraft(nodeId, sessionId) }
-    val remote = model.conn.drafts["$nodeId/$sessionId"]
-    LaunchedEffect(remote) {
-        if (remote != null && model.draftReplaces(nodeId, sessionId, remote.text, text)) text = remote.text
-    }
+    // The session's unsent draft is the model's: a prompt that is taken leaves it, whichever screen shows it by then.
+    val text = model.draft(nodeId, sessionId).text
+    // What the hub has of it, typed here or on another client (item 7), again when the link is back.
+    LaunchedEffect(nodeId, sessionId, model.conn.link == Link.Connected) { model.loadDraft(nodeId, sessionId) }
     // What was just switched is bright until the next reply has taken it.
     var modeChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     var modelChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
@@ -115,7 +109,8 @@ fun SessionScreen(
     // What is typed answers the one that is shown, where it can: an option's number, or the person's own
     // words (phase PHS-20261117-f22kxe item 2).
     val asked = asking?.takeIf { typedAnswer(it, "1") != null }
-    fun write(to: String) { text = to; addressed.typed(to, asked?.id) }
+    fun write(to: String) { model.type(nodeId, sessionId, to); addressed.typed(to, asked?.id) }
+    LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) addressed.typed("", null) }
     // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
     val open = remember(v.version, v.rows) { v.view.openQuestion() }
     // With little height a request takes what else is there.
@@ -202,8 +197,8 @@ fun SessionScreen(
                         val said = text
                         val answer = asked?.let { typedAnswer(it, said) }
                         if (!addressed.may(asked?.id)) model.conn.say(if (asked != null) "Claude asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
-                        else if (asked != null && answer != null) model.answer(asked, answer) { if (text == said) write("") }
-                        else model.prompt(s, said.trim()) { if (text == said) write("") }
+                        else if (asked != null && answer != null) model.answer(asked, answer) { model.draftTaken(nodeId, sessionId, said) }
+                        else model.prompt(s, said.trim())
                     },
                     stop = { confirmStop = true },
                 )
@@ -220,7 +215,7 @@ fun SessionScreen(
                     send = {
                         val said = text
                         resuming = true
-                        model.resume(s, said.trim(), { through -> resuming = false; if (through && text == said) write("") }, openSession)
+                        model.resume(s, said.trim(), { through -> resuming = false; if (through) model.draftTaken(nodeId, sessionId, said) }, openSession)
                     },
                     stop = {},
                 )
@@ -331,8 +326,7 @@ fun SessionScreen(
         keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
     ) {
         confirmStop = false
-        val said = text
-        model.interrupt(s, said) { if (text == said) write("") }
+        model.interrupt(s, text)
     }
 
     if (confirmKill) AsksFirst(
