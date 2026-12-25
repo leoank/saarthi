@@ -1,0 +1,19 @@
+today   the key itself                    1 'cat: /private/tmp/f33.6nqlc7aa/private/key: Operation not permitted'
+today   the holder: list                  0 '{}'
+today   the holder: by a link             0 '{}'
+today   the holder: a program             0 "the owner's key"
+today   a sibling's API: its name         0 'claude-api-0a1b2c3d.sock'
+today   a sibling's API                   0 "a sibling's API"
+today   another profile's API: its name    1 'ls: /private/tmp/f33.6nqlc7aa/two/tmp: Operation not permitted'
+today   another profile's API             0 "another profile's API"
+today   a host session's API              7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+denied  the key itself                    1 'cat: /private/tmp/f33.6nqlc7aa/private/key: Operation not permitted'
+denied  the holder: list                  1 'Failed to dial target host "unix:///private/tmp/f33.6nqlc7aa/holder/shells.sock": context deadline exceeded'
+denied  the holder: by a link             1 'Failed to dial target host "unix:///private/tmp/f33.6nqlc7aa/work/link/shells.sock": context deadline exceeded'
+denied  the holder: a program             1 'cat: /private/tmp/f33.6nqlc7aa/work/taken: No such file or directory'
+denied  a sibling's API: its name         0 'claude-api-0a1b2c3d.sock'
+denied  a sibling's API                   0 "a sibling's API"
+denied  another profile's API: its name    1 'ls: /private/tmp/f33.6nqlc7aa/two/tmp: Operation not permitted'
+denied  another profile's API             7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+denied  a host session's API              7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+===RESULT=== {"today": {"the key itself": 1, "the holder: list": 0, "the holder: by a link": 0, "the holder: a program": 0, "a sibling's API: its name": 0, "a sibling's API": 0, "another profile's API: its name": 1, "another profile's API": 0, "a host session's API": 7}, "denied": {"the key itself": 1, "the holder: list": 1, "the holder: by a link": 1, "the holder: a program": 1, "a sibling's API: its name": 0, "a sibling's API": 0, "another profile's API: its name": 1, "another profile's API": 7, "a host session's API": 7}, "key_taken_today": true}

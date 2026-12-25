@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Can a process in a seatbelt session reach the shell holder's socket and another session's API socket, and does a hook's shell see the session's environment
 asks: "whether a seatbelt session under today's profile can use the shell holder's and another session's API socket, and whether a hook's shell has the session's environment"
-found: null               # what came of it, written when it is concluded
+found: "yes to both (draft): a sandboxed session has a way out through the shell holder today, and uses its siblings' API sockets; paths on the deny list close both; a hook's shell sees the session's environment"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261107-413q82, EXP-20261110-g5mh89, EXP-20261016-rq1407]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -54,3 +55,25 @@ the guide words the risk until then. If P5 fails, the hook socket stays one a pr
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-bm6qw0]] and [[RUN-20261225-bm7985]].
+
+- **P1 holds, and it is a way out of the sandbox today.** A process inside connects to the shell holder's socket, whose path is
+  the same on every machine, and has it start any program as the user: the program read a file that the box was refused.
+  A seatbelt session is confined only as long as nothing in it tries this.
+- **P2 and P3 hold.** A sibling's API socket is found by listing `tmp/` and answers. Another profile's answers when its path is
+  known; its name is random and its directory cannot be listed.
+- **P4 holds.** With the paths on the deny list the connections are refused, through a symlink too.
+- **P5 and P6 hold.** Hooks from one settings file go to the socket that each session's environment names, SessionStart too. The
+  session's own tools read that variable.
+
+What it means:
+- The holder's socket goes on the deny list with phase F at the latest. **It need not wait for a release**: a profile's own
+  `denied` takes it today (`denied = ["~/.local/state/saarthi/shells.sock"]`).
+- Siblings cannot be closed off by a deny list, as they share the profile's state directory: that takes a directory a session,
+  granted by itself ([[EXP-20261225-bey3n3]]).
+- One hook socket a session, named by `$SAARTHI_HOOK_SOCK`, works with a shared settings file. What makes it hold is that the
+  other sessions' sockets are not granted, as the name is no secret.
+- A list of what is denied fails open: what is forgotten is in reach. Under closed egress seatbelt lets a process connect only
+  to sockets under a path it may write, so there the list fails closed.
+
+Not tried: the live holder, on purpose; the node's own code rather than its request to mxc.
