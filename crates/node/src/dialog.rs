@@ -11,9 +11,9 @@ use saarthi_harness::{ParseState, Question, Records};
 /// answered or forgotten.
 const TAIL_BYTES: u64 = 4 << 20;
 
-/// The questions of the last question call that has no result yet; none when every one asked
-/// has been answered.
-pub fn open_questions(records: &dyn Records, file: &Path) -> Option<Vec<Question>> {
+/// The id and the questions of the last question call that has no result yet; none when every one
+/// asked has been answered.
+pub fn open_questions(records: &dyn Records, file: &Path) -> Option<(String, Vec<Question>)> {
     let mut f = std::fs::File::open(file).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::Start(len.saturating_sub(TAIL_BYTES))).ok()?;
@@ -34,7 +34,7 @@ pub fn open_questions(records: &dyn Records, file: &Path) -> Option<Vec<Question
             }
         }
     }
-    open.map(|(_, q)| q)
+    open
 }
 
 #[cfg(test)]
@@ -56,6 +56,7 @@ mod tests {
         std::fs::write(&path, format!("{}\n{}\n", ask("a", "first"), result("a"))).unwrap();
         assert_eq!(open_questions(&Claude, &path), None, "answered");
         std::fs::write(&path, format!("{}\n{}\n{}\n", ask("a", "first"), result("a"), ask("b", "second"))).unwrap();
-        assert_eq!(open_questions(&Claude, &path).unwrap()[0].text, "second");
+        let (id, questions) = open_questions(&Claude, &path).unwrap();
+        assert_eq!((id.as_str(), questions[0].text.as_str()), ("b", "second"));
     }
 }

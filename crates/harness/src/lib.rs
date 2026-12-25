@@ -434,8 +434,10 @@ pub struct Found {
 /// What a dialog at a terminal waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialog {
-    /// The person's answer to the agent: leave for a call, or a question's.
-    Asks,
+    /// The person's leave for a call, or something the harness has no word for that is known here.
+    Call,
+    /// The person's answer to a question of the agent's.
+    Question,
     /// A choice in a menu of the harness's own, such as the one that confirms a switch of model.
     Menu,
 }

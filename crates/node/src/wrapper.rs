@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
-use saarthi_harness::Dialog;
 use saarthi_harness::fact::{Body, Mark, Reason};
+use saarthi_harness::{Dialog, Harness, Intent, Step, View};
 use saarthi_proto::event::v1::ReleaseReason;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
+use tokio::time::{Duration, Instant};
 
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
@@ -125,12 +126,72 @@ fn darwin_user_temp_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
+/// Between a prompt's text and its Enter, so the box takes it.
+pub(crate) const BEFORE_ENTER: Duration = Duration::from_secs(1);
+/// Between keys typed in a row, so the harness redraws after each, and how many times at most.
+pub(crate) const BETWEEN_KEYS: Duration = Duration::from_millis(400);
+pub(crate) const MOST_TIMES: u32 = 8;
+
+/// How long a wrapper takes over `cmd`. It does not say when it is done, and one that runs may be older
+/// than this node, so the node keeps the time; an older one is no slower.
+fn takes(cmd: &ToWrapper, harness: &dyn Harness) -> Duration {
+    let pressed = |times: u32| BETWEEN_KEYS * times.min(MOST_TIMES);
+    match cmd {
+        ToWrapper::Interrupt { then_prompt } => {
+            let interrupt = Intent::Interrupt { then: then_prompt.as_deref() };
+            let keys = harness.terminal().and_then(|t| t.keys(interrupt, &View::default()).ok());
+            let steps = keys.map(|k| k.steps).unwrap_or_default();
+            let step = |s| match s {
+                Step::Submit(_) => BEFORE_ENTER,
+                Step::Press { times, .. } => pressed(times),
+                Step::Pause(d) => d,
+            };
+            steps.into_iter().map(step).sum()
+        }
+        ToWrapper::Prompt { .. } => BEFORE_ENTER,
+        ToWrapper::Keys { times, .. } => pressed(*times),
+        ToWrapper::Kill | ToWrapper::Account { .. } => Duration::ZERO,
+    }
+}
+
+/// How long a turn at a terminal is waited for.
+const TURN_WAIT: Duration = Duration::from_secs(8);
+
 /// A wrapper's connection.
 #[derive(Clone)]
 struct Connected {
     commands: mpsc::Sender<ToWrapper>,
-    /// Held by whoever types at its terminal, over the pauses between their keys.
-    typing: Arc<Mutex<()>>,
+    typing: Arc<Mutex<Typing>>,
+}
+
+#[derive(Default)]
+struct Typing {
+    /// Until when the wrapper types what it was given.
+    until: Option<Instant>,
+    /// The last question answered by keys, by its call's id.
+    answered: String,
+}
+
+/// A turn at typing at a session's terminal: the wrapper has typed all it was given before, so what
+/// the terminal shows now is what the next keys meet, and nobody else's come between this turn's.
+pub struct Turn {
+    session: String,
+    commands: mpsc::Sender<ToWrapper>,
+    typing: OwnedMutexGuard<Typing>,
+}
+
+impl Turn {
+    /// Returns once the wrapper has typed what it was given.
+    pub async fn typed(&self) {
+        if let Some(until) = self.typing.until {
+            tokio::time::sleep_until(until).await;
+        }
+    }
+
+    /// Marks the question of call `id` as answered; whether it was not yet.
+    pub fn answers(&mut self, id: &str) -> bool {
+        std::mem::replace(&mut self.typing.answered, id.to_string()) != id
+    }
 }
 
 /// Why nothing is typed at a dialog.
@@ -138,7 +199,7 @@ pub const AT_DIALOG: &str = "claude is waiting at a dialog: answer it, or queue 
 
 /// How often, and how far apart, a dialog is looked at before it is taken for one that waits.
 const DIALOG_LOOKS: u32 = 4;
-const DIALOG_LOOK: std::time::Duration = std::time::Duration::from_millis(50);
+const DIALOG_LOOK: Duration = Duration::from_millis(50);
 
 pub struct Wrappers {
     sessions: Arc<Sessions>,
@@ -411,12 +472,24 @@ impl Wrappers {
     pub async fn dialog(&self, session_id: &str) -> Option<Dialog> {
         for _ in 0..DIALOG_LOOKS {
             if self.pending.holds(session_id).await {
-                return Some(Dialog::Asks);
+                return Some(Dialog::Call);
             }
             self.sessions.dialog(session_id).await?;
             tokio::time::sleep(DIALOG_LOOK).await;
         }
         self.sessions.dialog(session_id).await
+    }
+
+    /// Whether the dialog that waits is a question's, of which the node holds no request.
+    pub async fn asks(&self, session_id: &str) -> bool {
+        for _ in 0..DIALOG_LOOKS {
+            if let Some(dialog) = self.sessions.dialog(session_id).await {
+                return dialog == Dialog::Question && !self.pending.holds(session_id).await;
+            }
+            // Between two of its questions, perhaps.
+            tokio::time::sleep(DIALOG_LOOK).await;
+        }
+        false
     }
 
     async fn connected(&self, session_id: &str) -> Result<Connected, String> {
@@ -425,15 +498,39 @@ impl Wrappers {
         connected.ok_or_else(|| "this session is not under the saarthi wrapper".into())
     }
 
-    /// A turn at typing at a session's terminal, once those before have finished: keys that come with
-    /// pauses between them, as a switch of model does, are not to have a prompt's among them.
-    pub async fn typing(&self, session_id: &str) -> Result<OwnedMutexGuard<()>, String> {
-        Ok(self.connected(session_id).await?.typing.lock_owned().await)
+    /// The next turn at typing at a session's terminal.
+    pub async fn turn(&self, session_id: &str) -> Result<Turn, String> {
+        let Connected { commands, typing } = self.connected(session_id).await?;
+        let turn = async {
+            let turn = Turn { session: session_id.into(), commands, typing: typing.lock_owned().await };
+            turn.typed().await;
+            turn
+        };
+        let turn = tokio::time::timeout(TURN_WAIT, turn).await;
+        turn.map_err(|_| "something else is still being typed at its terminal: nothing was typed".into())
     }
 
-    /// Sends a command to the wrapper of a session.
+    /// Hands `what` to the wrapper to type, once it has typed what it was given before.
+    pub async fn type_in(&self, turn: &mut Turn, what: ToWrapper) -> Result<(), String> {
+        turn.typed().await;
+        let harness = self.sessions.harness_of(&turn.session).await;
+        let takes = takes(&what, &*harness);
+        self.hand(&turn.session, &turn.commands, what).await?;
+        turn.typing.until = Some(Instant::now() + takes);
+        Ok(())
+    }
+
+    /// Sends a command to the wrapper of a session; one it types for has its turn.
     pub async fn command(&self, session_id: &str, cmd: ToWrapper) -> Result<(), String> {
-        let tx = self.connected(session_id).await?.commands;
+        if matches!(cmd, ToWrapper::Kill | ToWrapper::Account { .. }) {
+            let commands = self.connected(session_id).await?.commands;
+            return self.hand(session_id, &commands, cmd).await;
+        }
+        let mut turn = self.turn(session_id).await?;
+        self.type_in(&mut turn, cmd).await
+    }
+
+    async fn hand(&self, session_id: &str, tx: &mpsc::Sender<ToWrapper>, cmd: ToWrapper) -> Result<(), String> {
         let ends = match &cmd {
             ToWrapper::Interrupt { .. } => Some(Reason::Interrupted),
             ToWrapper::Kill => Some(Reason::Killed),
@@ -457,7 +554,6 @@ mod tests {
     use super::*;
     use crate::outbox::Outbox;
     use crate::registry::Record;
-    use std::time::Duration;
 
     /// A switch outlives a restart of the node: a wrapper that says the account it was moved
     /// from at its hello is put back on the one it was moved to; one started again under a

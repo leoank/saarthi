@@ -406,4 +406,102 @@ mod tests {
         assert!(r.ok, "{r:?}");
         gone.await.unwrap();
     }
+
+    /// A question open at session `s1`'s terminal, and claude there: the first key answers it, its
+    /// result is in the transcript a moment later, and a permission dialog opens, as after two calls
+    /// made at once. What was typed at the question, and what at the permission dialog.
+    async fn at_a_question(parts: &Arc<Parts>, dir: &Path, pid: u32) -> Arc<Mutex<(Vec<String>, Vec<String>)>> {
+        let transcript = dir.join("t.jsonl");
+        let ask = serde_json::json!({"type": "assistant", "uuid": "a1", "message": {"content": [{"type": "tool_use", "id": "q1",
+            "name": "AskUserQuestion", "input": {"questions": [{"question": "Which?", "multiSelect": false,
+            "options": [{"label": "a"}, {"label": "b"}]}]}}]}});
+        std::fs::write(&transcript, format!("{ask}\n")).unwrap();
+        let socket = dir.join("w/node.sock");
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let mut wrapper = tokio::net::UnixStream::connect(&socket).await.unwrap();
+        wrapper.write_all(format!("{{\"type\":\"hello\",\"pid\":{pid}}}\n").as_bytes()).await.unwrap();
+        let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": "/w",
+            "transcript_path": transcript.to_string_lossy()});
+        parts.sessions.apply_hook(&hook).await;
+        parts.sessions.apply_registry(&[record(pid, "s1", "waiting")]).await;
+        while !parts.sessions.is_wrapped("s1").await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        registry_says(dir, pid, "waiting", "input needed");
+        let typed = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+        let (got, dir) = (typed.clone(), dir.to_path_buf());
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(wrapper).lines();
+            let mut answered = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if answered {
+                    got.lock().unwrap().1.push(line);
+                    continue;
+                }
+                answered = true;
+                got.lock().unwrap().0.push(line);
+                registry_says(&dir, pid, "waiting", "permission prompt");
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                let result = serde_json::json!({"type": "user", "uuid": "r1", "message": {"content": [{"type": "tool_result",
+                    "tool_use_id": "q1", "content": "a"}]}});
+                std::fs::write(&transcript, format!("{ask}\n{result}\n")).unwrap();
+            }
+        });
+        typed
+    }
+
+    fn answer(pick: &str) -> command::Action {
+        let values = saarthi_proto::event::v1::AnswerValue { values: vec![pick.into()] };
+        let answers = saarthi_proto::event::v1::Answers { answers: [("Which?".to_string(), values)].into() };
+        command::Action::AnswerQuestion(saarthi_proto::node::v2::AnswerQuestion { answers: Some(answers) })
+    }
+
+    /// Sent twice, an answer is typed once, and only at its question: a permission dialog that opens
+    /// next would take a `1` as leave for its call.
+    #[tokio::test]
+    async fn an_answer_is_typed_once_and_only_at_its_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let typed = at_a_question(&parts, dir.path(), 4249).await;
+        let (first, second) = tokio::join!(carry_out(&parts, answer("a")), carry_out(&parts, answer("a")));
+        assert!(first.ok, "{first:?}");
+        assert!(!second.ok, "{second:?}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let typed = typed.lock().unwrap();
+        assert_eq!((typed.0.len(), typed.1.len()), (1, 0), "{typed:?}");
+    }
+
+    /// While its question stays open, an answer is typed whole, key after key as the terminal takes them.
+    #[tokio::test]
+    async fn an_answer_of_several_keys_is_typed_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (parts, socket) = (parts(dir.path()), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4251, "s1").await;
+        let transcript = dir.path().join("t.jsonl");
+        let ask = serde_json::json!({"type": "assistant", "uuid": "a1", "message": {"content": [{"type": "tool_use", "id": "q1",
+            "name": "AskUserQuestion", "input": {"questions": [{"question": "Which?", "multiSelect": true,
+            "options": [{"label": "a"}, {"label": "b"}]}]}}]}});
+        std::fs::write(&transcript, format!("{ask}\n")).unwrap();
+        let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "PreToolUse", "cwd": "/w",
+            "transcript_path": transcript.to_string_lossy()});
+        parts.sessions.apply_hook(&hook).await;
+        registry_says(dir.path(), 4251, "waiting", "input needed");
+        let r = carry_out(&parts, answer("b")).await;
+        assert!(r.ok, "{r:?}");
+        until("three keys", || typed.lock().unwrap().len() == 3).await;
+    }
+
+    /// Nor at another dialog that waits while the question's result is not in the transcript yet.
+    #[tokio::test]
+    async fn an_answer_is_not_typed_at_a_permission_dialog() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let typed = at_a_question(&parts, dir.path(), 4250).await;
+        registry_says(dir.path(), 4250, "waiting", "permission prompt");
+        let r = carry_out(&parts, answer("a")).await;
+        assert!(!r.ok, "{r:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(typed.lock().unwrap().0.is_empty());
+    }
 }

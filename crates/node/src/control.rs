@@ -9,14 +9,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Question, Step, View};
+use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
 use crate::disk::Disk;
 use crate::sessions::{PromptTarget, Sessions};
 use crate::spawner::Spawner;
-use crate::wrapper::{AT_DIALOG, ToWrapper, Wrappers};
+use crate::wrapper::{AT_DIALOG, ToWrapper, Turn, Wrappers};
 
 /// A note for the person, empty for none, or why it was refused.
 pub type Outcome = Result<String, String>;
@@ -138,10 +138,9 @@ impl Wrapped {
     /// Types what the harness gives for `intent`.
     async fn keys(&self, intent: Intent<'_>, view: View<'_>) -> Outcome {
         let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
-        let answers = matches!(intent, Intent::Answers(_));
         let keys = terminal.keys(intent, &view)?;
         let config = self.c.sessions.claude_dir().to_path_buf();
-        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys, answers).await
+        type_keys(self.c.wrappers.clone(), config, self.id.clone(), keys).await
     }
 }
 
@@ -156,7 +155,6 @@ impl SessionControl for Wrapped {
     }
     /// The wrapper types the sequence itself, as it is one that must not stop halfway.
     async fn interrupt(&self, then: Option<&str>) -> Outcome {
-        let _turn = self.c.wrappers.typing(&self.id).await?;
         let then_prompt = then.map(str::to_string);
         self.c.wrappers.command(&self.id, ToWrapper::Interrupt { then_prompt }).await.map(|()| String::new())
     }
@@ -175,11 +173,40 @@ impl SessionControl for Wrapped {
     }
     async fn answer(&self, answers: &BTreeMap<String, Vec<String>>) -> Outcome {
         let file = self.c.sessions.transcript_path(&self.id).await.ok_or("its transcript is not known")?;
-        let harness = self.harness.clone();
-        let read = move || harness.records().and_then(|r| crate::dialog::open_questions(r, &file));
-        let open: Vec<Question> =
-            tokio::task::spawn_blocking(read).await.ok().flatten().ok_or("it has no question waiting")?;
-        self.keys(Intent::Answers(answers), View { open: &open, ..Default::default() }).await
+        let open = || {
+            let (harness, file) = (self.harness.clone(), file.clone());
+            let read = move || harness.records().and_then(|r| crate::dialog::open_questions(r, &file));
+            async { tokio::task::spawn_blocking(read).await.ok().flatten() }
+        };
+        let wrappers = &self.c.wrappers;
+        let mut turn = wrappers.turn(&self.id).await?;
+        let (call, questions) = open().await.ok_or("it has no question waiting")?;
+        let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
+        let keys = terminal.keys(Intent::Answers(answers), &View { open: &questions, ..Default::default() })?;
+        if !wrappers.asks(&self.id).await {
+            return Err("its question is not what waits at its terminal now".into());
+        }
+        if !turn.answers(&call) {
+            return Err(
+                "its question was answered from here already: if it still waits, answer it at its terminal".into()
+            );
+        }
+        for (n, step) in keys.steps.into_iter().enumerate() {
+            // A question by itself takes its pick at once, and the Enter that hands several in would
+            // meet whatever came next.
+            turn.typed().await;
+            if n > 0 {
+                let waits = wrappers.asks(&self.id).await;
+                if open().await.is_none_or(|(id, _)| id != call) {
+                    break;
+                }
+                if !waits {
+                    return Err("its question went from its terminal before the answer was typed whole".into());
+                }
+            }
+            press(wrappers, &mut turn, step).await?;
+        }
+        Ok(keys.note.to_string())
     }
     async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
         self.c.output_from_file(&self.id, task).await
@@ -231,12 +258,12 @@ impl Watched {
 /// pause before it answers, the rest after. A file they change that is to stay as it was, under the
 /// harness's directory `config`, is put back at the end.
 ///
-/// While a dialog waits nothing is typed but its `answers`: the harness takes the keys for the answer,
+/// While a dialog waits nothing is typed but its answer: the harness takes the keys for the answer,
 /// claude a `1` as leave for a call and an Enter as a question's first option
 /// ([[EXP-20261224-rb1yjt]]). The keys are on their way within milliseconds of the look; a dialog that
 /// opens in those cannot be seen from here. A key after a pause may be for a menu the keys opened.
-async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys, answers: bool) -> Outcome {
-    let turn = wrappers.typing(&id).await?;
+async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: Keys) -> Outcome {
+    let mut turn = wrappers.turn(&id).await?;
     let mut watched = match keys.keep {
         Some(keep) => Some(Watched::begin(keep, &config).await),
         None => None,
@@ -245,14 +272,14 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
     let mut steps = keys.steps;
     let rest = steps.split_off(pause);
     for step in steps {
-        if !answers && wrappers.dialog(&id).await.is_some() {
+        turn.typed().await;
+        if wrappers.dialog(&id).await.is_some() {
             return Err(AT_DIALOG.into());
         }
-        press(&wrappers, &id, step).await?;
+        press(&wrappers, &mut turn, step).await?;
     }
     if !rest.is_empty() {
         tokio::spawn(async move {
-            let _turn = turn;
             for step in rest {
                 if let Step::Pause(pause) = step {
                     let until = tokio::time::Instant::now() + pause;
@@ -262,10 +289,11 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
                     }
                     continue;
                 }
+                turn.typed().await;
                 let sent = match wrappers.dialog(&id).await {
-                    Some(Dialog::Asks) if !answers => Err(AT_DIALOG.into()),
+                    Some(Dialog::Call | Dialog::Question) => Err(AT_DIALOG.into()),
                     Some(Dialog::Menu) if matches!(step, Step::Submit(_)) => Err(AT_DIALOG.into()),
-                    _ => press(&wrappers, &id, step).await,
+                    _ => press(&wrappers, &mut turn, step).await,
                 };
                 // The file is put back all the same.
                 if let Err(e) = sent {
@@ -284,7 +312,7 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
 /// How often a watched file is looked at.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
-async fn press(wrappers: &Wrappers, id: &str, step: Step) -> Result<(), String> {
+async fn press(wrappers: &Wrappers, turn: &mut Turn, step: Step) -> Result<(), String> {
     let what = match step {
         Step::Submit(text) => ToWrapper::Prompt { text },
         Step::Press { keys, times } => ToWrapper::Keys { keys, times },
@@ -293,7 +321,7 @@ async fn press(wrappers: &Wrappers, id: &str, step: Step) -> Result<(), String> 
             return Ok(());
         }
     };
-    let sent = tokio::time::timeout(PRESS_WAIT, wrappers.command(id, what)).await;
+    let sent = tokio::time::timeout(PRESS_WAIT, wrappers.type_in(turn, what)).await;
     sent.unwrap_or_else(|_| Err("its terminal takes nothing that is typed there".into()))
 }
 

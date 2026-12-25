@@ -16,12 +16,8 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use saarthi_harness::claude::Claude;
 use saarthi_harness::{Harness, Intent, Step, Terminal, View};
 
-use crate::wrapper::{FromWrapper, ToWrapper, TokenReply};
+use crate::wrapper::{BEFORE_ENTER, BETWEEN_KEYS, FromWrapper, MOST_TIMES, ToWrapper, TokenReply};
 
-/// Between a prompt's text and its Enter, so the box takes it.
-const BEFORE_ENTER: Duration = Duration::from_secs(1);
-/// Between keys typed in a row, so Claude Code redraws after each.
-const BETWEEN_KEYS: Duration = Duration::from_millis(400);
 /// Keystroke notices are rate-limited; one per burst of typing is enough.
 const KEYSTROKE_EVERY: Duration = Duration::from_millis(250);
 /// How long a killed process gets between SIGTERM and SIGKILL.
@@ -351,7 +347,7 @@ fn type_step(step: Step, writer: &Writer) {
             put(&mut w, b"\r");
         }
         Step::Press { keys, times } => {
-            for _ in 0..times.min(8) {
+            for _ in 0..times.min(MOST_TIMES) {
                 put(&mut writer.lock().unwrap(), keys.as_bytes());
                 std::thread::sleep(BETWEEN_KEYS);
             }

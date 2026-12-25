@@ -48,9 +48,12 @@ pub(super) fn discover(config: &Path, files: &dyn Files) -> Vec<Found> {
             started_ms: e.started_at,
             status: status(&e.status),
             // Its menus say `dialog open`; a call `permission prompt`, a question `input needed`
-            // ([[EXP-20261224-rb1yjt]]). A word not known is taken for the agent's.
-            dialog: (e.status == "waiting")
-                .then(|| if e.waiting_for == "dialog open" { Dialog::Menu } else { Dialog::Asks }),
+            // ([[EXP-20261224-rb1yjt]]). A word not known is taken for a call's.
+            dialog: (e.status == "waiting").then_some(match e.waiting_for.as_str() {
+                "dialog open" => Dialog::Menu,
+                "input needed" => Dialog::Question,
+                _ => Dialog::Call,
+            }),
             mailbox: e.messaging_socket_path,
         })
     };
@@ -130,8 +133,8 @@ mod tests {
         assert_eq!(found, [wanted]);
         let dialog = |entry: &str| discover(Path::new("/c"), &files(&[("7.json", entry)]))[0].dialog;
         let at = |what: &str| entry.replace("\"busy\"", &format!("\"waiting\",\"waitingFor\":\"{what}\""));
-        assert_eq!(dialog(&at("permission prompt")), Some(Dialog::Asks));
-        assert_eq!(dialog(&at("input needed")), Some(Dialog::Asks));
+        assert_eq!(dialog(&at("permission prompt")), Some(Dialog::Call));
+        assert_eq!(dialog(&at("input needed")), Some(Dialog::Question));
         assert_eq!(dialog(&at("dialog open")), Some(Dialog::Menu));
     }
 
