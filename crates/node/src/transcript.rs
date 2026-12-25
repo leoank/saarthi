@@ -419,15 +419,11 @@ async fn read_new_lines(path: &Path, follow: &mut Follow) -> (Vec<(String, u64)>
     if len == follow.offset || file.seek(SeekFrom::Start(follow.offset)).await.is_err() {
         return nothing();
     }
-    let mut bytes = Vec::new();
-    if file.take(READ_MAX).read_to_end(&mut bytes).await.is_err() {
-        return nothing();
-    }
     // where the held partial line starts in the file
     let start = follow.offset - follow.partial.len() as u64;
-    follow.offset += bytes.len() as u64;
-    let more = !bytes.is_empty() && follow.offset < len;
-    follow.partial.extend_from_slice(&bytes);
+    let read = file.take(READ_MAX).read_to_end(&mut follow.partial).await;
+    follow.offset = start + follow.partial.len() as u64;
+    let more = read.is_ok_and(|n| n > 0) && follow.offset < len;
     // Only complete lines are decoded, so a character split across two reads stays whole.
     let Some(end) = follow.partial.iter().rposition(|&b| b == b'\n') else {
         return (Vec::new(), more);
