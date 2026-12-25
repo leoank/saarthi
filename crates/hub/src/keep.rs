@@ -263,7 +263,9 @@ async fn give(c: &mut SqliteConnection, n: i64) -> Result<()> {
     .execute(&mut *c)
     .await?;
     sqlx::query(
-        "UPDATE sessions SET inherits = p.inherits, upto = CASE WHEN p.inherits IS NULL THEN 0 ELSE min(p.upto, sessions.upto) END
+        // Its own go on after what it was given, though it may have none yet.
+        "UPDATE sessions SET last_seq = max(sessions.last_seq, sessions.upto), inherits = p.inherits,
+                upto = CASE WHEN p.inherits IS NULL THEN 0 ELSE min(p.upto, sessions.upto) END
          FROM (SELECT inherits, upto FROM sessions WHERE n = ?1) p WHERE n = ?2",
     )
     .bind(n)
@@ -453,6 +455,30 @@ mod tests {
                 let found = hub.search("word2", "", 9, 1, &Default::default()).await.unwrap();
                 assert_eq!(found.len(), usize::from(!kept.is_empty()).max(usize::from(thin)), "{goes:?} {thin}");
             }
+        }
+    }
+
+    /// A fork that has said nothing yet when its parent goes numbers its first event after what it was given.
+    #[tokio::test]
+    async fn a_fork_with_no_event_yet_goes_on_after_what_it_was_given() {
+        for thin in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (hub, node) = db(dir.path()).await;
+            for id in ["p", "f"] {
+                hub.store_session(&node, &session(id, Some(1))).await.unwrap();
+            }
+            for n in 1..=4 {
+                put(&hub, &node, "p", &format!("p{n}"), line("user", "said")).await;
+            }
+            hub.inherit("f", "p", 4).await.unwrap();
+            if thin {
+                hub.prune(100).await.unwrap();
+            } else {
+                assert_eq!(hub.delete_session(&node, "p", 2).await.unwrap(), Deleted::Done);
+            }
+            assert_eq!(put(&hub, &node, "f", "f1", line("user", "on")).await[0].event.seq, 5, "thinned: {thin}");
+            let seqs: Vec<u64> = hub.session_events("f", 0, 9).await.unwrap().iter().map(|(e, _)| e.seq).collect();
+            assert_eq!(seqs, [1, 2, 3, 4, 5]);
         }
     }
 }
