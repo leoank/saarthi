@@ -59,7 +59,7 @@ private const val STREAM_LINGER_MS = 3 * 60_000L
 /** Sessions kept open in memory at most; the oldest unseen one goes first. */
 private const val OPEN_MOST = 8
 
-/** How long an answer that the hub took is shown as taken while the request still stands. */
+/** How long an answer is shown as taken while the request still stands. */
 private const val TAKEN_MS = 10_000L
 
 /** A session opened on this phone: its conversation as streamed, what was sent from here
@@ -407,14 +407,9 @@ class AgentsModel(val conn: Connection) {
     private fun settle(p: PendingInfo, sent: () -> Unit = {}, call: suspend (Hub) -> String) {
         if (p.id in taken) return
         taken[p.id] = Unit
-        conn.withHub({ through ->
-            if (!through) taken.remove(p.id)
-            else {
-                sent()
-                // The hub closes it with the next word of the watch. If that never comes it is asked again.
-                jobs.launch { delay(TAKEN_MS); taken.remove(p.id) }
-            }
-        }) { conn.noted(call(it)) }
+        // The hub closes it with the next word of the watch. If that never comes, or the call hangs, it is asked again.
+        jobs.launch { delay(TAKEN_MS); taken.remove(p.id) }
+        conn.withHub({ through -> if (through) sent() else taken.remove(p.id) }) { conn.noted(call(it)) }
     }
 
     fun allow(p: PendingInfo) = settle(p) { it.allow(p.nodeId, p.id) }
