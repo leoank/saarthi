@@ -71,6 +71,8 @@ Listed from each run's `asks:` and `found:`.
   away, typed at another time.) The queue's own lines say why: each of the 91 was removed as `absorbed_mid_turn`, and one that is
   not taken in the turn is dequeued into a user line, so none stands in both. saarthi shows them nowhere, and neither search, statistics nor history has them. The
   attachment has an id of its own and is kept as a record, so reading the records again brings them back.
+- **So is a prompt sent to a session that saarthi did not start** ([[RUN-20261225-95bc5g]]). It goes over the messaging socket; while Claude works it
+  stands in such an attachment alone, from a `peer` with no `senderTaskId`. Every agent's message has one.
 - **P2 does not hold as said.** One task's end with one status stands in both kinds of line in 26 of some 1,400 cases. An agent woken again ends
   again with the same status, so an end is known by its run and not by task and status.
 - **P3 holds in part.** `origin` came at different versions: `human` by 2.1.289, notifications by 2.1.302, `coordinator` by 2.1.322, `peer`
