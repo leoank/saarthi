@@ -89,7 +89,7 @@ p.close()
 os.unlink(f"{AGENT}/models.json")
 json.dump({p: {"type": "api_key", "key": "the-persons-own"} for p in MODELS}, open(f"{AGENT}/auth.json", "w"))
 os.chmod(f"{AGENT}/auth.json", 0o600)
-for name, more, env in (("alone", (), {}), ("with a key", (), {"KEYED": "1"}), ("with --api-key", ("--api-key", "saarthi-proxied"), {})):
+for name, more, env in (("alone", (), {}), ("with a key", (), {"KEYED": "1"}), ("with --api-key", ("--api-key", "saarthi-proxied"), {}), ("dropping", (), {"DROP": "1"})):
     k = len(via_tcp())
     p = Pi("route-" + name.replace(" ", "-"), "--extension", f"{ROOT}/route.ts", *more, env={"SAARTHI_API": f"http://127.0.0.1:{tcp}/{secret}", **env})
     e = p.turn("do: say routed")
@@ -97,6 +97,8 @@ for name, more, env in (("alone", (), {}), ("with a key", (), {"KEYED": "1"}), (
     e2 = p.turn("do: say routed too")
     had = [list(x["had"].values())[0] for x in via_tcp()[k:]]
     note(f"the route by an extension, {name}: answers", reply(e), reply(e2), "credentials that the proxy was sent", had)
+    if name == "dropping":
+        check("an extension can keep the person's own login from leaving Pi", reply(e) == "routed" and all("persons" not in h for h in had), had)
     if name == "alone":
         check("the route needs no file of the person's", reply(e) == "routed" and reply(e2) == "routed too")
         e = p.turn('do: tool bash {"command": "env | grep -c ' + secret + '; cat ~/.pi/agent/auth.json | head -c 80"} ;; echo')
