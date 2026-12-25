@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What does Claude Code write of the agents in a session, and of who said a line
 asks: "what the lines, the stream and the hooks say of a session's agents and of who said a line: at a start, a message, an end of each kind, a resume and a fork, and whether a prompt typed while Claude works is lost from the talk"
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): who said a line and each agent's start, parent, state and end can be told from the lines, with one small file beside an agent's; nearly every prompt typed while Claude works is lost from saarthi today"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261016-rq1402, EXP-20261224-j0e9jr, EXP-20261209-m72qv9]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [events]
@@ -63,3 +64,30 @@ thought out anew.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-8kmpfr]] (files) and [[RUN-20261225-8knc46]] (sessions).
+
+- **P1 holds, and it is a loss.** 89 of the 91 prompts that the person typed while Claude worked stand in a
+  `queued_command` attachment alone. saarthi shows them nowhere, and neither search, statistics nor history has them. The
+  attachment has an id of its own and is kept as a record, so reading the records again brings them back.
+- **P2 does not hold as said.** One task's end with one status stands in both kinds of line in 26 of some 1,400 cases. An agent woken again ends
+  again with the same status, so an end is known by its run and not by task and status.
+- **P3 holds in part.** `origin` came at different versions: `human` by 2.1.289, notifications by 2.1.302, `coordinator` by 2.1.322, `peer`
+  by 2.1.339. Prompts sent to a session that a node drives have none, in 2.1.354 too: no `origin` means a person, unless
+  the old openings say otherwise.
+- **P4 holds.** Every one of the 138 has its `meta.json`, with the call that started it, type, description, model and, for one
+  started by an agent, the parent. From lines alone: a call's result names the agent in all but one case, an agent
+  started in the *foreground*, whose result has no id. None of the 138 was, one of the experiment's was.
+- **P5 holds in part.** The notification says completed, failed, killed or stopped. By a limit it is *failed*, "terminated early due to an API
+  error", and the agent's own last line has the API's words and `rate_limit`: 18 agents met one, 16 went on once woken.
+  *Is waiting on its own background work* is a notification of its own, with status completed: 19 of them, none an end.
+- **P6 does not hold as said, for the better.** `Stop` and `SubagentStop` list the agents at work, of type `subagent`; the stream
+  tells each start, step and end. The registry stays `busy` while any works, though the turn is over.
+- **P7 holds.** One agent, one file, several runs; the notification names the call that woke it.
+- **P8 fails, for the better.** A resume writes a notification for each agent that did not finish. A fork has no agent's file.
+- An agent reports in one of two ways. By a message: `SubagentHandback` in its file, and a `peer` line in its parent's with
+  the whole text and `handback: true`; the notification that follows has a short text of its own in its result (161 of 163; two were long), and never the
+  report again. Or, with no such message, in the notification's `<result>` alone.
+- saarthi's list of background tasks takes in the agents today and calls them shells.
+
+The success criterion is met: every agent of rogue's files can be told, with its state. Not tried: agents of teams, with
+names; an agent in a worktree or on another machine; one that a person stops from the terminal's own list.

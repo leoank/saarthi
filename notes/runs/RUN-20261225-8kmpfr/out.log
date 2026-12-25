@@ -1,0 +1,456 @@
+113 sessions, 138 agents' files
+
+== user lines with an origin: where, kind, how it begins, flags
+   2218 main | human | words | 
+    686 main | task-notification | <task-notification> | 
+    106 main | peer | Another Claude session sent a message | isMeta
+     82 sub | coordinator | The coordinator sent a message | isMeta
+     16 sub | task-notification | words | isMeta
+      4 main | auto-continuation | words | isMeta
+      3 sub | peer | Another Claude session sent a message | isMeta
+      1 main | human | <command- | 
+
+== their origin's fields
+   2219 human | kind
+    624 task-notification | kind,producer,runId
+     98 peer | body,from,handback,handbackReportText,handbackToolUseId,kind,name,senderTaskId
+     82 coordinator | kind
+     55 task-notification | kind,producer
+     13 task-notification | failure,kind,producer,runId
+     11 peer | body,from,kind,name,senderTaskId
+     10 task-notification | kind
+      4 auto-continuation | kind
+
+first version with each: {'human': '2.1.289', 'task-notification': '2.1.302', 'peer': '2.1.339', 'auto-continuation': '2.1.322', 'coordinator': '2.1.322'}
+
+== user lines without: where, how it begins, flags
+    244 main | words |  | 
+    244 sub | words | isMeta | sidechain
+    163 main | words | isMeta | 
+    140 main | This session is being continued | isCompactSummary,isVisibleInTranscriptOnly | 
+    137 sub | words |  | sidechain
+    103 sub | <system-reminder> | isMeta | sidechain
+     42 main | <local-command | isMeta | 
+     41 main | <command- |  | 
+     39 main | <local-command |  | 
+     30 main | [Request interrupted |  | 
+     26 main | <system-reminder> | isMeta | 
+     10 main | <bash- |  | 
+      4 sub | This session is being continued | isCompactSummary,isVisibleInTranscriptOnly | sidechain
+      1 sub | [Request interrupted |  | sidechain
+
+last version of each: {'words': '2.1.354', '[Request interrupted': '2.1.354', '<local-command': '2.1.354', '<command-': '2.1.354', '<system-reminder>': '2.1.354', 'This session is being continued': '2.1.354', '<bash-': '2.1.339'}
+
+== queued_command: where, kind, mode, how it begins
+    551 main | task-notification | task-notification | <task-notification>
+    272 sub | task-notification | task-notification | <task-notification>
+     91 main | human | prompt | words
+     54 main | peer | prompt | <agent-message
+     30 sub | coordinator | None | words
+      2 sub | peer | None | <agent-message
+
+== their fields
+    397 task-notification | commandMode,delivery_id,origin,prompt,rowSource,runId,source_uuid,timestamp,type
+    246 task-notification | commandMode,delivery_id,origin,prompt,runId,source_uuid,timestamp,type
+    121 task-notification | commandMode,delivery_id,origin,prompt,reportPointer,rowSource,runId,source_uuid,timestamp,type,usage
+     91 human | commandMode,delivery_id,humanTurn,origin,prompt,source_uuid,timestamp,type
+     50 peer | commandMode,delivery_id,isMeta,origin,prompt,reminderId,source_uuid,timestamp,type
+     30 coordinator | isMeta,origin,prompt,reminderId,source_uuid,type
+     17 task-notification | commandMode,delivery_id,origin,prompt,runId,source_uuid,timestamp,type,usage
+     10 task-notification | commandMode,delivery_id,origin,prompt,reportPointer,rowSource,runId,source_uuid,timestamp,toolsUsedDelta,type,usage
+      9 task-notification | commandMode,delivery_id,origin,prompt,rowSource,runId,source_uuid,timestamp,type,usage
+      8 task-notification | commandMode,delivery_id,origin,prompt,source_uuid,timestamp,type
+      6 task-notification | commandMode,delivery_id,origin,prompt,rowSource,source_uuid,timestamp,type
+      5 task-notification | commandMode,delivery_id,origin,prompt,rowSource,runId,source_uuid,timestamp,toolsUsedDelta,type,usage
+      4 peer | commandMode,delivery_id,isMeta,origin,prompt,reminderId,source_uuid,timestamp,toolsUsedDelta,type
+      2 peer | isMeta,origin,prompt,reminderId,source_uuid,type
+      2 task-notification | commandMode,delivery_id,origin,prompt,runId,source_uuid,timestamp,toolsUsedDelta,type,usage
+      1 task-notification | commandMode,delivery_id,origin,prompt,runId,source_uuid,timestamp,toolsUsedDelta,type
+      1 task-notification | commandMode,delivery_id,prompt,rowSource,runId,source_uuid,timestamp,type
+
+== the same words in a user line of the file
+    551 main | task-notification | no user line says it | enqueue/remove
+    272 sub | task-notification | no user line says it | no queue-operation
+     89 main | human | no user line says it | enqueue/remove
+     54 main | peer | no user line says it | enqueue/remove
+     30 sub | coordinator | no user line says it | no queue-operation
+      2 main | human | a user line after says it | enqueue/remove
+      2 sub | peer | no user line says it | no queue-operation
+
+== queue-operation
+   2079 main | queue-operation | enqueue | with content
+   1077 main | queue-operation | dequeue | none
+    993 main | queue-operation | remove | with content
+      1 main | queue-operation | enqueue | none
+
+== notifications: where, line, fields
+    564 main | user | task-id,tool-use-id,output-file,status,summary
+    370 main | attachment | task-id,tool-use-id,output-file,status,summary
+    255 sub | attachment | task-id,tool-use-id,output-file,status,summary
+    151 main | attachment | task-id,tool-use-id,output-file,status,summary,note,result,usage
+     39 main | user | task-id,summary,event
+     38 main | user | task-id,tool-use-id,output-file,status,summary,note,result,usage
+     11 main | user | task-id,tool-use-id,output-file,status,summary,note,result
+     10 main | attachment | task-id,tool-use-id,output-file,status,summary,event
+     10 main | user | task-id,tool-use-id,output-file,status,summary,event
+      9 main | attachment | task-id,output-file,status,summary,note,result,usage
+      9 main | attachment | task-id,summary,event
+      8 sub | attachment | task-id,tool-use-id,output-file,status,summary,event
+      7 main | user | task-id,tool-use-id,output-file,status,summary,note
+      6 main | user | task-id,output-file,status,summary,note,result,usage
+      6 main | user | task-id,tool-use-id,status,summary,note
+      5 sub | attachment | task-id,summary,event
+      4 main | user | task-id,output-file,status,summary,note
+      4 sub | attachment | task-id,tool-use-id,output-file,status,summary,note,result,usage
+      1 main | attachment | task-id,tool-use-id,output-file,status,summary,note
+      1 main | attachment | task-id,tool-use-id,output-file,status,summary,note,result
+      1 main | user | task-id,status,summary,note
+
+== notifications: where, status, type
+   1073 main | completed | no type
+    232 sub | completed | no type
+    104 main | failed | no type
+     48 main | no status | no type
+     35 sub | failed | no type
+     10 main | stopped | no type
+      5 sub | no status | no type
+      2 main | killed | no type
+
+== one task and status, told in a user line and in an attachment
+   1082 main | in one | once
+    267 sub | in one | once
+     19 main | in one | 2 times
+     14 main | in both | once
+     12 main | in one | 3 times
+      7 main | in both | 2 times
+      4 main | in one | 5 times
+      2 main | in both | 3 times
+      2 main | in one | 4 times
+      1 main | in both | 10 times
+      1 main | in both | 4 times
+      1 main | in both | 5 times
+      1 sub | in one | 2 times
+      1 sub | in one | 3 times
+
+== meta.json fields
+     80 agentType,description,finished,isBuiltIn,launchedWithDefaults,model,modelNotNamed,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+     15 agentType,description,finished,isBuiltIn,launchedWithDefaults,model,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+     14 agentType,description,finished,isBuiltIn,launchedOnNamedModel,model,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+     12 agentType,description,finished,isBuiltIn,launchedWithDefaults,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      7 agentType,description,finished,launchedWithDefaults,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      3 agentType,description,finished,isBuiltIn,launchedWithDefaults,model,modelNotNamed,parentAgentId,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      3 agentType,description,isBuiltIn,launchedWithDefaults,model,modelNotNamed,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      1 agentType,description,finished,isBuiltIn,isFork,model,parentAgentId,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      1 agentType,description,finished,isBuiltIn,isFork,model,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      1 agentType,description,finished,isBuiltIn,launchedWithDefaults,requestNonInteractive,requestShape,spawnDepth,toolUseId
+      1 agentType,description,isBuiltIn,launchedWithDefaults,pickedEffortModel,requestNonInteractive,requestShape,spawnDepth,toolUseId
+
+== its values that are no text
+    138 requestShape | str
+    137 requestNonInteractive | True
+    134 finished | True
+    134 spawnDepth | 1
+    129 pickedEffortModel | str
+    122 launchedWithDefaults | True
+    104 isBuiltIn | True
+     86 modelNotNamed | True
+     45 model | claude-opus-5-6
+     33 model | claude-fable-5-2
+     27 isBuiltIn | False
+     22 model | claude-opus-5-5
+     14 launchedOnNamedModel | True
+     14 model | sonnet
+      4 parentAgentId | str
+      4 spawnDepth | 2
+      2 isFork | True
+      2 model | inherit
+      1 model | claude-haiku-5-5
+      1 requestNonInteractive | False
+
+== types
+    100 general-purpose
+     27 yajna:pre-reviewer
+      7 Explore
+      2 claude-code-guide
+      2 fork
+
+== agents joined to calls
+    138 its toolUseId is a call here
+     92 call names an agent that has a file
+
+== starts of one agent, by calls that name it
+     92 1
+     46 0
+
+== parent by its call
+    133 the main thread
+      5 an agent
+
+== Agent calls: input
+     92 Agent | description,prompt,subagent_type | background=None
+     32 Agent | description,prompt,run_in_background,subagent_type | background=true
+     14 Agent | description,model,prompt,subagent_type | background=None
+
+== their results' fields
+     92 agentId,canContinueAgent,canReadOutputFile,description,isAsync,outputFile,prompt,resolvedModel,status
+     46 NoneType
+
+== their results' status
+     88 main | async_launched | isAsync=True
+     45 main | text | isAsync=
+      4 sub | async_launched | isAsync=True
+      1 sub | text | isAsync=
+
+== SendMessage
+    106 main | message:str,summary:str,to:str
+     11 sub | message:str,summary:str,to:str
+      6 main | message:str,to:str
+
+== its result
+     63 main | message,pin,resumedAgentId,revivedAgentId,success | 
+     30 main | NoneType | 
+     19 main | message,pin,success | 
+      8 sub | message,success | 
+      2 sub | NoneType | 
+      1 sub | message,pin,resumedAgentId,revivedAgentId,success | 
+
+== SubagentHandback: input, result
+    146 sub | message | message,success | 
+      8 sub | message | NoneType | 
+
+== TaskStop
+     82 main | task_id | another's | NoneType
+     37 main | task_id | another's | command,message,task_id,task_type
+     10 sub | task_id | another's | NoneType
+      4 main | task_id | another's | str
+      1 main | task_id | an agent's | NoneType
+      1 sub | task_id | another's | command,message,task_id,task_type
+
+== peer lines: where, line, sender
+     96 main | user | sender has a file | handback=True | from=id
+     54 main | attachment | sender has a file | handback=True | from=id
+     10 main | user | sender has a file | handback=None | from=id
+      2 sub | attachment | sender has a file | handback=True | from=id
+      2 sub | user | sender has a file | handback=True | from=id
+      1 sub | user | sender has a file | handback=None | from=id
+
+== how each agent's file ends: start's status, notification, last line
+     74 async_launched | completed | user tool_result of SubagentHandback
+     28 no start | completed | assistant end_turn text
+     10 no start | completed | user tool_result of SubagentHandback
+      6 async_launched | completed | assistant end_turn text
+      5 async_launched | completed+failed | user tool_result of SubagentHandback
+      5 no start | completed+failed | assistant end_turn text
+      2 async_launched | failed | an API error (rate_limit)
+      2 no start | completed+failed | user tool_result of SubagentHandback
+      1 async_launched | completed+failed | assistant tool_use tool_use
+      1 async_launched | completed+failed+stopped | assistant tool_use tool_use
+      1 async_launched | completed+failed+stopped | user tool_result
+      1 async_launched | completed+killed | user tool_result of SubagentHandback
+      1 async_launched | completed+stopped | user tool_result of SubagentHandback
+      1 no start | completed+failed | user None
+
+== notifications and messages an agent
+     91 1 notifications | 0 messages from its parent
+     16 2 notifications | 1 messages from its parent
+     14 3 notifications | 2 messages from its parent
+      5 2 notifications | 0 messages from its parent
+      2 3 notifications | 1 messages from its parent
+      2 4 notifications | 4 messages from its parent
+      2 5 notifications | 4 messages from its parent
+      2 6 notifications | 5 messages from its parent
+      1 4 notifications | 0 messages from its parent
+      1 4 notifications | 3 messages from its parent
+      1 5 notifications | 3 messages from its parent
+      1 8 notifications | 4 messages from its parent
+
+== API errors in agents' files
+      6 rate_limit | failed+completed | went on
+      3 rate_limit | failed+completed+completed | went on
+      2 rate_limit | failed | last line
+      1 rate_limit | completed+failed+completed | went on
+      1 rate_limit | completed+failed+completed+completed+completed+completed | went on
+      1 rate_limit | completed+failed+completed+completed+completed+completed+completed+completed | went on
+      1 rate_limit | completed+stopped+failed+completed | went on
+      1 rate_limit | failed+completed+completed+completed+failed+completed | went on
+      1 rate_limit | failed+completed+completed+failed+completed | went on
+      1 rate_limit | stopped+completed+failed+completed | went on
+
+== models in one agent's file
+    138 1
+
+== first line's content
+    137 str | promptId
+      1 NoneType | 
+
+== agents by version
+   87 2.1.354
+   14 2.1.330
+   11 2.1.322
+    9 2.1.346
+    7 2.1.302
+    3 2.1.323
+    2 2.1.341
+    2 2.1.339
+    1 2.1.316
+    1 2.1.328
+    1 None
+
+== Agent result lines
+   47 ('2.1.354', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id')
+   47 (None, 'NoneType', 'names an agentId', '', 'hash')
+   30 ('2.1.354', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id,slug')
+   12 ('2.1.330', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id,slug')
+   10 ('2.1.322', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id')
+    7 ('2.1.354', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id,slug,heldToWeb')
+    7 ('2.1.302', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id,slug')
+    6 ('2.1.346', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id')
+    3 ('2.1.323', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id,slug')
+    3 ('2.1.346', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id,slug')
+    2 ('2.1.341', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id,slug')
+    2 ('2.1.330', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id')
+    1 ('2.1.316', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id,slug')
+    1 ('2.1.328', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id')
+    1 ('2.1.339', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id,slug')
+    1 ('2.1.322', 'dict', 'names an agentId', '', 'promptId,toolUseResult,sourceToolAssistantUUID,permissionDecision,session_id,slug')
+    1 ('2.1.339', 'dict', 'names an agentId', '', 'promptId,toolUseResult,serverClassifierContext,sourceToolAssistantUUID,toolResultScreened,permissionDecision,session_id')
+
+== notifications of agents
+  120 ('has tool-use-id', 'of a call here', "status ['completed']")
+   69 ('has tool-use-id', 'of none', "status ['completed']")
+   15 ('no tool-use-id', 'of none', "status ['completed']")
+   11 ('has tool-use-id', 'of a call here', "status ['failed']")
+    8 ('has tool-use-id', 'of none', "status ['failed']")
+    3 ('no tool-use-id', 'of none', "status ['stopped']")
+    1 ('has tool-use-id', 'of none', "status ['killed']")
+    1 ('no tool-use-id', 'of none', "status ['failed']")
+
+== summary
+  185 Agent "…" finished
+   20 Agent "…" failed: Agent terminated early due to an API error
+   19 Agent "…" is waiting on its own background work
+    3 Background agent "…" didn't finish before the previous sessi
+    1 Agent "…" was stopped by Claude
+
+== usage
+  204 subagent_tokens,tool_uses,duration_ms
+
+== notification result against report
+  170 ('result text', 'not a report', 'the agent sent reports')
+   46 ('result text', 'not a report', 'no report')
+    8 ('no result', 'not a report', 'the agent sent reports')
+    4 ('no result', 'not a report', 'no report')
+
+== first lines fields
+   56 agentId,attachment,brief,cwd,entrypoint,gitBranch,isMeta,isSidechain,message,parentUuid,promptId,rendered,renderedRole,rowSource,sessionId,timestamp,toolLimits,type,userType,uuid,version
+   44 agentId,attachment,brief,cwd,entrypoint,gitBranch,isMeta,isSidechain,message,parentUuid,promptId,rendered,renderedRole,rowSource,sessionId,slug,timestamp,toolLimits,type,userType,uuid,version
+   23 agentId,attachment,cwd,entrypoint,gitBranch,isSidechain,message,parentUuid,promptId,rendered,renderedRole,sessionId,slug,timestamp,type,userType,uuid,version
+   14 agentId,attachment,cwd,entrypoint,gitBranch,isSidechain,message,parentUuid,promptId,rendered,renderedRole,sessionId,timestamp,type,userType,uuid,version
+    1 agentId,apiBlockIndex,contextLength,cwd,effort,entrypoint,gitBranch,isSidechain,message,parentLastUuid,parentSessionId,parentUuid,perTurnEffort,promptCacheRequested,promptId,requestId,requestRef,requestedModel,sessionId,slug,timestamp,toolInputStreamMs,type,userType,uuid,version,wireToolInputs
+
+== first line pointers
+  100 ('parentUuid', 'agentId', 'toolLimits')
+   37 ('parentUuid', 'agentId')
+    1 ('agentId', 'parentSessionId', 'parentLastUuid')
+
+== line types
+ 85470 attachment
+ 74831 assistant
+ 38153 user
+ 34503 api-request
+ 29078 api-request-blob
+ 17723 last-prompt
+ 17644 atis-latch
+ 17227 mode
+ 17182 permission-mode
+ 15407 ai-title
+ 10951 api-request-route
+  8971 session-owner
+  6791 system
+  6233 agent-name
+  5749 isolation-latch
+  4150 queue-operation
+  3689 call-started
+  3122 custom-title
+  2865 file-history-snapshot
+  1009 file-history-delta
+   639 pr-link
+   426 tools-used
+   312 api-request-shape
+   243 cost-state
+
+== hash lines
+ 29078 ('api-request-blob', 'hash,message,sessionId,type')
+
+== attachments
+ 60633 hook_success
+ 10909 deferred_tools_record
+  3634 total_tokens_reminder
+  2555 environment
+   765 silent_turn_reminder
+   751 edited_text_file
+   696 queued_command
+   636 batching_reminder_sent
+   532 bash_output_audience_note
+   481 prompt_snapshot
+   410 file
+   397 date
+   378 deferred_tools_delta
+   364 critical_system_reminder
+   309 skill_listing
+   282 instructions
+   278 session_context
+   267 model
+   265 agent_listing_delta
+   257 compact_file_reference
+   230 auto_mode
+   106 mcp_instructions_delta
+    95 invoked_skills
+    77 thinking_drop
+    56 credential_org
+    34 command_permissions
+    21 task_status
+    12 hook_additional_context
+    11 directory
+     7 hook_permission_decision
+     5 hook_non_blocking_error
+     4 at_mention_reference
+     3 auto_mode_rules
+     2 remote_session_change
+     2 plan_mode_exit
+     2 plan_mode
+     1 auto_mode_exit
+     1 read_truncation_notice
+     1 nested_memory
+     1 session_cron_carry
+
+== peer body
+    94 ('body differs', 'body in line')
+    56 ('body differs', 'report text in line')
+    10 ('no report text', 'body in line')
+
+== notification against the report before
+   149 ('different', 'short', '')
+    38 ('no report before', 'long', '')
+    12 ('no result', '', '')
+    12 ('different', 'short', 'waiting')
+     7 ('no report before', 'short', '')
+     5 ('no report before', 'short', 'waiting')
+     3 ('no report before', 'long', 'waiting')
+     2 ('different', 'long', '')
+
+== typed while it works
+    20 ('2.1.339', '', 'text', 'then assistant', 'uuid kept')
+    17 ('2.1.330', '', 'text', 'then assistant', 'uuid kept')
+    11 ('2.1.333', '', 'text', 'then assistant', 'uuid kept')
+    11 ('2.1.346', '', 'text', 'then assistant', 'uuid kept')
+    10 ('2.1.323', '', 'text', 'then assistant', 'uuid kept')
+     5 ('2.1.335', '', 'text', 'then assistant', 'uuid kept')
+     3 ('2.1.354', '', 'text', 'then assistant', 'uuid kept')
+     3 ('2.1.302', '', 'text', 'then assistant', 'uuid kept')
+     2 ('2.1.316', '', 'text', 'then assistant', 'uuid kept')
+     2 ('2.1.351', '', 'text', 'then assistant', 'uuid kept')
+     2 ('2.1.328', '', 'text', 'then assistant', 'uuid kept')
+     2 ('2.1.341', '', 'text', 'then assistant', 'uuid kept')
+     2 ('2.1.322', '', 'text', 'then assistant', 'uuid kept')
+     1 ('2.1.329', '', 'text', 'then assistant', 'uuid kept')

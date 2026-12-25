@@ -1,0 +1,241 @@
+== a
+   0.0 say say "Use the Agent tool once, subagent_type general-purpose, description \"echo hi\", with a prompt telling it: run `echo hi` with Bash once and report its output in one sentence. Then end your turn at on
+   0.6 sta status {}
+   0.7 hoo UserPromptSubmit {"prompt": "Use the Agent tool once, subagent_type general-purpose, description \"echo hi\", with a prompt telling it: run `echo hi` with Bash once and report its output in one sentence. Then end your turn at once with one short sen
+   0.7 sta status {"status": "busy", "statusUpdatedAt": 1798184714915}
+   0.7 str init
+   2.1 hoo PreToolUse Agent agent=None
+   2.1 str assistant parent=None tool_use:Agent
+   2.1 hoo PostToolUse Agent agent=None
+   2.1 hoo SubagentStart {"agent_id": "add0bff03b671f5b1", "agent_type": "general-purpose"}
+   2.1 str system {"subtype": "background_tasks_changed", "tasks": [{"task_id": "add0bff03b671f5b1", "run_id": "0my2or33d-2e41228d", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "echo hi", "start_time": 1798184716393}], "writt
+   2.1 str system {"subtype": "task_started", "task_id": "add0bff03b671f5b1", "run_id": "0my2or33d-2e41228d", "tool_use_id": "toolu_017gDF8FeDgaqZP4zEiwUCzW", "description": "echo hi", "subagent_type": "general-purpose", "is_backgrounded": true, "spawn_depth":
+   2.1 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:45:16.396Z"}
+   2.1 str user parent=None tool_result
+   3.3 hoo PreToolUse Bash agent=add0bf
+   3.3 str assistant parent=iwUCzW tool_use:Bash
+   3.3 str system {"subtype": "task_progress", "task_id": "add0bff03b671f5b1", "run_id": "0my2or33d-2e41228d", "tool_use_id": "toolu_017gDF8FeDgaqZP4zEiwUCzW", "description": "Running Print hi via echo", "subagent_type": "general-purpose", "last_tool_name": "B
+   3.4 str assistant parent=None text
+   3.4 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I launched the \"echo hi\" agent in the background; its result will arrive as a notification, so I'm ending 
+   3.4 str result {"duration_api_ms": 3863, "stop_reason": "end_turn", "total_cost_usd": 0.005264985000000001, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 1, 'requ
+   4.4 hoo PostToolUse Bash agent=add0bf
+   4.4 str user parent=iwUCzW tool_result
+   5.2 str assistant parent=iwUCzW text
+   5.2 hoo SubagentStop {"agent_id": "add0bff03b671f5b1", "agent_type": "general-purpose", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "agent_transcript_path": "$OUT/…
+   5.2 str system {"subtype": "task_updated", "task_id": "add0bff03b671f5b1", "run_id": "0my2or33d-2e41228d", "patch": {"status": "completed", "end_time": 1798184719460}, "written_at": "2026-12-25T07:45:19.460Z"}
+   5.2 str system {"subtype": "task_notification", "task_id": "add0bff03b671f5b1", "run_id": "0my2or33d-2e41228d", "tool_use_id": "toolu_017gDF8FeDgaqZP4zEiwUCzW", "status": "completed", "output_file": "$OUT/…
+   5.2 str system {"subtype": "background_tasks_changed", "tasks": [], "written_at": "2026-12-25T07:45:19.460Z"}
+   5.2 hoo UserPromptSubmit {"prompt": "<task-notification>\n<task-id>add0bff03b671f5b1</task-id>\n<tool-use-id>toolu_017gDF8FeDgaqZP4zEiwUCzW</tool-use-id>\n<output-file>$OUT/…
+   5.2 str init
+   6.3 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "The \"echo hi\" agent finished and reported that `echo hi` printed \"hi\".", "background_tasks": [], "sessio
+   6.3 str assistant parent=None text
+   6.3 str result {"duration_api_ms": 5748, "stop_reason": "end_turn", "total_cost_usd": 0.005778760000000001, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "origin": {"kind": "task-notification",
+   6.3 sta status {"status": "idle", "statusUpdatedAt": 1798184720561}
+  12.3 say say "Use SendMessage to that same agent with the message: run `echo two` with Bash once and report its output in one sentence. Then end your turn at once with one short sentence."
+  12.3 hoo UserPromptSubmit {"prompt": "Use SendMessage to that same agent with the message: run `echo two` with Bash once and report its output in one sentence. Then end your turn at once with one short sentence."}
+  12.3 str init
+  12.3 sta status {"status": "busy", "statusUpdatedAt": 1798184726588}
+  13.5 str assistant parent=None thinking
+  13.6 hoo PreToolUse ToolSearch agent=None
+  13.6 hoo PostToolUse ToolSearch agent=None
+  13.6 str assistant parent=None tool_use:ToolSearch
+  13.6 str user parent=None tool_result
+  14.8 hoo PreToolUse SendMessage agent=None
+  14.8 str assistant parent=None tool_use:SendMessage
+  14.9 hoo PostToolUse SendMessage agent=None
+  14.9 hoo SubagentStart {"agent_id": "add0bff03b671f5b1", "agent_type": "general-purpose"}
+  14.9 str system {"subtype": "background_tasks_changed", "tasks": [{"task_id": "add0bff03b671f5b1", "run_id": "0my2orcwv-ea9853b8", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "echo hi", "start_time": 1798184716393}], "writt
+  14.9 str system {"subtype": "task_started", "task_id": "add0bff03b671f5b1", "run_id": "0my2orcwv-ea9853b8", "tool_use_id": "toolu_01Mp49btJF6SAHVosGF81aNo", "description": "echo hi", "subagent_type": "general-purpose", "is_backgrounded": true, "spawn_depth":
+  14.9 str user parent=None tool_result
+  16.0 str assistant parent=None text
+  16.0 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I sent the follow-up to the same agent asking it to run `echo two` and report the output; its result will ar
+  16.0 str result {"duration_api_ms": 9390, "stop_reason": "end_turn", "total_cost_usd": 0.007030540000000001, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 1, 'requ
+  16.3 str assistant parent=iwUCzW thinking
+  16.4 hoo PreToolUse Bash agent=add0bf
+  16.4 str assistant parent=iwUCzW tool_use:Bash
+  16.4 str system {"subtype": "task_progress", "task_id": "add0bff03b671f5b1", "run_id": "0my2orcwv-ea9853b8", "tool_use_id": "toolu_01Mp49btJF6SAHVosGF81aNo", "description": "Running Print two via echo", "subagent_type": "general-purpose", "last_tool_name": "
+  16.5 hoo PostToolUse Bash agent=add0bf
+  16.5 str user parent=iwUCzW tool_result
+  17.4 str assistant parent=iwUCzW text
+  17.4 hoo SubagentStop {"agent_id": "add0bff03b671f5b1", "agent_type": "general-purpose", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "agent_transcript_path": "$OUT/…
+  17.4 hoo UserPromptSubmit {"prompt": "<task-notification>\n<task-id>add0bff03b671f5b1</task-id>\n<tool-use-id>toolu_01Mp49btJF6SAHVosGF81aNo</tool-use-id>\n<output-file>$OUT/…
+  17.4 str system {"subtype": "task_updated", "task_id": "add0bff03b671f5b1", "run_id": "0my2orcwv-ea9853b8", "patch": {"status": "completed", "end_time": 1798184731648}, "written_at": "2026-12-25T07:45:31.649Z"}
+  17.4 str system {"subtype": "task_notification", "task_id": "add0bff03b671f5b1", "run_id": "0my2orcwv-ea9853b8", "tool_use_id": "toolu_01Mp49btJF6SAHVosGF81aNo", "status": "completed", "output_file": "$OUT/…
+  17.4 str system {"subtype": "background_tasks_changed", "tasks": [], "written_at": "2026-12-25T07:45:31.649Z"}
+  17.4 str init
+  18.5 str assistant parent=None text
+  18.6 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "The agent ran `echo two` and reported that the output was \"two\".", "background_tasks": [], "session_crons"
+  18.6 str result {"duration_api_ms": 13046, "stop_reason": "end_turn", "total_cost_usd": 0.007693490000000002, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "origin": {"kind": "task-notification"
+  18.6 sta status {"status": "idle", "statusUpdatedAt": 1798184732822}
+  24.6 say say "Use the Agent tool once, subagent_type general-purpose, description \"long sleep\", with a prompt telling it: run `sleep 90` with Bash in the foreground, then report done. Then end your turn at once 
+  24.6 hoo UserPromptSubmit {"prompt": "Use the Agent tool once, subagent_type general-purpose, description \"long sleep\", with a prompt telling it: run `sleep 90` with Bash in the foreground, then report done. Then end your turn at once with one short senten
+  24.6 sta status {"status": "busy", "statusUpdatedAt": 1798184738879}
+  24.6 str init
+  25.9 hoo PreToolUse Agent agent=None
+  25.9 hoo SubagentStart {"agent_id": "a730ba7c9d23bd3f3", "agent_type": "general-purpose"}
+  25.9 hoo PostToolUse Agent agent=None
+  25.9 str assistant parent=None tool_use:Agent
+  25.9 str system {"subtype": "background_tasks_changed", "tasks": [{"task_id": "a730ba7c9d23bd3f3", "run_id": "0my2orlg9-db4d1e65", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "long sleep", "start_time": 1798184740185}], "wr
+  25.9 str system {"subtype": "task_started", "task_id": "a730ba7c9d23bd3f3", "run_id": "0my2orlg9-db4d1e65", "tool_use_id": "toolu_01KruUKuiUtENVRDLodRRZNb", "description": "long sleep", "subagent_type": "general-purpose", "is_backgrounded": true, "spawn_dept
+  25.9 str user parent=None tool_result
+  27.0 str assistant parent=dRRZNb tool_use:Bash
+  27.0 str system {"subtype": "task_progress", "task_id": "a730ba7c9d23bd3f3", "run_id": "0my2orlg9-db4d1e65", "tool_use_id": "toolu_01KruUKuiUtENVRDLodRRZNb", "description": "Running Sleep for 90 seconds", "subagent_type": "general-purpose", "last_tool_name":
+  27.0 hoo PreToolUse Bash agent=a730ba
+  27.0 str assistant parent=None text
+  27.0 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I started the \"long sleep\" agent in the background; it will notify me when `sleep 90` finishes.", "backgro
+  27.0 str result {"duration_api_ms": 16523, "stop_reason": "end_turn", "total_cost_usd": 0.008876980000000003, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 2, 'req
+  30.0 str system {"subtype": "task_started", "task_id": "borgnie8o", "run_id": "0my2oroll-2f7d775a", "owned_by_subagent": true, "tool_use_id": "toolu_017XXeGbrrreX59rKz6WvfQE", "description": "Sleep for 90 seconds", "is_backgrounded": false, "parent_task_id":
+  35.0 say say "Stop that agent with TaskStop now, then reply with one short sentence."
+  35.0 hoo UserPromptSubmit {"prompt": "Stop that agent with TaskStop now, then reply with one short sentence."}
+  35.1 str init
+  36.1 hoo PreToolUse ToolSearch agent=None
+  36.1 str assistant parent=None tool_use:ToolSearch
+  36.1 hoo PostToolUse ToolSearch agent=None
+  36.1 str user parent=None tool_result
+  37.2 hoo PreToolUse TaskStop agent=None
+  37.2 str assistant parent=None tool_use:TaskStop
+  37.2 hoo PostToolUse TaskStop agent=None
+  37.2 str system {"subtype": "task_updated", "task_id": "a730ba7c9d23bd3f3", "run_id": "0my2orlg9-db4d1e65", "patch": {"status": "killed", "end_time": 1798184751431}, "written_at": "2026-12-25T07:45:51.431Z"}
+  37.2 str system {"subtype": "task_notification", "task_id": "a730ba7c9d23bd3f3", "run_id": "0my2orlg9-db4d1e65", "tool_use_id": "toolu_01KruUKuiUtENVRDLodRRZNb", "status": "stopped", "output_file": "$OUT/…
+  37.2 str system {"subtype": "background_tasks_changed", "tasks": [], "written_at": "2026-12-25T07:45:51.432Z"}
+  37.2 str user parent=None tool_result
+  37.2 str system {"subtype": "task_notification", "task_id": "borgnie8o", "run_id": "0my2oroll-2f7d775a", "owned_by_subagent": true, "tool_use_id": "toolu_017XXeGbrrreX59rKz6WvfQE", "status": "stopped", "output_file": "", "summary": "Sleep for 90 seconds", "d
+  37.2 str user parent=dRRZNb tool_result
+  37.2 str user parent=dRRZNb text
+  38.1 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I stopped the \"long sleep\" agent.", "background_tasks": [], "session_crons": []}
+  38.1 hoo UserPromptSubmit {"prompt": "<task-notification>\n<task-id>a730ba7c9d23bd3f3</task-id>\n<tool-use-id>toolu_01KruUKuiUtENVRDLodRRZNb</tool-use-id>\n<output-file>$OUT/…
+  38.1 str assistant parent=None text
+  38.1 str result {"duration_api_ms": 19574, "stop_reason": "end_turn", "total_cost_usd": 0.009771670000000003, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 2, 'req
+  38.1 str init
+  39.1 str assistant parent=None text
+  39.1 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "The \"long sleep\" agent was stopped as requested, so it won't report back.", "background_tasks": [], "sessi
+  39.1 str result {"duration_api_ms": 20518, "stop_reason": "end_turn", "total_cost_usd": 0.010116330000000003, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "origin": {"kind": "task-notification"
+  39.1 sta status {"status": "idle", "statusUpdatedAt": 1798184753337}
+  45.1 say say "Use the Agent tool once, subagent_type general-purpose, description \"outer\", with a prompt telling it: use the Agent tool once to have another general-purpose agent, description \\\"inner\\\", run 
+  45.1 hoo UserPromptSubmit {"prompt": "Use the Agent tool once, subagent_type general-purpose, description \"outer\", with a prompt telling it: use the Agent tool once to have another general-purpose agent, description \\\"inner\\\", run `echo deep` with Bash
+  45.1 str init
+  45.1 sta status {"status": "busy", "statusUpdatedAt": 1798184759377}
+  46.6 hoo PreToolUse Agent agent=None
+  46.6 str assistant parent=None tool_use:Agent
+  46.6 hoo SubagentStart {"agent_id": "a5beb283c21b2f830", "agent_type": "general-purpose"}
+  46.6 hoo PostToolUse Agent agent=None
+  46.6 str system {"subtype": "background_tasks_changed", "tasks": [{"task_id": "a5beb283c21b2f830", "run_id": "0my2os1ee-a237d27b", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "outer", "start_time": 1798184760854}], "written
+  46.6 str system {"subtype": "task_started", "task_id": "a5beb283c21b2f830", "run_id": "0my2os1ee-a237d27b", "tool_use_id": "toolu_01JooxjVCZvWCfFUeV79jeme", "description": "outer", "subagent_type": "general-purpose", "is_backgrounded": true, "spawn_depth": 1
+  46.6 str user parent=None tool_result
+  47.7 str assistant parent=None text
+  47.7 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I started the \"outer\" agent in the background; it will report back when its inner agent finishes.", "backg
+  47.7 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:46:01.942Z"}
+  47.7 str result {"duration_api_ms": 23073, "stop_reason": "end_turn", "total_cost_usd": 0.010859350000000002, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 3, 'req
+  49.0 str assistant parent=79jeme thinking
+  49.4 hoo PreToolUse Agent agent=a5beb2
+  49.4 str assistant parent=79jeme tool_use:Agent
+  49.4 str system {"subtype": "task_progress", "task_id": "a5beb283c21b2f830", "run_id": "0my2os1ee-a237d27b", "tool_use_id": "toolu_01JooxjVCZvWCfFUeV79jeme", "description": "inner", "subagent_type": "general-purpose", "last_tool_name": "Agent", "written_at":
+  49.4 str system {"subtype": "task_started", "task_id": "a729793166aecb7d1", "run_id": "0my2os3kp-2190792f", "tool_use_id": "toolu_01PDt36putam4zwyVNrgRhGh", "description": "inner", "subagent_type": "general-purpose", "is_backgrounded": false, "spawn_depth": 
+  49.4 hoo SubagentStart {"agent_id": "a729793166aecb7d1", "agent_type": "general-purpose"}
+  50.7 str system {"subtype": "task_progress", "task_id": "a729793166aecb7d1", "run_id": "0my2os3kp-2190792f", "tool_use_id": "toolu_01PDt36putam4zwyVNrgRhGh", "description": "Running Print the word deep", "subagent_type": "general-purpose", "last_tool_name": 
+  50.7 hoo PreToolUse Bash agent=a72979
+  50.7 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:46:04.933Z"}
+  50.7 hoo PostToolUse Bash agent=a72979
+  51.5 hoo SubagentStop {"agent_id": "a729793166aecb7d1", "agent_type": "general-purpose", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "agent_transcript_path": "$OUT/…
+  51.5 hoo PostToolUse Agent agent=a5beb2
+  51.5 str system {"subtype": "task_updated", "task_id": "a729793166aecb7d1", "run_id": "0my2os3kp-2190792f", "patch": {"status": "completed", "end_time": 1798184765814}, "written_at": "2026-12-25T07:46:05.815Z"}
+  51.5 str system {"subtype": "task_notification", "task_id": "a729793166aecb7d1", "run_id": "0my2os3kp-2190792f", "tool_use_id": "toolu_01PDt36putam4zwyVNrgRhGh", "status": "completed", "output_file": "$OUT/…
+  51.5 str user parent=79jeme tool_result
+  52.5 hoo SubagentStop {"agent_id": "a5beb283c21b2f830", "agent_type": "general-purpose", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "agent_transcript_path": "$OUT/…
+  52.5 str assistant parent=79jeme text
+  52.5 str system {"subtype": "task_updated", "task_id": "a5beb283c21b2f830", "run_id": "0my2os1ee-a237d27b", "patch": {"status": "completed", "end_time": 1798184766802}, "written_at": "2026-12-25T07:46:06.803Z"}
+  52.5 str system {"subtype": "task_notification", "task_id": "a5beb283c21b2f830", "run_id": "0my2os1ee-a237d27b", "tool_use_id": "toolu_01JooxjVCZvWCfFUeV79jeme", "status": "completed", "output_file": "$OUT/…
+  52.5 str system {"subtype": "background_tasks_changed", "tasks": [], "written_at": "2026-12-25T07:46:06.803Z"}
+  52.5 hoo UserPromptSubmit {"prompt": "<task-notification>\n<task-id>a5beb283c21b2f830</task-id>\n<tool-use-id>toolu_01JooxjVCZvWCfFUeV79jeme</tool-use-id>\n<output-file>$OUT/…
+  52.5 str init
+  53.5 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "The \"outer\" agent finished, and its inner agent reported that `echo deep` printed \"deep\".", "background_
+  53.5 str assistant parent=None text
+  53.5 str result {"duration_api_ms": 29908, "stop_reason": "end_turn", "total_cost_usd": 0.013941445000000002, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "origin": {"kind": "task-notification"
+  53.5 sta status {"status": "idle", "statusUpdatedAt": 1798184767744}
+ 165.1 say say "Use the Agent tool once, subagent_type general-purpose, description \"cut off\", with a prompt telling it: run `sleep 120` with Bash in the foreground, then report done. Then end your turn at once wi
+ 165.1 hoo UserPromptSubmit {"prompt": "Use the Agent tool once, subagent_type general-purpose, description \"cut off\", with a prompt telling it: run `sleep 120` with Bash in the foreground, then report done. Then end your turn at once with one short sentence
+ 165.1 str init
+ 165.1 sta status {"status": "busy", "statusUpdatedAt": 1798184879396}
+ 166.3 hoo PreToolUse Agent agent=None
+ 166.3 str assistant parent=None tool_use:Agent
+ 166.3 hoo SubagentStart {"agent_id": "a9373aa679a7a4157", "agent_type": "general-purpose"}
+ 166.3 hoo PostToolUse Agent agent=None
+ 166.3 str system {"subtype": "background_tasks_changed", "tasks": [{"task_id": "a9373aa679a7a4157", "run_id": "0my2oulsh-c4bff17c", "task_type": "local_agent", "subagent_type": "general-purpose", "description": "cut off", "start_time": 1798184880593}], "writt
+ 166.3 str system {"subtype": "task_started", "task_id": "a9373aa679a7a4157", "run_id": "0my2oulsh-c4bff17c", "tool_use_id": "toolu_0133z5de3N2htz6it4Q7kgpK", "description": "cut off", "subagent_type": "general-purpose", "is_backgrounded": true, "spawn_depth":
+ 166.3 str user parent=None tool_result
+ 167.4 hoo PreToolUse Bash agent=a9373a
+ 167.4 str assistant parent=Q7kgpK tool_use:Bash
+ 167.4 str system {"subtype": "task_progress", "task_id": "a9373aa679a7a4157", "run_id": "0my2oulsh-c4bff17c", "tool_use_id": "toolu_0133z5de3N2htz6it4Q7kgpK", "description": "Running Sleep for 120 seconds", "subagent_type": "general-purpose", "last_tool_name"
+ 167.6 str assistant parent=None text
+ 167.6 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:48:01.909Z"}
+ 167.6 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "I started the \"cut off\" agent in the background to run `sleep 120`; it will report back when that finishes
+ 167.7 str result {"duration_api_ms": 33499, "stop_reason": "end_turn", "total_cost_usd": 0.015188875000000003, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 5, 'req
+ 170.4 str system {"subtype": "task_started", "task_id": "b11a6q06m", "run_id": "0my2ouoyl-59a4101d", "owned_by_subagent": true, "tool_use_id": "toolu_01FpaXJhAU6sSe3yebkVxrYA", "description": "Sleep for 120 seconds", "is_backgrounded": false, "parent_task_id"
+ 175.5 lea leave true
+ 177.5 sta status {}
+ 177.5 sta status {"status": "busy", "statusUpdatedAt": 1798184891733}
+ 178.7 sta status {"status": "idle", "statusUpdatedAt": 1798184892899}
+ 200.4 sta status {}
+ 200.4 sta status {"status": "busy", "statusUpdatedAt": 1798184914641}
+ 201.2 sta status {"status": "idle", "statusUpdatedAt": 1798184915459}
+== a-resumed
+   0.0 sta status {"status": "busy", "statusUpdatedAt": 1798184879396}
+   0.2 say say "Reply with just: ok"
+   0.8 str system {"subtype": "task_notification", "task_id": "a9373aa679a7a4157", "status": "stopped", "reason": "unfinished_at_resume", "task_type": "local_agent", "output_file": "$OUT/…
+   0.8 sta status {}
+   0.8 str init
+   0.8 hoo UserPromptSubmit {"prompt": "Reply with just: ok"}
+   0.8 sta status {"status": "busy", "statusUpdatedAt": 1798184891733}
+   0.8 str result {"is_error": false, "duration_api_ms": 0, "num_turns": 0, "stop_reason": null, "total_cost_usd": 0, "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "origin": {"kind": "task-notification"}, "subagent_stats": "{'sp
+   0.8 str init
+   1.9 str assistant parent=None text
+   2.0 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "ok", "background_tasks": [], "session_crons": []}
+   2.0 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:48:12.896Z"}
+   2.0 str result {"duration_api_ms": 1135, "stop_reason": "end_turn", "total_cost_usd": 0.00037105, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 0, 'requested': {'
+   2.0 sta status {"status": "idle", "statusUpdatedAt": 1798184892899}
+  10.0 lea leave false
+  22.1 hoo SessionEnd {"reason": "other"}
+  23.7 sta status {}
+  23.7 sta status {"status": "busy", "statusUpdatedAt": 1798184914641}
+  24.5 sta status {"status": "idle", "statusUpdatedAt": 1798184915459}
+== a-forked
+   0.0 say say "Reply with just: ok"
+   0.4 sta status {"status": "busy", "statusUpdatedAt": 1798184914641}
+   0.4 hoo UserPromptSubmit {"prompt": "Reply with just: ok"}
+   0.4 str init
+   1.2 hoo Stop {"model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}, "stop_hook_active": false, "last_assistant_message": "ok", "background_tasks": [], "session_crons": []}
+   1.2 str assistant parent=None text
+   1.2 str rate_limit_event {"rate_limit_info": "{'status': 'allowed', 'resetsAt': 1798195200, 'rateLimitType': 'five_hour', 'overageStatus': 'rejected', 'overageDisabledReason': 'out_of_credits', 'isUsingOver\u2026", "written_at": "2026-12-25T07:48:35.455Z"}
+   1.2 str result {"duration_api_ms": 1924, "stop_reason": "end_turn", "total_cost_usd": 0.00064825, "terminal_reason": "completed", "fast_mode_state": "off", "fast_mode_disabled_reason": "sdk_opt_in_required", "subagent_stats": "{'spawned': 0, 'requested': {'
+   1.3 sta status {"status": "idle", "statusUpdatedAt": 1798184915459}
+   6.3 lea leave false
+  18.4 hoo SessionEnd {"reason": "other"}
+== w
+   0.0 sta status {}
+   0.0 sta status {"status": "idle", "statusUpdatedAt": 1798184943475}
+   7.3 say say "Use the Agent tool once, subagent_type general-purpose, description \"short sleep\", with a prompt telling it: run `sleep 25` with Bash in the foreground, then report done. Then end your turn at once
+   7.7 hoo UserPromptSubmit {"scratchpad_dir": "$OUT/…", "prompt": "Use the Agent tool once, subagent_type general-purpose, 
+   7.7 sta status {"status": "busy", "statusUpdatedAt": 1798184951234}
+   9.0 hoo PreToolUse Agent agent=None
+   9.0 hoo SubagentStart {"scratchpad_dir": "$OUT/…", "agent_id": "a1e466f5f9d0d4d3c", "agent_type": "general-purpose"}
+   9.0 hoo PostToolUse Agent agent=None
+  10.0 hoo Stop {"scratchpad_dir": "$OUT/…", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}
+  10.1 hoo PreToolUse Bash agent=a1e466
+  35.3 hoo PostToolUse Bash agent=a1e466
+  36.1 hoo SubagentStop {"scratchpad_dir": "$OUT/…", "agent_id": "a1e466f5f9d0d4d3c", "agent_type": "general-purpose", "mode
+  36.1 hoo UserPromptSubmit {"scratchpad_dir": "$OUT/…", "prompt": "<task-notification>\n<task-id>a1e466f5f9d0d4d3c</task-id
+  36.1 sta status {"status": "busy", "statusUpdatedAt": 1798184979601}
+  37.1 hoo Stop {"scratchpad_dir": "$OUT/…", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}
+  37.1 sta status {"status": "idle", "statusUpdatedAt": 1798184980606}
+  43.1 say say "Run `sleep 8` with Bash in the foreground, then reply with one short sentence."
+  43.6 hoo UserPromptSubmit {"scratchpad_dir": "$OUT/…", "prompt": "Run `sleep 8` with Bash in the foreground, then reply wi
+  43.6 sta status {"status": "busy", "statusUpdatedAt": 1798184987064}
+  44.4 hoo PreToolUse Bash agent=None
+  45.9 say say "Say the word plum in your reply as well."
+  46.4 hoo UserPromptSubmit {"scratchpad_dir": "$OUT/…", "prompt": "Say the word plum in your reply as well."}
+  52.4 hoo PostToolUse Bash agent=None
+  53.5 hoo Stop {"scratchpad_dir": "$OUT/…", "model": "claude-haiku-5-5", "context_window": {"context_window_size": 1000000}
+  53.5 sta status {"status": "idle", "statusUpdatedAt": 1798184997004}
+  59.5 lea leave false
+  59.5 say say "/exit"
+  60.2 hoo SessionEnd {"scratchpad_dir": "$OUT/…", "reason": "prompt_input_exit"}
