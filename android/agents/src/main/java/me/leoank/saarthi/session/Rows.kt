@@ -122,7 +122,7 @@ internal fun Quiet(word: String, label: String? = null, modifier: Modifier = Mod
 
 /** A prompt the hub took from here, before the transcript echoes it, with the node's note. */
 @Composable
-internal fun SentTurn(x: Sent, gap: Dp) = UserTurn(x.text, gap, time = x.timeMs, state = x.note ?: "sent", open = true)
+internal fun SentTurn(x: Sent, gap: Dp) = UserTurn(x.text, gap, time = x.timeMs, state = x.note?.removePrefix("Sent · ")?.let { "sent, $it" } ?: "sent", open = true)
 
 /** What the person said, behind the prompt's chevron. A tap shows its time, *edit* (which puts it
  *  back on the line, to say it again) and *copy* under it. */
