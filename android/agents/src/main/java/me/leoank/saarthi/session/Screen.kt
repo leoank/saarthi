@@ -124,8 +124,8 @@ fun SessionScreen(
 
     val reading = remember(v) { Reading() }
     val place = remember(v) { StepsPlace() }
-    // The turn whose steps are in the sheet, and its prompt.
-    var sheet by remember(v) { mutableStateOf<Pair<ULong, String>?>(null) }
+    // The turn at which the sheet with the steps began.
+    var sheet by remember(v) { mutableStateOf<ULong?>(null) }
     val beside = wide && model.stepsBeside
     val turn = reading.turn
 
@@ -153,8 +153,8 @@ fun SessionScreen(
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
                 Conversation(
                     model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
-                    reading = reading, beside = if (beside) ({ place.asked = it }) else null, stays = !model.lineScrolls,
-                    steps = if (beside) null else ({ start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt }),
+                    reading = reading, beside = if (beside) ({ place.asked = it }) else null,
+                    steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
@@ -226,10 +226,10 @@ fun SessionScreen(
         } } }
         if (beside) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, Modifier.fillMaxSize()) } }
+            Box(Modifier.weight(1f)) { Half { if (turn != null) StepsList(model, v, turn, s.busy && !ended, place, Modifier.fillMaxSize()) } }
         }
         }
-        sheet?.let { (of, prompt) -> Sheet({ sheet = null }) { StepsList(v, of, prompt, s.busy && !ended && of == turn, place, Modifier.fillMaxHeight(0.84f)) { sheet = null } } }
+        sheet?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
     }
 
     if (menu) Sheet({ menu = false }) {

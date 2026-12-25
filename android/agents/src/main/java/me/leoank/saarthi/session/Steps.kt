@@ -11,15 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,22 +35,26 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.Item
+import uniffi.saarthi_core.Listed
+import uniffi.saarthi_core.ListedKind
+import uniffi.saarthi_core.Sift
 import uniffi.saarthi_core.Step
 import uniffi.saarthi_core.StepCount
-import uniffi.saarthi_core.StepKind
 import uniffi.saarthi_core.isEditTool
 
 /** What a session's conversation shows now, for what stands beside it and the ways through it. */
 internal class Reading {
     /** The turn at the foot of what is seen, by its start. */
     var turn by mutableStateOf<ULong?>(null)
-    /** The prompt that began it. */
-    var prompt by mutableStateOf("")
     /** The ways through it, while the person is away from its end. */
     var ways by mutableStateOf<Ways?>(null)
 }
@@ -78,7 +84,7 @@ internal fun Stretch(count: StepCount, only: Boolean, open: Boolean, gap: Dp, to
  *  under it. A tap opens it alone: its change, or what was asked and what came back hangs from its place
  *  on the line. [over] and [under]: the line comes from a step before, and goes on to another. */
 @Composable
-internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap: Dp = STEP, over: Boolean = false, under: Boolean = false, toggle: () -> Unit) {
+internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap: Dp = STEP, over: Boolean = false, under: Boolean = false, where: String? = null, toggle: () -> Unit) {
     val p = paint
     val edits = isEditTool(call.tool)
     val kind = toolKind(call.tool)
@@ -103,6 +109,8 @@ internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap
                 else -> null
             },
         ) { Words(found(if (kind == ToolKind.Other || kind == ToolKind.Agent) said(call, headline) else headline), color = ink, lines = if (open) MANY else 1) }
+        // The line of it that has what is searched for.
+        if (where != null) Line(Modifier.step(20.dp)) { Words(found(where), color = p.textDim) }
         if (failed) Line(Modifier.step(20.dp)) { Words(found(whyFailed(result!!)), color = p.bad, lines = if (open) MANY else 1) }
         if (open) CompositionLocalProvider(LocalGround provides (Guide.Text - 8.dp to 0.dp)) { StepOpened(call, result, headline, files) }
     }
@@ -165,41 +173,97 @@ private fun stepsShort(c: StepCount): AnnotatedString = buildAnnotatedString {
     if (c.failed > 0u) withStyle(SpanStyle(color = paint.bad)) { append(" ×${c.failed}") }
 }
 
-/** What the list of steps is sifted by. */
-private enum class Sift(val said: String) { All("all"), Edits("edits"), Failed("failed"), Agents("agents") }
+/** A step's call and what came back. */
+internal class Called(val call: Item, val result: Item?)
 
-/** Where in the steps one is, kept while their sheet is closed: which are open, and which was gone to. */
+internal fun called(v: OpenSession, steps: List<Step>): List<Called> =
+    steps.mapNotNull { s -> v.view.item(s.item)?.let { Called(it, s.result?.let(v.view::item)) } }
+
+/** What like steps were about, each once: `queue.rs ×2, job.rs`. */
+private fun about(steps: List<Called>): String {
+    val names = steps.map { (it.call.text.lineSequence().firstOrNull() ?: "").trim().let { t ->
+        when (toolKind(it.call.tool)) {
+            ToolKind.Read, ToolKind.Edit, ToolKind.Write -> t.trimEnd('/').substringAfterLast('/')
+            // The program and what it was told to do.
+            ToolKind.Shell -> t.split(' ').let { w -> w.take(if (w.size > 1 && !w[1].startsWith("-")) 2 else 1) }.joinToString(" ")
+            else -> t
+        }
+    } }
+    return names.distinct().joinToString(", ") { n -> names.count { it == n }.let { if (it > 1) "$n ×$it" else n } }
+}
+
+/** Steps of one kind that follow each other, as one: their sign, what they were about, and what came of them
+ *  together. A tap opens it to them. */
+@Composable
+internal fun LikeLine(steps: List<Called>, cwd: String, open: Boolean, gap: Dp = STEP, over: Boolean = false, under: Boolean = false, toggle: () -> Unit) {
+    val p = paint
+    val first = steps.firstOrNull()?.call ?: return
+    val kind = toolKind(first.tool).let { if (it == ToolKind.Write) ToolKind.Edit else it }
+    val n = steps.size
+    val ink = when (kind) {
+        ToolKind.Edit -> p.text
+        ToolKind.Read, ToolKind.Search, ToolKind.Fetch -> p.textDim
+        else -> p.textSoft
+    }
+    val files = remember(steps) { if (kind == ToolKind.Edit) steps.flatMap { s -> (s.result?.diff ?: s.call.detail)?.let { filesOf(it, cwd) }.orEmpty() } else emptyList() }
+    val words = remember(steps) { if (kind == ToolKind.Other) said(first, "") else about(steps) }
+    Lines(Modifier.thread(over, under, gap, p.ruleStrong).press(if (open) "Fold these $n steps" else "Show these $n steps", onClick = toggle), foot = 13.dp, hang = true) {
+        Line(
+            Modifier.step(gap),
+            sign = { GlyphSign(if (open) "down" else kind.sign, if (open) p.textDim else ink) },
+            end = {
+                if (kind == ToolKind.Edit && files.any { it.added + it.removed > 0 }) Count(files.sumOf { it.added }, files.sumOf { it.removed })
+                else Words(when (kind) {
+                    ToolKind.Read, ToolKind.Edit -> "$n files"
+                    ToolKind.Shell -> "$n commands"
+                    ToolKind.Search -> "$n searches"
+                    ToolKind.Fetch -> "$n pages"
+                    else -> "×$n"
+                }, color = p.textDim)
+            },
+        ) { Words(words, color = if (open) p.textDim else ink) }
+    }
+}
+
+/** Where in the steps one is, kept while their sheet is closed: what is open, and which was gone to. */
 internal class StepsPlace {
-    val open = mutableStateListOf<ULong>()
-    var gone by mutableStateOf<ULong?>(null)
+    /** What is open: steps, what was said and prompts, by their keys, and lines of like steps by `like` and the first one's. */
+    val open = mutableStateListOf<String>()
+    var gone by mutableStateOf<String?>(null)
     /** The stretch that was asked for, by its first step or what comes before it. */
     var asked by mutableStateOf<ULong?>(null)
 }
 
-/** A turn's steps, one line each, with what Claude said between them: in a sheet over the
- *  conversation, or in a pane beside it. Words at its head sift them, and two at its foot go from
- *  failure to failure. */
+/** The whole conversation as its steps, turn by turn, each in a line and like ones in one, with what was said between
+ *  them, which opens too: in a sheet over the talk, or in a pane beside it. It begins at the turn [at], and what is
+ *  older comes in as one goes up. Words at its head sift the steps, a line searches them, and two words at its foot go
+ *  from failure to failure. */
 @Composable
-internal fun StepsList(v: OpenSession, turn: ULong, prompt: String, running: Boolean, place: StepsPlace, modifier: Modifier = Modifier, close: (() -> Unit)? = null) {
+internal fun StepsList(model: AgentsModel, v: OpenSession, at: ULong, running: Boolean, place: StepsPlace, modifier: Modifier = Modifier, close: (() -> Unit)? = null) {
     val p = paint
     val scope = rememberCoroutineScope()
-    val list = remember(turn) { LazyListState() }
-    var sift by remember(turn) { mutableStateOf(Sift.All) }
-    val steps = remember(v.version, turn) { v.view.steps(turn) }
-    val count = remember(v.version, turn) { v.view.countSteps(turn) }
-    val shown = remember(steps, sift) {
-        steps.filter {
-            when (sift) {
-                Sift.All -> true
-                Sift.Edits -> it.kind == StepKind.EDIT
-                Sift.Failed -> it.failed
-                Sift.Agents -> it.kind == StepKind.AGENT
-            }
-        }
+    val list = remember(v) { LazyListState() }
+    var sift by remember(v) { mutableStateOf(Sift.ALL) }
+    var field by remember(v) { mutableStateOf(TextFieldValue("")) }
+    val query = field.text.trim().takeIf { it.length >= 2 }.orEmpty()
+    // Worked out beside the screen's own thread: a long talk has thousands.
+    var shown by remember(v) { mutableStateOf<List<Listed>?>(null) }
+    var count by remember(v) { mutableStateOf(StepCount(0u, 0u, 0u, 0u)) }
+    var asked by remember(v) { mutableStateOf("") }
+    LaunchedEffect(v.version, sift, query) {
+        if (query.isNotEmpty()) delay(150)
+        val (l, c) = withContext(Dispatchers.Default) { v.view.listed(sift, query) to v.view.countAll() }
+        shown = l
+        count = c
+        // What was found last is seen first.
+        if (query != asked && query.isNotEmpty() && l.isNotEmpty()) list.scrollToItem(l.size)
+        asked = query
     }
+    val rows = shown.orEmpty()
+    val all by remember(v) { derivedStateOf { items(shown.orEmpty(), place) } }
     // While it runs the list keeps to its end, as the conversation does, until the person goes up.
-    var stick by remember(turn) { mutableStateOf(running) }
-    var dragged by remember(turn) { mutableStateOf(false) }
+    var stick by remember(v) { mutableStateOf(running && at == v.view.rows(v.rows.toUInt() - 1u, 1u).lastOrNull()?.turnStart) }
+    var dragged by remember(v) { mutableStateOf(false) }
     LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) dragged = true } }
     LaunchedEffect(list.isScrollInProgress) {
         if (!list.isScrollInProgress && dragged) {
@@ -207,43 +271,83 @@ internal fun StepsList(v: OpenSession, turn: ULong, prompt: String, running: Boo
             stick = !list.canScrollForward
         }
     }
-    LaunchedEffect(shown.size, turn) { if (stick && shown.isNotEmpty()) list.scrollToItem(shown.lastIndex) }
-    LaunchedEffect(place.asked, shown) {
+    LaunchedEffect(rows.lastOrNull()?.key, rows.size) { if (stick && rows.isNotEmpty()) list.scrollToItem(all.lastIndex) }
+    // To the turn that is asked for, and beside the talk to the one that is read there.
+    var begun by remember(v) { mutableStateOf(false) }
+    LaunchedEffect(at, shown != null) {
+        if (rows.isEmpty()) return@LaunchedEffect
+        val to = all.indexOfFirst { it is Entrance.Head && it.of.turn == at }
+        if (to >= 0 && !stick) if (begun) list.animateScrollToItem(to) else list.scrollToItem(to)
+        begun = true
+    }
+    LaunchedEffect(place.asked, rows) {
         val to = place.asked ?: return@LaunchedEffect
-        val at = shown.indexOfFirst { it.seq >= to && it.kind != StepKind.SAID }
+        val i = all.indexOfFirst { e -> e is Entrance.Of && e.of.steps.any { it.seq >= to } && e.of.kind == ListedKind.STEPS }
         place.asked = null
-        if (at >= 0) { stick = false; scope.launch { list.animateScrollToItem(at) } }
+        if (i >= 0) { stick = false; scope.launch { list.animateScrollToItem(i) } }
+    }
+    // What is older: near the top, or while something is looked for.
+    val nearTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex <= 4 } }
+    LaunchedEffect(nearTop, query, v.olderMore, v.olderLoading, shown != null) {
+        if (shown != null && (nearTop && begun || query.isNotEmpty()) && v.olderMore && !v.olderLoading) model.loadOlder(v)
     }
     /** To the next failure from the last one gone to, while that is in sight, else from the top of what is. */
     fun fail(by: Int) {
-        val fails = shown.indices.filter { shown[it].failed }
-        val gone = shown.indexOfFirst { it.seq == place.gone }.takeIf { g -> list.layoutInfo.visibleItemsInfo.any { it.index == g } }
+        val fails = all.indices.filter { i -> (all[i] as? Entrance.Of)?.of?.steps?.singleOrNull()?.failed == true }
+        val gone = all.indexOfFirst { e -> e is Entrance.Of && e.of.steps.singleOrNull()?.key == place.gone && place.gone != null }.takeIf { g -> list.layoutInfo.visibleItemsInfo.any { it.index == g } }
         val from = gone ?: if (by > 0) list.firstVisibleItemIndex - 1 else list.firstVisibleItemIndex
-        val to = (if (by > 0) fails.firstOrNull { it > from } else fails.lastOrNull { it < from }) ?: return
         stick = false
+        // Past the first one that is here the way goes to the top, where what is older comes in.
+        val to = (if (by > 0) fails.firstOrNull { it > from } else fails.lastOrNull { it < from })
+            ?: run { if (by < 0 && v.olderMore) scope.launch { list.animateScrollToItem(0) }; return }
         place.gone?.let { place.open.remove(it) }
-        place.gone = shown[to].seq
-        if (shown[to].seq !in place.open) place.open.add(shown[to].seq)
-        scope.launch { list.animateScrollToItem((to - 1).coerceAtLeast(0)) }
+        place.gone = (all[to] as Entrance.Of).of.steps[0].key
+        if (place.gone!! !in place.open) place.open.add(place.gone!!)
+        // Under its turn's line, which stays at the head.
+        scope.launch { list.animateScrollToItem((to - 2).coerceAtLeast(0)) }
     }
-    Column(modifier) {
+    Column(modifier.imePadding()) {
         Lines(foot = 9.dp) {
             Line(Modifier.step(34.dp), end = close?.let { { GlyphButton("down", "Close the steps", p.textSoft, before = 24.dp, after = Guide.Bearing, modifier = Modifier.beside(), onClick = it) } }) {
                 Row {
                     Words("steps", Modifier.alignByBaseline(), strong = true)
-                    Words(prompt.replace('\n', ' '), Modifier.padding(start = 17.dp).alignByBaseline(), color = p.textDim)
+                    // How far back it knows of any.
+                    val since = remember(v.version) { v.view.item(0u)?.timeMs }
+                    Words(if (!v.olderMore) "of the whole talk" else if (v.olderLoading) "looking further back" else since?.let { "since ${whenLabel(it)}" }.orEmpty(), Modifier.padding(start = 17.dp).alignByBaseline(), color = p.textDim)
                 }
             }
         }
+        Lines(foot = 5.dp) {
+            Line(Modifier.step(23.dp), sign = { GlyphSign("find", p.textSoft) }, end = if (field.text.isEmpty()) null else ({
+                GlyphButton("close", "Clear the search", p.textSoft, after = Guide.Bearing, modifier = Modifier.beside()) { field = TextFieldValue("") }
+            })) { Writing(field, { field = it.copy(text = it.text.replace("\n", "")) }, "a file, a command, a word", lines = 1, waits = false) }
+        }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for ((s, n) in listOf(Sift.All to count.steps, Sift.Edits to count.edits, Sift.Failed to count.failed, Sift.Agents to count.agents)) {
-                if (s == Sift.All || n > 0u) Quiet("${s.said} $n", null, Modifier.padding(vertical = 14.dp), on = s == sift) { sift = s }
+            for ((s, n) in listOf(Sift.ALL to count.steps, Sift.EDITS to count.edits, Sift.FAILED to count.failed, Sift.AGENTS to count.agents)) {
+                if (s == Sift.ALL || n > 0u) Quiet("${s.name.lowercase()} $n", null, Modifier.padding(vertical = 14.dp), on = s == sift) { sift = s }
             }
         }
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-            itemsIndexed(shown, key = { i, s -> "${s.seq}-${shown.subList(0, i).count { it.seq == s.seq }}" }) { i, s ->
-                if (s.kind == StepKind.SAID) SaidBetween(s, first = i == 0)
-                else StepRow(v, s, place, over = i > 0 && shown[i - 1].kind != StepKind.SAID, under = i < shown.lastIndex && shown[i + 1].kind != StepKind.SAID)
+        CompositionLocalProvider(LocalFind provides query) {
+            LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (shown != null && all.isEmpty()) item(key = "none") {
+                    Lines(hang = true) { Line(Modifier.step(28.dp)) { Words(if (v.olderMore) "none so far" else if (query.isNotEmpty()) "nobody said or did it" else "none", color = p.textDim) } }
+                }
+                // Each turn's line, which stays, and then what is of it.
+                val heads = all.indices.filter { all[it] is Entrance.Head }
+                for ((k, h) in heads.withIndex()) {
+                    val turn = all[h].of
+                    stickyHeader(key = turn.key, contentType = "turn") { TurnHead(turn, remember(v.version, turn.turn) { v.view.countSteps(turn.turn) }, turn.key in place.open) { place.toggle(turn.key) } }
+                    items((heads.getOrNull(k + 1) ?: all.size) - h - 1, key = { i -> all[h + 1 + i].key }) { n ->
+                        val i = h + 1 + n
+                        val e = all[i]
+                        if (e is Entrance.Whole) v.view.item(e.of.item)?.let { x -> SelectionContainer { Lines(foot = 13.dp, hang = true) { Line(Modifier.step(23.dp)) { Words(found(x.text.trim()), lines = MANY) } } } }
+                        else {
+                            fun kind(at: Int) = (all.getOrNull(at) as? Entrance.Of)?.of?.kind
+                            if (e.of.kind == ListedKind.SAID) SaidBetween(v, e.of, first = kind(i - 1) == null, open = e.key in place.open) { place.toggle(e.key) }
+                            else StepRow(v, e.of.steps, place, query, over = kind(i - 1) == ListedKind.STEPS, under = kind(i + 1) == ListedKind.STEPS)
+                        }
+                    }
+                }
             }
         }
         if (count.failed > 0u) {
@@ -256,21 +360,75 @@ internal fun StepsList(v: OpenSession, turn: ULong, prompt: String, running: Boo
     }
 }
 
+/** A line of the list as it is laid out: a turn's, which stays at the head, its prompt whole once that is opened, or
+ *  something of it. */
+private sealed class Entrance(val of: Listed, val key: String) {
+    class Head(of: Listed) : Entrance(of, of.key)
+    class Whole(of: Listed) : Entrance(of, "whole-${of.key}")
+    class Of(of: Listed) : Entrance(of, of.key)
+}
+
+private fun items(rows: List<Listed>, place: StepsPlace): List<Entrance> = rows.flatMap { r ->
+    if (r.kind != ListedKind.TURN) listOf(Entrance.Of(r))
+    else if (r.key in place.open && r.said.isNotEmpty()) listOf(Entrance.Head(r), Entrance.Whole(r)) else listOf(Entrance.Head(r))
+}
+
+private fun StepsPlace.toggle(key: String) { if (!open.remove(key)) open.add(key) }
+
+/** A turn in the list: the prompt that began it, how many steps it took and when. It stays at the head while its
+ *  steps are read, and a tap shows the prompt whole. */
 @Composable
-private fun StepRow(v: OpenSession, s: Step, place: StepsPlace, over: Boolean, under: Boolean) {
-    val call = remember(s) { v.view.item(s.item) } ?: return
-    val result = remember(s) { s.result?.let { v.view.item(it) } }
-    val open = s.seq in place.open
-    Box(if (s.seq == place.gone) Modifier.wash(paint.surface) else Modifier) {
-        StepLine(call, result, v.session.cwd, open, over = over, under = under) { if (open) place.open.remove(s.seq) else place.open.add(s.seq) }
+private fun TurnHead(t: Listed, count: StepCount, open: Boolean, toggle: () -> Unit) {
+    val p = paint
+    val known = t.said.isNotEmpty()
+    Box(Modifier.background(p.ground).fillMaxWidth().height(TURN * grown).press(if (open) "Fold the prompt" else "Show the prompt whole", enabled = known, onClick = toggle)) {
+        Lines(hang = true) {
+            Line(Modifier.step(25.dp), sign = { GlyphSign("prompt", if (known) p.text else p.textDim) }, end = {
+                Row {
+                    if (count.steps > 0u) Words(stepsShort(count), Modifier.padding(end = if (LocalNarrow.current) 0.dp else 12.dp).alignByBaseline(), color = p.textDim)
+                    if (!LocalNarrow.current) Words(clockTime(t.timeMs), Modifier.alignByBaseline(), color = p.textDim)
+                }
+            }) { Words(if (known) found(t.said) else AnnotatedString("begun earlier"), color = if (known) p.textSoft else p.textDim) }
+        }
+        Hairline(Modifier.align(Alignment.BottomCenter))
     }
 }
 
-/** What was said between steps, on one dim line under a hairline: where in the task one is. */
 @Composable
-private fun SaidBetween(s: Step, first: Boolean) = Column {
+private fun StepRow(v: OpenSession, steps: List<Step>, place: StepsPlace, query: String, over: Boolean, under: Boolean) {
+    val calls = remember(steps) { called(v, steps) }
+    if (calls.size > 1) {
+        val line = "like" + steps[0].key
+        val open = line in place.open
+        Column {
+            LikeLine(calls, v.session.cwd, open, over = over, under = under || open) { place.toggle(line) }
+            if (open) calls.forEachIndexed { i, c -> One(v, steps[i], c, place, query, over = true, under = under || i < calls.lastIndex) }
+        }
+    } else calls.firstOrNull()?.let { One(v, steps[0], it, place, query, over, under) }
+}
+
+@Composable
+private fun One(v: OpenSession, s: Step, c: Called, place: StepsPlace, query: String, over: Boolean, under: Boolean) {
+    val open = s.key in place.open
+    // Where the words are, if its own line does not have them.
+    val where = remember(c, query) {
+        val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty() || words.all { it in c.call.text.lowercase() }) null
+        else sequenceOf(c.result?.diff, c.call.detail, c.result?.text).filterNotNull().flatMap { it.lineSequence() }.firstOrNull { l -> words.any { it in l.lowercase() } }?.trim()
+    }
+    Box(if (s.key == place.gone) Modifier.wash(paint.surface) else Modifier) {
+        StepLine(c.call, c.result, v.session.cwd, open, over = over, under = under, where = where.takeIf { !open && !s.failed }) { place.toggle(s.key) }
+    }
+}
+
+/** What was said between steps, on one line under a hairline: where in the task one is. A tap shows it whole. */
+@Composable
+private fun SaidBetween(v: OpenSession, s: Listed, first: Boolean, open: Boolean, toggle: () -> Unit) = Column {
     if (!first) Hairline(Modifier.padding(top = 8.dp))
-    Lines(foot = 11.dp) { Line(Modifier.step(21.dp)) { Words(s.said, color = paint.textDim) } }
+    val asked = s.steps.singleOrNull()
+    if (!open) Lines(Modifier.press("Show it whole", onClick = toggle), foot = 13.dp) { Line(Modifier.step(23.dp)) { Words(if (asked != null) AnnotatedString("asked: ") + found(s.said) else found(s.said), color = paint.textSoft) } }
+    else if (asked != null) Box(Modifier.press("Fold it", onClick = toggle)) { called(v, s.steps).firstOrNull()?.let { AskedLine(it.call, it.result, 23.dp) } }
+    else Box(Modifier.press("Fold it", onClick = toggle)) { v.view.item(s.item)?.let { x -> Lines(foot = 13.dp) { Markdown(x.text, 23.dp) } } }
 }
 
 @Composable

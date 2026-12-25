@@ -184,7 +184,6 @@ private fun Agents(model: HubModel, openAccounts: () -> Unit, openStats: () -> U
     Section(Pane.Sessions)
     OnOff("wrap long lines", agents.wrap, "Code, changes and output; off, they scroll sideways.") { agents.toggleWrap() }
     OnOff("show every step", agents.openTurns, "Off, those between two things Claude said are one line.") { agents.toggleOpenTurns() }
-    OnOff("to try: the steps' line scrolls", agents.lineScrolls, "On, each turn's line is at its place in the talk. Off, the one you read stays at the top.") { agents.letLineScroll(!agents.lineScrolls) }
 }
 
 @Composable

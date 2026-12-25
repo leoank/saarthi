@@ -436,7 +436,9 @@ and **the steps between two things it said folded into one line**: "20 steps, 8 
 line from the fold to the last step, and each step hangs from it by the sign of what it did, a break of 11
 at each side of the sign. From one step to the next are 38. A step is one line: what it changed in `text`,
 what it ran in `text-soft`, what it only read or searched in `text-dim`, sign and words alike, and at the
-right what came of it. What failed has its sign in `bad`, the word *failed* and its reason under it. A step
+right what came of it. **Like ones together** (the owner's choice, variant C): steps of one kind that follow each other
+and went well are one line, each file once with how often, `queue.rs ×2, job.rs`, and what came of all; it opens to them. An agent, what
+failed and what still runs stand alone. What failed has its sign in `bad`, the word *failed* and its reason under it. A step
 opens alone: its changed lines on `run-wash` and `bad-wash`, or what it printed on `surface`, begin at 40
 and so hang from the line, which goes on past them to the next sign; 20 under them is where it ends. What a
 machine does has ten signs, by the core's kinds of tools: `shell`, `read`, `edit`, `write`, `find`, `web`,
@@ -448,8 +450,8 @@ under it, all the steps the turn took at the left and an arrow for their sheet. 
 its turn is read, and the next one's pushes it out. Once the prompt has left at the top its words are on
 the line, behind the chevron, with the number short beside them ("43 steps ×5"), and a tap on them goes back
 to it. A turn of one step or none has its time there. The only stretch of a turn says "the steps", as the
-line over it has their number. While a turn runs the number goes up and nothing moves. (For the owner to
-try in the hand, a switch in the settings lets the line scroll with the talk; one of the two will go.)
+line over it has their number. While a turn runs the number goes up and nothing moves. The
+owner had both in the hand and the one that scrolls went.
 
 Times and *copy* are dim
 under a reply.
@@ -479,7 +481,8 @@ answered is at 45% until the hub has closed it, *taken* in its age's place.
   to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
   where the turn that is read begins and, touched again, to the one before.
 - **As a session is opened** its pane comes up from where the area over the tabs was, 260 ms.
-- **The steps' sheet**: the turn's prompt, words that sift, the list with what was said between steps on
+- **The steps' sheet** is the whole talk as its steps: a line to search on, words that sift, and under each turn's prompt, which stays
+  at the head, its steps with what was said between them on
   a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
   a pane at the right, which can be hidden.
 - A pane with a headline and no box. The loudest thing is the line you write on; its cursor is a

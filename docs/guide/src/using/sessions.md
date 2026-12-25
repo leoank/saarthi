@@ -123,14 +123,22 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   start a turn, count as your last prompt, title a session in History or turn up in search.
 
 Opened, the steps hang from a line with a sign for what each did: a command, reading, an edit, a new file, a
-search, the web, an agent, a list of things to do, or another tool.
+search, the web, an agent, a list of things to do, or another tool. Steps of one kind that follow each other are one
+line, *queue.rs ×2, job.rs +100 −6* or *git log, cargo test 2 commands*, which opens to them; what failed, what still
+runs and an agent always stand alone.
 
 Over each turn stands a line with how many **steps** it took and how many failed. It stays at the top while
 you read that turn, with your prompt on it once that has scrolled away: a tap on the prompt's words goes
-back to it, one on the rest shows the steps in a list, with what Claude said between
-them: *edits*, *failed* and *agents* sift them, and *failure before* and *next failure* go from one to the
-next and open it. (*To try: the steps' line scrolls*, in the settings under *agents*, leaves each line at its
-place in the conversation instead.) On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
+back to it, one on the rest opens the **steps** of the whole conversation at that turn.
+
+They are the conversation as what was done, turn by turn: your prompt at the head of each, its steps, and between
+them what Claude said on one line, which a tap shows whole, as it does the prompt. Going up brings in what is older;
+the top says how far back it knows of any (*since 14:05*, or *of the whole talk*). *edits*, *failed* and *agents*
+sift them, *failure before* and *next failure* go from one to the next and open it, and the line at the top searches:
+files, commands, what was changed, what came back and what was said, every word of it, through the whole conversation
+as it is fetched.
+
+On an unfolded phone what you choose from a list, a machine, a notebook or an earlier session, stands at the
 right of that list; *hide list* gives it the whole width. A session chosen from the home screen has the whole width, the conversation at the left
 and its steps at the right, and a stretch of steps you tap in the conversation is gone to there. *hide
 steps* gives the conversation the whole width, and *split* puts the session beside another
