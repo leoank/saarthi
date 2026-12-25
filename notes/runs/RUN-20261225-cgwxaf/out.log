@@ -1,0 +1,14 @@
+== aarch64-linux
+7.0.0-1019-nvidia
+kernel/apparmor_restrict_unprivileged_userns 1
+kernel/unprivileged_userns_clone 1
+user/max_user_namespaces 474839
+bwrap runs in a build
+on 'ssh-ng://kumar@sandhi-lgspark1.leoank.internal'
+== x86_64-linux
+6.18.57
+kernel/apparmor_restrict_unprivileged_userns cat: /proc/sys/kernel/apparmor_restrict_unprivileged_userns: No such file or directory
+kernel/unprivileged_userns_clone cat: /proc/sys/kernel/unprivileged_userns_clone: No such file or directory
+user/max_user_namespaces 2147483647
+bwrap runs in a build
+on 'ssh-ng://ank@spirit'

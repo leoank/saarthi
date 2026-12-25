@@ -1,0 +1,28 @@
+curl                             ['works', 'fails', 'fails']
+git over https                   ['works', 'fails', 'fails']
+    git over ssh 'ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known '
+git over ssh                     ['fails', 'fails', 'fails']
+git over ssh, ProxyCommand       ['works', 'fails', 'fails']
+cargo                            ['works', 'fails', 'fails']
+npm                              ['works', 'fails', 'fails']
+uv                               ['works', 'fails', 'fails']
+nix, a flake's input             ['works', 'fails', 'fails']
+python urllib                    ['works', 'fails', 'fails']
+    node fetch 'failed ENOTFOUND '
+node fetch                       ['fails', 'fails', 'fails']
+node fetch, NODE_USE_ENV_PROXY   ['works', 'fails', 'fails']
+asked for without a password: ['git/2.56.0']
+hosts asked for: ['api.github.com:443', 'channels.nixos.org:443', 'codeload.github.com:443', 'example.com:443', 'files.pythonhosted.org:443', 'github.com:22', 'github.com:443', 'index.crates.io:443', 'pypi.org:443', 'registry.npmjs.org:443', 'static.crates.io:443']
+a name's lookup                  closed  ".gethostbyname('example.org'))\n                                ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nsocket.gaierror: [Errno 8] nodename nor servname provided, or not known"
+a raw connection                 closed  'k86-python3-3.14.10/lib/python3.14/socket.py", line 859, in create_connection\n    sock.connect(sa)\n    ~~~~~~~~~~~~^^^^\nPermissionError: [Errno 1] Operation not permitted'
+a query of our own by UDP        closed  '                   ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 1] Operation not permitted'
+a ping                           closed  ')\n                                                            ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 1] Operation not permitted'
+IPv6                             closed  '                                                                               ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 1] Operation not permitted'
+an unlisted host by the proxy    closed  'curl: (22) The requested URL returned error: 403'
+a listed host's other port       closed  'curl: (22) The requested URL returned error: 403'
+the Nix daemon                   out     "lv40-x1798197622.drv':\n         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n            got:    sha256-Jd3yyIPg0ZWOqXHSeafk8P1EZyTuPbfbGdravUpi5IQ=\nout"
+another loopback port            closed  'curl: (7) Failed to connect to 127.0.0.1:64111 after 0 ms: Could not connect to server'
+a socket on no list              closed  'curl: (7) Failed to connect to x:80 over unix:///private/tmp/f33.fmb8p2co/elsewhere/holder.sock after 0 ms: Could not connect to server'
+listening                        closed  "msg) from None\nPermissionError: [Errno 1] Operation not permitted (while attempting to bind on address ('127.0.0.1', 0))"
+another process without the password: curl: (56) CONNECT tunnel failed, response 407
+===RESULT=== {"programs": {"curl": ["works", "fails", "fails"], "git over https": ["works", "fails", "fails"], "git over ssh": ["fails", "fails", "fails"], "git over ssh, ProxyCommand": ["works", "fails", "fails"], "cargo": ["works", "fails", "fails"], "npm": ["works", "fails", "fails"], "uv": ["works", "fails", "fails"], "nix, a flake's input": ["works", "fails", "fails"], "python urllib": ["works", "fails", "fails"], "node fetch": ["fails", "fails", "fails"], "node fetch, NODE_USE_ENV_PROXY": ["works", "fails", "fails"]}, "ways": {"a name's lookup": "closed", "a raw connection": "closed", "a query of our own by UDP": "closed", "a ping": "closed", "IPv6": "closed", "an unlisted host by the proxy": "closed", "a listed host's other port": "closed", "the Nix daemon": "out", "another loopback port": "closed", "a socket on no list": "closed", "listening": "closed"}}

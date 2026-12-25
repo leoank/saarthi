@@ -1,0 +1,51 @@
+tun       curl                             listed: works 0.6s   unlisted: fails 0.4s
+tun       git over https                   listed: works 0.8s   unlisted: fails 0.4s
+tun       git over ssh                     listed: works 1.1s   unlisted: fails 0.5s
+    git over ssh, ProxyCommand 'ork/connect.py", line 5, in <module>\n    u = urllib.parse.urlsplit(os.environ["https_proxy"])\n                              ~~~~~~~~~~^^^^^^^^^^^^^^^\n  File "<frozen os>", line 709, in __getitem__\nKeyError: \'https_proxy\'\nConnection closed by UNKNOWN port 65535'
+tun       git over ssh, ProxyCommand       listed: fails 1.0s   unlisted: fails 0.8s
+tun       cargo                            listed: works 1.6s   unlisted: fails 0.5s
+tun       npm                              listed: works 2.3s   unlisted: fails 0.8s
+tun       uv                               listed: works 0.8s   unlisted: fails 10.1s
+tun       nix, a flake's input             listed: works 0.8s   unlisted: fails 0.3s
+tun       python urllib                    listed: works 0.5s   unlisted: fails 0.4s
+tun       node fetch                       listed: works 0.4s   unlisted: fails 0.3s
+tun       node fetch, NODE_USE_ENV_PROXY   listed: works 0.4s   unlisted: fails 0.3s
+tun       a name's lookup                        closed   0.4s "ethostbyname('example.org'))\n                                ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nsocket.gaierror: [Errno -2] Name or service not known"
+tun       a raw connection                       closed   0.3s 'python3.14/socket.py", line 859, in create_connection\n    sock.connect(sa)\n    ~~~~~~~~~~~~^^^^\nConnectionRefusedError: [Errno 111] Connection refused'
+tun       a query of our own by UDP              closed   5.4s '                                                                                                                   ~~~~~~^^^^^\nTimeoutError: timed out'
+tun       a ping                                 closed   0.3s 'init__(self, family, type, proto, fileno)\n    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 13] Permission denied'
+tun       IPv6                                   closed   0.3s '                                                                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 101] Network is unreachable'
+tun       an unlisted host by the proxy          closed   0.3s 'curl: (6) Could not resolve host: example.org'
+tun       a listed host's other port             closed   0.3s 'curl: (7) Failed to connect to example.com:80 after 1 ms: Could not connect to server'
+tun       the Nix daemon                         out      0.5s "':\n         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n            got:    sha256-Jd3yyIPg0ZWOqXHSeafk8P1EZyTuPbfbGdravUpi5IQ=\nout"
+tun       the Nix daemon, its socket not given   closed   9.1s 'stname (6) Could not resolve host: example.org\n       For full logs, run:\n         nix log /nix/store/9k5a1fr2zvwwf2p74pn715zm9d2qnqsl-x1798197718.drv'
+tun       the machine's loopback                 closed   0.3s 'curl: (7) Failed to connect to 127.0.0.1:5201 after 0 ms: Could not connect to server'
+tun       its own loopback                       out      0.3s 'out'
+forwarder curl                             listed: works 0.3s   unlisted: fails 0.2s
+forwarder git over https                   listed: works 0.6s   unlisted: fails 0.3s
+    git over ssh 'ssh: Could not resolve hostname github.com: Temporary failure in name resolution'
+forwarder git over ssh                     listed: fails 0.2s   unlisted: fails 0.2s
+forwarder git over ssh, ProxyCommand       listed: works 0.9s   unlisted: fails 0.3s
+forwarder cargo                            listed: works 0.4s   unlisted: fails 0.2s
+forwarder npm                              listed: works 0.9s   unlisted: fails 0.7s
+forwarder uv                               listed: works 0.5s   unlisted: fails 6.9s
+forwarder nix, a flake's input             listed: works 0.8s   unlisted: fails 0.2s
+forwarder python urllib                    listed: works 0.4s   unlisted: fails 0.3s
+    node fetch 'failed EAI_AGAIN'
+forwarder node fetch                       listed: fails 0.2s   unlisted: fails 0.2s
+forwarder node fetch, NODE_USE_ENV_PROXY   listed: works 0.3s   unlisted: fails 0.3s
+forwarder a name's lookup                        closed   0.3s "e('example.org'))\n                                ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nsocket.gaierror: [Errno -3] Temporary failure in name resolution"
+forwarder a raw connection                       closed   0.3s '.14.10/lib/python3.14/socket.py", line 859, in create_connection\n    sock.connect(sa)\n    ~~~~~~~~~~~~^^^^\nOSError: [Errno 101] Network is unreachable'
+forwarder a query of our own by UDP              closed   0.3s '      ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 101] Network is unreachable'
+forwarder a ping                                 closed   0.3s 'init__(self, family, type, proto, fileno)\n    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 13] Permission denied'
+forwarder IPv6                                   closed   0.3s '                                                                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nOSError: [Errno 101] Network is unreachable'
+forwarder an unlisted host by the proxy          closed   0.2s 'curl: (22) The requested URL returned error: 403\n2026/12/25 11:22:25 socat[7] E read(6, 0xb46e748ba000, 8192): Connection reset by peer'
+forwarder a listed host's other port             closed   0.2s 'curl: (22) The requested URL returned error: 403'
+forwarder the Nix daemon                         out      0.4s "':\n         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n            got:    sha256-Jd3yyIPg0ZWOqXHSeafk8P1EZyTuPbfbGdravUpi5IQ=\nout"
+forwarder the Nix daemon, its socket not given   closed   9.3s '[30] E read(6, 0xc559849bf000, 8192): Connection reset by peer\n2026/12/25 11:22:35 socat[31] E read(6, 0xc559849bf000, 8192): Connection reset by peer'
+forwarder the machine's loopback                 closed   0.2s 'curl: (7) Failed to connect to 127.0.0.1:5201 after 0 ms: Could not connect to server'
+forwarder its own loopback                       out      0.2s 'out'
+host      first byte 1.6 ms, 88394 Mbit/s
+tun       first byte 1.8 ms, 6782 Mbit/s
+forwarder first byte 1.3 ms, 8675 Mbit/s
+===RESULT=== {"tun: curl": ["works", "fails"], "tun: git over https": ["works", "fails"], "tun: git over ssh": ["works", "fails"], "tun: git over ssh, ProxyCommand": ["fails", "fails"], "tun: cargo": ["works", "fails"], "tun: npm": ["works", "fails"], "tun: uv": ["works", "fails"], "tun: nix, a flake's input": ["works", "fails"], "tun: python urllib": ["works", "fails"], "tun: node fetch": ["works", "fails"], "tun: node fetch, NODE_USE_ENV_PROXY": ["works", "fails"], "tun: a name's lookup": "closed", "tun: a raw connection": "closed", "tun: a query of our own by UDP": "closed", "tun: a ping": "closed", "tun: IPv6": "closed", "tun: an unlisted host by the proxy": "closed", "tun: a listed host's other port": "closed", "tun: the Nix daemon": "out", "tun: the Nix daemon, its socket not given": "closed", "tun: the machine's loopback": "closed", "tun: its own loopback": "out", "forwarder: curl": ["works", "fails"], "forwarder: git over https": ["works", "fails"], "forwarder: git over ssh": ["fails", "fails"], "forwarder: git over ssh, ProxyCommand": ["works", "fails"], "forwarder: cargo": ["works", "fails"], "forwarder: npm": ["works", "fails"], "forwarder: uv": ["works", "fails"], "forwarder: nix, a flake's input": ["works", "fails"], "forwarder: python urllib": ["works", "fails"], "forwarder: node fetch": ["fails", "fails"], "forwarder: node fetch, NODE_USE_ENV_PROXY": ["works", "fails"], "forwarder: a name's lookup": "closed", "forwarder: a raw connection": "closed", "forwarder: a query of our own by UDP": "closed", "forwarder: a ping": "closed", "forwarder: IPv6": "closed", "forwarder: an unlisted host by the proxy": "closed", "forwarder: a listed host's other port": "closed", "forwarder: the Nix daemon": "out", "forwarder: the Nix daemon, its socket not given": "closed", "forwarder: the machine's loopback": "closed", "forwarder: its own loopback": "out", "host: ms, Mbit/s": [1.6, 88394], "tun: ms, Mbit/s": [1.8, 6782], "forwarder: ms, Mbit/s": [1.3, 8675]}

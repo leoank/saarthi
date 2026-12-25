@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Do history, resume in place and resume elsewhere work when each sandboxed session has a config directory of its own
 asks: "whether history, resume in place and resume elsewhere work when each sandboxed session has its own config directory, and what the index costs"
-found: null               # what came of it, written when it is concluded
+found: "yes to all three, and finding them is cheap (draft): 22 ms a scan at a thousand on macOS; but the project's memory is no longer shared between a profile's sessions"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-bey1ps, EXP-20261214-rkr5d2, EXP-20261224-g67txn]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -50,3 +51,19 @@ and the guide says that a profile's sessions can read each other's transcripts.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-cmyzqz]] and [[RUN-20261225-cgx149]].
+
+- **P1 holds**: with 37 lines added to the node, history, a resume in place, a resume from the hub's copy after the directory was
+  lost, and a fork onto another node work with the directories apart, and the rest of the workspace's tests pass on Linux.
+- **P2 holds**: at 1,000 directories the scan takes 8 ms on Linux and 22 ms on macOS, the list of all transcripts 20 and 40 ms.
+- **P3 holds**: real claude went on, under its id and with its context, in a directory that had its transcript alone.
+- **P4 holds**: a session does not know the project's memory that lies in another's directory. Today a profile's sessions share it.
+- **P5 holds**: making a directory takes under 1 ms. claude makes its own `.claude.json` in it.
+
+So 6.4's first bullet can be a whole state directory a session (`claude/`, `tmp/` and `home/`), which also puts its API and hook
+sockets out of its siblings' reach. The profile's memory has to be shared on purpose or given up: whether claude follows a link
+from the session's directory to the profile's was not tried, and a shared memory is a way for one session to put words into the
+next. The scan every 2 s grows with every session ever run, so directories of ended sessions need not be scanned.
+
+Not tried: the seatbelt tests with the patch; moving the transcripts that lie in a profile's one directory today; photos sent to a
+session, which the node writes under the profile's directory; a `home/` apart, which makes every session fetch its caches anew.

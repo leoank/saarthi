@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Which tools work under seatbelt with egress denied but for the node's proxy
 asks: "which of claude, git, nix, cargo, npm, uv and others work under seatbelt with egress denied but for a proxy on loopback, and what still gets out"
-found: null               # what came of it, written when it is concluded
+found: "the list holds and most programs honour it (draft): all but plain ssh and node's fetch by the proxy variables; claude's turns complete; the Nix daemon is a way out past it, and a session cannot listen on loopback"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261110-g5mh89, EXP-20261016-rq1407, EXP-20261225-bey2j1]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -52,3 +53,27 @@ not name, other than P5's, means that `allowlist` is not offered on macOS under 
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-cgwzn0]] and [[RUN-20261225-cgx0w1]].
+
+| Program | Under `allowlist` on macOS |
+|---|---|
+| claude | works; its API goes by its own socket, and what it asks for besides is refused without harm |
+| curl, git over https, cargo, npm, uv, Python's urllib | work by the proxy variables |
+| nix, its own fetches (a flake's input) | work by the variables |
+| nix, what the daemon builds or fetches | **not bound by the list** |
+| git over ssh | works with a `ProxyCommand`, not without |
+| node's `fetch` | works with `NODE_USE_ENV_PROXY=1`, not without |
+| anything that opens a connection itself | refused |
+
+- **P1 holds for the turn**, with hosts listed and with none. Its WebFetch was not tried: the session had no such tool.
+- **P2 to P4 hold.** A name's lookup, a raw connection, UDP, a ping and IPv6 are refused by seatbelt.
+- **P5 holds**: a fixed-output derivation fetched a page of an unlisted host. As on Linux, `allowlist` with the daemon's socket does
+  not keep data in.
+- **P6 holds**: with a password in the proxy's URL every program sends it, and another process of the Mac without it gets a 407.
+- **P7 holds**, with a price: another loopback port and a unix socket on no list are refused, and **a process inside cannot listen on
+  loopback at all**, so a test that starts a server fails under `allowlist` on macOS.
+
+What it means besides: under closed egress a session reaches only the unix sockets under paths it may write, so the list of denied
+sockets that [[EXP-20261225-bey1k7]] found wanting is not needed there. mxc sets the proxy variables itself, from the URL it is given.
+
+Not tried: git over ssh with a key, only up to GitHub's refusal of a caller without one; Go, pip, Gradle; WebFetch.

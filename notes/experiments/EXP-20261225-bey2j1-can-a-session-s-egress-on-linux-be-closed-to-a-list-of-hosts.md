@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Can a session's egress on Linux be closed to a list of hosts, by a TUN that sandhi serves or by a forwarder to the node's proxy
 asks: "whether a Linux session's egress can be closed to a list of hosts, by a TUN that sandhi serves or by a forwarder to a proxy, and what breaks"
-found: null               # what came of it, written when it is concluded
+found: "yes, by either (draft): the TUN runs on sandhi as it is and every program works without settings; the forwarder needs proxy variables; in both the Nix daemon's socket is a way out past the list"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive            # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-bey1ps, EXP-20261110-g5mh89]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -57,3 +58,30 @@ out that the list does not name, other than P6's, fails the arm.
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261225-cgwym9]] and [[RUN-20261225-cgwzhg]].
+
+- **P1 holds: the TUN arm needs no change of sandhi's**, which the plan's Appendix F had it wait for. `serve_tun` takes the descriptor
+  from a helper in the namespace; the resolver is a peer of our backend, so a query is a flow like any other. sandhi's rules
+  take no identity of a host, so hosts are named by a network tag that the backend gives. Host *patterns* are what is missing.
+- **P2 holds**: a listed host answers with its real certificate; an unlisted one does not resolve; a raw address is refused at once;
+  UDP gets no answer. A name under a listed host's domain is answered by sandhi too and not asked of the internet.
+- **P3 holds**: git over https and ssh, cargo, npm, uv, nix's own fetches, Python and node work with no setting.
+- **P4 holds**: by the proxy variables all but plain ssh and node's `fetch` work; those need a `ProxyCommand` and `NODE_USE_ENV_PROXY=1`.
+- **P5 holds**: a turn completes in both with no provider on the list. claude itself asks for `api.anthropic.com` outside its socket,
+  is refused, and runs on.
+- **P6 holds, and it is a hole in what `allowlist` promises.** Through the Nix daemon's socket a fixed-output derivation fetched a
+  page of an unlisted host with data in its address, in both arms. Without the socket it did not. A list with the daemon in
+  reach keeps honest programs to it and does not keep data in.
+- **P7 holds**: under 1 ms more to the first byte, 7 and 9 Gbit/s against a server on the same machine.
+
+What shapes the default list: besides the provider's nothing is needed; each tool's hosts are few
+(`programs.py`): GitHub needs `github.com`, `api.github.com` and `codeload.github.com`, a flake also `channels.nixos.org`, uv
+`files.pythonhosted.org`, cargo `index.crates.io` and `static.crates.io`.
+
+What sandhi would have to add for saarthi to ship the TUN well: patterns of host names; **to say which name was refused**, as it
+only counts them and *what the owner sees* needs the name; and a rule's identity for a host.
+
+A session's own loopback works in both arms, so tests that start a server run inside.
+
+Not tried: WebFetch, as the sessions had no such tool; IPv6 hosts; a host's data sent by way of another host behind the same
+CDN, which no list of names stops; the way to give Nix without the daemon (a store of the session's own); many sessions at once.

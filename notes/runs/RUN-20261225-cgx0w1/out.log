@@ -1,0 +1,26 @@
+lists {
+ "error": false,
+ "s": 24,
+ "said": "Only example.com worked: step 1 returned HTTP 200, and step 2 failed with a 403 from the CONNECT tunnel to example.org. Steps 3 and 4 could not run because no WebFetch tool is available in this session (ToolSearch found no match), so they did not complete.",
+ "tools": [
+  "200",
+  "Exit code 7\ncurl: (7) CONNECT tunnel failed, response 403",
+  "No matching deferred tools found"
+ ],
+ "asked": [
+  "api.anthropic.com:443 refused",
+  "example.com:443 allowed",
+  "example.org:443 refused"
+ ],
+ "err": ""
+}
+nothing {
+ "error": false,
+ "s": 20,
+ "said": "ok",
+ "tools": [],
+ "asked": [
+  "api.anthropic.com:443 refused"
+ ],
+ "err": ""
+}
