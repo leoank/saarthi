@@ -209,7 +209,7 @@ internal fun Conversation(
                     RowKind.SHOWN -> if (!(i == rows.size - 1 && (working || waiting.isNotEmpty()) && inPane(row))) Column {
                         // The first row's time is with its prompt, unless it was another day; a
                         // reply's stands under it.
-                        val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 0 && row.item.role != Role.ASSISTANT }
+                        val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 0 && row.item.role == Role.USER }
                         if (time != null) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(time, color = p.textDim) } }
                         // The match shown lies on `surface`; its words, and every other match's, are
                         // marked in the text.
