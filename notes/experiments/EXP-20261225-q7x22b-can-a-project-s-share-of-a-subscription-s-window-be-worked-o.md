@@ -53,3 +53,6 @@ Listed from each run's `asks:` and `found:`.
 **What follows for the quota.** The hub sees the reading in the headers of every answer it relays, so it need not guess: it gives each rise of the reading to the sessions whose answers came since the last one, by their worth, and a rise with nothing of ours beside it to *elsewhere*.
 A project's quota is then points of the account's week (and of its five hours, if wanted). That works for a subscription. An API key has no window, and there it is dollars. Not known yet: how it does with several sessions at once and use elsewhere, which the record of
 readings that the hub will keep from now on can show within two weeks.
+
+**Fresh tokens as the measure**, the owner's thought of 2026-12-25, tried after the above and not predicted: the steps follow them nearly as well (0.96 against 0.98 by worth or by output), and a project's points of a week by them differ from those by worth by 1.6 on average and 4.4 at most. But what a percent
+of the week holds of them moved from 0.50 to 0.30 million, so a limit in fresh tokens does not say how much of the subscription it is. And 58% of the worth was cache reads: a long session that only reads its cache would hardly count. They are easy to understand and need no reading, so they also serve an API key.
