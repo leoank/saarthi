@@ -107,15 +107,12 @@ fun SessionScreen(
 
     val reading = remember(v) { Reading() }
     val place = remember(v) { StepsPlace() }
-    var showSteps by remember(v) { mutableStateOf(false) }
+    // The turn whose steps are in the sheet, and its prompt.
+    var sheet by remember(v) { mutableStateOf<Pair<ULong, String>?>(null) }
     val beside = wide && model.stepsBeside
     val turn = reading.turn
-    val line = !beside && turn != null && remember(v.version) { v.view.hasSteps() }
-    val steps: @Composable (Modifier, (() -> Unit)?) -> Unit = { m, close ->
-        if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, m, close)
-    }
 
-    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalLatest provides reading.latest) {
+    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways) {
         Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { Page { Column(Modifier.fillMaxSize()) {
             if (find != null) FindHead(
@@ -133,27 +130,26 @@ fun SessionScreen(
                 // Asked for quietly, and not while something waits on the person.
                 project = if (model.projects.of(s).isEmpty() && model.pendingFor(s).isEmpty()) ({ askProject = true }) else null,
             )
-            Box(Modifier.weight(1f).padding(bottom = if (line) 0.dp else LEDGE)) {
+            Box(Modifier.weight(1f).padding(bottom = LEDGE)) {
                 // *Edit* puts a prompt back on the line, in place of what was there.
                 Conversation(
                     model, v, s, Modifier, edit = { text = it },
-                    reading = reading, beside = if (beside) ({ place.asked = it }) else null,
+                    reading = reading, beside = if (beside) ({ place.asked = it }) else null, stays = !model.lineScrolls,
+                    steps = { start, prompt -> if (wide) model.showStepsBeside(true) else sheet = start to prompt },
                     find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            if (line) StepsLine(remember(turn, v.version) { v.view.countSteps(turn!!) }) { if (wide) model.showStepsBeside(true) else showSteps = true }
-            if (!ended) Column {
-                val waiting = model.pendingFor(s)
+            // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
+            val waiting = model.pendingFor(s)
+            val open = remember(v.version, v.rows) { v.view.openQuestion() }
+            if (!ended) Column(Modifier.walls(edgeOf(waiting.isNotEmpty() || open != null))) {
                 // A single question waiting takes what is typed as its answer: an option's
                 // number, or the person's own words (phase PHS-20261117-f22kxe item 2).
                 val asked = waiting.singleOrNull()?.takeIf { typedAnswer(it, "1") != null }
                 // What waits on the person stands over the line, not in the scroll.
                 val maxBody = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
                 waiting.forEachIndexed { i, p -> PendingCard(model, p, null, maxBody = maxBody, prompt = true, edge = i == 0) }
-                // A question its transcript shows open that the hub no longer holds
-                // (phase items 26 and 27).
-                val open = remember(v.version, v.rows) { v.view.openQuestion() }
                 if (waiting.isEmpty() && open != null) OpenQuestionCard(model, s, open, maxBody = maxBody)
                 PromptBar(
                     text, { text = it },
@@ -192,7 +188,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } else if (model.resumable(s)) Column {
+            } else if (model.resumable(s)) Column(Modifier.walls(edgeOf(false))) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, { text = it },
@@ -207,10 +203,10 @@ fun SessionScreen(
         } } }
         if (beside) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            Box(Modifier.weight(1f)) { Page { if (turn != null) steps(Modifier.fillMaxSize(), null) } }
+            Box(Modifier.weight(1f)) { Page { if (turn != null) StepsList(v, turn, reading.prompt, s.busy && !ended, place, Modifier.fillMaxSize()) } }
         }
         }
-        if (showSteps && turn != null) Sheet({ showSteps = false }) { steps(Modifier.fillMaxHeight(0.84f)) { showSteps = false } }
+        sheet?.let { (of, prompt) -> Sheet({ sheet = null }) { StepsList(v, of, prompt, s.busy && !ended && of == turn, place, Modifier.fillMaxHeight(0.84f)) { sheet = null } } }
     }
 
     if (menu) Sheet({ menu = false }) {

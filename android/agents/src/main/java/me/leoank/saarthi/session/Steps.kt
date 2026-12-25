@@ -1,9 +1,6 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,9 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,14 +43,14 @@ import uniffi.saarthi_core.StepCount
 import uniffi.saarthi_core.StepKind
 import uniffi.saarthi_core.isEditTool
 
-/** What a session's conversation shows now, for what stands under and beside it. */
+/** What a session's conversation shows now, for what stands beside it and the ways through it. */
 internal class Reading {
     /** The turn at the foot of what is seen, by its start. */
     var turn by mutableStateOf<ULong?>(null)
     /** The prompt that began it. */
     var prompt by mutableStateOf("")
-    /** Goes to the end, while the person is away from it. */
-    var latest by mutableStateOf<(() -> Unit)?>(null)
+    /** The ways through it, while the person is away from its end. */
+    var ways by mutableStateOf<Ways?>(null)
 }
 
 /** "20 steps, 8 edits, 4 failed": what failed in pink, and with [strong] the number of steps bright. */
@@ -70,45 +65,51 @@ internal fun stepsSaid(c: StepCount, strong: Boolean = false): AnnotatedString {
     }
 }
 
-/** The line a stretch of steps folds under, between one thing Claude said and the next. */
+/** The line a stretch of steps folds under, between one thing Claude said and the next. The only one of
+ *  its turn has the turn's own number, which the line over the turn says. */
 @Composable
-internal fun Stretch(count: StepCount, open: Boolean, gap: Dp, toggle: () -> Unit) =
-    Fold(open, if (open) "Fold these steps" else "Show these steps", gap, toggle) { Words(stepsSaid(count), color = paint.textDim) }
+internal fun Stretch(count: StepCount, only: Boolean, open: Boolean, gap: Dp, toggle: () -> Unit) =
+    Box(Modifier.thread(over = false, under = open, gap, paint.ruleStrong)) {
+        Fold(open, if (open) "Fold these steps" else "Show these steps", gap, toggle) { if (only) Words("the steps", color = paint.textDim) else Words(stepsSaid(count), color = paint.textDim) }
+    }
 
-/** A step on one line: what it touched, bright where it changed something and dim where it only
- *  looked, and what came of it. Why it failed stands under it. A tap opens it alone: its change, or
- *  what was asked and what came back. */
+/** A step, on the line that goes down its stretch: the sign of what kind it is, what it touched, bright
+ *  where it changed something and dim where it only looked, and what came of it. Why it failed stands
+ *  under it. A tap opens it alone: its change, or what was asked and what came back hangs from its place
+ *  on the line. [over] and [under]: the line comes from a step before, and goes on to another. */
 @Composable
-internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap: Dp = 21.dp, toggle: () -> Unit) {
+internal fun StepLine(call: Item, result: Item?, cwd: String, open: Boolean, gap: Dp = STEP, over: Boolean = false, under: Boolean = false, toggle: () -> Unit) {
     val p = paint
     val edits = isEditTool(call.tool)
+    val kind = toolKind(call.tool)
     // A path under the session's directory reads better without it.
     val headline = call.text.removePrefix(cwd.trimEnd('/') + "/")
     val changed = result?.diff ?: call.detail?.takeIf { edits }
     val files = remember(changed) { changed?.let { filesOf(it, cwd) }.orEmpty() }
     val failed = result?.error == true
-    Lines(Modifier.press(if (open) "Fold it" else "Open it", enabled = result != null || call.detail != null, onClick = toggle), foot = 11.dp) {
+    val looks = kind == ToolKind.Read || kind == ToolKind.Search || kind == ToolKind.Fetch
+    val ink = if (edits) p.text else if (looks) p.textDim else p.textSoft
+    Lines(
+        Modifier.thread(over, under, gap, p.ruleStrong).press(if (open) "Fold it" else "Open it", enabled = result != null || call.detail != null, onClick = toggle),
+        foot = if (open) 20.dp else 13.dp, hang = true,
+    ) {
         Line(
             Modifier.step(gap),
+            sign = { GlyphSign(kind.sign, if (failed) p.bad else ink) },
             end = when {
                 failed -> ({ Words("failed", color = p.bad) })
                 files.any { it.added + it.removed > 0 } -> ({ Count(files.sumOf { it.added }, files.sumOf { it.removed }) })
-                result != null -> ({ outcome(result, call.tool).let { (few, color) -> Words(few, Modifier.widthIn(max = 150.dp), color = color) } })
+                result != null -> ({ outcome(result, call.tool).let { (few, color) -> Words(few, Modifier.widthIn(max = 134.dp), color = color) } })
                 else -> null
             },
-        ) {
-            Words(
-                found(if (edits) headline else said(call, headline)),
-                color = if (edits) p.text else if (call.tool in LOOKS) p.textDim else p.textSoft,
-                lines = if (open) MANY else 1,
-            )
-        }
+        ) { Words(found(if (kind == ToolKind.Other || kind == ToolKind.Agent) said(call, headline) else headline), color = ink, lines = if (open) MANY else 1) }
         if (failed) Line(Modifier.step(20.dp)) { Words(found(whyFailed(result!!)), color = p.bad, lines = if (open) MANY else 1) }
-        if (open) StepOpened(call, result, headline, files)
+        if (open) CompositionLocalProvider(LocalGround provides Guide.Text - 8.dp) { StepOpened(call, result, headline, files) }
     }
 }
 
-private val LOOKS = setOf("Read", "Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch")
+/** From the foot of the step before to a step's baseline: 38 from one to the next. */
+internal val STEP = 25.dp
 
 /** The first line that says something: Claude Code puts a command's exit code before it. */
 private fun whyFailed(result: Item): String {
@@ -123,28 +124,43 @@ internal fun AskedLine(call: Item, result: Item?, gap: Dp) = Lines {
     if (result != null) Line(Modifier.step(20.dp)) { Words(found(result.text.trim()), color = if (result.error) paint.bad else paint.text, lines = 6) }
 }
 
-/** Over the pane at the conversation's foot: how many steps the turn that is looked at took and how
- *  many failed. A tap, or a drag upwards, opens them. It is the closed edge of their sheet, so it lies on
- *  `surface`, and under it the ground is seen again before the pane's own line. */
+/** The line over a turn, the talk's own (docs/design, *A session*): how many steps it took and how many
+ *  failed, and a tap opens them. It stays at the head of the talk while its turn is read, and the next
+ *  one's pushes it out. Once its prompt has left at the top the prompt's [words] are on it, and a tap on
+ *  those goes back to it. Always as high, so that nothing moves while a turn runs. */
 @Composable
-internal fun StepsLine(count: StepCount, open: () -> Unit) {
+internal fun TurnLine(count: StepCount, words: String?, back: () -> Unit, open: () -> Unit) {
     val p = paint
-    var up by remember { mutableStateOf(0f) }
-    Column(
-        Modifier
-            .press("Show the steps", enabled = count.steps > 0u, onClick = open)
-            .draggable(rememberDraggableState { up += it }, Orientation.Vertical, enabled = count.steps > 0u, onDragStarted = { up = 0f }, onDragStopped = { if (up < 0) open() }),
-    ) {
-        Lines(
-            Modifier.background(p.surface).drawBehind { drawRect(p.textSoft, size = Size(size.width, 1.dp.toPx())) },
-            foot = 14.dp,
-        ) {
-            Line(Modifier.step(26.dp), end = if (count.steps > 0u) ({ Glyph("down", p.text, Modifier.padding(end = Guide.Bearing).beside().rotate(180f)) }) else null) {
-                if (count.steps > 0u) Words(stepsSaid(count, strong = true), color = p.textDim) else Words("no steps here", color = p.textDim)
+    val some = count.steps > 0u
+    Box(Modifier.background(p.ground).fillMaxWidth().height(TURN * grown)) {
+        Box(Modifier.matchParentSize().press("Show this turn's steps", enabled = some, onClick = open))
+        Lines(hang = words != null) {
+            Line(
+                Modifier.step(25.dp),
+                sign = words?.let { { GlyphSign("prompt", p.textDim) } },
+                end = if (!some) null else ({
+                    Row {
+                        if (words != null) Words(if (LocalNarrow.current) stepsShort(count) else stepsSaid(count), Modifier.alignByBaseline(), color = p.textSoft)
+                        Glyph("down", p.textSoft, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline().rotate(180f))
+                    }
+                }),
+            ) {
+                if (words != null) Words(words.replace('\n', ' '), Modifier.press("Go to this prompt", onClick = back), color = p.textDim)
+                else if (some) Words(stepsSaid(count), color = p.textSoft)
             }
         }
-        Spacer(Modifier.height(LEDGE))
+        Hairline(Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** How high it is. */
+internal val TURN = 40.dp
+
+/** "43 steps ×5", where there is little room. */
+@Composable
+private fun stepsShort(c: StepCount): AnnotatedString = buildAnnotatedString {
+    append("${c.steps} step" + if (c.steps == 1u) "" else "s")
+    if (c.failed > 0u) withStyle(SpanStyle(color = paint.bad)) { append(" ×${c.failed}") }
 }
 
 /** What the list of steps is sifted by. */
@@ -224,7 +240,8 @@ internal fun StepsList(v: OpenSession, turn: ULong, prompt: String, running: Boo
         }
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
             itemsIndexed(shown, key = { i, s -> "${s.seq}-${shown.subList(0, i).count { it.seq == s.seq }}" }) { i, s ->
-                if (s.kind == StepKind.SAID) SaidBetween(s, first = i == 0) else StepRow(v, s, place)
+                if (s.kind == StepKind.SAID) SaidBetween(s, first = i == 0)
+                else StepRow(v, s, place, over = i > 0 && shown[i - 1].kind != StepKind.SAID, under = i < shown.lastIndex && shown[i + 1].kind != StepKind.SAID)
             }
         }
         if (count.failed > 0u) {
@@ -238,12 +255,12 @@ internal fun StepsList(v: OpenSession, turn: ULong, prompt: String, running: Boo
 }
 
 @Composable
-private fun StepRow(v: OpenSession, s: Step, place: StepsPlace) {
+private fun StepRow(v: OpenSession, s: Step, place: StepsPlace, over: Boolean, under: Boolean) {
     val call = remember(s) { v.view.item(s.item) } ?: return
     val result = remember(s) { s.result?.let { v.view.item(it) } }
     val open = s.seq in place.open
     Box(if (s.seq == place.gone) Modifier.wash(paint.surface) else Modifier) {
-        StepLine(call, result, v.session.cwd, open) { if (open) place.open.remove(s.seq) else place.open.add(s.seq) }
+        StepLine(call, result, v.session.cwd, open, over = over, under = under) { if (open) place.open.remove(s.seq) else place.open.add(s.seq) }
     }
 }
 

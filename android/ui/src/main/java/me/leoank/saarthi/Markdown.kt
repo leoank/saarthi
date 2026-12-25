@@ -98,14 +98,17 @@ const val MANY = Int.MAX_VALUE
  *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. */
 @Composable
 fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on) {
-    Line(modifier.wash(paint.surface)) {
+    Line(modifier.wash(paint.surface, LocalGround.current)) {
         Words(found(text), Modifier.scrollUnlessWrapped(wrap), color = color, lines = MANY, wrap = wrap)
     }
 }
 
 /** A ground under lines, from edge to edge: their text begins at the margin, and a ground that began
  *  there too would cut into it. */
-fun Modifier.wash(color: Color): Modifier = drawBehind { drawRect(color) }
+fun Modifier.wash(color: Color, from: Dp = 0.dp): Modifier = drawBehind { drawRect(color, Offset(from.toPx(), 0f), Size(size.width - from.toPx(), size.height)) }
+
+/** Where such a ground begins: at the edge, or further in, where what it holds hangs from a line. */
+val LocalGround = compositionLocalOf { 0.dp }
 
 @Composable
 private fun inline(text: String): AnnotatedString {

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.filled.Search
+import uniffi.saarthi_core.Thread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -85,6 +86,10 @@ internal fun Conversation(
     reading: Reading,
     /** Goes to a stretch's steps where they stand beside; null, and it opens in its place. */
     beside: ((ULong) -> Unit)? = null,
+    /** Whether the line over a turn stays at the head while the turn is read, or scrolls with it. */
+    stays: Boolean = true,
+    /** Shows a turn's steps, by its start and its prompt. */
+    steps: (ULong, String) -> Unit,
 ) {
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -129,7 +134,7 @@ internal fun Conversation(
         if (count > 0 && stick && !dragged && !searching) list.scrollToItem(count - 1, Int.MAX_VALUE)
     }
     // What is gone to stands under the line that keeps the last prompt at the head.
-    val overHead = with(LocalDensity.current) { (40.dp * grown).roundToPx() }
+    val overHead = with(LocalDensity.current) { (TURN * grown).roundToPx() }
     // Search in the session: every entry whose text has the words, oldest first; the one
     // shown (the newest unless one was picked) opens its turn if folded, and is scrolled to
     // and marked.
@@ -161,9 +166,32 @@ internal fun Conversation(
     // What stands under the conversation says whose steps they are, and has the way to its end.
     val foot by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
     LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart; reading.prompt = prompts.lastOrNull { it.first <= (foot ?: rows.size) }?.second.orEmpty() }
+    // Every turn begins with its line; the first may have none of its prompt, which is on an older page.
+    val turns = remember(version) { (listOf(0).filter { rows.size > 0 } + prompts.map { it.first - 1 }).distinct() }
+    // The ways through the talk: to where a turn begins, the one that is read first, and on from there
+    // when it is touched again before the page has come to rest.
     val away = !atBottom && rows.size > 0
-    LaunchedEffect(away, count) {
-        reading.latest = if (away) ({ stick = true; scope.launch { list.animateScrollToItem(count - 1, Int.MAX_VALUE) } }) else null
+    var aim by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(away, version) {
+        fun go(to: Int?) {
+            stick = to == null
+            aim = to
+            scope.launch {
+                if (to != null) list.animateScrollToItem(to) else list.animateScrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE)
+                aim = null
+            }
+        }
+        reading.ways = if (!away) null else Ways(
+            before = {
+                val from = aim ?: (list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset > 0) 1 else 0)
+                go(turns.lastOrNull { it < from } ?: 0)
+            },
+            next = {
+                val from = aim ?: list.firstVisibleItemIndex
+                go(turns.firstOrNull { it > from })
+            },
+            end = { go(null) },
+        )
     }
     // The place in the conversation is the lit leaf in the page's upper border, read as it is drawn.
     val whereabouts = LocalWhereabouts.current
@@ -190,15 +218,22 @@ internal fun Conversation(
         LazyColumn(
             state = list,
             // The first line on 144 of the page.
-            contentPadding = PaddingValues(top = 16.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(rows.size, key = { i -> rows[i].key }) { i ->
+            val line: @Composable (Int) -> Unit = { i ->
+                val row = rows[i]
+                val prompt = prompts.firstOrNull { it.first == i + 1 }
+                // Its prompt is on it once that has left at the top, where the line stays.
+                val left by remember(i, stays) { derivedStateOf { stays && (list.firstVisibleItemIndex > i + 1 || list.firstVisibleItemIndex == i + 1 && list.firstVisibleItemScrollOffset > 0 && list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == i + 1 }?.let { it.offset + it.size < overHead + 8 } == true) } }
+                if (stays || row.steps!!.steps > 0u) TurnLine(row.steps!!, prompt?.second?.takeIf { left }, back = { stick = false; scope.launch { list.animateScrollToItem(i) } }) { steps(row.turnStart, prompt?.second.orEmpty()) }
+            }
+            val row: @Composable (Int) -> Unit = { i ->
                 val row = rows[i]
                 val gap = airOver(rows.getOrNull(i - 1), row)
-                when (row.kind) {
-                    RowKind.HEADER -> Unit // turns do not fold here, their stretches do
-                    RowKind.STEPS -> Stretch(row.steps!!, row.open && beside == null, gap) {
+                Box(if (rows.getOrNull(i + 1)?.kind == RowKind.HEADER) Modifier.padding(bottom = 24.dp) else Modifier) { when (row.kind) {
+                    RowKind.HEADER -> Unit
+                    RowKind.STEPS -> Stretch(row.steps!!, only = remember(version) { v.view.countSteps(row.turnStart) } == row.steps, row.open && beside == null, gap) {
                         if (beside != null) beside(row.item.seq) else {
                             stick = false
                             model.setTurnOpen(s, row.item.seq, !row.open)
@@ -210,15 +245,21 @@ internal fun Conversation(
                         // The first row's time is with its prompt, unless it was another day; a
                         // reply's stands under it.
                         val time = row.captionMs?.let(::whenLabel)?.takeIf { ' ' in it || i > 0 && row.item.role == Role.USER }
-                        if (time != null) Lines { Line(Modifier.step(if (i == 0) 15.dp else 43.dp)) { Words(time, color = p.textDim) } }
+                        if (time != null) Lines { Line(Modifier.step(if (rows.getOrNull(i - 1)?.kind == RowKind.HEADER) 27.dp else 43.dp)) { Words(time, color = p.textDim) } }
                         // The match shown lies on `surface`; its words, and every other match's, are
                         // marked in the text.
                         val marked = current != null && row.item.seq == current
                         Box(if (marked) Modifier.wash(p.surface) else Modifier) {
-                            ConversationRow(Entry(row.item, row.result), s.cwd, if (time != null) 23.dp else gap, delivered = row.item.role == Role.USER && row.item.text in v.delivered, edit = edit)
+                            ConversationRow(Entry(row.item, row.result), s.cwd, if (time != null) 23.dp else gap, row.thread, delivered = row.item.role == Role.USER && row.item.text in v.delivered, edit = edit)
                         }
                     }
-                }
+                } }
+            }
+            // In the order they are, each turn's line and then its rows.
+            for ((k, at) in turns.withIndex()) {
+                val end = turns.getOrNull(k + 1) ?: rows.size
+                if (stays) stickyHeader(key = rows[at].key, contentType = "line") { line(at) } else item(key = rows[at].key, contentType = "line") { line(at) }
+                items(end - at - 1, key = { i -> rows[at + 1 + i].key }) { i -> row(at + 1 + i) }
             }
             itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { i, x ->
                 SentTurn(x, if (i == 0 && rows.size == 0) 15.dp else 43.dp)
@@ -232,12 +273,12 @@ internal fun Conversation(
             PromptMap(
                 prompts,
                 inView,
-                jump = { row -> stick = false; scope.launch { list.animateScrollToItem(row, -overHead) } },
+                jump = { row -> stick = false; scope.launch { list.animateScrollToItem(row - 1) } },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 56.dp),
             )
         }
         // The last prompt, once it has left at the top, and the way back to it.
-        if (!promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { stick = false; scope.launch { list.animateScrollToItem(lastPrompt) } }, sign = "prompt") {
+        if (!stays && !promptShown && !v.olderLoading) Over(Modifier.align(Alignment.TopCenter), "Go to your last prompt", { stick = false; scope.launch { list.animateScrollToItem(lastPrompt) } }, sign = "prompt") {
             Words(prompts.lastOrNull()?.second?.replace('\n', ' ') ?: "your last prompt", color = p.textDim)
         }
     }
@@ -261,9 +302,12 @@ private fun inPane(row: Row): Boolean =
  *  belong together, a prompt and a reply stand alone. */
 private fun airOver(before: Row?, row: Row): Dp = when {
     before == null -> 15.dp
+    // Under its turn's line.
+    before.kind == RowKind.HEADER -> 31.dp
+    // On the line down a stretch.
+    row.thread != Thread.OUT -> STEP
     // A step has its own air to the next one.
     isStep(row) && isStep(before) -> 21.dp
-    isStep(row) && before.kind == RowKind.STEPS -> 27.dp
     before.kind == RowKind.STEPS || isStep(row) || row.kind == RowKind.STEPS -> 31.dp
     // A step has more air under it than another row.
     isStep(before) -> if (row.item.role == Role.THINKING) 21.dp else 37.dp

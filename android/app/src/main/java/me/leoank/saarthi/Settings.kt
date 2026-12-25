@@ -277,6 +277,24 @@ fun SettingsScreen(
                     }
                     Switch(checked = model.agents.openTurns, onCheckedChange = { model.agents.toggleOpenTurns() })
                 }
+                Divider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { model.agents.letLineScroll(!model.agents.lineScrolls) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("To try: the steps' line scrolls", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "On, each turn's line is at its place in the conversation. Off, the one you read stays at the top.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = model.agents.lineScrolls, onCheckedChange = { model.agents.letLineScroll(it) })
+                }
             }
             }
             Workspace.More -> {}

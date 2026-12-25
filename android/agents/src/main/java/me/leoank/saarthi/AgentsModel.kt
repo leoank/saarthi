@@ -188,6 +188,16 @@ class AgentsModel(val conn: Connection) {
     var stepsBeside by mutableStateOf(prefs.getBoolean("steps_beside", true))
         private set
 
+    /** To be tried beside the other (docs/design/history.md): the line over a turn scrolls with the talk
+     *  and does not stay at its head. */
+    var lineScrolls by mutableStateOf(prefs.getBoolean("turn_line_scrolls", false))
+        private set
+
+    fun letLineScroll(on: Boolean) {
+        lineScrolls = on
+        prefs.edit().putBoolean("turn_line_scrolls", on).apply()
+    }
+
     fun showStepsBeside(on: Boolean) {
         stepsBeside = on
         prefs.edit().putBoolean("steps_beside", on).apply()

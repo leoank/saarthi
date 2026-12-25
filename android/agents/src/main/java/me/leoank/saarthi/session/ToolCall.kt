@@ -170,23 +170,24 @@ private fun DiffBlock(f: ChangedFile, named: Boolean) {
     if (full) FullScreen(f.path.ifEmpty { "what changed" }, f.lines, close = { full = false })
 }
 
-/** Changed lines on their washes from edge to edge: `+` and `−` at the margin and the code
+/** Changed lines on their washes from [LocalGround] to the edge: `+` and `−` at the margin and the code
  *  behind them. Unwrapped, the code alone moves sideways. */
 @Composable
 private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
     val p = paint
     val wrap = LocalWrap.current.on
+    val from = LocalGround.current
     fun wash(k: Char?) = when (k) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent }
     if (wrap) {
-        Column(modifier) { for (l in lines) DiffLine(l, Modifier.wash(wash(l.kind))) }
+        Column(modifier) { for (l in lines) DiffLine(l, Modifier.wash(wash(l.kind), from)) }
         return
     }
     // Every line is as high as the next, so the washes are drawn once behind them all.
     val high = with(LocalDensity.current) { 20.sp.roundToPx().toDp() }
     Row(
         modifier.drawBehind {
-            lines.forEachIndexed { i, l -> drawRect(wash(l.kind), Offset(0f, i * high.toPx()), Size(size.width, high.toPx())) }
-        }.padding(start = Guide.Margin - Guide.Bearing),
+            lines.forEachIndexed { i, l -> drawRect(wash(l.kind), Offset(from.toPx(), i * high.toPx()), Size(size.width - from.toPx(), high.toPx())) }
+        }.padding(start = (if (from > 0.dp) Guide.Text else Guide.Margin) - Guide.Bearing),
     ) {
         Column(Modifier.width(DiffSigns)) { for (l in lines) Box(Modifier.height(high)) { DiffSign(l.kind) } }
         Column(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {

@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -25,6 +30,7 @@ import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -115,8 +121,8 @@ fun Headline(
     note: String = "",
     count: Boolean = note.toIntOrNull() != null,
     english: String = pane.english,
-    /** Where a conversation ends and its pane begins: the rule folds round both corners and runs down
-     *  a little at the sides ([shoulders]). Here too is the way to the latest, [LocalLatest]. */
+    /** Where a conversation ends and its pane begins: the rule folds round both corners and goes on down
+     *  the pane's sides ([walls]). Here too are the ways through it, [LocalWays]. */
     edge: Boolean = false,
     /** The room at its right end that something else takes. */
     taken: Dp = 0.dp,
@@ -130,9 +136,8 @@ fun Headline(
         else -> p.textSoft
     }
     val rule = when {
-        // By day the quiet apricot is too near the ground to be an edge.
-        pane == Pane.NeedsYou || pane == Pane.Asks -> if (edge && p.light) p.attention else p.attentionRule
-        edge -> p.textDim
+        edge -> edgeOf(pane == Pane.NeedsYou || pane == Pane.Asks)
+        pane == Pane.NeedsYou || pane == Pane.Asks -> p.attentionRule
         else -> p.rule
     }
     val density = LocalDensity.current
@@ -160,22 +165,52 @@ fun Headline(
     ) {
         Spacer(Modifier.width(Guide.Margin + after - Guide.Bearing))
         Words(english, Modifier.weight(1f).alignByBaseline(), strong = true)
-        val latest = LocalLatest.current.takeIf { edge }
-        if (latest != null) Row(Modifier.alignByBaseline().press("Go to the latest", onClick = latest).padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = taken)) {
-            if (taken == 0.dp) Words("latest", Modifier.padding(end = 8.dp).alignByBaseline())
-            Glyph("down", p.text, Modifier.padding(end = Guide.Bearing).beside().alignByBaseline())
+        val ways = LocalWays.current.takeIf { edge }
+        if (ways != null) Row(Modifier.alignByBaseline().padding(end = taken)) {
+            Way("down", "The prompt before", up = true, go = ways.before)
+            // Where there is little room, on from there is the end.
+            if (taken == 0.dp && !(enlarged && LocalNarrow.current)) Way("down", "The next prompt", go = ways.next)
+            Way("end", "The end", last = true, go = ways.end)
         } else if (note.isNotEmpty()) Words(note, Modifier.padding(start = 8.dp).alignByBaseline(), color = if (count) color else p.textDim, strong = count)
         if (end != null) androidx.compose.foundation.layout.Box(Modifier.alignByBaseline()) { end() }
     }
 }
 
-/** Goes to the end of a conversation, while the person is away from it. It stands in the headline of
- *  the pane under it and in place of its note: a strip of its own between the two hid where one
- *  ended and the other began. */
-val LocalLatest = compositionLocalOf<(() -> Unit)?> { null }
+@Composable
+private fun RowScope.Way(glyph: String, label: String, up: Boolean = false, last: Boolean = false, go: () -> Unit) =
+    Glyph(glyph, paint.text, Modifier.alignByBaseline().semantics { contentDescription = label }.press(onClick = go).padding(start = 14.dp, end = if (last) Guide.Bearing else 13.dp, top = 14.dp, bottom = 14.dp).beside().rotate(if (up) 180f else 0f))
+
+/** The ways through a conversation: to the prompt before, to the next one, and to the end. */
+class Ways(val before: () -> Unit, val next: () -> Unit, val end: () -> Unit)
+
+/** They are there while the person is away from the end. They stand in the headline of the pane under the
+ *  talk, where the thumb is, and in place of its note: a strip of their own between the two hid where one
+ *  ended and the other began, and a button over the talk lies on what one reads. */
+val LocalWays = compositionLocalOf<Ways?> { null }
 
 /** The air between the last that scrolls and the edge, into which a word's vowel signs reach. */
 val LEDGE = 16.dp
+
+/** The colour of a pane's edge: apricot where Claude asks; by day the quiet one is too near the ground
+ *  to be an edge. */
+@Composable
+fun edgeOf(asks: Boolean): Color = if (!asks) paint.textDim else if (paint.light) paint.attention else paint.attentionRule
+
+/** The sides of the pane under a conversation: from where its edge has turned the corner down to the page's
+ *  own corners, whose tiles take their colour, so that edge, sides and border are one frame. */
+@Composable
+fun Modifier.walls(color: Color): Modifier {
+    val whereabouts = LocalWhereabouts.current
+    val me = remember { Any() }
+    DisposableEffect(me) { onDispose { whereabouts.feet.remove(me) } }
+    return onGloballyPositioned {
+        val x = it.positionInRoot().x
+        whereabouts.feet[me] = Foot(x, x + it.size.width, color)
+    }.drawBehind {
+        val one = 1.dp.toPx()
+        for (x in listOf(8 * one, size.width - 8 * one)) drawLine(color, Offset(x, one / 2 + 12 * one), Offset(x, size.height), one)
+    }
+}
 
 /** The edge's line, from corner to corner of the page and round them: it stops for a word's ink. It
  *  goes down at 8, where the page's corners stand. */
@@ -184,10 +219,8 @@ private fun DrawScope.shoulders(color: Color, word: Pair<Float, Float>?) {
     val x = 8 * one
     val r = 12 * one
     val y = one / 2
-    val down = 40 * one
     fun side(from: Float, turn: Float, to: Float) = drawPath(Path().apply {
-        moveTo(from, down)
-        lineTo(from, y + r)
+        moveTo(from, y + r)
         quadraticTo(from, y, from + turn * r, y)
         lineTo(to, y)
     }, color, style = Stroke(one))

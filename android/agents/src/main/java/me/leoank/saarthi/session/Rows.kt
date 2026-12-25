@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.Column
+import uniffi.saarthi_core.Thread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -25,9 +29,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -35,7 +36,6 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.Role
-import uniffi.saarthi_core.TurnSummary
 
 /** A quiet line that opens on a tap: the arrow on the signs' line says which way. */
 @Composable
@@ -50,39 +50,41 @@ internal fun asksPerson(tool: String): Boolean = tool == "AskUserQuestion" || to
 
 /** A row of the conversation as a terminal has it: what the person said behind the chevron, what
  *  Claude said without a sign, a call as one line with its result, thinking and a compaction's
- *  summary folded, notices quiet. [gap] is the air over it, from the baseline before. */
+ *  summary folded, notices quiet. [gap] is the air over it, from the baseline before, and [thread] its place in an opened stretch. */
 @Composable
-internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, delivered: Boolean = false, edit: (String) -> Unit = {}) {
+internal fun ConversationRow(e: Entry, cwd: String, gap: Dp, thread: Thread = Thread.OUT, delivered: Boolean = false, edit: (String) -> Unit = {}) {
     val item = e.item
     val p = paint
+    val threaded = thread != Thread.OUT
     when (item.role) {
         Role.USER -> UserTurn(item.text, gap, time = item.timeMs, state = if (delivered) "in the transcript" else null, edit = edit)
         Role.ASSISTANT -> Lines {
             Markdown(item.text, gap)
             Reply(item.text, item.timeMs)
         }
-        Role.THINKING -> Opening("thinking", gap) { Markdown(item.text, 24.dp, p.textDim) }
+        Role.THINKING -> Box(Modifier.thread(threaded, thread == Thread.ON, gap, p.ruleStrong)) { Opening("thinking", gap, threaded) { Markdown(item.text, 24.dp, p.textDim) } }
         Role.TOOL -> if (asksPerson(item.tool)) AskedLine(item, e.result, gap) else {
             var open by remember(item.seq) { mutableStateOf(false) }
-            StepLine(item, e.result, cwd, open, gap) { open = !open }
+            StepLine(item, e.result, cwd, open, gap, over = threaded, under = thread == Thread.ON) { open = !open }
         }
         Role.TOOL_RESULT -> {
             var open by remember(item.seq) { mutableStateOf(false) }
-            Lines(Modifier.press { open = !open }) { Output(item, open, gap) }
+            Lines(Modifier.press { open = !open }, hang = threaded) { Output(item, open, gap) }
         }
         // Claude Code's summary for itself after a compaction: folded, as it is not the person's.
         Role.COMPACTION -> Opening("compaction summary", gap) { Markdown(item.text, 24.dp, p.textSoft) }
-        Role.SYSTEM -> Lines { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
+        // Among steps the line passes beside it.
+        Role.SYSTEM -> Lines(if (threaded) Modifier.drawBehind { drawLine(p.ruleStrong, Offset(Guide.Sign.toPx(), 0f), Offset(Guide.Sign.toPx(), size.height), 1.dp.toPx()) } else Modifier, hang = threaded) { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
         Role.DAEMON -> Lines { Line(Modifier.step(gap)) { Words(item.text, color = p.bad, lines = MANY) } }
         Role.TURN -> Lines { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
     }
 }
 
 @Composable
-private fun Opening(label: String, gap: Dp, content: @Composable () -> Unit) {
+private fun Opening(label: String, gap: Dp, hang: Boolean = false, content: @Composable () -> Unit) = Column {
     var open by remember(label) { mutableStateOf(false) }
     Fold(open, if (open) "Fold it" else "Open it", gap, { open = !open }) { Words(label, color = paint.textDim) }
-    if (open) Lines(content = content)
+    if (open) Lines(hang = hang, content = content)
 }
 
 /** Under a reply: its time, and *copy*, which asks how. */

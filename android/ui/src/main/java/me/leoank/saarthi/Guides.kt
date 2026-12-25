@@ -75,7 +75,7 @@ object Guide {
 val grown: Float
     @Composable get() = with(LocalDensity.current) { grown() }
 
-internal fun Density.grown(): Float = max(1f, 14.sp.toPx() / 14.dp.toPx())
+fun Density.grown(): Float = max(1f, 14.sp.toPx() / 14.dp.toPx())
 
 /** For the one line at a page's foot, which has no other to go on in: its text grows with the
  *  system's up to 1.3, where its words still stand beside one another. */

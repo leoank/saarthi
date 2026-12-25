@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +46,14 @@ private val CORNER = 32.dp
 
 /** Where the crimson leaf is in the upper border: a session puts the place in its conversation
  *  here, 0 the beginning and 1 the end, read only as the border is drawn; null for none. */
-class Whereabouts { var at by mutableStateOf<(() -> Float)?>(null) }
+class Whereabouts {
+    var at by mutableStateOf<(() -> Float)?>(null)
+    /** The panes whose sides stand on the lower border ([walls]). */
+    internal val feet = mutableStateMapOf<Any, Foot>()
+}
+
+/** A pane's left and right edge, in the window's pixels, and the colour of its sides. */
+internal class Foot(val left: Float, val right: Float, val color: Color)
 
 val LocalWhereabouts = staticCompositionLocalOf { Whereabouts() }
 
@@ -96,7 +105,8 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
         if (!typing) Spacer(
             Modifier.fillMaxWidth().height(bottom + CORNER).align(Alignment.BottomCenter).graphicsLayer().drawWithCache {
                 val n = leaves(size.width.toDp())
-                onDrawBehind { border(s, p, size.height - bottom.toPx(), n, lit?.let { n / 4 * it() + n / 8 }, down = false, garland = true) }
+                onDrawBehind { border(s, p, size.height - bottom.toPx(), n, lit?.let { n / 4 * it() + n / 8 }, down = false, garland = true,
+                    feet = place.feet.values.flatMap { f -> listOf(f.left + 8.dp.toPx() to f.color, f.right - 8.dp.toPx() to f.color) }) }
             },
         )
     }
@@ -105,8 +115,9 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
 /** One border on the line [y]: leaves head to tail with a dot at each joint, in the theme's
  *  seven colours; the tiles; and the corners, which turn inward for two leaves and end. The leaves
  *  stay where they are: what is [lit] is their light, which may be between two of them. In a
- *  [garland] the three beside it have some of it. */
-internal fun DrawScope.border(s: Shapes, p: Palette, y: Float, n: Int, lit: Float?, down: Boolean, garland: Boolean = false) {
+ *  [garland] the three beside it have some of it. Where a pane's side comes down on it, at one of the
+ *  [feet], a tile in the side's colour takes it up and no corner turns inward. */
+internal fun DrawScope.border(s: Shapes, p: Palette, y: Float, n: Int, lit: Float?, down: Boolean, garland: Boolean = false, feet: List<Pair<Float, Color>> = emptyList()) {
     val one = 1.dp.toPx()
     val left = ENDS.toPx()
     val pitch = (size.width - 2 * left) / n
@@ -127,11 +138,15 @@ internal fun DrawScope.border(s: Shapes, p: Palette, y: Float, n: Int, lit: Floa
     for (i in 0..n) if (off(i) >= near && off(i - 1) >= near) {
         drawCircle(p.leaves[0], 0.9f * one, Offset((left + pitch * i).coerceIn(left + 0.9f * one, size.width - left - 0.9f * one), y))
     }
-    for (x in listOf(8 * one, size.width - 8 * one)) {
+    val ends = listOf(8 * one, size.width - 8 * one)
+    fun foot(x: Float) = feet.firstOrNull { abs(it.first - x) < 2 * one }
+    for (x in ends + feet.map { it.first }.filter { x -> ends.none { abs(it - x) < 2 * one } }) {
+        val side = foot(x)?.second
         drawRect(p.ground, Offset(x - 5.5f * one, y - 5.5f * one), Size(11 * one, 11 * one))
-        drawRect(p.ruleStrong, Offset(x - 5.5f * one, y - 5.5f * one), Size(11 * one, 11 * one), style = Stroke(one))
+        drawRect(side ?: p.ruleStrong, Offset(x - 5.5f * one, y - 5.5f * one), Size(11 * one, 11 * one), style = Stroke(one))
         val d = 3.2f * one
         drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, y - d); lineTo(x + d, y); lineTo(x, y + d); lineTo(x - d, y); close() }, p.corner)
+        if (side != null) continue
         // The turn: from the tile inward.
         val k = if (down) one else -one
         val turn = if (down) 0f else 180f
