@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.ShellInfo
+import uniffi.saarthi_core.ago
 import uniffi.saarthi_core.sessionWorking
 
 private val ranges = listOf("1h" to 1L, "6h" to 6L, "24h" to 24L)
@@ -106,7 +107,7 @@ private fun detailOf(s: Series, latest: Map<String, Double>): String? {
         s.name.startsWith("claude") -> when (val age = latest["usage.age_s"]) {
             null -> null
             0.0 -> "live from the usage endpoint"
-            else -> "from /usage, ${relative(System.currentTimeMillis() - (age * 1000).toLong())}"
+            else -> "from /usage, ${ago(System.currentTimeMillis() - (age * 1000).toLong(), System.currentTimeMillis())}"
         }
         else -> null
     }

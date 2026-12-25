@@ -36,31 +36,13 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.StatsSplitInfo
+import uniffi.saarthi_core.amount
+import uniffi.saarthi_core.lasted
+import uniffi.saarthi_core.shortPath
 
 /** What usage is counted by, as the hub names it, and how it is said. */
 private val GROUPINGS = listOf("label:project" to "project", "account" to "account", "model" to "model", "node" to "machine", "directory" to "folder")
 private val PERIODS = listOf(7L to "7 days", 30L to "30", 90L to "90", 0L to "all")
-
-/** Tokens as people read them: 950, 12k, 4.2M, 1.8G. */
-private fun amount(n: ULong): String {
-    val v = n.toDouble()
-    return when {
-        v < 1e3 -> n.toString()
-        v < 1e6 -> "%.0fk".format(v / 1e3)
-        v < 1e9 -> "%.1fM".format(v / 1e6)
-        else -> "%.1fG".format(v / 1e9)
-    }
-}
-
-/** A span as people read it: 45 s, 12 min, 3 h 05 min. */
-private fun spanOf(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return when {
-        s < 60 -> "$s s"
-        s < 3600 -> "${s / 60} min"
-        else -> "${s / 3600} h %02d min".format(s % 3600 / 60)
-    }
-}
 
 /** Usage and time over a period by project (a session's `project` label), account, model, machine or
  *  folder (ADR-0088): the sum, then what each used with its share as a line, and on a tap what the hub
@@ -74,7 +56,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
     LaunchedEffect(by, days) { model.loadStats(by, days) }
     val p = paint
     val stats = model.stats
-    fun name(g: StatsGroupInfo) = if (by == "directory" && g.key.isNotEmpty()) short(g.key) else g.key.ifEmpty { if (by.startsWith("label:")) "without a ${by.removePrefix("label:")}" else "not known" }
+    fun name(g: StatsGroupInfo) = if (by == "directory" && g.key.isNotEmpty()) shortPath(g.key) else g.key.ifEmpty { if (by.startsWith("label:")) "without a ${by.removePrefix("label:")}" else "not known" }
     val beside = if (wide) stats?.groups?.let { all -> all.firstOrNull { it.key == open } ?: all.firstOrNull() } else null
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) { Half(alone = beside == null) {
@@ -99,7 +81,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
                         }, color = p.textSoft, lines = 2)
                         Lines(foot = 13.dp) {
                             Line(Modifier.step(31.dp)) { sum("${t.sessions}", " sessions, ", "${t.turns}", " turns") }
-                            Line(Modifier.step(20.dp)) { sum(spanOf(t.activeMs), " of work, ", amount(t.output), " tokens written") }
+                            Line(Modifier.step(20.dp)) { sum(lasted(t.activeMs), " of work, ", amount(t.output), " tokens written") }
                         }
                     }
                     items(stats.groups, key = { it.key }) { g ->
@@ -116,7 +98,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
                                         Words(name(g), Modifier.alignByBaseline(), strong = true)
                                     }
                                 }
-                                Line(Modifier.step(20.dp), end = { Words("${(share * 100).roundToInt()}%", color = p.textDim) }) { Words("${spanOf(g.activeMs)}, ${g.turns} turn" + if (g.turns == 1u) "" else "s", color = p.textDim) }
+                                Line(Modifier.step(20.dp), end = { Words("${(share * 100).roundToInt()}%", color = p.textDim) }) { Words("${lasted(g.activeMs)}, ${g.turns} turn" + if (g.turns == 1u) "" else "s", color = p.textDim) }
                             }
                             Spacer(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin).padding(bottom = 9.dp).height(3.dp).drawBehind {
                                 drawRect(p.rule)
@@ -135,7 +117,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                     Lines(foot = 9.dp) {
                         Line(Modifier.step(34.dp), end = { Words(amount(beside.output), strong = true) }) { Words(name(beside), strong = true, lines = 2) }
-                        Line(Modifier.step(20.dp)) { Words("${spanOf(beside.activeMs)} in ${beside.sessions} session" + if (beside.sessions == 1u) "" else "s", color = p.textDim) }
+                        Line(Modifier.step(20.dp)) { Words("${lasted(beside.activeMs)} in ${beside.sessions} session" + if (beside.sessions == 1u) "" else "s", color = p.textDim) }
                     }
                     Known(beside)
                 }
@@ -155,10 +137,10 @@ private fun Known(g: StatsGroupInfo) {
         Told("accounts", splits(g.byAccount))
         Told("models", splits(g.byModel))
         Told("effort", splits(g.byEffort))
-        Told("a turn", "${spanOf(g.turnMsP50)} in the middle, nine in ten under ${spanOf(g.turnMsP90)}, the longest ${spanOf(g.turnMsMax)}")
+        Told("a turn", "${lasted(g.turnMsP50)} in the middle, nine in ten under ${lasted(g.turnMsP90)}, the longest ${lasted(g.turnMsMax)}")
         Told("on its own", "nine turns in ten stay under ${g.turnToolUsesP90} calls and ${amount(g.turnOutputP90)} tokens; ${g.toolUses} calls in all")
         if (g.subagentOutput > 0uL) Told("agents", "${amount(g.subagentOutput)} of what was written")
         Told("tokens", "${amount(g.output)} written, ${amount(g.input + g.cacheWrite)} read, ${amount(g.cacheRead)} from the cache")
-        Told("time", "${spanOf(g.wallMs)} from the first answer to the last")
+        Told("time", "${lasted(g.wallMs)} from the first answer to the last")
     }
 }

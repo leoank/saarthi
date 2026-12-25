@@ -16,6 +16,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.NotebookInfo
+import uniffi.saarthi_core.shortPath
 
 /** The yajna commands that start a project, by the kind of project (yajna's plugin). */
 private val projectKinds = listOf(
@@ -85,7 +86,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         }
         val done = { choosing = null }
         when (choosing) {
-            Choosing.Book -> ChoiceSheet(Pane.Notebooks, "in which notebook", labs.map { Triple(it.key(), it.namespace, "on ${conn.node(it.nodeId)?.name}, ${short(it.path)}") }, lab.key(), done) { book = it; token = null }
+            Choosing.Book -> ChoiceSheet(Pane.Notebooks, "in which notebook", labs.map { Triple(it.key(), it.namespace, "on ${conn.node(it.nodeId)?.name}, ${shortPath(it.path)}") }, lab.key(), done) { book = it; token = null }
             Choosing.Kind -> ChoiceSheet(Pane.NewProject, "what kind", projectKinds, kind, done) { kind = it }
             Choosing.Account -> ChoiceSheet(
                 Pane.Accounts, "account",

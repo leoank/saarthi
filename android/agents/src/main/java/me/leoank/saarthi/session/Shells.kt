@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.BackgroundTask
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.span
 
 /** How a shell stands, by the design's signs. */
 @Composable
@@ -33,14 +34,6 @@ private fun Stands(status: String) = when (status) {
 
 /** How long a shell has run, or ran: "running 4m", "ran 12s". */
 private fun shellTook(t: BackgroundTask, now: Long): String {
-    fun span(ms: Long): String {
-        val s = (ms / 1000).coerceAtLeast(0)
-        return when {
-            s < 60 -> "${s}s"
-            s < 3600 -> "${s / 60}m"
-            else -> "${s / 3600}h ${"%02d".format(s % 3600 / 60)}m"
-        }
-    }
     return when {
         t.status == "running" && t.startedMs > 0 -> "running ${span(now - t.startedMs)}"
         t.endedMs > 0 && t.startedMs > 0 -> "ran ${span(t.endedMs - t.startedMs)}"

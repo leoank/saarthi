@@ -33,7 +33,9 @@ import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.dayLabel
+import uniffi.saarthi_core.dollars
 import uniffi.saarthi_core.historyDays
+import uniffi.saarthi_core.lasted
 import uniffi.saarthi_core.sessionWorking
 
 /** Past and live sessions by the project they belong to (docs/design, *History*), under the filter
@@ -168,7 +170,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
 @Composable
 private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double, continued: Boolean, sign: Sign?, hold: (() -> Unit)?, open: () -> Unit) {
     val p = paint
-    val ran = s.endedMs?.let { span(it - s.startedMs) } ?: "live"
+    val ran = s.endedMs?.let { lasted(it - s.startedMs) } ?: "live"
     if (continued) {
         Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 9.dp) {
             Line(Modifier.step(21.dp), sign = { if (sign == Sign.Here) SignMark(sign) else GlyphSign("fork", p.textDim) }, end = { Words(ran, color = p.textDim) }) { Words(title, color = p.textSoft) }
@@ -248,13 +250,3 @@ private fun Place(machine: String, place: String) = Row {
 
 /** How far east of UTC the phone's clock is now, for the core's days. */
 private fun offsetSeconds(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
-
-/** How long a session ran: "40 s", "12 min", "3 h 5 min". */
-private fun span(ms: Long): String {
-    val s = ms / 1000
-    return when {
-        s < 60 -> "$s s"
-        s < 3600 -> "${s / 60} min"
-        else -> "${s / 3600} h ${(s % 3600) / 60} min"
-    }
-}

@@ -23,9 +23,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.dollars
 import uniffi.saarthi_core.launcherLabel
 import uniffi.saarthi_core.modelName
 import uniffi.saarthi_core.sessionWorking
+import uniffi.saarthi_core.shortPath
+import uniffi.saarthi_core.thousands
 
 /** Everything known about a session on one sheet (phase PHS-20261117-f22kxe item 19; docs/design, *About a
  *  session*): the session itself, what it runs with and can be changed, what it has used, and what the hub
@@ -51,7 +54,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
                 Lines(Modifier.weight(1f)) {
                     Line(Modifier.step(20.dp)) { Words(node, strong = true) }
                     Line(Modifier.step(20.dp)) { Words(s.where(), color = p.textSoft) }
-                    Line(Modifier.step(20.dp)) { Words(short(s.cwd), color = p.textDim, lines = 3) }
+                    Line(Modifier.step(20.dp)) { Words(shortPath(s.cwd), color = p.textDim, lines = 3) }
                 }
             }
             Told("reached", listOfNotNull(conn.node(s.nodeId)?.tailnet?.let(::netLabel), s.profile.ifEmpty { null }?.let { "profile $it" }).joinToString(", "))

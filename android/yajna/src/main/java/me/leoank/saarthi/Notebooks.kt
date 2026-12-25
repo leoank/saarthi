@@ -1,30 +1,31 @@
 package me.leoank.saarthi
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.Alignment
-import uniffi.saarthi_core.NodeInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.NotebookInfo
+import uniffi.saarthi_core.shortPath
 
 /** Every node's notebooks, from its `yajna` service (ADR-0053), under the machine they are on; [here] is the one that stands beside. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,7 +63,7 @@ fun NotebooksScreen(model: YajnaModel, snackbar: SnackbarHostState, openAccounts
                     else items(books!!, key = { "b" + node.id + it.namespace }) { b ->
                         Lines(Modifier.press("Open the notebook") { open(b) }, foot = 11.dp, hang = true) {
                             Line(Modifier.step(23.dp), sign = if (b.nodeId + b.url == here) ({ SignMark(Sign.Here) }) else null, end = { Words(if (b.shape == "lab") "many projects" else "one project", color = p.textDim) }) { Words(b.namespace, strong = true) }
-                            Line(Modifier.step(20.dp)) { Words(short(b.path), color = p.textDim) }
+                            Line(Modifier.step(20.dp)) { Words(shortPath(b.path), color = p.textDim) }
                         }
                     }
                 }

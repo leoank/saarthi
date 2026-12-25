@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import uniffi.saarthi_core.ago
 import uniffi.saarthi_core.sessionWorking
 
 /** Something open in a workspace (ADR-0076): a session, a notebook page, a shell, a
@@ -42,7 +43,7 @@ fun HubModel.label(p: Place): PlaceLabel? {
         is Screen.Terminal -> {
             val sh = machines.shell(s.shellId) ?: return null
             val title = machines.held[sh.nodeId].orEmpty().firstOrNull { it.id == sh.shellId }?.title.orEmpty()
-            PlaceLabel(title.ifEmpty { "a shell" }, sh.ended ?: "on ${sh.nodeName}, opened ${relative(sh.startedMs)}") { GlyphSign("shell") }
+            PlaceLabel(title.ifEmpty { "a shell" }, sh.ended ?: "on ${sh.nodeName}, opened ${ago(sh.startedMs, System.currentTimeMillis())}") { GlyphSign("shell") }
         }
         is Screen.Health -> PlaceLabel(where(s.nodeId), "a machine") { Seal(where(s.nodeId), 18.dp) }
         is Screen.Changes -> {

@@ -71,9 +71,9 @@ import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
-import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.elapsed
+import uniffi.saarthi_core.thousands
 
 /** The prompt (docs/design, *The prompt*): a pane without a box, its loudest thing the line one
  *  writes on. Its headline says निर्देश, or कार्यरत while an agent works, with what it does and

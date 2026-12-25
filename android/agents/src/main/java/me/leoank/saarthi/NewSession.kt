@@ -3,7 +3,6 @@ package me.leoank.saarthi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.shortPath
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
  *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. */
@@ -134,7 +134,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val llms = conn.modelChoices(account)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
-        Pick("folder", "folder", short(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
+        Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("prompt", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
@@ -195,13 +195,13 @@ private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>
     var written by remember { mutableStateOf(TextFieldValue(c.cwd, TextRange(c.cwd.length))) }
     Column(Modifier.imePadding().verticalScroll(rememberScrollState())) {
         Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("folder", p.text) }) { Words("in which folder", strong = true) } }
-        for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), short(d), d == c.cwd) { dismiss(); c.cwd = d }
+        for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), shortPath(d), d == c.cwd) { dismiss(); c.cwd = d }
         Hairline(Modifier.padding(top = 12.dp))
         Lines(foot = 11.dp, hang = true) {
             ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
                 GlyphButton("enter", "Take this folder", p.text, enabled = written.text.isNotBlank()) { dismiss(); c.cwd = written.text.trim() }
             }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another folder", waits = false) }
-            Line(Modifier.step(24.dp)) { Words("under ${node.spawnRoots.joinToString(" or ") { short(it) }}", color = p.textDim, lines = 3) }
+            Line(Modifier.step(24.dp)) { Words("under ${node.spawnRoots.joinToString(" or ") { shortPath(it) }}", color = p.textDim, lines = 3) }
         }
         Act("made if it is missing", if (c.create) "yes" else "no") { c.create = !c.create }
         Spacer(Modifier.height(16.dp))

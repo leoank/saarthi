@@ -27,6 +27,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.ClaudeTokenInfo
+import uniffi.saarthi_core.ago
 
 /** Within this many days of expiring, a token is shown as due (the hub reminds then too). */
 private const val DUE_DAYS = 30L
@@ -103,7 +104,7 @@ private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, ends: 
     if (t.usageMs > 0) {
         Told("5 hours", window(t.fiveHourPct, t.fiveHourResetsS))
         Told("7 days", window(t.sevenDayPct, t.sevenDayResetsS))
-        Told("seen", relative(t.usageMs))
+        Told("seen", ago(t.usageMs, System.currentTimeMillis()))
     } else Told("used", "not seen yet: it shows once a session ran under it")
     Told("ends", "${date.format(Instant.ofEpochMilli(t.expiresMs).atZone(ZoneOffset.UTC))}, " + when {
         t.expiresMs <= now -> "it has ended"

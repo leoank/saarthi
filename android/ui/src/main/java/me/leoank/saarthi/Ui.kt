@@ -1,6 +1,5 @@
 package me.leoank.saarthi
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -26,13 +25,7 @@ fun SessionInfo.repo(): String = uniffi.saarthi_core.sessionRepo(cwd, gitBranch)
 
 /** What it works on, as a row of the design has it: `repository:branch`, else its folder. */
 fun SessionInfo.where(): String =
-    if (gitBranch.isNotBlank() && gitBranch != "HEAD") "${repo()}:$gitBranch" else short(cwd)
-
-fun relative(timeMs: Long): String {
-    val now = System.currentTimeMillis()
-    if (now - timeMs < DateUtils.MINUTE_IN_MILLIS) return "just now"
-    return DateUtils.getRelativeTimeSpanString(timeMs, now, DateUtils.MINUTE_IN_MILLIS).toString()
-}
+    if (gitBranch.isNotBlank() && gitBranch != "HEAD") "${repo()}:$gitBranch" else uniffi.saarthi_core.shortPath(cwd)
 
 /** How long ago, in a few letters: `now`, `26m`, `3h`, `5d`. */
 fun shortAge(timeMs: Long): String {
@@ -59,14 +52,6 @@ fun whenLabel(timeMs: Long): String {
 
 fun gigabytes(bytes: Double): String = "%.1f GB".format(bytes / 1_073_741_824.0)
 
-fun thousands(n: ULong): String = when {
-    n < 1000uL -> n.toString()
-    n < 1_000_000uL -> "%.1fk".format(n.toDouble() / 1000.0)
-    else -> "%.2fM".format(n.toDouble() / 1e6)
-}
-
-fun dollars(usd: Double): String = if (usd < 0.01) "$%.3f".format(usd) else "$%.2f".format(usd)
-
 /** Whether monospace text (code, diffs, a tool's output) wraps at the screen's edge or
  *  scrolls sideways: one app-wide choice, toggled from the session screen and the
  *  full-screen view, remembered across launches. */
@@ -83,6 +68,3 @@ fun Modifier.scrollUnlessWrapped(wrap: Boolean): Modifier {
 
 /** How something is reached: over a tailnet, by the hub's name for it, or on none (ADR-0076). */
 fun netLabel(tailnet: String): String = if (tailnet.isEmpty()) "plain tcp" else "over $tailnet"
-
-/** A path with the home directory as `~`. */
-fun short(path: String): String = path.replace(Regex("^/(Users|home)/[^/]+"), "~")

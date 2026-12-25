@@ -52,15 +52,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import java.net.InetAddress
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.unifiedpush.android.connector.UnifiedPush
+import uniffi.saarthi_core.ago
 import uniffi.saarthi_core.coreVersion
 import uniffi.saarthi_core.joinTailnet
-import java.net.InetAddress
 
 /** What the app does at a cold start, written out as it happens, in the manner of a Linux
  *  boot: the app, the phone and the core, the settings, the network, the hub and what it
@@ -194,7 +195,7 @@ class BootLog {
         finish(linking, Kind.Ok, "Connected to hub ${hub.title} at ${hub.address.trim()} (${SystemClock.elapsedRealtime() - t} ms)")
         for (n in model.nodes.sortedWith(compareBy({ !it.connected }, { it.name }))) {
             if (n.connected) add(Kind.Ok, "Reached node ${n.name} (v${n.version})")
-            else add(Kind.Info, "Node ${n.name} is offline, last seen ${relative(n.lastSeenMs)}")
+            else add(Kind.Info, "Node ${n.name} is offline, last seen ${ago(n.lastSeenMs, System.currentTimeMillis())}")
         }
         val live = model.sessions.size
         val waiting = model.pending.size
