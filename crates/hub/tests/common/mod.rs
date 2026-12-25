@@ -95,8 +95,9 @@ impl HubProc {
         let addr = addr.to_string();
         let thread = std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().unwrap();
-            rt.block_on(async move {
+            let db = rt.block_on(async move {
                 let hub = Hub::build(cfg).await.unwrap();
+                let db = hub.db.clone();
                 let listener = TcpListener::bind(&addr).await.unwrap();
                 bound_tx.send(listener.local_addr().unwrap().to_string()).unwrap();
                 if let Some((node, every)) = probes {
@@ -106,8 +107,11 @@ impl HubProc {
                     r = saarthi_hub::serve(listener, hub) => r.unwrap(),
                     _ = stopped => {}
                 }
+                db
             });
             rt.shutdown_timeout(Duration::ZERO);
+            // Its files are nobody's once it is stopped, for a test that puts others in their place.
+            tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(db.close());
         });
         let addr = bound_rx.recv().unwrap();
         (Self { stop: Some(stop), thread: Some(thread) }, addr)
