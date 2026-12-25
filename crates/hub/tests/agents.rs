@@ -95,6 +95,58 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     hub.stop();
 }
 
+/// An agent whose request is refused ends alone: its hook has the session's id, and the session works on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_agent_ends_no_turn_but_its_own_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
+    let mut s = app(&addr).session("s1");
+    let hook =
+        |name: &str| json!({"hook_event_name": name, "session_id": "s1", "cwd": "/w", "permission_mode": "default"});
+    post_hook(node.hooks, hook("UserPromptSubmit").to_string()).await;
+    let say = async |id: &str, side: bool, mut line: Value| {
+        (line["uuid"], line["timestamp"]) = (id.into(), jiff::Timestamp::now().to_string().into());
+        if side {
+            (line["isSidechain"], line["agentId"]) = (true.into(), ONE.into());
+        }
+        say_line(&node.outbox, "s1", line.to_string()).await;
+    };
+    say("l1", false, json!({"type": "user", "message": {"content": "go"}})).await;
+    let step = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "I look."}]}});
+    say("a1", true, step).await;
+    until(&s, |s| s.agents.len() == 1).await;
+
+    say(
+        "a2",
+        true,
+        json!({"type": "assistant", "isApiErrorMessage": true, "error": "server_error",
+            "message": {"content": [{"type": "text", "text": "API Error: 529"}]}}),
+    )
+    .await;
+    let mut refused = hook("StopFailure");
+    (refused["agent_id"], refused["cwd"], refused["permission_mode"]) = (ONE.into(), "/w/tree".into(), "plan".into());
+    post_hook(node.hooks, refused.to_string()).await;
+    until(&s, |s| s.agents.is_empty()).await;
+    // Long enough for a turn that was told to be over soon.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let now = s.get().await.unwrap();
+    assert_eq!(now.last_turn, None, "the session's turn goes on");
+    assert_eq!((now.cwd.as_str(), now.mode.as_str()), ("/w", "default"));
+
+    let mut stop = hook("Stop");
+    stop["last_assistant_message"] = "Done without it.".into();
+    post_hook(node.hooks, stop.to_string()).await;
+    let turn = tokio::time::timeout(Duration::from_secs(10), s.wait()).await.unwrap().unwrap();
+    assert_eq!((turn.end, turn.reply.as_str()), (Reason::Done, "Done without it."));
+    let mut own = s.events().agent(ONE).follow();
+    let mut last = Vec::new();
+    while last != [AgentState::Failed] {
+        last = next(&mut own).await.1;
+    }
+    hub.stop();
+}
+
 /// An agent that is not heard of any more is told of when it comes to that, though nothing happens then, and
 /// again as heard of with its next word.
 #[tokio::test(flavor = "multi_thread")]

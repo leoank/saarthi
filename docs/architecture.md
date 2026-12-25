@@ -385,7 +385,9 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   begins with. An agent is named by the call that starts it, that call's result, its notifications, the
   first error in its own lines and `agent-<id>.meta.json`. Each says a part and none all. A notification is
   no item: it is the agent's state, and its report only when no message brought it. One started in the
-  foreground is over with its call.
+  foreground is over with its call. Its hooks, and those of the helper that suggests a prompt, have the session's id and
+  an `agent_id` ([[EXP-20261225-qemdsq]]): they say nothing of the session's turn, its mode or its directory. An API
+  error that is a rate limit or a 402 leaves it at its limit, any other failed.
 - **The suggested next prompt**: a message of a spawned session's stream; at a terminal, a
   subagent of no type whose transcript has the suggestion's instruction.
 - **A project's memory** is under its repository's main directory, for a worktree too.

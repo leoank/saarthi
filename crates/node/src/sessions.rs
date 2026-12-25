@@ -587,7 +587,7 @@ impl Sessions {
         let entry =
             entries.entry(event.session.clone()).or_insert_with(|| Entry::new(&event.session, self.harness().clone()));
         let before = entry.session.clone();
-        if let Some(cwd) = &event.cwd {
+        if let Some(cwd) = event.cwd.as_ref().filter(|_| !event.of_agent || entry.session.cwd.is_empty()) {
             entry.session.cwd.clone_from(cwd);
         }
         if let Some(file) = &event.file {

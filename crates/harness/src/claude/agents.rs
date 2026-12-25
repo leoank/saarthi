@@ -67,7 +67,9 @@ pub(super) fn in_line(v: &Value, st: &mut ParseState) -> Vec<Agent> {
     let at = written(v).unwrap_or(0);
     if v["type"] == "assistant" {
         if v["isApiErrorMessage"] == true && !me.is_empty() {
-            let state = if v["error"] == "rate_limit" { AgentState::Limit } else { AgentState::Failed };
+            // 402: whoever pays lets it spend no more.
+            let limit = v["error"] == "rate_limit" || v["apiErrorStatus"] == 402;
+            let state = if limit { AgentState::Limit } else { AgentState::Failed };
             out.push(Agent { id: me.into(), state: Some((state, at)), error: said(v), ..Default::default() });
         }
         for b in v["message"]["content"].as_array().into_iter().flatten() {
@@ -333,6 +335,9 @@ mod tests {
             "origin": {"kind": "coordinator"}, "prompt": "And the docs."}});
         let limit = json!({"type": "assistant", "isApiErrorMessage": true, "error": "rate_limit",
             "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}});
+        // A relay that lets it spend no more ([[EXP-20261225-qemdsq]]).
+        let used_up = json!({"type": "assistant", "isApiErrorMessage": true, "error": "unknown", "apiErrorStatus": 402,
+            "message": {"content": [{"type": "text", "text": "API Error: 402 used up"}]}});
         let while_at_work = format!(
             "{}And the docs.\n\nAddress this before completing your current task.",
             "The coordinator sent a message while you were working:\n"
@@ -346,8 +351,9 @@ mod tests {
             own(call("SendMessage", "t1", json!({"to": "main", "message": "Two so far."}))),
             own(call("SubagentHandback", "t2", json!({"message": "Seven."}))),
             own(limit),
+            own(used_up),
         ]);
-        assert_eq!(agents, [format!("{ONE} Limit")]);
+        assert_eq!(agents, [format!("{ONE} Limit"), format!("{ONE} Limit")]);
         assert!(items.iter().all(|i| i.parent == ONE));
         assert_eq!(
             items.iter().map(message).collect::<Vec<_>>(),

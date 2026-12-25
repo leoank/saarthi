@@ -500,6 +500,8 @@ pub enum HookEndpoint<'a> {
 pub struct HookEvent {
     pub session: String,
     pub name: String,
+    /// It is one of the session's agents' and not its own: where that works is not where the session does.
+    pub of_agent: bool,
     pub cwd: Option<String>,
     /// Its records' file.
     pub file: Option<PathBuf>,
