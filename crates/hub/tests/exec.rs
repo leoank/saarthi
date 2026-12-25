@@ -115,3 +115,70 @@ async fn a_client_going_away_kills_its_command() {
     assert!(gone.await.is_ok(), "the command outlived its client");
     hub.stop();
 }
+
+/// A client that reads slowly has all of it, and how it ended, however long ago that was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commands_end_waits_for_a_slow_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30)).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node = node_id(&mut c).await;
+    // More than the hub and the client hold between them: the end is still at the node.
+    let size = 5 << 20;
+    let (up, up_rx) = mpsc::channel(8);
+    let command = format!("head -c {size} /dev/zero; exit 7");
+    up.send(ExecUp { node_id: node, command, r#in: None }).await.unwrap();
+    let mut down = c.exec(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
+    let (mut got, mut code) = (0, None);
+    while let Some(m) = down.message().await.unwrap() {
+        if got == 0 {
+            tokio::time::sleep(Duration::from_secs(7)).await;
+        }
+        got += m.stdout.len();
+        code = m.exited.then_some(m.code).or(code);
+    }
+    assert_eq!((got, code), (size, Some(7)));
+    hub.stop();
+}
+
+/// A command whose end nobody heard is told of so: the stream's end is not the command's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_whose_end_is_lost_may_have_run() {
+    use saarthi_proto::control::v2::{ExecDown, exec_down, failure::Why};
+    use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+    use saarthi_proto::node::v2::{NodeMessage, Register, TunnelUp, hub_message, node_message, tunnel_up};
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let of_node = |r: &mut tonic::metadata::MetadataMap| r.insert("authorization", "Bearer t-node".parse().unwrap());
+    let mut n = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (tx, rx) = mpsc::channel(8);
+    let register = Register { name: "test-node".into(), terminal: true, ..Default::default() };
+    tx.send(NodeMessage { body: Some(node_message::Body::Register(register)) }).await.unwrap();
+    let mut link = tonic::Request::new(ReceiverStream::new(rx));
+    of_node(link.metadata_mut());
+    let mut link = n.link(link).await.unwrap().into_inner();
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let node = node_id(&mut c).await;
+    let (up, up_rx) = mpsc::channel(8);
+    up.send(ExecUp { node_id: node, command: "make".into(), r#in: None }).await.unwrap();
+    let mut down = c.exec(req(ReceiverStream::new(up_rx))).await.unwrap().into_inner();
+    let open = loop {
+        if let Some(hub_message::Body::OpenTunnel(o)) = link.message().await.unwrap().unwrap().body {
+            break o;
+        }
+    };
+    let (to_hub, rx) = mpsc::channel(8);
+    let on = ExecDown { body: Some(exec_down::Body::Stdout(b"on".to_vec())) };
+    for body in [tunnel_up::Body::Id(open.id), tunnel_up::Body::Exec(on)] {
+        to_hub.send(TunnelUp { body: Some(body) }).await.unwrap();
+    }
+    let mut tunnel = tonic::Request::new(ReceiverStream::new(rx));
+    of_node(tunnel.metadata_mut());
+    let _tunnel = n.tunnel(tunnel).await.unwrap();
+    assert_eq!(down.message().await.unwrap().unwrap().stdout, b"on");
+    drop(to_hub);
+    let lost = down.message().await.expect_err("it is no end");
+    assert!(matches!(saarthi_proto::failure::why(&lost), Some(Why::Unsure(_))), "{lost:?}");
+    hub.stop();
+}

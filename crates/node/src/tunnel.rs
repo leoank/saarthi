@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{OpenTunnel, TunnelUp, tunnel_down, tunnel_up};
@@ -13,10 +12,6 @@ use tokio_stream::wrappers::ReceiverStream;
 
 use crate::hub_client::HubClient;
 use crate::services::Services;
-
-/// How long the hub has to close a tunnel after the last thing went up. Dropped at once, the call would be
-/// cancelled before that went out.
-const LINGER: Duration = Duration::from_secs(5);
 
 /// The node's end of a tunnel.
 pub struct Tunnel {
@@ -85,8 +80,8 @@ pub async fn open(
         Some(What::Terminal(t)) => crate::terminal::serve(&id, t, shell.unwrap_or_default(), holder, tunnel).await,
         Some(What::Exec(e)) => crate::exec::serve(&id, &e.command, tunnel).await,
     }
-    let abort = call.abort_handle();
-    if tokio::time::timeout(LINGER, call).await.is_err() {
-        abort.abort();
-    }
+    // Dropped now, the call would be cancelled before the last of it went out, which a client that reads slowly may
+    // take its time over. The hub closes it once that has gone to the client, or the client has, and a hub that is
+    // gone is noticed by the connection's pings.
+    let _ = call.await;
 }

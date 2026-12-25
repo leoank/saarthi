@@ -4,7 +4,9 @@
 //! What the client sends goes down the node's stream, what the node has comes up it. Either side closing
 //! ends both: the client's going away closes the node's, which ends the command and leaves the shell to its holder.
 
-use saarthi_proto::control::v2::{exec_down, terminal_down};
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::{Unsure, exec_down, terminal_down};
+use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{TunnelDown, TunnelUp, tunnel_down, tunnel_up};
 use tokio::sync::mpsc;
@@ -112,13 +114,19 @@ pub async fn stream(hub: &Hub, node_id: &str, mut inbound: Streaming<TunnelUp>) 
             }
         }
     });
-    let to_client = waiting.to_client;
+    let (to_client, exec) = (waiting.to_client, waiting.exec);
     tokio::spawn(async move {
         let _stop = stop;
         loop {
             let m = match inbound.message().await {
                 Ok(Some(m)) => m.body,
-                Ok(None) => return,
+                Ok(None) => {
+                    if exec {
+                        let lost = "how the command ended is not known: it may have run to its end";
+                        let _ = to_client.send(Err(fail(lost, Why::Unsure(Unsure {})))).await;
+                    }
+                    return;
+                }
                 Err(e) => {
                     let _ = to_client.send(Err(e)).await;
                     return;

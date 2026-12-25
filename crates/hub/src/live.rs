@@ -50,6 +50,8 @@ pub struct Waiting {
     pub node_id: String,
     pub down: FromClient,
     pub to_client: mpsc::Sender<Result<tunnel_up::Body, Status>>,
+    /// It is a command, whose end is said.
+    pub exec: bool,
 }
 
 /// What the hub tells whoever watches it.
@@ -173,7 +175,10 @@ impl Live {
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (to_client, from_node) = mpsc::channel(64);
-        self.tunnels.lock().await.insert(id.clone(), Waiting { node_id: node_id.to_string(), down, to_client });
+        self.tunnels.lock().await.insert(
+            id.clone(),
+            Waiting { node_id: node_id.to_string(), down, to_client, exec: matches!(what, What::Exec(_)) },
+        );
         let open = OpenTunnel { id: id.clone(), what: Some(what) };
         if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenTunnel(open)) })).await.is_err() {
             self.tunnels.lock().await.remove(&id);
