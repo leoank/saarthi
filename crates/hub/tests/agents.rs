@@ -141,6 +141,8 @@ async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_s
     };
     let heard = now - SILENT_MS;
     assert!(speaks("1", heard).await.shown);
+    // It was said while the hub heard, though the test says it now.
+    hub.db.hears(&node, Some(heard));
     let mut said = Default::default();
     tell_of_silence(&hub, &mut said, heard + SILENT_MS - 1).await.unwrap();
     assert!(cards().is_empty(), "it is waited for");
@@ -154,4 +156,68 @@ async fn that_an_agent_is_silent_is_said_as_time_passes_and_taken_back_when_it_s
     assert!(again.shown && !again.agents[0].silent);
     tell_of_silence(&hub, &mut said, now).await.unwrap();
     assert!(cards().is_empty());
+}
+
+/// What comes late was said while the hub did not hear, so silence is counted from when it came.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_comes_late_is_no_sign_of_silence_before_it() {
+    use saarthi_proto::event::v2::{Fact, Item};
+    let dir = tempfile::tempdir().unwrap();
+    let hub = saarthi_hub::node_service::Hub::build(common::config(&dir.path().join("hub.db"))).await.unwrap();
+    let (node, _) = hub.db.register_node("n", "0", 1).await.unwrap();
+    let now = saarthi_node::outbox::now_ms();
+    let hears = async |id: &str, at_ms: i64| {
+        let i = Item { id: id.into(), text: "x".into(), ..Default::default() };
+        hub.db.said(&node, "s", at_ms, vec![Fact { body: Some(Body::Item(i)) }]).await.unwrap();
+        hub.db.hears_since(&node)
+    };
+    assert_eq!(hears("1", now).await, None, "it is not linked");
+    hub.db.hears(&node, Some(5));
+    assert_eq!(hears("2", now).await, Some(5));
+    assert!(hears("3", now - 25 * 60_000).await.unwrap() >= now);
+}
+
+/// A look that fails is said, and the next one looks again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_database_that_cannot_be_read_for_a_while_ends_no_looking() {
+    use saarthi_hub::node_service::{Hub, look_after_agents};
+    use saarthi_proto::event::v1::Session;
+    use saarthi_proto::event::v2::{Agent, Ended, Fact, Item, Reason, Turn};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.db");
+    let hub = Hub::build(common::config(&path)).await.unwrap();
+    let (node, _) = hub.db.register_node("n", "0", 1).await.unwrap();
+    let live = Session { id: "s".into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+    hub.db.store_session(&node, &live).await.unwrap();
+    let t = saarthi_node::outbox::now_ms() - 30_000;
+    let agent = |state: AgentState, since_ms| {
+        Body::Agent(Agent { id: ONE.into(), state: state.into(), since_ms, ..Default::default() })
+    };
+    for (at_ms, body) in [
+        (t, Body::Turn(Turn { id: "t".into(), ended: None })),
+        (t, agent(AgentState::Working, t)),
+        (t, Body::Item(Item { id: "i".into(), text: "x".into(), parent: ONE.into(), ..Default::default() })),
+        (
+            t + 1,
+            Body::Turn(Turn {
+                id: "t".into(),
+                ended: Some(Ended { reason: Reason::Done.into(), ..Default::default() }),
+            }),
+        ),
+        (t + 2, agent(AgentState::Stopped, t + 2)),
+    ] {
+        hub.db.said(&node, "s", at_ms, vec![Fact { body: Some(body) }]).await.unwrap();
+    }
+    hub.db.hears(&node, Some(t));
+    let mut told = hub.notifier.hold("c");
+    let to = sqlx::sqlite::SqliteConnectOptions::new().filename(&path);
+    let db = sqlx::SqlitePool::connect_with(to).await.unwrap();
+    sqlx::query("alter table sessions rename to elsewhere").execute(&db).await.unwrap();
+    let looking = tokio::spawn(look_after_agents(hub.clone(), Duration::from_millis(20)));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(told.messages.try_recv().is_err() && !looking.is_finished());
+    sqlx::query("alter table elsewhere rename to sessions").execute(&db).await.unwrap();
+    let m = tokio::time::timeout(Duration::from_secs(5), told.messages.recv()).await.unwrap().unwrap();
+    assert!(m.contains("turn finished"), "{m}");
+    looking.abort();
 }

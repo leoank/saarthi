@@ -14,8 +14,9 @@ them up is in [Notifications](../setup/notifications.md).
 
 Push interrupts only when it should. A held request is alerted only if nobody answered
 it in its first 10 seconds, at the terminal or in the app, and a turn only when it ran a
-minute or more, timed from the session's last prompt (a turn whose prompt the hub never
-saw is always alerted). The app shows nothing while it is in front, since it shows the
+minute or more, timed from the earliest prompt you were not told the end of. After a time
+in which the hub could not hear the node, one word stands for all that a session finished
+meanwhile. The app shows nothing while it is in front, since it shows the
 same thing itself, and gives the two kinds that matter most their own channels and
 sounds: *Needs you* (a permission request or a question) with a rising chime, *Finished*
 (a turn or a session) with a falling one. Android's notification settings for saarthi

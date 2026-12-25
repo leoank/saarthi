@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use saarthi_proto::event::v2::{
-    Agent, AtWork, Before, Ended, Event, Fact, From, Item, Reason, Record, RecordKind, Request, RequestClosed, Role,
-    Spent, State, Turn, Usage, Windows, fact::Body,
+    Agent, AgentState, AtWork, Before, Ended, Event, Fact, From, Item, Reason, Record, RecordKind, Request,
+    RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
 };
 use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prost::Message;
@@ -17,6 +17,7 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::agents;
 use crate::db::Db;
+use crate::finished::{self, Work};
 use crate::node_service::now_ms;
 
 /// How much of a first prompt and of a reply a list shows.
@@ -143,6 +144,11 @@ pub(crate) struct Open {
     /// Its usage rows changed.
     pub(crate) counted: bool,
     agents: Touched,
+    /// What it works on that somebody waits for, and whether that changed.
+    work: Work,
+    worked: bool,
+    /// It ended, as its node says.
+    over: bool,
 }
 
 /// The agents of a session that a batch has said something of.
@@ -157,6 +163,10 @@ struct Touched {
 pub(crate) struct Batch<'a> {
     pub(crate) c: &'a mut SqliteConnection,
     node_id: &'a str,
+    /// Since when the hub hears the node, and whether what is stored is news: of a move from another database, or
+    /// of a second reading, nobody is told.
+    hears_ms: Option<i64>,
+    news: bool,
     /// By id; `None` for one deleted.
     open: HashMap<String, Option<Open>>,
 }
@@ -174,6 +184,7 @@ impl Db {
             .unwrap_or(0);
         let mut last = had as u64;
         let mut batch = Batch::new(&mut tx, node_id);
+        (batch.hears_ms, batch.news) = (self.hears_since(node_id), true);
         let mut out = Vec::new();
         for a in arrivals {
             if a.link_seq > 0 {
@@ -185,6 +196,9 @@ impl Db {
             if self.is_deleted(node_id, &a.event.session) {
                 continue;
             }
+            // What was said while the hub did not hear the node moves on since when it does.
+            self.heard(node_id, a.event.time_ms, now_ms());
+            batch.hears_ms = self.hears_since(node_id);
             out.extend(batch.take(a).await?);
         }
         batch.agents(&mut out).await?;
@@ -629,6 +643,11 @@ fn is_inherited(body: &mut Body) -> bool {
     }
 }
 
+/// Whether an agent's end is told to whoever started it: its own lines say an error with its words.
+fn is_told_end(a: &Agent) -> bool {
+    a.error.is_empty() && !matches!(a.state(), AgentState::Unspecified | AgentState::Working | AgentState::Limit)
+}
+
 /// Whether an item came over the messaging socket or from another session, as far as its harness can tell.
 pub(crate) fn is_posted(i: &Item) -> bool {
     i.message.as_ref().is_some_and(|m| m.from() == From::Session)
@@ -695,7 +714,7 @@ pub(crate) fn opening(text: &str, chars: usize) -> String {
 
 impl<'a> Batch<'a> {
     pub(crate) fn new(c: &'a mut SqliteConnection, node_id: &'a str) -> Self {
-        Self { c, node_id, open: HashMap::new() }
+        Self { c, node_id, hears_ms: None, news: false, open: HashMap::new() }
     }
 
     /// A session changed by who opened it, to be written with the rest.
@@ -734,7 +753,8 @@ impl<'a> Batch<'a> {
         .await?;
         let r = sqlx::query(
             "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
-                    last_reply, state, forked_at, thinned_ms FROM sessions WHERE id = ?1",
+                    last_reply, state, forked_at, thinned_ms, work,
+                    ended_ms IS NOT NULL AND harness <> '' AS over FROM sessions WHERE id = ?1",
         )
         .bind(id)
         .fetch_one(&mut *self.c)
@@ -761,6 +781,9 @@ impl<'a> Batch<'a> {
             state: State::decode(r.get::<&[u8], _>("state"))?,
             counted: false,
             agents: Touched::default(),
+            work: Work::read(r.get("work")),
+            worked: false,
+            over: r.get("over"),
         }))
     }
 
@@ -817,6 +840,9 @@ impl<'a> Batch<'a> {
             s.lines += i64::from(r.kind() == RecordKind::Line);
         }
         self.derive(s, &event).await?;
+        if self.news {
+            self.work(s, &event, &stored).await?;
+        }
         stored.event = event;
         Ok(Some(stored))
     }
@@ -1034,6 +1060,50 @@ impl<'a> Batch<'a> {
         Ok(())
     }
 
+    /// Moves on what the session works on by an event, whose facts are kept already.
+    async fn work(&mut self, s: &mut Open, e: &Event, stored: &Stored) -> Result<()> {
+        let was = s.work.clone();
+        for body in e.facts.iter().filter_map(|f| f.body.as_ref()) {
+            match body {
+                Body::Turn(Turn { ended: None, .. }) => {
+                    if s.work.waits() {
+                        // What was over long before it began has no part in it.
+                        let (at_work, left_ms) = agents::kept(self.c, s.n, self.hears_ms).await?.left(e.time_ms);
+                        s.work.passes(e.time_ms, at_work, left_ms);
+                    }
+                    s.work.begins(e.time_ms);
+                }
+                // Its first end is the one that counts.
+                Body::Turn(Turn { ended: Some(end), .. }) => {
+                    let Some(began_ms) = stored.turn_began_ms else { continue };
+                    let at_work = agents::kept(self.c, s.n, self.hears_ms).await?.left(e.time_ms).0;
+                    s.work.ends(end.reason(), e.time_ms, &end.error, began_ms, at_work);
+                }
+                Body::State(State { ended_ms: Some(_), .. }) => s.work.is_gone(),
+                Body::Item(i) if !i.parent.is_empty() => {}
+                Body::Item(i) => {
+                    let from = i.message.as_ref().map(|m| m.from());
+                    let asks = i.role() == Role::User || from == Some(From::Session);
+                    match i.joined {
+                        true if asks => s.work.joins(e.time_ms),
+                        true => {}
+                        false => s.work.opens(from == Some(From::Agent)),
+                    }
+                }
+                // An end that brings no report, as after a limit.
+                Body::Agent(a) if is_told_end(a) => s.work.opens(true),
+                // One that this turn started: whatever began it is past.
+                Body::Agent(a) if a.state() == AgentState::Working => s.work.starts(a.since_ms),
+                _ => {}
+            }
+        }
+        if s.over {
+            s.work.is_gone();
+        }
+        s.worked |= s.work != was;
+        Ok(())
+    }
+
     /// Keeps what an event says of the session's agents.
     async fn of_agents(&mut self, s: &mut Open, e: &Event) -> Result<()> {
         let bodies = || e.facts.iter().filter_map(|f| f.body.as_ref());
@@ -1042,7 +1112,7 @@ impl<'a> Batch<'a> {
             return Ok(());
         }
         if s.agents.was.is_none() {
-            s.agents.was = Some(agents::kept(self.c, s.n).await?.busy(now_ms()));
+            s.agents.was = Some(agents::kept(self.c, s.n, self.hears_ms).await?.busy(now_ms()));
         }
         for body in bodies() {
             let of = match body {
@@ -1074,7 +1144,7 @@ impl<'a> Batch<'a> {
             let Some(was) = s.agents.was.take() else { continue };
             let Some(last) = out.iter_mut().rfind(|o| o.event.session == s.id) else { continue };
             let mut ids = std::mem::take(&mut s.agents.ids);
-            let kept = agents::kept(self.c, s.n).await?;
+            let kept = agents::kept(self.c, s.n, self.hears_ms).await?;
             let now = kept.busy(now_ms());
             last.shown |= now != was;
             // One that ended with its session, or was not listed, is new though nothing named it.
@@ -1136,6 +1206,9 @@ impl<'a> Batch<'a> {
             .bind(s.state.encode_to_vec())
             .execute(&mut *self.c)
             .await?;
+            if s.worked {
+                finished::write(self.c, s.n, &s.work).await?;
+            }
             if s.counted {
                 add_up(self.c, s.n, &s.chain).await?;
             }

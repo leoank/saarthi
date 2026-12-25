@@ -1,181 +1,225 @@
-//! When a person is told that what they asked for is done (ADR-0104): once for each prompt, when neither
-//! Claude nor an agent of it works on it any more. What a turn's end means is weighed from the record as it
-//! stands, at that end, when an agent's state changes and as time passes, so nothing is lost with the hub's
-//! memory and the order of the events does not matter.
+//! When a person is told that what they asked for is done (ADR-0104): once for each thing asked, when neither
+//! Claude nor an agent of it works on it any more. A session's account of that is kept on its row and moved on
+//! with each event as it is stored, in their order, so that it is the same whether they come one by one or after
+//! an outage, and a hub that starts anew goes on with it. What only time changes is looked at every few seconds.
 
 use anyhow::Result;
-use saarthi_proto::event::v2::{AgentState, Ended, Event, Reason, Turn, fact::Body};
-use saarthi_proto::prost::Message;
-use sqlx::Row;
+use saarthi_proto::event::v2::Reason;
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 
-use crate::agents::{at_work, is_waited_for, kept};
-use crate::db::Db;
+use crate::db::{Db, LATE_MS};
 
 /// How long after its last agent was done a session is given to go on by itself: its notification begins a turn.
-const GRACE_MS: i64 = 10_000;
-/// Within what time a prompt's line and the word that its turn began come, whichever is first.
-const TOGETHER_MS: i64 = 5_000;
+pub const GRACE_MS: i64 = 10_000;
 
-/// Where a session stands with what was last asked of it.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Story {
+/// What a session works on that somebody waits for.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Work {
+    /// When the earliest thing was asked, or began by itself, that nobody was told the end of; 0 for none.
+    since_ms: i64,
+    /// Agents were at work on it when a turn ended.
+    waited: bool,
+    turn: Option<Turn>,
+    /// How the last turn ended, while it is not settled what that came to.
+    ended: Option<End>,
+    /// What is to be told, oldest first: more than one only when the hub hears late.
+    due: Vec<Due>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Turn {
+    began_ms: i64,
+    /// What began it is not read yet.
+    opening: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct End {
+    reason: i32,
+    at_ms: i64,
+    error: String,
+}
+
+/// Something asked that is over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Due {
+    pub over_ms: i64,
+    pub took_ms: i64,
+    /// It came to an end in an error, with the API's words.
+    pub failed: Option<String>,
+}
+
+/// The most that is kept to be told of: only the last is.
+const DUE_KEPT: usize = 20;
+
+impl Work {
+    pub fn read(kept: &str) -> Self {
+        serde_json::from_str(kept).unwrap_or_default()
+    }
+
+    /// As it is kept; nothing when there is nothing.
+    pub fn kept(&self) -> String {
+        if *self == Self::default() { String::new() } else { serde_json::to_string(self).expect("plain data") }
+    }
+
+    /// Whether time alone may bring something to tell.
+    pub fn waits(&self) -> bool {
+        self.ended.is_some() || !self.due.is_empty()
+    }
+
+    fn asked(&mut self, at_ms: i64) {
+        if self.since_ms == 0 || at_ms < self.since_ms {
+            self.since_ms = at_ms.max(1);
+        }
+    }
+
+    /// A turn began. What is waited for goes on in it, however long that is.
+    pub fn begins(&mut self, at_ms: i64) {
+        self.turn = Some(Turn { began_ms: at_ms, opening: true });
+        self.ended = None;
+    }
+
+    /// The first words of the turn were read: an agent's, so that it is of what that worked on; or else a
+    /// person's, another session's or none, as after a shell's end, and it is a thing of its own.
+    pub fn opens(&mut self, by_agent: bool) {
+        let Some(turn) = self.turn.as_mut().filter(|t| t.opening) else { return };
+        turn.opening = false;
+        let began_ms = turn.began_ms;
+        if !by_agent {
+            self.asked(began_ms);
+        }
+    }
+
+    /// An agent started: in the turn, if not before it.
+    pub fn starts(&mut self, at_ms: i64) {
+        if self.turn.as_ref().is_some_and(|t| at_ms > t.began_ms) {
+            self.opens(false);
+        }
+    }
+
+    /// Somebody asked for something during a turn, which that is part of from then on.
+    pub fn joins(&mut self, at_ms: i64) {
+        if self.turn.is_some() && self.since_ms == 0 {
+            self.asked(at_ms);
+        }
+    }
+
+    /// The turn ended, with an agent still at work or not. `began_ms` is when it began, for one whose beginning is
+    /// not in this account; 0 when nobody knows.
+    pub fn ends(&mut self, reason: Reason, at_ms: i64, error: &str, began_ms: i64, at_work: bool) {
+        if self.turn.is_none() {
+            self.begins(began_ms);
+        }
+        self.opens(false);
+        self.turn = None;
+        let end = End { reason: reason.into(), at_ms, error: error.into() };
+        if at_work {
+            (self.waited, self.ended) = (true, Some(end));
+        } else {
+            self.settle(end, at_ms);
+        }
+    }
+
+    /// Time passed, up to `now_ms`: `at_work` when an agent is heard of as it works, `left_ms` when the last of
+    /// them was done or fell silent.
+    pub fn passes(&mut self, now_ms: i64, at_work: bool, left_ms: i64) {
+        if self.turn.is_some() || at_work || now_ms < left_ms + GRACE_MS {
+            return;
+        }
+        if let Some(end) = self.ended.take() {
+            let until_ms = left_ms.max(end.at_ms).min(now_ms);
+            self.settle(end, until_ms);
+        }
+    }
+
+    /// The session ended, or was killed: that is told of by itself.
+    pub fn is_gone(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Nobody works on it any more. It is settled, whether there is something to tell or not.
+    fn settle(&mut self, end: End, until_ms: i64) {
+        let failed = match Reason::try_from(end.reason).unwrap_or_default() {
+            Reason::Done => Some(None),
+            // As for any turn that fails at once, whoever asked is there, unless agents were waited for.
+            Reason::Error if self.waited => Some(Some(end.error)),
+            _ => None,
+        };
+        if let Some(failed) = failed.filter(|_| self.since_ms > 0) {
+            self.due.push(Due { over_ms: until_ms, took_ms: until_ms - self.since_ms, failed });
+            self.due.drain(..self.due.len().saturating_sub(DUE_KEPT));
+        }
+        (self.since_ms, self.waited, self.ended) = (0, false, None);
+    }
+
+    /// Takes what is to be told of those that took `long_ms` or more: the last, as one word is enough for what
+    /// was heard of at once.
+    fn take_due(&mut self, long_ms: i64) -> Option<Due> {
+        std::mem::take(&mut self.due).into_iter().rfind(|d| d.took_ms >= long_ms)
+    }
+}
+
+/// A session of which something is to be told.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
     pub node_id: String,
     pub node: String,
     pub cwd: String,
-    /// It ended after its last turn, or was killed and is there again.
-    gone: bool,
-    /// How its last turn ended, unless it runs.
-    end: Option<(Reason, i64)>,
-    pub error: String,
-    /// What the turn is of: when it was asked for, by a person or by another session. One that an agent began is of
-    /// what its session was asked before; one that began by itself is of itself.
-    pub cause_ms: i64,
-    /// One of its agents began it.
-    by_agent: bool,
-    /// Up to which cause somebody was told.
-    told_ms: i64,
-    /// An agent of it works, as far as was heard lately.
-    at_work: bool,
-    /// When the last of its agents was done, or fell silent, if that was after the turn; else 0.
-    left_ms: i64,
+    pub due: Due,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
-    /// Nothing is to be told, until something else happens.
-    Nothing,
-    /// Not yet: to be weighed again as time passes.
-    Later,
-    Finished,
-    /// It came to an end in an error, which nobody sees who was waiting for its agents.
-    Failed,
+pub(crate) async fn read(c: &mut SqliteConnection, n: i64) -> Result<Work> {
+    let kept: String = sqlx::query_scalar("SELECT work FROM sessions WHERE n = ?1").bind(n).fetch_one(c).await?;
+    Ok(Work::read(&kept))
 }
 
-impl Story {
-    /// The rules, the first that fits; the table in ADR-0104 has them in the same order.
-    pub fn verdict(&self, now_ms: i64, long_ms: i64) -> Verdict {
-        let Some((reason, ended_ms)) = self.end.filter(|_| !self.gone) else { return Verdict::Nothing };
-        if !matches!(reason, Reason::Done | Reason::Error) {
-            return Verdict::Nothing;
-        }
-        if self.at_work {
-            return Verdict::Later;
-        }
-        if self.cause_ms <= self.told_ms {
-            return Verdict::Nothing;
-        }
-        if now_ms < self.left_ms + GRACE_MS {
-            return Verdict::Later;
-        }
-        let until = if self.left_ms > 0 { now_ms } else { ended_ms };
-        if until - self.cause_ms < long_ms {
-            return Verdict::Nothing;
-        }
-        match reason {
-            Reason::Done => Verdict::Finished,
-            // As for any turn that fails at once, whoever asked is there, unless agents were waited for.
-            _ if self.by_agent || self.left_ms > 0 => Verdict::Failed,
-            _ => Verdict::Nothing,
-        }
-    }
+pub(crate) async fn write(c: &mut SqliteConnection, n: i64, work: &Work) -> Result<()> {
+    sqlx::query("UPDATE sessions SET work = ?2, waits = ?3 WHERE n = ?1")
+        .bind(n)
+        .bind(work.kept())
+        .bind(work.waits())
+        .execute(c)
+        .await?;
+    Ok(())
 }
 
 impl Db {
-    /// Where a session stands at `now_ms`; `None` when it had no turn.
-    pub async fn story(&self, id: &str, now_ms: i64) -> Result<Option<Story>> {
-        let mut c = self.pool.acquire().await?;
-        // One with no harness is there only for the events that came before it.
-        let Some(s) = sqlx::query(
-            "SELECT s.n, s.node_id, d.name, s.cwd, s.told_ms, s.agents_gone_ms,
-                    s.ended_ms IS NOT NULL AND s.harness <> '' AS over
-             FROM sessions s JOIN nodes d ON d.id = s.node_id WHERE s.id = ?1",
+    /// Lets the time up to `now_ms` pass for a session, and takes what is to be told of it, if that took
+    /// `long_ms` or more. Whoever is given it is the only one.
+    pub async fn finished(&self, id: &str, now_ms: i64, long_ms: i64) -> Result<Option<Told>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row: Option<(i64, String, String, String, bool)> = sqlx::query_as(
+            "SELECT s.n, s.node_id, d.name, s.cwd, s.ended_ms IS NOT NULL AND s.harness <> ''
+             FROM sessions s JOIN nodes d ON d.id = s.node_id WHERE s.id = ?1 AND s.waits",
         )
         .bind(id)
-        .fetch_optional(&mut *c)
-        .await?
-        else {
-            return Ok(None);
-        };
-        let n: i64 = s.get("n");
-        let last: Option<(String, i64, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT id, started, started_ms, ended FROM turns WHERE session = ?1 ORDER BY started DESC LIMIT 1",
-        )
-        .bind(n)
-        .fetch_optional(&mut *c)
+        .fetch_optional(&mut *tx)
         .await?;
-        let Some((turn, started, started_ms, ended)) = last else { return Ok(None) };
-        let mut story = Story {
-            node_id: s.get("node_id"),
-            node: s.get("name"),
-            cwd: s.get("cwd"),
-            told_ms: s.get("told_ms"),
-            ..Default::default()
-        };
-        let Some(ended) = ended else { return Ok(Some(story)) };
-        // Where it began is not known of one that was heard of at its end.
-        let began_ms = if started == ended { 0 } else { started_ms };
-        let (ended_ms, body): (i64, Vec<u8>) = sqlx::query_as("SELECT time_ms, body FROM events WHERE id = ?1")
-            .bind(n << 32 | ended)
-            .fetch_one(&mut *c)
-            .await?;
-        let said = Event::decode(body.as_slice())?.facts.into_iter().find_map(|f| match f.body {
-            Some(Body::Turn(Turn { id, ended: Some(e) })) if id == turn => Some(e),
-            _ => None,
-        });
-        let Ended { error, .. } = said.clone().unwrap_or_default();
-        story.end = Some((said.map_or(Reason::Ended, |e| e.reason()), ended_ms));
-        story.error = error;
-        story.gone = s.get::<bool, _>("over") || s.get::<i64, _>("agents_gone_ms") >= ended_ms;
-
-        let before_ms: i64 = sqlx::query_scalar(
-            "SELECT coalesce(max(e.time_ms), 0) FROM turns t JOIN events e ON e.id = ?1 << 32 | t.ended
-             WHERE t.session = ?1 AND t.started < ?2",
-        )
-        .bind(n)
-        .bind(started)
-        .fetch_one(&mut *c)
-        .await?;
-        let (asked_ms, told_by_agent_ms): (i64, i64) = sqlx::query_as(
-            "SELECT coalesce(max(iif(peer < 2, time_ms, 0)), 0), coalesce(max(iif(peer = 2, time_ms, 0)), 0)
-             FROM session_prompts WHERE session_id = ?1 AND time_ms <= ?2",
-        )
-        .bind(id)
-        .bind(ended_ms)
-        .fetch_one(&mut *c)
-        .await?;
-        let agents = kept(&mut c, n).await?.whole(&mut c, n, None, now_ms).await?;
-        // What an agent came to by itself: one that its session took with it began nothing.
-        let ends = || agents.iter().filter(|a| !at_work(a) && a.state() != AgentState::Lost).map(|a| a.since_ms);
-        let since_ms = before_ms - TOGETHER_MS;
-        let asked = asked_ms > 0 && (asked_ms >= before_ms || asked_ms >= began_ms - TOGETHER_MS);
-        story.by_agent = !asked
-            && asked_ms > 0
-            && (told_by_agent_ms >= since_ms || ends().any(|at| (since_ms..=ended_ms).contains(&at)));
-        story.cause_ms = if asked || story.by_agent { asked_ms } else { began_ms.max(1) };
-        story.at_work = agents.iter().any(|a| is_waited_for(a));
-        let silent = agents.iter().filter(|a| at_work(a) && !is_waited_for(a)).map(|a| a.silent_ms);
-        story.left_ms = ends().chain(silent).filter(|at| *at > ended_ms).max().unwrap_or(0);
-        Ok(Some(story))
+        let Some((n, node_id, node, cwd, over)) = row else { return Ok(None) };
+        let mut work = read(&mut tx, n).await?;
+        if over {
+            work.is_gone();
+        }
+        // What the hub cannot hear of may go on. And when it hears again there is more on its way: a notification, or
+        // more of what was over long ago, of which one word is enough. That is given a moment too.
+        let hears_ms = self.hears_since(&node_id);
+        let more = hears_ms.is_some_and(|since| now_ms < since + GRACE_MS);
+        if hears_ms.is_some() && !more {
+            let (at_work, left_ms) = crate::agents::kept(&mut tx, n, hears_ms).await?.left(now_ms);
+            work.passes(now_ms, at_work, left_ms);
+        }
+        let late = work.due.iter().all(|d| now_ms - d.over_ms > LATE_MS);
+        let due = if more && late { None } else { work.take_due(long_ms) };
+        write(&mut tx, n, &work).await?;
+        tx.commit().await?;
+        Ok(due.map(|due| Told { node_id, node, cwd, due }))
     }
 
-    /// Takes it on to tell of what was asked at `cause_ms`; whether nobody did before.
-    pub async fn claim_told(&self, id: &str, cause_ms: i64) -> Result<bool> {
-        let done = sqlx::query("UPDATE sessions SET told_ms = ?2 WHERE id = ?1 AND told_ms < ?2")
-            .bind(id)
-            .bind(cause_ms)
-            .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected() == 1)
-    }
-
-    /// The sessions that run and have agents at work, each with its node.
-    pub async fn with_agents_at_work(&self) -> Result<Vec<(String, String)>> {
-        Ok(sqlx::query_as(
-            "SELECT DISTINCT s.node_id, s.id FROM sessions s JOIN agents a ON a.session = s.n
-             WHERE s.ended_ms IS NULL AND a.end_ms < max(a.active_ms, a.waiting_ms)",
-        )
-        .fetch_all(&self.pool)
-        .await?)
+    /// The sessions of which time alone may bring something to tell.
+    pub async fn waiting(&self) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM sessions WHERE waits").fetch_all(&self.pool).await?)
     }
 }
 
@@ -185,41 +229,115 @@ mod tests {
 
     const MINUTE: i64 = 60_000;
 
-    /// A turn of ten minutes, asked for at its start, over a while ago with nobody at work.
-    fn done() -> Story {
-        Story { end: Some((Reason::Done, 11 * MINUTE)), cause_ms: MINUTE, ..Default::default() }
+    /// What is told of a story, after it and ten minutes more: how long each took, in minutes, and how it ended.
+    fn told(story: impl FnOnce(&mut Work)) -> Vec<(i64, bool)> {
+        let mut w = Work::default();
+        story(&mut w);
+        w.due.iter().filter(|d| d.took_ms >= MINUTE).map(|d| (d.took_ms / MINUTE, d.failed.is_some())).collect()
+    }
+
+    fn turn(w: &mut Work, from: i64, to: i64, by_agent: bool, reason: Reason, at_work: bool) {
+        w.begins(from * MINUTE);
+        w.opens(by_agent);
+        w.ends(reason, to * MINUTE, "limit", 0, at_work);
     }
 
     /// The table of ADR-0104, row by row.
     #[test]
-    fn a_person_is_told_once_when_nothing_works_on_what_they_asked() {
-        use Verdict::*;
-        let now = 20 * MINUTE;
-        let error = Some((Reason::Error, 11 * MINUTE));
-        let rows = [
-            ("a turn runs", Story { end: None, ..done() }, Nothing),
-            ("the session ended or was killed since", Story { gone: true, at_work: true, ..done() }, Nothing),
-            ("a person stopped it", Story { end: Some((Reason::Interrupted, 11 * MINUTE)), ..done() }, Nothing),
-            ("it was killed", Story { end: Some((Reason::Killed, 11 * MINUTE)), ..done() }, Nothing),
-            ("an agent works", Story { at_work: true, ..done() }, Later),
-            ("an agent works, and the turn failed", Story { end: error, at_work: true, ..done() }, Later),
-            ("told of it already", Story { told_ms: MINUTE, ..done() }, Nothing),
-            ("told of what was asked before", Story { told_ms: MINUTE - 1, ..done() }, Finished),
-            ("the last agent is only just done", Story { left_ms: now - 5_000, ..done() }, Later),
-            ("the last agent was done and no turn came", Story { left_ms: now - GRACE_MS, ..done() }, Finished),
-            ("it was short", Story { cause_ms: 11 * MINUTE - 59_000, ..done() }, Nothing),
-            (
-                "it was short, and its agent worked for long",
-                Story { cause_ms: 11 * MINUTE - 1, left_ms: 15 * MINUTE, ..done() },
-                Finished,
-            ),
-            ("done", done(), Finished),
-            ("it failed", Story { end: error, ..done() }, Nothing),
-            ("it failed after its agents", Story { end: error, by_agent: true, ..done() }, Failed),
-            ("it failed, and its agents were done later", Story { end: error, left_ms: 15 * MINUTE, ..done() }, Failed),
-        ];
-        for (what, story, wanted) in rows {
-            assert_eq!(story.verdict(now, MINUTE), wanted, "{what}");
+    fn what_was_asked_is_told_of_once_when_nothing_works_on_it() {
+        use Reason::*;
+        assert_eq!(told(|w| turn(w, 0, 5, false, Done, false)), [(4, false)], "done"); // from 1 ms on
+        assert_eq!(told(|w| w.begins(1)), [], "a turn runs");
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 5, false, Done, true);
+                w.is_gone();
+                w.passes(60 * MINUTE, false, 0);
+            }),
+            [],
+            "the session ended or was killed"
+        );
+        for reason in [Interrupted, Killed, Ended] {
+            assert_eq!(told(|w| turn(w, 1, 5, false, reason, false)), [], "{reason:?}");
         }
+        assert_eq!(told(|w| turn(w, 1, 5, false, Error, false)), [], "it failed by itself");
+        let agents = |end: Reason| {
+            told(|w| {
+                turn(w, 1, 2, false, Done, true);
+                w.passes(20 * MINUTE, true, 0);
+                turn(w, 30, 31, true, end, false);
+                w.passes(60 * MINUTE, false, 0);
+            })
+        };
+        assert_eq!(agents(Done), [(30, false)], "an agent works, reports, and the turn of that ends");
+        assert_eq!(agents(Error), [(30, true)], "it failed after its agents");
+        assert_eq!(agents(Interrupted), [], "a person stopped it after its agents");
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 5, false, Done, false);
+                turn(w, 5, 6, true, Done, false);
+            }),
+            [(4, false)],
+            "an agent's report comes when it was told of"
+        );
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 5, false, Done, false);
+                turn(w, 20, 25, false, Done, false);
+                turn(w, 30, 30, false, Done, false);
+                turn(w, 40, 45, false, Done, false);
+            }),
+            [(4, false), (5, false), (5, false)],
+            "each prompt, each shell's end; a short one is settled"
+        );
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 2, false, Done, true);
+                turn(w, 30, 30, false, Done, true);
+                turn(w, 31, 31, true, Done, false);
+            }),
+            [(30, false)],
+            "a word shortly before the end: from the earliest that is not settled"
+        );
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 5, false, Done, false);
+                w.begins(6 * MINUTE);
+                w.opens(true);
+                w.joins(7 * MINUTE);
+                w.ends(Done, 12 * MINUTE, "", 0, false);
+            }),
+            [(4, false), (5, false)],
+            "a prompt joins a turn of what was told of"
+        );
+        assert_eq!(
+            told(|w| {
+                turn(w, 1, 2, false, Done, true);
+                w.passes(9 * MINUTE + GRACE_MS - 1, false, 9 * MINUTE);
+                assert_eq!(w.due, [], "the last agent is only just done");
+                w.passes(9 * MINUTE + GRACE_MS, false, 9 * MINUTE);
+                w.passes(20 * MINUTE, false, 9 * MINUTE);
+            }),
+            [(8, false)],
+            "the last agent was done and no turn came"
+        );
+        assert_eq!(told(|w| w.ends(Done, 9 * MINUTE, "", 0, false)), [(8, false)], "nobody heard it begin");
+        assert_eq!(told(|w| w.joins(5)), [], "a line of before, with no turn");
+    }
+
+    #[test]
+    fn what_was_heard_of_at_once_is_told_in_one_word_and_the_account_is_kept_as_it_is() {
+        let mut w = Work::default();
+        turn(&mut w, 1, 5, false, Reason::Done, false);
+        turn(&mut w, 6, 9, false, Reason::Done, false);
+        turn(&mut w, 10, 10, false, Reason::Done, false);
+        turn(&mut w, 11, 12, false, Reason::Done, true);
+        assert!(w.waits());
+        assert_eq!(Work::read(&w.kept()), w);
+        assert_eq!(w.take_due(MINUTE), Some(Due { over_ms: 9 * MINUTE, took_ms: 3 * MINUTE, failed: None }));
+        assert_eq!(w.take_due(MINUTE), None);
+        assert!(w.waits(), "for its agents");
+        w.is_gone();
+        assert_eq!((w.kept().as_str(), Work::read("")), ("", w));
     }
 }

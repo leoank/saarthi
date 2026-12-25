@@ -168,9 +168,13 @@ impl Row {
     }
 
     /// From when on it is not waited for. What it did last is a call that may run still, unless it spoke since.
-    fn silent_ms(&self, state: AgentState) -> i64 {
+    fn silent_ms(&self, state: AgentState, around: &Around, hears_ms: Option<i64>) -> i64 {
+        let Some(hears_ms) = hears_ms else { return i64::MAX };
         let in_call = state == AgentState::Waiting || self.last_ms > 0 && self.last_ms >= self.active_ms;
-        self.active_ms.max(self.waiting_ms) + if in_call { SILENT_IN_CALL_MS } else { SILENT_MS }
+        // A hook that lists it is a word of it.
+        let listed_ms = if around.listed.contains(&self.id) { around.listed_ms } else { 0 };
+        let heard_ms = self.active_ms.max(self.waiting_ms).max(listed_ms).max(hears_ms);
+        heard_ms + if in_call { SILENT_IN_CALL_MS } else { SILENT_MS }
     }
 
     fn agent(self, around: &Around, (steps, tokens): (i64, i64)) -> Agent {
@@ -326,13 +330,13 @@ const SPENT: &str =
 
 /// What is kept of the agents of session `n`, in the order they were started, and how each stands: its state,
 /// since when, and from when on it is not waited for. Those of another session, whose lines a fork has, are not
-/// among them.
+/// among them. `hears_ms` is since when the hub hears the node ([`Db::hears_since`]): before, nobody is silent.
 pub(crate) struct Kept {
     rows: Vec<(Row, i64)>,
     around: Around,
 }
 
-pub(crate) async fn kept(c: &mut SqliteConnection, n: i64) -> Result<Kept> {
+pub(crate) async fn kept(c: &mut SqliteConnection, n: i64, hears_ms: Option<i64>) -> Result<Kept> {
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT * FROM agents WHERE session = ?1 AND id NOT LIKE 'call:%' AND started_ms > 0 ORDER BY started_ms, id",
     )
@@ -353,7 +357,7 @@ pub(crate) async fn kept(c: &mut SqliteConnection, n: i64) -> Result<Kept> {
     let mut rows: Vec<(Row, i64)> = own
         .map(|r| {
             let state = r.state(&around).0;
-            let silent_ms = if works(state) { r.silent_ms(state) } else { 0 };
+            let silent_ms = if works(state) { r.silent_ms(state, &around, hears_ms) } else { 0 };
             (r, silent_ms)
         })
         .collect();
@@ -373,6 +377,18 @@ impl Kept {
     pub(crate) fn busy(&self, now_ms: i64) -> Busy {
         let works = self.rows.iter().filter(|(_, silent_ms)| *silent_ms > 0);
         works.map(|(r, silent_ms)| (r.id.clone(), (r.state(&self.around).0.into(), *silent_ms <= now_ms))).collect()
+    }
+
+    /// Whether one is at work that was heard of lately; and when the last of them was done or fell silent. One
+    /// that its session took with it came to nothing by itself.
+    pub(crate) fn left(&self, now_ms: i64) -> (bool, i64) {
+        let at_work = self.rows.iter().any(|(_, silent_ms)| *silent_ms > now_ms);
+        let left = self.rows.iter().map(|(r, silent_ms)| match r.state(&self.around) {
+            (AgentState::Lost, _) => 0,
+            (state, _) if works(state) => *silent_ms,
+            (_, since_ms) => since_ms,
+        });
+        (at_work, left.filter(|at| *at <= now_ms).max().unwrap_or(0))
     }
 
     /// The agents whole, `only` those named if any are.
@@ -403,14 +419,24 @@ impl Kept {
 pub(crate) type Busy = BTreeMap<String, (i32, bool)>;
 
 impl Db {
+    /// The sessions that run and have agents at work, each with its node.
+    pub async fn with_agents_at_work(&self) -> Result<Vec<(String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT s.node_id, s.id FROM sessions s JOIN agents a ON a.session = s.n
+             WHERE s.ended_ms IS NULL AND a.end_ms < max(a.active_ms, a.waiting_ms)",
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// All the agents of a session.
     pub async fn agents(&self, id: &str) -> Result<Vec<Agent>> {
         let mut c = self.pool.acquire().await?;
-        let n: Option<i64> =
-            sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
-        match n {
-            Some(n) => {
-                let all = kept(&mut c, n).await?.whole(&mut c, n, None, now_ms()).await?;
+        let row: Option<(i64, String)> =
+            sqlx::query_as("SELECT n, node_id FROM sessions WHERE id = ?1").bind(id).fetch_optional(&mut *c).await?;
+        match row {
+            Some((n, node_id)) => {
+                let all = kept(&mut c, n, self.hears_since(&node_id)).await?.whole(&mut c, n, None, now_ms()).await?;
                 Ok(all.into_iter().map(|s| s.agent).collect())
             }
             None => Ok(Vec::new()),
@@ -420,8 +446,9 @@ impl Db {
     /// Those at work in a session, by id, to see whether that changes.
     pub(crate) async fn busy_agents(&self, id: &str, now_ms: i64) -> Result<Busy> {
         let mut c = self.pool.acquire().await?;
-        let n: i64 = sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
-        Ok(kept(&mut c, n).await?.busy(now_ms))
+        let (n, node_id): (i64, String) =
+            sqlx::query_as("SELECT n, node_id FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
+        Ok(kept(&mut c, n, self.hears_since(&node_id)).await?.busy(now_ms))
     }
 
     /// Puts on each session that runs the agents at work in it.
@@ -431,16 +458,16 @@ impl Db {
             return Ok(());
         }
         let mut c = self.pool.acquire().await?;
-        let have: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT DISTINCT s.id, s.n FROM json_each(?1) l JOIN sessions s ON s.id = l.value JOIN agents a ON a.session = s.n
+        let have: Vec<(String, i64, String)> = sqlx::query_as(
+            "SELECT DISTINCT s.id, s.n, s.node_id FROM json_each(?1) l JOIN sessions s ON s.id = l.value JOIN agents a ON a.session = s.n
              AND a.end_ms < max(a.active_ms, a.waiting_ms)",
         )
         .bind(serde_json::to_string(&live)?)
         .fetch_all(&mut *c)
         .await?;
         let mut by_id = HashMap::new();
-        for (id, n) in have {
-            let kept = kept(&mut c, n).await?;
+        for (id, n, node_id) in have {
+            let kept = kept(&mut c, n, self.hears_since(&node_id)).await?;
             let works: HashSet<String> = kept.busy(0).into_keys().collect();
             let agents = kept.whole(&mut c, n, Some(&works), now_ms()).await?;
             by_id.insert(id, agents.into_iter().map(|s| s.agent).collect::<Vec<_>>());
@@ -696,11 +723,11 @@ mod tests {
         for a in arrivals("s", &sources, &[5, 0, 0, 1, 2, 3, 4]) {
             db.ingest(&node, vec![a]).await.unwrap();
             let mut c = db.pool.acquire().await.unwrap();
-            let all = kept(&mut c, 1).await.unwrap().whole(&mut c, 1, None, 0).await.unwrap();
+            let all = kept(&mut c, 1, Some(0)).await.unwrap().whole(&mut c, 1, None, 0).await.unwrap();
             silent.push(all.iter().map(|a| (a.silent_ms - DAY) / 1000).collect::<Vec<_>>());
             for a in &all {
                 for (now_ms, waited_for) in [(a.silent_ms - 1, true), (a.silent_ms, false)] {
-                    let all = kept(&mut c, 1).await.unwrap().whole(&mut c, 1, None, now_ms).await.unwrap();
+                    let all = kept(&mut c, 1, Some(0)).await.unwrap().whole(&mut c, 1, None, now_ms).await.unwrap();
                     assert_eq!(is_waited_for(all.iter().find(|b| b.id == a.id).unwrap()), waited_for);
                 }
             }

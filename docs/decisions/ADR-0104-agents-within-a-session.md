@@ -105,25 +105,42 @@ so when it comes to that, as nothing else happens then; the agent's next word ta
 keep-awake it is two hours for all: a session whose agents were at work when its last turn ended, and of which no file was written since,
 keeps the machine awake no more, even if its terminal calls itself busy. From the next turn's start on, the turn alone counts.
 
-**A person is told once that what they asked is done.** What was asked is a person's prompt or another session's message, by when it came.
-A turn that an agent began is of what was asked before; one that began by itself, by a shell's end, is of itself. The hub weighs a session's
-last turn from the record as it stands: when a turn ends, when its agents change while it waits, and every ten seconds while it waits. The
-first row that fits:
+Only what the hub could have heard is silence. While a node is not linked, its agents are not silent, whatever the hub did not hear
+of them; and when it links again silence counts from the later of the agent's last word and the moment the node's backlog was taken in,
+which is moved on by every event that comes a minute or more after it was said. That a hook lists an agent is a word of it.
+
+**A person is told once that what they asked is done.** What was asked is a person's prompt, another session's message, or what a shell's
+end began of itself: each is a cause, from when it came. A prompt or message that joins a turn is one too. A shell line of the person's
+(`! ls`) is none. A turn is an agent's only when an agent's end or report is the first thing in it. It is no cause: it goes on with what
+was asked before, and if all of that was told of, there is nothing to tell. An agent that is done later in a turn changes nothing about it.
+
+There is one word for all that is open together, counted from the earliest cause that is not settled. A cause is settled when it was
+told of, when its turn ended short with nobody at work, or when a person stopped it. So a word said shortly before long work is done does
+not start its minute again, and what was over in a few seconds is not counted into a later turn.
+
+The hub keeps that account with the session (`sessions.work`) and moves it on with each event as it is stored, in their order. So it is
+the same whether they come one by one or after an outage, and a hub that starts anew goes on where it was. A session that waits is
+marked in the database and looked at every ten seconds, as only time may change something. A look that fails is logged, and the next one
+looks again.
 
 | | the push |
 |---|---|
-| a turn runs; or there was none | none: its end is weighed |
-| the session ended since, or was killed and is gone on with | none: that is told of by itself |
-| a person stopped the turn, or it was killed | none |
+| a turn runs, or nothing was asked that is not settled | none: its end is looked at |
+| the session ended, or was killed, whether or not it is gone on with | none, and the account is empty: that is told of by itself |
+| a person stopped the turn, or it was killed | none; settled |
 | an agent works, and was heard of lately | waits |
-| this was told of already | none |
 | the last agent was done, or fell silent, less than 10 s ago | waits: its notification may begin a turn |
-| from what was asked to the turn's end, or to now when agents were waited for, is less than a minute | none |
+| the node is not linked | nothing falls silent; what was over before is told of |
+| it was over more than a minute ago, and the last of the node's backlog came less than 10 s ago | waits: more may be on its way |
+| from the earliest cause to the turn's end, or to when the last agent was done if agents were waited for, is less than a minute | none; settled |
 | the turn is done | *turn finished* |
-| it ended in an error, after an agent began it or agents were waited for | *turn failed*, with the API's words |
-| it ended in an error by itself | none, as before |
+| it ended in an error, after agents were waited for | *turn failed*, with the API's words |
+| it ended in an error by itself | none, as before; settled |
+| several things were over while the hub did not hear | one word, of the last |
 
-What was told is kept with the session, so a hub that starts anew repeats nothing, and one that finds agents at work waits for them again.
+`finished.rs` has a test for the rules of the account and `quiet_push.rs` for what is sent. `told_once.rs` makes up stories at random, of
+prompts, words that join, shells, agents, errors, kills and outages, and compares what is told with what these rules say of what truly
+happened.
 
 **An agent is a session's own** when something of its own was read there: a line, or the file about it; or when a hook lists it. A fork made
 at a terminal has the lines that started its parent's agents, under its own name, and nothing else of them ([[RUN-20261225-ba4n8y]]).

@@ -378,6 +378,7 @@ async fn serve_node(
         }),
     )
     .await?;
+    db.hears(&node_id, Some(now_ms()));
     let link = hub
         .live
         .link(
@@ -415,6 +416,7 @@ async fn serve_node(
     };
     db.touch_node(&node_id, now_ms()).await?;
     if hub.live.unlink(&node_id, link).await {
+        db.hears(&node_id, None);
         publish_node(hub, &node_id).await?;
     }
     tracing::info!(node = %name, "node disconnected");
@@ -580,8 +582,8 @@ pub(crate) async fn tell(hub: &Hub, s: Stored) -> Result<()> {
     let s = Arc::new(s);
     hub.live.publish_event(s.clone());
     let (node_id, id) = (s.node_id.as_str(), s.event.session.as_str());
-    if s.turn_began_ms.is_some() || s.shown && hub.notifier.waits(id) {
-        hub.notifier.weigh(id, now_ms()).await?;
+    if s.turn_began_ms.is_some() {
+        hub.notifier.finished(id, now_ms()).await?;
     }
     if let Some(windows) = s.windows() {
         token_usage(hub, node_id, id, windows, s.event.time_ms).await?;
@@ -595,20 +597,25 @@ pub(crate) async fn tell(hub: &Hub, s: Stored) -> Result<()> {
 }
 
 /// How often what only time changes is looked at.
-const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+pub const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Says what comes of agents and of finished turns as time passes and nothing else happens, until the hub stops.
-pub async fn look_after_agents(hub: Hub) {
-    // What was at work when the hub stopped, and may be done now.
-    let also = hub.db.with_agents_at_work().await.unwrap_or_default();
-    let mut also: Vec<String> = also.into_iter().map(|(_, id)| id).collect();
-    let (mut said, mut every) = (HashMap::new(), tokio::time::interval(LOOK_EVERY));
+/// What goes wrong in one look is said, and is looked at again in the next.
+pub async fn look_after_agents(hub: Hub, every: std::time::Duration) {
+    let (said, mut every) = (Arc::new(tokio::sync::Mutex::new(HashMap::new())), tokio::time::interval(every));
     loop {
         every.tick().await;
-        let now = now_ms();
-        hub.notifier.weigh_again(std::mem::take(&mut also), now).await;
-        if let Err(e) = tell_of_silence(&hub, &mut said, now).await {
-            tracing::warn!(error = %format!("{e:#}"), "which agents are not heard of could not be told");
+        let (hub, said) = (hub.clone(), said.clone());
+        // In a task of its own, so that a fault of the hub's own code ends this look and not the looking.
+        let look = tokio::spawn(async move {
+            let now = now_ms();
+            let told = hub.notifier.look(now).await;
+            tell_of_silence(&hub, &mut *said.lock().await, now).await.and(told)
+        });
+        match look.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::error!(error = %format!("{e:#}"), "what became of agents could not be looked at"),
+            Err(e) => tracing::error!(error = %e, "looking at what became of agents broke off"),
         }
     }
 }
@@ -616,7 +623,7 @@ pub async fn look_after_agents(hub: Hub) {
 /// Tells of each agent at work that has not been heard of for long, once it comes to that; `said` has what was
 /// said of each session's. That it is heard of again comes with what it says.
 pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>, now_ms: i64) -> Result<()> {
-    let mut were = std::mem::take(said);
+    let (mut were, mut are) = (said.clone(), HashMap::new());
     for (node_id, id) in hub.db.with_agents_at_work().await? {
         let busy = hub.db.busy_agents(&id, now_ms).await?;
         let silent: Vec<String> = busy.into_iter().filter(|(_, (_, silent))| *silent).map(|(id, _)| id).collect();
@@ -635,8 +642,9 @@ pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>,
                 publish_session(hub, &node_id, session).await?;
             }
         }
-        said.insert(id, silent);
+        are.insert(id, silent);
     }
+    *said = are;
     Ok(())
 }
 

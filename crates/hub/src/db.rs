@@ -43,7 +43,13 @@ pub struct Db {
     pub(crate) pool: SqlitePool,
     /// The sessions deleted from a client, by node and id (ADR-0065).
     pub(crate) deleted: std::sync::Arc<std::sync::RwLock<std::collections::HashSet<(String, String)>>>,
+    /// Since when the hub hears a node as things happen: from its link on, or the last it said that was old. One
+    /// that is not linked has none. What is not heard of is no silence.
+    hearing: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<String, i64>>>,
 }
+
+/// How old an event is, at least, that tells of a time in which the hub did not hear its node.
+pub(crate) const LATE_MS: i64 = 60_000;
 
 impl Db {
     pub async fn open(path: &Path) -> Result<Self> {
@@ -71,7 +77,28 @@ impl Db {
         let deleted: Vec<(String, String)> =
             sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
         let deleted = std::sync::Arc::new(std::sync::RwLock::new(deleted.into_iter().collect()));
-        Ok(Self { pool, deleted })
+        Ok(Self { pool, deleted, hearing: Default::default() })
+    }
+
+    /// The hub hears a node from `since_ms` on, or with none no more.
+    pub fn hears(&self, node_id: &str, since_ms: Option<i64>) {
+        let mut hearing = self.hearing.write().expect("the hearing lock");
+        match since_ms {
+            Some(at) => hearing.insert(node_id.into(), at),
+            None => hearing.remove(node_id),
+        };
+    }
+
+    /// Since when the hub hears a node, if it does.
+    pub fn hears_since(&self, node_id: &str) -> Option<i64> {
+        self.hearing.read().expect("the hearing lock").get(node_id).copied()
+    }
+
+    /// An event of `time_ms` came from a node at `now_ms`: an old one was said while the hub did not hear.
+    pub(crate) fn heard(&self, node_id: &str, time_ms: i64, now_ms: i64) {
+        if now_ms - time_ms > LATE_MS && self.hears_since(node_id).is_some() {
+            self.hears(node_id, Some(now_ms));
+        }
     }
 
     /// Writes what is in the `-wal` into the file and leaves nothing beside it, once what is under way is
@@ -221,6 +248,7 @@ impl Db {
                launched_by = CASE WHEN launched_by = '' THEN excluded.launched_by ELSE launched_by END,
                labels = CASE WHEN launched_by = '' THEN excluded.labels ELSE labels END,
                background_tasks = excluded.background_tasks,
+               work = iif(excluded.ended_ms IS NULL, work, ''), waits = waits AND excluded.ended_ms IS NULL,
                caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
             // claude_token is set by `set_session_claude_token` when the hub starts or resumes
             // the session, or reported by the node for one started at its terminal under a

@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 
 use crate::authz::Authz;
 use crate::db::Db;
-use crate::finished::Verdict;
 use crate::node_service::now_ms;
 
 /// How much of a command or question goes into a notification.
@@ -43,8 +42,6 @@ pub struct Notifier {
     /// client holds.
     live: tokio::sync::broadcast::Sender<std::sync::Arc<String>>,
     holding: std::sync::Mutex<std::collections::HashMap<String, usize>>,
-    /// The sessions whose turn is over and whose agents are waited for.
-    waiting: std::sync::Mutex<std::collections::BTreeSet<String>>,
     /// Who hears of a session; without it, everyone.
     authz: Option<std::sync::Arc<Authz>>,
 }
@@ -90,7 +87,6 @@ impl Notifier {
             long_turn: std::time::Duration::from_secs(60),
             live: tokio::sync::broadcast::channel(64).0,
             holding: Default::default(),
-            waiting: Default::default(),
             authz: None,
         }
     }
@@ -140,47 +136,25 @@ impl Notifier {
         });
     }
 
-    /// Weighs where a session stands with what was asked of it ([`crate::finished`]), and tells of it when that is
-    /// done: at a turn's end, when its agents change, and again as time passes for one that waits.
-    pub async fn weigh(&self, id: &str, now_ms: i64) -> anyhow::Result<()> {
+    /// Tells what is to be told of a session at `now_ms`: that something somebody asked of it is done
+    /// ([`crate::finished`]).
+    pub async fn finished(&self, id: &str, now_ms: i64) -> anyhow::Result<()> {
         let long_ms = self.long_turn.as_millis() as i64;
-        let Some(story) = self.db.story(id, now_ms).await? else { return Ok(()) };
-        let verdict = story.verdict(now_ms, long_ms);
-        self.wait(id, verdict == Verdict::Later);
-        let failed = match verdict {
-            Verdict::Nothing | Verdict::Later => return Ok(()),
-            Verdict::Finished => None,
-            Verdict::Failed => Some(story.error.as_str()),
-        };
-        if self.db.claim_told(id, story.cause_ms).await? {
-            self.send(for_turn(&story.node, &story.node_id, id, &story.cwd, failed));
+        if let Some(t) = self.db.finished(id, now_ms, long_ms).await? {
+            self.send(for_turn(&t.node, &t.node_id, id, &t.cwd, t.due.failed.as_deref()));
         }
         Ok(())
     }
 
-    fn wait(&self, id: &str, later: bool) {
-        let mut waiting = self.waiting.lock().expect("the waiting sessions' lock");
-        if later {
-            waiting.insert(id.to_string())
-        } else {
-            waiting.remove(id)
-        };
-    }
-
-    /// Whether a session waits to be weighed again.
-    pub fn waits(&self, id: &str) -> bool {
-        self.waiting.lock().expect("the waiting sessions' lock").contains(id)
-    }
-
-    /// Weighs again those that wait; and those named, which a hub that starts finds with agents at work.
-    pub async fn weigh_again(&self, also: Vec<String>, now_ms: i64) {
-        let mut ids = self.waiting.lock().expect("the waiting sessions' lock").clone();
-        ids.extend(also);
-        for id in ids {
-            if let Err(e) = self.weigh(&id, now_ms).await {
-                tracing::warn!(session = %id, error = %format!("{e:#}"), "whether a session is done could not be told");
+    /// The same of every session where time alone may bring something.
+    pub async fn look(&self, now_ms: i64) -> anyhow::Result<()> {
+        for id in self.db.waiting().await? {
+            // One that cannot be read keeps none of the others waiting.
+            if let Err(e) = self.finished(&id, now_ms).await {
+                tracing::error!(session = %id, error = %format!("{e:#}"), "whether a session is done could not be told");
             }
         }
+        Ok(())
     }
 
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.
