@@ -14,7 +14,8 @@ log, tries again, and sends what it kept once the two are of one side.
 ## The move
 
 On the hub's machine, as the user the hub runs as (`saarthi-hub` with the NixOS module, its files in
-`dataDir`), with room for a second file of about the same size:
+`dataDir`). The hub makes no copy of its own: the old file, kept in `v1/`, is the only way back. Have room for two and a half
+times the old file beside it: the new one is about two thirds of it, and the way back puts a second copy of the old one there.
 
 ```console
 $ cat hub.db > /dev/null                  # while the old hub still runs: what follows is then twice as fast
@@ -23,10 +24,10 @@ $ mkdir v1 && mv hub.db* v1/              # with hub.db-wal, which can hold the 
 $ saarthi-hub migrate-v1 v1/hub.db hub.db
 ```
 
-Then start the new hub, and the new nodes. Sessions may run on and end meanwhile: a new node reads the
+Then start the new hub, and the new nodes. [On NixOS](#on-nixos) the steps have another order. Sessions may run on and end meanwhile: a new node reads the
 transcripts of those that ended in the hour before the old hub was last heard, and since, and sends what the
 hub lacks. The command prints what it moved, in counts. A record of
-3.3 GB took about two minutes. Until it is whole the new file is `hub.db.part`; when a run fails, run it
+4.9 GB took two to three minutes on a small server. Until it is whole the new file is `hub.db.part`; when a run fails, run it
 again. It refuses a new file that is there already, and notices a hub that still writes to the old one.
 
 What is different afterwards:
@@ -71,6 +72,25 @@ One that was added on the admin page has to be added there again, under its new 
 `saarthi.control.v1`, which the app and your own programs speak, keeps its names. A push for an account carries it as
 `account`, and as `claude_token` as before.
 
+## On NixOS
+
+Make the new system first and switch to it last. The new hub is found by its path, and none starts in between: a new hub
+that finds no `hub.db` begins an empty one, which the command then refuses to write over.
+
+```console
+$ nixos-rebuild build --flake .#hub
+$ new=$(sed -n 's/^ExecStart=\([^ ]*\) .*/\1/p' result/etc/systemd/system/saarthi-hub.service)
+# systemctl stop saarthi-hub
+# cd /var/lib/saarthi-hub                             # dataDir
+# sudo -u saarthi-hub sh -c 'mkdir v1 && mv hub.db* v1/'
+# sudo -u saarthi-hub $new migrate-v1 v1/hub.db hub.db
+```
+
+Whatever upgrades that machine by itself stays off until then. Should the new system start first after all, its hub names the
+command, stops, and is started again every few seconds: stop it before you move the file.
+
+`nixos-rebuild switch` then starts the new hub on it.
+
 ## The way back
 
 Stop the new hub and nodes. Everything of the new record goes out of the way first: a `hub.db-wal` of it
@@ -80,7 +100,7 @@ it was.
 ```console
 # systemctl stop saarthi-hub
 $ mkdir v2 && mv hub.db* v2/
-$ cp v1/hub.db* .
+$ cp v1/hub.db* . && sync                 # until it is on the disk: the old hub gives up when its first write waits for half a minute
 ```
 
 Then start the old hub and nodes. The old nodes send the transcripts of the sessions that run then, whole,
