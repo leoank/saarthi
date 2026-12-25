@@ -818,7 +818,8 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
   cannot be made, a profiles or services file that does not parse, a tailnet that cannot be
   joined.
 - **One version**, in `Cargo.toml`, for the hub, the node, the command line and the app;
-  `cargo xtask bump` raises it. They are released together.
+  `cargo xtask bump` raises it. They are released together. Between two releases it is the next one's with `-dev`
+  (`cargo xtask bump 0.31.0-dev`), of which no release is made.
 - **A release** (ADR-0107, proposed) is made by a tag `v<version>` on `main`: `.github/workflows/release.yml` makes a draft
   with an archive of the three programs for each system, the app when the owner's key is there, checksums and
   attestations, and the owner publishes it. The archives are `nix build .#portable` (`nix/portable.nix`): on Linux static on musl,

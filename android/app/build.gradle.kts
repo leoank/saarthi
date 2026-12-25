@@ -5,8 +5,8 @@ plugins {
 }
 
 // The workspace's version, which the hub and the node have too (`cargo xtask bump`).
-val workspaceVersion = Regex("""^version = "(\d+)\.(\d+)\.(\d+)"""", RegexOption.MULTILINE)
-    .find(rootDir.parentFile.resolve("Cargo.toml").readText())!!.destructured.toList().map(String::toInt)
+val workspaceVersion = Regex("""^version = "((\d+)\.(\d+)\.(\d+)(?:-dev)?)"""", RegexOption.MULTILINE)
+    .find(rootDir.parentFile.resolve("Cargo.toml").readText())!!.groupValues.drop(1)
 
 // Which test build of the design this is: raised for each one handed over, so that it installs over
 // the last while the workspace's version stays.
@@ -24,9 +24,9 @@ android {
         minSdk = 26
         targetSdk = 35
         // Above 44, the last one counted by hand: Android installs no lower one over it.
-        versionCode = workspaceVersion.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
+        versionCode = workspaceVersion.drop(1).map(String::toInt).let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
         check(versionCode!! > 44)
-        versionName = workspaceVersion.joinToString(".")
+        versionName = workspaceVersion.first()
         ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {
