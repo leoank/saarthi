@@ -1267,3 +1267,26 @@ async fn a_prompt_after_an_interrupt_is_waited_for_and_not_the_turn_that_it_brok
     assert_eq!(c.send(req(send("another", When::Interrupt))).await.unwrap().into_inner().cursor, None);
     m.hub.unwrap().stop();
 }
+
+/// One that watches and does not read holds a prompt up once, and nobody after that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watcher_that_does_not_read_is_not_waited_for_again() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some() && s.state() == State::Idle).await;
+    let mut watch = WatchClient::new(channel(&m.addr).await);
+    let _stalled = watch.watch(as_phone(WatchRequest::default())).await.unwrap();
+    for _ in 0..90 {
+        c.set_draft(req(SetDraftRequest { session: id.clone(), text: "y".repeat(100_000) })).await.unwrap();
+    }
+    let mut takes = Vec::new();
+    for _ in 0..3 {
+        until(&mut c, &id, |s| s.state() == State::Idle).await;
+        let begun = std::time::Instant::now();
+        c.send(req(SendRequest { session: id.clone(), text: "on".into(), ..Default::default() })).await.unwrap();
+        takes.push(begun.elapsed());
+    }
+    assert!(takes[1..].iter().all(|t| *t < Duration::from_millis(700)), "{takes:?}");
+    m.hub.unwrap().stop();
+}

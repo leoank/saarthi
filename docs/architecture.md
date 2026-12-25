@@ -634,7 +634,7 @@ with its time, a day or as long as was said, and with its session.
 `Watch` begins with all there is and goes on with what changes: each watcher keeps what it was told of a session
 last, looks at it again whenever something is said of it, and says what is new, or that it has left. A change of
 the policies has it look at everything again. A prompt is answered for once every watcher has heard that its
-session works (`Live::heard`).
+session works (`Live::heard`), or after a second; one that took longer is not waited for until it has caught up.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
 their facts, after a seq, or its last lines and older pages, then live; and first where they begin. It has

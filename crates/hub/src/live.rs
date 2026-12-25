@@ -15,7 +15,7 @@ use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{
     Command, CommandResult, HubMessage, OpenTunnel, TunnelDown, command, hub_message, tunnel_up,
 };
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
 use tokio::time::Instant;
 use tonic::Status;
 
@@ -66,8 +66,23 @@ pub enum News {
     Gone(String),
     /// The policies are others: who may see and do what is to be asked anew.
     Rights,
-    /// Let go of by each watcher as it comes to it, which nobody sends anything through ([`Live::heard`]).
-    Heard(mpsc::Sender<()>),
+    /// A mark that each watcher says it has come to ([`Live::heard`]).
+    Mark(u64),
+}
+
+/// Those that watch, and are waited for before a prompt is answered for.
+#[derive(Default)]
+struct Ears {
+    /// How many marks there were.
+    marks: u64,
+    all: Vec<Ear>,
+}
+
+struct Ear {
+    /// The last mark it came to.
+    at: watch::Receiver<u64>,
+    /// It took too long to come to one, and is not waited for until it has come to the latest.
+    late: bool,
 }
 
 pub struct Live {
@@ -78,6 +93,7 @@ pub struct Live {
     /// The stream each node is served on, by its token's name, to be over before the next one's registration is taken.
     serving: Mutex<HashMap<String, Serving>>,
     news: broadcast::Sender<News>,
+    ears: std::sync::Mutex<Ears>,
     /// Newly stored events, for session streams.
     events: broadcast::Sender<Arc<Stored>>,
 }
@@ -117,6 +133,7 @@ impl Live {
             links: AtomicU64::new(0),
             serving: Mutex::new(HashMap::new()),
             news: broadcast::channel(1024).0,
+            ears: Default::default(),
             events: broadcast::channel(4096).0,
         })
     }
@@ -300,12 +317,41 @@ impl Live {
         self.news.subscribe()
     }
 
+    /// Has whoever watches waited for by [`Self::heard`] for as long as this is held, which is told each mark it
+    /// comes to.
+    pub fn listen(&self) -> watch::Sender<u64> {
+        let mut ears = self.ears.lock().expect("not poisoned");
+        ears.all.retain(|e| e.at.has_changed().is_ok());
+        let (tx, at) = watch::channel(ears.marks);
+        ears.all.push(Ear { at, late: false });
+        tx
+    }
+
     /// Returns once every watcher has heard what was told so far, or a moment later: one that cannot keep up
-    /// holds nobody up.
+    /// holds nobody up, and the next time it is not waited for.
     pub async fn heard(&self) {
-        let (heard, mut all) = mpsc::channel(1);
-        self.tell(News::Heard(heard));
-        let _ = tokio::time::timeout(Duration::from_secs(1), all.recv()).await;
+        let (mark, mut waits) = {
+            let mut ears = self.ears.lock().expect("not poisoned");
+            let latest = ears.marks;
+            for e in &mut ears.all {
+                e.late &= *e.at.borrow() < latest;
+            }
+            ears.marks += 1;
+            let waits: Vec<_> = ears.all.iter().filter(|e| !e.late).map(|e| e.at.clone()).collect();
+            (ears.marks, waits)
+        };
+        self.tell(News::Mark(mark));
+        let all = async {
+            for at in &mut waits {
+                // One whose watch is over is there until the next begins, and comes to nothing at once.
+                let _ = at.wait_for(|at| *at >= mark).await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(1), all).await.is_err() {
+            for e in &mut self.ears.lock().expect("not poisoned").all {
+                e.late |= *e.at.borrow() < mark;
+            }
+        }
     }
 
     pub fn publish_event(&self, event: Arc<Stored>) {

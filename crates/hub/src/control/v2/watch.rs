@@ -35,6 +35,8 @@ struct Watcher {
     /// The sessions it was told of, as it was told last.
     shown: HashMap<String, Session>,
     to: Sender<Result<Update, Status>>,
+    /// Told how far it has come.
+    at: tokio::sync::watch::Sender<u64>,
 }
 
 impl Watcher {
@@ -140,7 +142,10 @@ impl Watcher {
             },
             News::Gone(id) => self.look(&id).await,
             News::Rights => self.all(Some(false)).await,
-            News::Heard(_) => Ok(()),
+            News::Mark(mark) => {
+                self.at.send_replace(mark);
+                Ok(())
+            }
         }
     }
 }
@@ -157,9 +162,10 @@ impl watch_server::Watch for Hub {
         let filter = self.filter_of(&client, Some(filter)).await?;
         // Before anything is read, so that no change falls between.
         let mut news = self.live.subscribe();
+        let at = self.live.listen();
         let hub = self.clone();
         Ok(Response::new(async_stream(move |to| async move {
-            let mut watcher = Watcher { hub, client, filter, shown: HashMap::new(), to };
+            let mut watcher = Watcher { hub, client, filter, shown: HashMap::new(), to, at };
             let watch = async {
                 watcher.all(begins_with).await?;
                 watcher.say(Body::Ready(Ready {})).await?;
