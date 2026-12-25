@@ -1,0 +1,53 @@
+"""How saarthi's design is drawn and checked: `nix run .#design -- <step>`, from anywhere in the repository.
+
+Each step writes to design/out, which git ignores, and fails when what it checks does not hold."""
+
+import argparse
+import sys
+
+STEPS = {
+    "derive": "work the four themes out from their recipe and compare them with design/tokens.json (--write to change it)",
+    "align": "every screen against its guides, by where Chrome put things",
+    "contrast": "every word and icon against the pixels under it",
+    "calm": "the chroma of the ground and of the page, on the three nights, or of the pictures named",
+    "views": "the four states in grey and as two kinds of colour-blind eyes see them",
+    "tui": "the terminal's screens as files, and as kitty draws them",
+    "pictures": "the pictures of docs/design",
+    "gallery": "the page of round 7, with what the steps before it found",
+    "check": "derive, align, contrast and calm",
+    "all": "everything but the pictures: check, views, tui, gallery",
+}
+
+
+def step(name, args):
+    if name == "derive":
+        import derive
+
+        return derive.run(args.write)
+    if name == "views":
+        import theme
+        import views
+
+        return views.run(theme.DUSK)
+    module = __import__({"align": "check_align"}.get(name, name))
+    return module.run(args.pictures) if name == "calm" else module.run()
+
+
+def main():
+    listed = "\n".join(f"  {name:10}{what}" for name, what in STEPS.items())
+    parser = argparse.ArgumentParser(
+        prog="design", description=__doc__, epilog=f"steps:\n{listed}", formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("step", choices=STEPS, metavar="step")
+    parser.add_argument("pictures", nargs="*", help="for calm: pictures to measure")
+    parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json")
+    args = parser.parse_args()
+    check = ("derive", "align", "contrast", "calm")
+    steps = {"check": check, "all": (*check, "views", "tui", "gallery")}.get(args.step, (args.step,))
+    failed = [name for name in steps if step(name, args)]
+    if failed:
+        print(f"failed: {', '.join(failed)}")
+    return bool(failed)
+
+
+sys.exit(main())

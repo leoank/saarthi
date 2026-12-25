@@ -294,6 +294,31 @@
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
           };
 
+          # How the design is drawn and checked (docs/design/README.md): `nix run .#design -- check`,
+          # from the repository, whose design/tokens.json it reads and whose design/out it writes.
+          # Its Python and its Chrome are nobody else's, so they stay out of the default shell.
+          apps.design = {
+            type = "app";
+            meta.description = "Draws saarthi's design and checks it";
+            program = lib.getExe (pkgs.writeShellApplication {
+              name = "saarthi-design";
+              runtimeInputs = [
+                pkgs.git
+                (pkgs.python3.withPackages (p: [ p.brotli p.fonttools p.numpy p.pillow p.shapely p.uharfbuzz ]))
+              ];
+              text = ''
+                root=$(git rev-parse --show-toplevel)
+                export IBM_PLEX=${pkgs.ibm-plex}
+                # On macOS and on Linux the program has a name of its own.
+                for chrome in ${pkgs.playwright-driver.components.chromium-headless-shell}/*/{chrome-headless-shell,headless_shell}; do
+                  if [ -x "$chrome" ]; then export DESIGN_CHROME="$chrome"; fi
+                done
+                export PYTHONDONTWRITEBYTECODE=1
+                exec python3 "$root/design/tools" "$@"
+              '';
+            });
+          };
+
           # The Android app and the client core for Android: the SDK with an arm64 emulator
           # image, the NDK, cargo-ndk, Gradle and a JDK. Several GB, so it is a shell of its
           # own and the default shell and the checks stay light.
