@@ -1,6 +1,6 @@
 # ADR-0101: Nodes send facts, and the harness's own lines beside them as records
 
-Status: proposed
+Status: proposed; amended by ADR-0104
 Date: 2026-12-24
 Amends: ADR-0007, ADR-0019, ADR-0020, ADR-0063, ADR-0065, ADR-0088, ADR-0090
 

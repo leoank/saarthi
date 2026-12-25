@@ -107,7 +107,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0085](ADR-0085-the-cli-through-an-agent-on-the-tailnet.md) | The CLI reaches the hub through an agent holding its own tailnet identity, by default; `--direct` for the local network | accepted |
 | [ADR-0086](ADR-0086-a-session-switches-account-between-requests.md) | A session switches Claude account between two requests, through the hub's relay; the hub records each account's span | accepted |
 | [ADR-0087](ADR-0087-a-session-forks-onto-another-machine.md) | A session forks onto another machine from the hub's copy, its directory and home moved in every line and its project memory carried | accepted; amended by ADR-0096; superseded by ADR-0099 |
-| [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | accepted; amended by ADR-0101 |
+| [ADR-0088](ADR-0088-labels-as-tags-and-statistics-from-the-hubs-record.md) | Labels are the tags, set on any session and given by directory rules; statistics by project, account, model and more from per-message rows the hub keeps | accepted; amended by ADR-0101, ADR-0104 |
 | [ADR-0089](ADR-0089-drafts-kept-on-the-hub.md) | A session's draft prompt is kept on the hub, one per session, shared live by every client, the last write winning; Ctrl-E edits it in `$EDITOR` in the TUI | accepted |
 | [ADR-0090](ADR-0090-a-node-resends-only-the-transcript-lines-the-hub-lacks.md) | A node remembers how far the hub has acknowledged each transcript and, restarted, resends only the lines past it | accepted; amended by ADR-0099, ADR-0101 |
 | [ADR-0091](ADR-0091-an-open-question-is-answered-by-keys-at-a-wrapped-terminal.md) | A question whose hold has ended is found in the transcript and answered from the TUI and the app by the node typing into Claude Code's dialog at a `saarthi run` terminal | accepted |
@@ -120,9 +120,10 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0098](ADR-0098-one-tailnet-crate-in-sandhi.md) | One tailnet crate and one libtailscale build, sandhi's, for saarthi too, which keeps only tonic's part; its own stays until sandhi has the phone's | proposed |
 | [ADR-0099](ADR-0099-one-restore-and-a-fork-that-inherits.md) | One restore writes every resumed or forked transcript, and a fork reads its parent's lines instead of copying them | proposed; amended by ADR-0100 |
 | [ADR-0100](ADR-0100-one-harness-trait-with-its-parts-behind-options.md) | A harness is one trait in a crate with no IO, what it may lack behind options, and a session is controlled in one of three ways by how it came to be | proposed |
-| [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed |
+| [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed; amended by ADR-0104 |
 | [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
-| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed |
+| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed; amended by ADR-0104 |
+| [ADR-0104](ADR-0104-agents-within-a-session.md) | Agents within a session are facts with a state and a conversation of their own; a line says who sent it, and only a person's is a prompt; a session is not ready while its agents work | proposed |
 
 Each record:
 

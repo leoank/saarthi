@@ -1,6 +1,6 @@
 # ADR-0103: Control v2: a session by one id, one way to fail, one watch, and a node that can answer it
 
-Status: proposed
+Status: proposed; amended by ADR-0104
 Date: 2026-12-25
 Amends: ADR-0005, ADR-0021, ADR-0039
 
