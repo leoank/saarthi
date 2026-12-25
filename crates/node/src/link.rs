@@ -6,7 +6,7 @@
 //! dropped. Commands from the hub are acted on here, beside the stream (`commands.rs`), and
 //! answered with a `CommandResult`, sent again when the link broke at about that time.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -105,6 +105,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     parts.sessions.outbox().had_acked(log.acked);
     // What this run numbers goes above what an earlier one did, whatever the clock says.
+    let of = unacked.iter().filter_map(|a| Some(a.event.as_ref()?.session.clone())).collect();
     let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
     // Without a number is what still waits for its session's lines to be sent again.
     let (events, held): (Vec<_>, Vec<_>) = unacked.into_iter().partition(|a| a.seq > 0);
@@ -118,6 +119,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
         cap: cfg.buffer_cap,
         dropped: 0,
         earlier: Some(earlier),
+        of,
         outbox: parts.sessions.outbox().clone(),
     };
     let mut backoff = MIN_BACKOFF;
@@ -201,6 +203,8 @@ struct Buffer {
     answers: VecDeque<(Instant, NodeMessage)>,
     cap: usize,
     dropped: u64,
+    /// The sessions of which an earlier run left something unsaid.
+    of: BTreeSet<String>,
     /// The highest number of an earlier run's, until the hub was first met in this one.
     earlier: Option<u64>,
     outbox: Outbox,
@@ -449,7 +453,7 @@ async fn stream(
     }
     outbox.acked(registered.last_seq);
     if behind || first {
-        parts.sessions.catch_up(parts.spawner.claude_dirs());
+        parts.sessions.catch_up(parts.spawner.claude_dirs(), std::mem::take(&mut buffer.of));
     }
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
@@ -845,6 +849,7 @@ mod tests {
             answers: VecDeque::new(),
             cap: 9,
             dropped: 0,
+            of: Default::default(),
             earlier: None,
             outbox: outbox.clone(),
         };
@@ -878,6 +883,7 @@ mod tests {
             answers: VecDeque::new(),
             cap: 3,
             dropped: 0,
+            of: Default::default(),
             earlier: None,
             outbox: Outbox::new(1).0,
         };

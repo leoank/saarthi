@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use saarthi_client::Client;
-use saarthi_client::control::{ListNodesRequest, SpawnRequest};
+use saarthi_client::facts::Reason;
+use saarthi_client::{On, Seen, connect_to, mine};
 use saarthi_node::node::{Hub, Node, Options};
 
 /// What the app needs: where the hub is, its two tokens, where its node keeps its files and
@@ -55,40 +55,23 @@ pub async fn run(config: Config) -> Result<String> {
 }
 
 async fn job(config: &Config) -> Result<String> {
-    let mut hub = Client::connect(&config.hub, &config.client_token).await?;
+    let hub = connect_to(&config.hub, config.client_token.as_str()).await?;
 
     // This app's node: the one the hub records as embedded in the app this client is.
-    let mut node_id = None;
-    for _ in 0..100 {
-        let nodes = hub.list_nodes(ListNodesRequest {}).await?.into_inner();
-        node_id = nodes.nodes.into_iter().find(|n| n.connected && n.app == nodes.you).map(|n| n.id);
-        if node_id.is_some() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let Some(node_id) = node_id else {
+    let app = hub.hello().await?.you.unwrap_or_default().launcher;
+    let mut seen = hub.watch(mine()).keep();
+    let its = |seen: &Seen| seen.nodes.values().any(|n| n.connected && n.app == app);
+    let linked = tokio::time::timeout(Duration::from_secs(10), seen.wait_for(its)).await;
+    let Ok(Ok(node)) = linked.map(|seen| seen.map(|s| s.nodes.values().find(|n| n.app == app).map(|n| n.id.clone())))
+    else {
         bail!("the hub lists no node of this app's: is `app=` on the node's line in its node-token file?");
     };
 
-    let spawned = hub
-        .spawn(SpawnRequest {
-            node_id: node_id.clone(),
-            cwd: config.root.join(&config.job).to_string_lossy().into_owned(),
-            create: true,
-            prompt: config.prompt.clone(),
-            claude_token: Some(config.account.clone()),
-            labels: [("job".to_string(), config.job.clone())].into(),
-            ..Default::default()
-        })
-        .await?
-        .into_inner();
-    if !spawned.ok {
-        bail!("the spawn was refused: {}", spawned.error);
-    }
-    let turn = hub.collect_turn(&node_id, &spawned.session_id, 0).await?;
-    if turn.end != "stopped" {
-        bail!("the turn ended {} without a reply", turn.end);
+    let on = On::node(node.unwrap_or_default()).dir(config.root.join(&config.job).to_string_lossy());
+    let start = hub.start(on).create().prompt(&config.prompt).account(&config.account);
+    let turn = start.label("job", &config.job).await?.wait().await?;
+    if turn.end != Reason::Done {
+        bail!("the turn ended {:?} without a reply: {}", turn.end, turn.error);
     }
     Ok(turn.reply)
 }

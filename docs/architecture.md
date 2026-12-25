@@ -41,7 +41,7 @@ others can be onboarded, in roles.
 | Command line | `cli` | `saarthi`: `tui`, `ctl`, `run`, `connect`, `cp`, `agent` |
 | Harness | `harness` | What one coding agent is, with no IO: how it is started, what is said to it and what it says, its records and what they mean (ADR-0100). Claude Code is the only one |
 | Shared client logic | `core` | Used by the app through UniFFI and by the TUI directly |
-| Client | `client` | The generated control client with the token on every call; what `core`, `cli` and Rust apps use |
+| Client | `client` | The library for apps, on control v2; beside it v1's client, which `core` and `cli` still use |
 | Wire | `proto` | The `.proto` files and the Rust generated from them, committed so that no build needs `protoc`; a test holds the two together |
 | Tailnet | `tailnet` | One tailnet identity in the process, through libtailscale |
 | Chores | `xtask`, `uniffi-bindgen` | `cargo xtask bump` and `cargo xtask tokens`; the Kotlin bindings |
@@ -631,7 +631,10 @@ of the hub its node is asked by the same command, which knows whether it has don
 (`asked.rs` in the node, `asked` in its state directory); as long as that cannot be asked, the answer is that it may have
 been done. A node that links anew while it is waited for is asked again as well, as it may have been restarted and know
 nothing of it: a fork or a resume would be waited for four minutes else. The command's id is made of the caller, the call and the client's id, so a call that the node was asked for by
-itself, or that a hub lost its record of, is known too, and answered with the session that it made. In v2 a session is one record
+itself, or that a hub lost its record of, is known too, and answered with the session that it made. Where the session stood
+before is written down first, so that whoever asks again waits from there (`asked.cursor`). A session that was lost with its node before the
+hub heard of it is written down as one that is over (`Hub::lost`); what an earlier run of the node left unsaid has it tell
+of that session too, from its transcript. In v2 a session is one record
 with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
 caller may do with it now, which the policies, the harness and the state are asked for together.
 `Ask` puts an app's question to people on a session it launched (`control/ask.rs`): a request of the hub's own, in the
@@ -639,7 +642,8 @@ session's events as any other, answered or turned down as an agent's is, which i
 with its time, a day or as long as was said, and with its session.
 `Watch` begins with all there is and goes on with what changes: each watcher keeps what it was told of a session
 last, looks at it again whenever something is said of it, and says what is new, or that it has left. A change of
-the policies has it look at everything again. A prompt is answered for once every watcher has heard that its
+the policies has it look at everything again. A watch opened anew names the sessions its client knew (`known`), of which it says
+what became, and hands back the mark of its last `ready` (`since`), after which it is told of those that began and ended unheard. A prompt is answered for once every watcher has heard that its
 session works (`Live::heard`), or after a second; one that took longer is not waited for until it has caught up.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
@@ -723,6 +727,15 @@ each, with their previews in `Previews.kt`. The drawn shapes are the design's ow
 
 **Apps** use `saarthi-client` or the protos, and may embed a node.
 `crates/node/examples/app.rs` does both, and a hub test runs it.
+
+**The library** (`crates/client`) is control v2 with what each app got wrong by itself. `hub.rs` makes every call: again when
+no answer came, for as long as its patience, if that changes nothing or has a `request_id`, and else it says that it may
+have been done (`failure.rs`, which tells what never left this machine from what was sent). `session.rs` keeps where its holder is
+in a session's turns, the cursor that a start or a prompt gave, for the next `Wait`. `follow.rs` and `watch.rs` run on tasks of
+their own, which open a stream again from where they were, after a wait that grows to 15 s, until nobody holds them or the right to it is
+lost. A `Watch` opened again names the sessions it knew, holds what comes against what it had, and tells the difference as changes. `v1.rs` is the
+older API's client, until C7. `crates/hub/tests/never_lost.rs` kills a hub and its node at random under apps on it and compares what
+they were told with what claude read and with what the record says; `apps.rs` cuts the way between them.
 
 ## 10. Confinement
 

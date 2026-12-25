@@ -6,18 +6,18 @@ mod common;
 
 use std::time::Duration;
 
-use common::{HubProc, post_hook, req, say_line, start_node};
-use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v2::{AgentState, Event, fact::Body};
+use common::{HubProc, app, post_hook, say_line, start_node, until};
+use saarthi_client::Follow;
+use saarthi_client::control::update;
+use saarthi_client::facts::{AgentState, Event, Reason, fact::Body};
 use serde_json::{Value, json};
 
 const ONE: &str = "a0000000000000001";
 
 /// The next event that says something to a person, as its items' texts and its agents' states.
-async fn next(s: &mut tonic::Streaming<Event>) -> (Vec<String>, Vec<AgentState>) {
+async fn next(s: &mut Follow<Event>) -> (Vec<String>, Vec<AgentState>) {
     loop {
-        let e = tokio::time::timeout(Duration::from_secs(10), s.message()).await.unwrap().unwrap().unwrap();
+        let e = tokio::time::timeout(Duration::from_secs(10), s.next()).await.unwrap().unwrap().unwrap();
         let (mut items, mut agents) = (Vec::new(), Vec::new());
         for f in e.facts {
             match f.body {
@@ -37,7 +37,7 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
     let node = start_node(&addr, "t-node", dir.path(), Duration::from_millis(300)).await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let mut s = app(&addr).session("s1");
     let hook = |name: &str| json!({"hook_event_name": name, "session_id": "s1", "cwd": "/w"});
     post_hook(node.hooks, hook("UserPromptSubmit").to_string()).await;
     let say = async |id: &str, side: bool, mut line: Value| {
@@ -53,22 +53,8 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
             "input": {"description": "Find it", "command": "ls"}}]}})
     };
     say("l1", false, json!({"type": "user", "message": {"content": "go"}})).await;
-    let session = async |c: &mut ControlServiceClient<_>| loop {
-        let all = c.list_sessions(req(ListSessionsRequest::default())).await.unwrap().into_inner().sessions;
-        if let Some(s) = all.into_iter().find(|s| s.id == "s1") {
-            return s;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    let node_id = session(&mut c).await.node_id;
-    let follow = |agent: &str| {
-        let (mut c, node_id, agent) = (c.clone(), node_id.clone(), agent.to_string());
-        async move {
-            let r = StreamSessionRequest { node_id, session_id: "s1".into(), agent, ..Default::default() };
-            c.stream_session(req(r)).await.unwrap().into_inner()
-        }
-    };
-    let mut talk = follow("").await;
+    until(&s, |_| true).await;
+    let mut talk = s.events().follow();
     assert_eq!(next(&mut talk).await, (vec!["go".into()], vec![]));
 
     // What is stored together is told of with the last of it, so each is waited for.
@@ -83,7 +69,7 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     say("a1", true, call("Bash", "t2")).await;
     assert_eq!(next(&mut talk).await, (vec![], vec![AgentState::Working]), "its step is not in the talk");
 
-    let mut own = follow(ONE).await;
+    let mut own = s.events().agent(ONE).follow();
     assert_eq!(next(&mut own).await, (vec!["Bash".into()], vec![]));
     assert_eq!(next(&mut own).await, (vec![], vec![AgentState::Working]));
 
@@ -91,10 +77,9 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     stop["last_assistant_message"] = "It looks for it.".into();
     stop["background_tasks"] = json!([{"id": ONE, "type": "subagent", "status": "running"}]);
     post_hook(node.hooks, stop.to_string()).await;
-    let wait = AwaitTurnRequest { node_id, session_id: "s1".into(), after_seq: 0, timeout_s: 10 };
-    let turn = c.await_turn(req(wait)).await.unwrap().into_inner();
-    assert_eq!((turn.end.as_str(), turn.agents), ("stopped", 1));
-    let at_work = session(&mut c).await.agents;
+    let turn = tokio::time::timeout(Duration::from_secs(10), s.wait()).await.unwrap().unwrap();
+    assert_eq!((turn.end, turn.agents), (Reason::Done, 1));
+    let at_work = s.get().await.unwrap().agents;
     assert_eq!(at_work.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), [ONE]);
     assert_eq!(at_work[0].last.as_ref().unwrap().input, "ls");
 
@@ -106,7 +91,7 @@ async fn a_session_s_stream_tells_of_its_agents_and_an_agent_s_is_its_own() {
     done["origin"] = json!({"kind": "task-notification"});
     say("l4", false, done).await;
     assert_eq!(next(&mut talk).await, (vec!["There.".into()], vec![AgentState::Done]));
-    assert!(session(&mut c).await.agents.is_empty());
+    assert!(s.get().await.unwrap().agents.is_empty());
     hub.stop();
 }
 
@@ -190,7 +175,7 @@ async fn what_comes_late_is_no_sign_of_silence_before_it() {
 async fn a_database_that_cannot_be_read_for_a_while_ends_no_looking() {
     use saarthi_hub::node_service::{Hub, look_after_agents};
     use saarthi_proto::event::v1::Session;
-    use saarthi_proto::event::v2::{Agent, Ended, Fact, Item, Reason, Turn};
+    use saarthi_proto::event::v2::{Agent, Ended, Fact, Item, Turn};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("hub.db");
     let hub = Hub::build(common::config(&path)).await.unwrap();

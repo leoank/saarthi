@@ -94,7 +94,9 @@ message Session {
   string title = 12;            // the best there is
   string first_prompt = 13;     // their openings, for a list
   string last_reply = 14;
-  LastTurn last_turn = 15;      // absent before the first has ended
+  // Absent before the first has ended. It and `last_reply` come up to two seconds after the word that the session is
+  // IDLE: `Wait` has the end that belongs to a prompt.
+  LastTurn last_turn = 15;
 
   string account = 16;          // `local` for the machine's own login or token
   string model = 17;
@@ -244,7 +246,7 @@ message Started {
   string note = 3;              // for the person: what a fork leaves out, why a resume became one
   repeated string memory_added = 4;  // a fork's: the project's memory files written or added to
   repeated string memory_kept = 5;   // and those left as they were
-  Cursor cursor = 6;            // before its first turn: what `Wait` goes on from; absent as in `SendResponse`
+  Cursor cursor = 6;            // before its first turn: what `Wait` goes on from
 }
 
 // ---- steering
@@ -271,8 +273,8 @@ message Attachment {
 message SendResponse {
   string queued = 1;            // its id in the queue; empty when it went out
   string note = 2;              // for the person, as when they have to approve it at its terminal
-  // Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. Absent
-  // when the same call was made before, as that turn may be over: wait without one then.
+  // Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. The
+  // same when the same call is made again, though that turn may be over by then.
   Cursor cursor = 3;
 }
 
@@ -413,7 +415,7 @@ message WaitRequest {
   // The first end after here. Absent: of the turn after the latest prompt, at once if it has ended.
   // After a `Send`, give its cursor: the prompt itself may not have been recorded yet.
   Cursor after = 2;
-  uint32 timeout_s = 3;         // 0 for 300, at most 3600
+  optional uint32 timeout_s = 3; // absent: 300, at most 3600; 0: how it is now
   bool or_request = 4;          // also when the session comes to wait for a person
 }
 
@@ -472,7 +474,7 @@ message AskRequest {
   string request_id = 1;        // the same again waits on for the same question
   string session = 2;
   repeated saarthi.event.v2.Question questions = 3;
-  uint32 timeout_s = 4;         // how long this call waits; 0 for 300, at most 3600
+  optional uint32 timeout_s = 4; // how long this call waits, as for `Wait`; 0: until it is put
   uint32 open_s = 5;            // how long the question stays; 0 for a day
 }
 

@@ -688,7 +688,7 @@ fn publish(hub: &Hub, body: update::Body) {
 }
 
 /// A session to the clients watching, with its reply preview.
-async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Result<()> {
+pub(crate) async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Result<()> {
     session.node_id = node_id.to_string();
     // Into the entity set before any watcher is asked whether it may see it.
     hub.authz.set_session(node_id, &session)?;

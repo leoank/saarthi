@@ -1,123 +1,62 @@
-//! Prompts queued while a session works (phase PHS-20261117-f22kxe item 7), end to end on
-//! loopback with a stand-in claude: a prompt sent with `queue` to a busy session is held by
-//! the node and listed in the session's `queue` event; one is discarded, the other goes to
-//! claude when its turn ends; taking a prompt the node no longer holds says so.
+//! Prompts queued while a session works (phase PHS-20261117-f22kxe item 7), end to end on loopback with a stand-in
+//! claude: a prompt sent queued to a busy session is held by the node and told of in the session's events; one is
+//! discarded, the other goes to claude when its turn ends; taking a prompt the node no longer holds says so.
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, req, start_spawning_node};
-use saarthi_hub::db::Db;
-use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
-use saarthi_proto::control::v1::*;
+use common::Fleet;
+use saarthi_client::facts::{Event, Reason, fact::Body};
+use saarthi_client::{Follow, v2::UnqueueRequest};
 
-/// Logs every input line; answers a `user` line with a `result` at once, or for one that
-/// says "slow" only once the file GO exists. Exits on EOF.
-const FAKE: &str = r#"#!/bin/sh
-while IFS= read -r line; do
-  echo "$line" >> LOG
-  # Whatever order the line's keys come in (serde_json keeps the written order where a
-  # dependency asks it to, as cedar-policy does).
-  case "$line" in
-    *'"type":"user"'*)
-      case "$line" in *slow*) while [ ! -f GO ]; do sleep 0.05; done ;; esac
-      echo '{"type":"result","subtype":"success"}' ;;
-  esac
-done
-"#;
-
-async fn until<T>(what: &str, mut f: impl AsyncFnMut() -> Option<T>) -> T {
-    for _ in 0..400 {
-        if let Some(v) = f().await {
-            return v;
+/// The texts in the session's queue, with their ids, once it is told of as so many.
+async fn queued(events: &mut Follow<Event>, many: usize) -> Vec<(String, String)> {
+    let next = async {
+        loop {
+            for f in events.next().await.expect("it ended").unwrap().facts {
+                if let Some(Body::State(s)) = f.body
+                    && let Some(q) = s.queue.filter(|q| q.items.len() == many)
+                {
+                    return q.items.into_iter().map(|q| (q.id, q.text)).collect();
+                }
+            }
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("never {what}");
-}
-
-/// The texts in the session's queue as last reported, with their ids.
-async fn queued(db: &Db, id: &str) -> Option<Vec<(String, String)>> {
-    let queue = db.session_state(id).await.unwrap().queue?;
-    Some(queue.items.into_iter().map(|q| (q.id, q.text)).collect())
+    };
+    tokio::time::timeout(Duration::from_secs(20), next).await.expect("never told of")
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn prompts_queued_while_a_session_works_go_when_it_is_idle() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("work");
-    std::fs::create_dir_all(&root).unwrap();
-    let log = dir.path().join("input.log");
-    let go = dir.path().join("go");
-    let fake = dir.path().join("claude");
-    let script = FAKE.replace("LOG", &format!("'{}'", log.display())).replace("GO", &format!("'{}'", go.display()));
-    std::fs::write(&fake, script).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let db_path = dir.path().join("hub.db");
-    let (hub, addr) = HubProc::start(&db_path, "127.0.0.1:0");
-    let _node = start_spawning_node(
-        &addr,
-        "t-node",
-        &dir.path().join(".claude"),
-        Duration::from_secs(30),
-        &fake.to_string_lossy(),
-        std::slice::from_ref(&root),
-        Default::default(),
-    )
-    .await;
-    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
-    let node_id = until("a node connected", async || {
-        let nodes = c.list_nodes(req(ListNodesRequest {})).await.unwrap().into_inner().nodes;
-        nodes.into_iter().find(|n| n.connected).map(|n| n.id)
-    })
-    .await;
-    let spawn = SpawnRequest {
-        node_id: node_id.clone(),
-        cwd: root.canonicalize().unwrap().to_string_lossy().into_owned(),
-        prompt: "slow work".into(),
-        ..Default::default()
-    };
-    let r = c.spawn(req(spawn)).await.unwrap().into_inner();
-    assert!(r.ok, "{}", r.error);
-    let id = r.session_id;
-    let read = || std::fs::read_to_string(&log).unwrap_or_default();
-    until("the first prompt reached claude", async || read().contains("slow work").then_some(())).await;
-
-    let prompt = |text: &str| PromptRequest {
-        node_id: node_id.clone(),
-        session_id: id.clone(),
-        text: text.into(),
-        attachments: Vec::new(),
-        queue: true,
-    };
+    let fleet = Fleet::start().await;
+    let mut s = fleet.starts("long work").await.unwrap();
+    let mut events = s.events().follow();
+    let mut waits = s.clone();
+    let mut ids = Vec::new();
     for text in ["then the docs", "and a changelog"] {
-        let r = c.prompt(req(prompt(text))).await.unwrap().into_inner();
-        assert!(r.ok && r.queued, "{} queued={}", r.error, r.queued);
+        ids.push(s.send(text).queued().await.unwrap().queued.expect("it went out"));
     }
-    let db = Db::open(&db_path).await.unwrap();
-    let held = until("both listed", async || queued(&db, &id).await.filter(|q| q.len() == 2)).await;
-    assert_eq!(held.iter().map(|q| q.1.as_str()).collect::<Vec<_>>(), ["then the docs", "and a changelog"]);
-    assert!(!read().contains("then the docs"), "held, not handed to claude");
+    let held = queued(&mut events, 2).await;
+    let expected = ids.iter().cloned().zip(["then the docs".to_string(), "and a changelog".into()]);
+    assert_eq!(held, expected.collect::<Vec<_>>());
+    assert!(!fleet.log().contains("then the docs"), "held, not handed to claude");
 
     // Discard the second; the first goes when the turn ends.
-    let discard =
-        UnqueueRequest { node_id: node_id.clone(), session_id: id.clone(), queued_id: held[1].0.clone(), send: false };
-    let r = c.unqueue(req(discard.clone())).await.unwrap().into_inner();
-    assert!(r.ok && r.note.is_empty(), "{} {}", r.error, r.note);
-    std::fs::write(&go, "").unwrap();
-    until("the queued prompt reached claude", async || read().contains("then the docs").then_some(())).await;
-    until("the queue emptied", async || queued(&db, &id).await.filter(|q| q.is_empty())).await;
-    assert!(!read().contains("and a changelog"), "the discarded prompt never goes");
+    let take = UnqueueRequest { session: s.id().into(), queued: ids[1].clone(), send: false };
+    let hub = fleet.client();
+    let take = async || hub.act(take.clone(), |c, r| async move { c.sessions().unqueue(r).await }).await.unwrap();
+    assert!(!take().await.was_gone);
+    s.interrupt().await.unwrap();
+    assert_eq!(waits.wait().await.unwrap().end, Reason::Interrupted);
+    assert_eq!(waits.wait().await.unwrap().reply, "did: then the docs");
+    queued(&mut events, 0).await;
+    // Taking it again: not there any more, and that is said.
+    assert!(take().await.was_gone);
 
-    // Taking it again: not there any more, and the person is told so.
-    let r = c.unqueue(req(discard)).await.unwrap().into_inner();
-    assert!(r.ok && r.note.contains("no longer queued"), "{} {}", r.error, r.note);
-
-    // An idle session takes a prompt sent with `queue` at once.
-    let r = c.prompt(req(prompt("one more"))).await.unwrap().into_inner();
-    assert!(r.ok && !r.queued, "{}", r.error);
-    until("the prompt reached claude", async || read().contains("one more").then_some(())).await;
-    hub.stop();
+    // An idle session takes a prompt sent queued at once.
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
+    assert_eq!(s.send("one more").queued().await.unwrap().queued, None);
+    assert_eq!(s.wait().await.unwrap().reply, "did: one more");
+    assert!(!fleet.log().contains("and a changelog"), "the discarded prompt never goes");
+    fleet.stop().await;
 }

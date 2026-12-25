@@ -3,7 +3,7 @@
 //! and finds sessions that predate the node, and in the stream of one the node started. Each known
 //! session has a transcript tailer.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -106,6 +106,11 @@ const SHELL_SWEEP: Duration = Duration::from_secs(30);
 /// How long a session at a terminal may be listed as idle after a prompt before that is believed: one that
 /// starts no turn, as a command of the harness's own, leaves it idle.
 const TAKES_A_PROMPT: Duration = Duration::from_secs(3);
+
+/// The harness's own id of the session that a transcript is of.
+fn own(file: &Path) -> String {
+    file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string()
+}
 
 impl Sessions {
     /// What the sessions tell the hub through.
@@ -723,8 +728,9 @@ impl Sessions {
     /// Reads what the hub lacks of the transcripts that nobody follows, those of sessions that ended, one
     /// after the other; `profiles` have directories of their own. Of a session that began and ended while no
     /// node ran the transcript is all there is. What the outbox holds for a session goes once its lines are
-    /// sent, and at once when it has none to send.
-    pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>) {
+    /// sent, and at once when it has none to send. Of the sessions `of` which an earlier run left something unsaid
+    /// it is told that they are, as that run may not have come to say even that.
+    pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>, of: BTreeSet<String>) {
         let this = self.clone();
         let task = tokio::spawn(async move {
             let (all, dirs, outbox) = (this.clone(), profiles.clone(), this.outbox.reader());
@@ -739,20 +745,23 @@ impl Sessions {
                     session.is_some_and(|s| !all.ignored(&s.cwd))
                 });
                 all.outbox.have_looked(now, found);
-                transcript::owed(records, &all.outbox.files(), |file, end| outbox.read_to(file, end))
+                let files = all.outbox.files();
+                let mut owed = transcript::owed(records, &files, |file, end| outbox.read_to(file, end));
+                let of: HashSet<String> = of.iter().filter_map(|id| all.outbox.ids().own(id)).collect();
+                owed.extend(files.into_keys().filter(|f| of.contains(&own(f))));
+                owed
             });
             let owed = owed.await.unwrap_or_default();
-            let of = |file: &Path| file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
             for id in this.outbox.held() {
                 let read = this.entries.lock().await.get(&id).is_some_and(|e| e.tail.is_some());
-                if !read && !owed.iter().any(|f| of(f) == id) {
+                if !read && !owed.iter().any(|f| own(f) == id) {
                     this.outbox.release(&id).await;
                 }
             }
             for file in owed {
                 this.read_out(&file, &profiles).await;
                 // One that says nothing of its session, or is followed after all.
-                let id = of(&file);
+                let id = own(&file);
                 if this.entries.lock().await.get(&id).is_none_or(|e| e.tail.is_none()) {
                     this.outbox.release(&id).await;
                 }

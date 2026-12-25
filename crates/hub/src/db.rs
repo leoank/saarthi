@@ -202,7 +202,7 @@ impl Db {
         }
         let taken: bool = sqlx::query_scalar(
             // The row of one the hub has only written down, or had events of, waits for this.
-            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND NOT (node_id = ?2 AND harness = ''))
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND NOT (node_id = ?2 AND harness_session = ''))
              OR EXISTS (SELECT 1 FROM deleted_sessions WHERE session_id = ?1)",
         )
         .bind(&s.id)
@@ -219,17 +219,18 @@ impl Db {
             return Ok(false);
         }
         // One with no harness is there only for the events that came before it.
-        let known: Option<(Option<i64>, String)> =
-            sqlx::query_as("SELECT ended_ms, cwd FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
-                .bind(node_id)
-                .bind(&s.id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let known: Option<(Option<i64>, String, String)> = sqlx::query_as(
+            "SELECT ended_ms, cwd, harness_session FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''",
+        )
+        .bind(node_id)
+        .bind(&s.id)
+        .fetch_optional(&self.pool)
+        .await?;
         // One told of from its transcript alone, of which this hub knows more.
-        if known.is_some() && s.from_records {
+        if known.as_ref().is_some_and(|(_, _, own)| !own.is_empty()) && s.from_records {
             return Ok(false);
         }
-        let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
+        let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, ..)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
                                    started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog,
@@ -285,7 +286,7 @@ impl Db {
         // A token the node reports (started at its terminal, or switched there): from the
         // session's start when it is the first the hub knows, else from now.
         let first = known.is_none();
-        if known.is_none_or(|(_, cwd)| cwd != s.cwd) {
+        if known.is_none_or(|(_, cwd, _)| cwd != s.cwd) {
             self.index_title(&s.id).await?;
         }
         let at = if first { s.started_ms } else { crate::node_service::now_ms() };
@@ -369,11 +370,12 @@ impl Db {
         }))
     }
 
-    /// Every open request, oldest first, with its node id.
+    /// Every open request, oldest first, with its node id. One that was decided is none, though its node may not have
+    /// said yet that it is closed: whoever decided it is not asked again.
     pub async fn open_pendings(&self) -> Result<Vec<(String, PendingRequest)>> {
         let rows = sqlx::query(
             "SELECT node_id, id, session_id, kind, tool, input, created_ms FROM requests
-             WHERE closed_ms IS NULL ORDER BY created_ms",
+             WHERE closed_ms IS NULL AND decision = '' ORDER BY created_ms",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -383,7 +385,8 @@ impl Db {
     /// The sessions with a request open, each with whose.
     pub async fn asking(&self) -> Result<HashMap<String, Asker>> {
         let all: Vec<(String, bool)> = sqlx::query_as(
-            "SELECT session_id, max(asked_by = '') FROM requests WHERE closed_ms IS NULL GROUP BY session_id",
+            "SELECT session_id, max(asked_by = '') FROM requests
+             WHERE closed_ms IS NULL AND decision = '' GROUP BY session_id",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -682,6 +685,16 @@ impl Db {
                 .fetch_all(&self.pool)
                 .await?;
         self.known(rows).await
+    }
+
+    /// The number of the session that the hub heard of last.
+    pub async fn newest_session(&self) -> Result<i64> {
+        Ok(sqlx::query_scalar("SELECT coalesce(max(n), 0) FROM sessions").fetch_one(&self.pool).await?)
+    }
+
+    /// Those that it heard of after the one with this number.
+    pub async fn sessions_after(&self, n: i64) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar("SELECT id FROM sessions WHERE n > ?1").bind(n).fetch_all(&self.pool).await?)
     }
 
     async fn known(&self, rows: Vec<SqliteRow>) -> Result<Vec<Known>> {

@@ -95,8 +95,9 @@ What a caller may not see takes no place in a page and is in no `next`, which wo
 words, a label or a directory. What an answerer cannot judge is refused and not passed over.
 
 **8. `Watch` is the whole of now, then what changes**: every node, the live sessions of the filter, their open
-requests, `ready`, and from there each change. Whoever loses it opens it again; what was not named by `ready`
-is over. A session deleted, or labelled out of the filter, is said to have `left`, which v1 never tells.
+requests and drafts, `ready`, and from there each change. Whoever loses it opens it again; what was not named by `ready`
+is over. A session deleted, or labelled out of the filter, is said to have `left`, which v1 never tells, and so is a node
+that the caller may not see any more (`node_left`). A session that comes into the filter brings what is open on it.
 
 **9. Each is told what it may do.** `Session.can`, `Node.can` and `OpenRequest.can_resolve` hold what this caller
 would not be refused now: the policies allow it, the harness can (`caps`), and the state is one for it. A client
@@ -114,8 +115,8 @@ over, by the id that its node gave it, so that a cursor of the one is good at th
 the first end of a turn that began after that one, whether that one's own end has been told of yet or not. `Started` and
 `SendResponse` give one from before the prompt, and `Wait` after it has that prompt's turn; without, a wait right after a
 send could meet the turn before. For a prompt after an interrupt it names the turn that is broken off; for one that a
-session at work takes, and for a queued one, the turn before the one at work, whose end is then the first. When the call
-was made before and what came of it was lost there is none, and `Wait` goes by the latest prompt. A cursor without a
+session at work takes, and for a queued one, the turn before the one at work, whose end is then the first. The hub writes it
+down before it asks the node, so a call that is made again has the same. A cursor without a
 turn, as a client makes of an event, waits from its place on.
 
 **12. Changing sides.** When the hub goes or comes, every stream and `Wait` on a machine's socket ends with
@@ -156,6 +157,28 @@ them over gRPC. Changed by it:
 And it showed three things the servers lack, for C2 and D3: a node gives its refusals to the hub as words
 (`CommandResult.error`), and has to say which `Failure` it is; its outbox has one reader, and needs a second for a
 `Watch` of its own; and it forgets a turn's end once the hub has it, which a stream, a `Wait` or a fork at the node needs.
+
+## What the client library changed
+`saarthi-client` was written on it (C3), and before anybody else spoke it these were changed:
+
+- `Watch` had no word for a node that a caller lost sight of: its client went on showing it, with what it might do there.
+- A `Watch` began without the drafts, so one typed while a client was not connected never came to it. And a session labelled
+  into a filter was told of as WAITING, and its request never.
+- "Not named by `ready`" says of a session that it has ended *or* has left, and a client that waits for its end has to know which.
+  So it says which sessions it knows of (`known`), and each is named as it is, ended or not, or has `left`. One that began and ended while nobody
+  listened it knows nothing of: it hands back the mark that came with the last `ready` (`since`), and those that began after it are named too. By `Sessions.List` it would be a call for
+  each, with the changes since coming in between.
+- A prompt asked for again after the hub had lost its answer came without a cursor, "and `Wait` goes by the latest prompt": which was the one
+  before, as long as the node had not told of the new one. A test that kills both at random was given another prompt's answer.
+- A start that was made, and lost with its node before the hub heard of the session, gave an id by which there was nothing. It is written
+  down as one that is over.
+- `timeout_s` of `Wait` and `Ask` could not say *now*: 0 meant five minutes. An app that puts a question needs its id at once, to take the
+  question back when it was answered in the app. Absent is five minutes now, and 0 is how it is.
+- `RequestClosed.by` was a bare name where every other `by` is a launcher (`client:phone`), so a client could not tell its own answer
+  from another's by comparing it with what `Hello` calls it.
+- A request that a client had just decided was open for a moment more, until its node said that it was closed: a program that decides what
+  waits, and asks again, was given the same one and then told that it had answered it. Decided is closed now, in `Requests.List`, in
+  `Wait` and in the session's state, as it was already for whoever decided second.
 
 ## Alternatives considered
 - **v1 with fields added**: no break, and every awkwardness above stays, as the old way has to be served too. The

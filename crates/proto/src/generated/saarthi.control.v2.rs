@@ -2670,7 +2670,8 @@ pub struct Session {
     pub first_prompt: ::prost::alloc::string::String,
     #[prost(string, tag = "14")]
     pub last_reply: ::prost::alloc::string::String,
-    /// absent before the first has ended
+    /// Absent before the first has ended. It and `last_reply` come up to two seconds after the word that the session is
+    /// IDLE: `Wait` has the end that belongs to a prompt.
     #[prost(message, optional, tag = "15")]
     pub last_turn: ::core::option::Option<LastTurn>,
     /// `local` for the machine's own login or token
@@ -2934,7 +2935,7 @@ pub struct Started {
     /// and those left as they were
     #[prost(string, repeated, tag = "5")]
     pub memory_kept: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// before its first turn: what `Wait` goes on from; absent as in `SendResponse`
+    /// before its first turn: what `Wait` goes on from
     #[prost(message, optional, tag = "6")]
     pub cursor: ::core::option::Option<Cursor>,
 }
@@ -2968,8 +2969,8 @@ pub struct SendResponse {
     /// for the person, as when they have to approve it at its terminal
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. Absent
-    /// when the same call was made before, as that turn may be over: wait without one then.
+    /// Where `Wait` has the prompt's own turn from: before the prompt, or after the turn that it interrupted. The
+    /// same when the same call is made again, though that turn may be over by then.
     #[prost(message, optional, tag = "3")]
     pub cursor: ::core::option::Option<Cursor>,
 }
@@ -3187,9 +3188,9 @@ pub struct WaitRequest {
     /// After a `Send`, give its cursor: the prompt itself may not have been recorded yet.
     #[prost(message, optional, tag = "2")]
     pub after: ::core::option::Option<Cursor>,
-    /// 0 for 300, at most 3600
-    #[prost(uint32, tag = "3")]
-    pub timeout_s: u32,
+    /// absent: 300, at most 3600; 0: how it is now
+    #[prost(uint32, optional, tag = "3")]
+    pub timeout_s: ::core::option::Option<u32>,
     /// also when the session comes to wait for a person
     #[prost(bool, tag = "4")]
     pub or_request: bool,
@@ -3294,9 +3295,9 @@ pub struct AskRequest {
     pub session: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "3")]
     pub questions: ::prost::alloc::vec::Vec<super::super::event::v2::Question>,
-    /// how long this call waits; 0 for 300, at most 3600
-    #[prost(uint32, tag = "4")]
-    pub timeout_s: u32,
+    /// how long this call waits, as for `Wait`; 0: until it is put
+    #[prost(uint32, optional, tag = "4")]
+    pub timeout_s: ::core::option::Option<u32>,
     /// how long the question stays; 0 for a day
     #[prost(uint32, tag = "5")]
     pub open_s: u32,
@@ -8252,10 +8253,16 @@ pub struct WatchRequest {
     /// of sessions, and by them of requests and drafts
     #[prost(message, optional, tag = "1")]
     pub filter: ::core::option::Option<Filter>,
+    /// The sessions that an earlier stream told of. Each is said as it is, or to have `left`, before `ready`.
+    #[prost(string, repeated, tag = "2")]
+    pub known: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Its `Ready.mark`: a session that began after it is named though it is over by now.
+    #[prost(string, tag = "3")]
+    pub since: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Update {
-    #[prost(oneof = "update::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "update::Body", tags = "1, 2, 3, 8, 4, 5, 6, 7")]
     pub body: ::core::option::Option<update::Body>,
 }
 /// Nested message and enum types in `Update`.
@@ -8270,6 +8277,9 @@ pub mod update {
         /// filter, or out of the caller's sight.
         #[prost(string, tag = "3")]
         Left(::prost::alloc::string::String),
+        /// The same of a node, by its id: out of the caller's sight.
+        #[prost(string, tag = "8")]
+        NodeLeft(::prost::alloc::string::String),
         #[prost(message, tag = "4")]
         Request(super::OpenRequest),
         #[prost(message, tag = "5")]
@@ -8280,8 +8290,12 @@ pub mod update {
         Ready(super::Ready),
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Ready {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Ready {
+    /// to hand back, unread, as `since`
+    #[prost(string, tag = "1")]
+    pub mark: ::prost::alloc::string::String,
+}
 /// Generated client implementations.
 pub mod watch_client {
     #![allow(
@@ -8373,9 +8387,10 @@ pub mod watch_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        /// Begins with every node, the live sessions the filter keeps and their open requests; then
-        /// `ready`; then each change. A client that lost it opens it again and has the whole anew: what
-        /// was not named by `ready` is over.
+        /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
+        /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft, and a session,
+        /// which has ended or left. One that the client says it knows is named also when it has ended.
         pub async fn watch(
             &mut self,
             request: impl tonic::IntoRequest<super::WatchRequest>,
@@ -8421,9 +8436,10 @@ pub mod watch_server {
             >
             + std::marker::Send
             + 'static;
-        /// Begins with every node, the live sessions the filter keeps and their open requests; then
-        /// `ready`; then each change. A client that lost it opens it again and has the whole anew: what
-        /// was not named by `ready` is over.
+        /// Begins with every node, the live sessions the filter keeps, their open requests, and what is typed
+        /// and not sent; then `ready`; then each change. A client that lost it opens it again and has the
+        /// whole anew. What was not named by `ready` is no more: a node, a request, a draft, and a session,
+        /// which has ended or left. One that the client says it knows is named also when it has ended.
         async fn watch(
             &self,
             request: tonic::Request<super::WatchRequest>,
