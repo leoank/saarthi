@@ -32,34 +32,43 @@ pub trait SessionControl: Send + Sync {
 
     async fn kill(&self) -> Outcome;
 
+    /// The refusal of what this session cannot be asked for from here.
+    async fn not_here(&self, what: &str, why: &str) -> Refusal {
+        Refusal::unsupported(what, why)
+    }
+
     async fn set_model(&self, _model: &str, _effort: &str) -> Outcome {
-        Err(Refusal::unsupported(
-            "models",
-            "the session was started outside saarthi run, so its model can only be changed at its terminal",
-        ))
+        Err(self
+            .not_here(
+                "models",
+                "the session was started outside saarthi run, so its model can only be changed at its terminal",
+            )
+            .await)
     }
 
     async fn set_mode(&self, _mode: &str) -> Outcome {
-        Err(Refusal::unsupported(
-            "modes",
-            "the session was started outside saarthi run, so its mode can only be changed at its terminal",
-        ))
+        Err(self
+            .not_here(
+                "modes",
+                "the session was started outside saarthi run, so its mode can only be changed at its terminal",
+            )
+            .await)
     }
 
     async fn switch_account(&self, _name: &str) -> Outcome {
-        Err(Refusal::unsupported(
+        Err(self.not_here(
             "account",
             "the session was started outside saarthi, under the machine's own login, so its account cannot be switched",
-        ))
+        ).await)
     }
 
     /// Answers the question it has open at its terminal, once the node no longer holds it.
     async fn answer(&self, _answers: &BTreeMap<String, Vec<String>>) -> Outcome {
-        Err(Refusal::unsupported(
+        Err(self.not_here(
             "dialogs",
             "its question waits at its terminal: only a session under saarthi run can be answered from here once the \
              node no longer holds it",
-        ))
+        ).await)
     }
 
     /// The end of a background shell's output, and whether more came before it.
@@ -384,7 +393,15 @@ impl SessionControl for Bare {
         Ok(note)
     }
     async fn interrupt(&self, _then: Option<&str>) -> Outcome {
-        Err(Refusal::unsupported("interrupt", "this session is not under the saarthi wrapper"))
+        Err(self.not_here("interrupt", "this session is not under the saarthi wrapper").await)
+    }
+    /// One that ended, or that ran before this node was restarted, can be gone on with: that is said first.
+    async fn not_here(&self, what: &str, why: &str) -> Refusal {
+        if self.c.sessions.is_live(&self.id).await {
+            Refusal::unsupported(what, why)
+        } else {
+            Refusal::state(State::Ended, "the session has ended: this node runs nothing of it")
+        }
     }
     /// SIGTERM to the pid the harness gave.
     async fn kill(&self) -> Outcome {
@@ -445,5 +462,33 @@ mod tests {
             PromptTarget { pid: 4242, socket: dir.path().join("gone.sock"), permission_mode: "default".into() };
         assert!(send_to_mailbox(&sessions, "s1", &target, "hi").await.unwrap_err().contains("messaging socket"));
         assert!(send_to_mailbox(&sessions, "s1", &target, "  ").await.unwrap_err().contains("empty"));
+    }
+
+    /// The hub asks its own node, so an id the node does not know ran before the node was restarted: whoever asks is
+    /// told that it ended and can go on with it, and not that it is one that takes no such thing.
+    #[tokio::test]
+    async fn what_is_asked_of_a_session_of_before_a_restart_is_refused_because_it_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = Arc::new(Sessions::new(dir.path().into(), Outbox::new(1).0, CONNECT_TIMEOUT, Vec::new()));
+        let spawner =
+            Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone(), None);
+        let pending = crate::pending::Pending::new(sessions.outbox().clone());
+        let wrappers = Wrappers::new(sessions.clone(), pending, None);
+        let of_before = Controls { sessions, spawner, wrappers }.of("s0", Instant::now() + CONNECT_TIMEOUT).await;
+        for refused in [
+            of_before.prompt("hi").await,
+            of_before.interrupt(None).await,
+            of_before.kill().await,
+            of_before.set_model("opus", "").await,
+            of_before.set_mode("plan").await,
+            of_before.switch_account("work").await,
+            of_before.answer(&BTreeMap::new()).await,
+            of_before.stop_task("b1").await,
+        ] {
+            let r = refused.unwrap_err().on(Default::default());
+            let ended = saarthi_proto::control::v2::WrongState { is: State::Ended.into() };
+            let why = r.failure.unwrap().why;
+            assert_eq!(why, Some(saarthi_proto::control::v2::failure::Why::State(ended)), "{}", r.error);
+        }
     }
 }
