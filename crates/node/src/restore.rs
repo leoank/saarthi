@@ -4,8 +4,9 @@
 //! beside the one meant, looked over and then put in its place, and nothing there is lost: a file that
 //! changed meanwhile is left alone, and one that is added to is kept as it was.
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use saarthi_harness::{Place, Records, Restore};
@@ -105,6 +106,11 @@ impl Source {
     }
 }
 
+/// A new file for this user alone, as the harness writes its transcripts.
+pub(crate) fn create(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)
+}
+
 /// Takes out of the transcript at `path` the prompt its session was started with, unless that has `told` in it:
 /// the harness goes on with the recorded one and would not say what is added now ([[EXP-20261225-e3a6d1]]). Whether
 /// it did. The file as it was is kept beside it.
@@ -118,7 +124,7 @@ pub fn tell_anew(records: &dyn Records, path: &Path, told: &str) -> io::Result<b
     }
     let (was, part) = (stamp(path)?, path.with_extension("jsonl.part"));
     let _ = std::fs::remove_file(&part);
-    let (mut out, mut without) = (BufWriter::new(File::create_new(&part)?), records.unprompted());
+    let (mut out, mut without) = (BufWriter::new(create(&part)?), records.unprompted());
     for line in lines(path, 0, u64::MAX)? {
         if let Some(line) = without(&line?.1) {
             writeln!(out, "{line}")?;
@@ -186,7 +192,7 @@ fn written(
 ) -> io::Result<Result<Outcome, String>> {
     let mut places = source.places(records, &to)?.into_iter().peekable();
     let mut restore: Box<dyn Restore> = records.restore(to);
-    let mut out = BufWriter::new(File::create_new(part)?);
+    let mut out = BufWriter::new(create(part)?);
     let mut size = 0;
     if job.behind.is_some() {
         let mut had = File::open(job.path)?;
@@ -273,6 +279,10 @@ mod tests {
         format!(r#"{{"type":"user","uuid":"{id}","parentUuid":"{parent}","sessionId":"s","cwd":"/w"}}"#) + "\n"
     }
 
+    fn mode(path: &Path) -> u32 {
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(path).unwrap().permissions()) & 0o777
+    }
+
     struct Fixture {
         dir: tempfile::TempDir,
         path: PathBuf,
@@ -297,6 +307,7 @@ mod tests {
         assert!(!tell_anew(&Claude, &path, "You are an agent.").unwrap());
         assert!(tell_anew(&Claude, &path, "ask with this").unwrap());
         assert_eq!(std::fs::read_to_string(path.with_extension("jsonl.before")).unwrap(), was);
+        assert_eq!(mode(&path), 0o600);
         let now = std::fs::read_to_string(&path).unwrap();
         let chain: Vec<(String, String)> = now
             .lines()
@@ -349,6 +360,7 @@ mod tests {
         assert_eq!(now, had.clone() + "\n" + &line("b", "a") + &line("c", "b"));
         assert_eq!(done, Outcome::Written { lines: 2, held: now.len() as u64 });
         assert_eq!(std::fs::read_to_string(f.path.with_extension("jsonl.before")).unwrap(), had);
+        assert_eq!(mode(&f.path), 0o600);
         // One with none of the conversation takes it all.
         std::fs::write(&f.path, "").unwrap();
         assert!(matches!(f.write("b", f.behind()), Ok(Outcome::Written { lines: 2, .. })));

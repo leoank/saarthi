@@ -326,7 +326,9 @@ impl Spawner {
                 let hub = self.hub.as_ref().ok_or("this node has no hub to ask for the conversation")?;
                 let file = b.path.with_extension("jsonl.hub");
                 let _ = tokio::fs::remove_file(&file).await;
-                let mut out = tokio::io::BufWriter::new(tokio::fs::File::create_new(&file).await.map_err(failed)?);
+                let mut out = tokio::io::BufWriter::new(tokio::fs::File::from_std(
+                    crate::restore::create(&file).map_err(failed)?,
+                ));
                 fetched = Some(Fetched(file.clone()));
                 let authors = hub
                     .transcript_of(&self.sessions.outbox().ids().id(id), &mut out)
