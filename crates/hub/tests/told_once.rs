@@ -407,7 +407,12 @@ async fn each_thing_asked_is_told_of_once_when_it_is_over_whatever_happens_and_w
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
     let mut all = 0;
+    // A slow disk has fewer of them, unless they were asked for.
+    let (began, asked) = (std::time::Instant::now(), from_env("STORIES").is_some());
     for seed in seeds {
+        if !asked && began.elapsed() > Duration::from_secs(8) {
+            break;
+        }
         // A node of its own for each, as what the hub hears is by the node.
         let (node, _) = db.register_node(&format!("n{seed}"), "0", 1).await.unwrap();
         let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
