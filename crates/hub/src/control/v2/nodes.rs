@@ -9,7 +9,7 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
 use super::super::Stream_;
-use super::{called, done, picked};
+use super::{called, done};
 use crate::authz::{Res, account_context, spawn_context};
 use crate::db::NodeRow;
 use crate::live::{FromNode, Offers};
@@ -94,7 +94,7 @@ impl Nodes for Hub {
     async fn health(&self, request: Request<HealthRequest>) -> Result<Response<HealthResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let samples = Hub::health(self, &client, &self.node_called(&r.node).await?, r.since_ms).await?;
+        let samples = Hub::health(self, &client, &self.node_called(&client, &r.node).await?, r.since_ms).await?;
         let sample = |s: saarthi_proto::event::v1::HealthSample| Sample {
             time_ms: s.time_ms,
             metrics: s.metrics.into_iter().map(|m| (m.name, m.value)).collect(),
@@ -105,11 +105,13 @@ impl Nodes for Hub {
     async fn set(&self, request: Request<SetNodeRequest>) -> Result<Response<SetNodeResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.node_called(&r.node).await?;
+        let node = self.node_called(&client, &r.node).await?;
         let note = match r.change {
             Some(set_node_request::Change::KeepAwake(on)) => done(self.keep_awake(&client, &node, on).await)?.note,
             Some(set_node_request::Change::Account(name)) => {
-                let name = picked(name).ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
+                let name = self
+                    .account_picked(&client, name)?
+                    .ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
                 self.set_usual_account(&client, &node, &name).await?;
                 String::new()
             }
@@ -120,7 +122,7 @@ impl Nodes for Hub {
 
     async fn shells(&self, request: Request<ShellsRequest>) -> Result<Response<ShellsResponse>, Status> {
         let client = self.client(&request)?;
-        let node = self.node_called(&request.into_inner().node).await?;
+        let node = self.node_called(&client, &request.into_inner().node).await?;
         let shells = done(Hub::shells(self, &client, &node).await)?.shells;
         let shell = |s: saarthi_proto::shells::v1::Shell| Shell {
             id: s.id,
@@ -135,7 +137,7 @@ impl Nodes for Hub {
     async fn kill_shell(&self, request: Request<KillShellRequest>) -> Result<Response<KillShellResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        done(self.end_shell(&client, &self.node_called(&r.node).await?, r.shell).await)?;
+        done(self.end_shell(&client, &self.node_called(&client, &r.node).await?, r.shell).await)?;
         Ok(Response::new(KillShellResponse {}))
     }
 
@@ -150,7 +152,7 @@ impl Nodes for Hub {
         let Some(terminal_up::Body::Open(open)) = inbound.message().await?.and_then(|m| m.body) else {
             return Err(first());
         };
-        let node = self.node_called(&open.node).await?;
+        let node = self.node_called(&client, &open.node).await?;
         let down = more(inbound, tunnel_down::Body::Terminal);
         let up = crate::tunnel::open(self, &client, &node, What::Terminal(open), down).await?;
         Ok(Response::new(answers(up, |m| match m {
@@ -167,7 +169,7 @@ impl Nodes for Hub {
         let Some(exec_up::Body::Open(open)) = inbound.message().await?.and_then(|m| m.body) else {
             return Err(first());
         };
-        let node = self.node_called(&open.node).await?;
+        let node = self.node_called(&client, &open.node).await?;
         let down = more(inbound, tunnel_down::Body::Exec);
         let up = crate::tunnel::open(self, &client, &node, What::Exec(open), down).await?;
         Ok(Response::new(answers(up, |m| match m {
@@ -184,7 +186,7 @@ impl Nodes for Hub {
         let Some(service_up::Body::Open(open)) = inbound.message().await?.and_then(|m| m.body) else {
             return Err(first());
         };
-        let node = self.node_called(&open.node).await?;
+        let node = self.node_called(&client, &open.node).await?;
         let down = more(inbound, tunnel_down::Body::Service);
         let up = crate::tunnel::open(self, &client, &node, What::Service(open), down).await?;
         Ok(Response::new(answers(up, |m| match m {

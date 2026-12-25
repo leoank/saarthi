@@ -935,3 +935,59 @@ async fn an_app_asks_people_on_a_session_of_its_own() {
     assert!(matches!(why(&c.ask(req(theirs)).await.unwrap_err()), Some(Why::Refused(r)) if r.action == "Ask"));
     m.hub.unwrap().stop();
 }
+
+/// A caller is not told what there is that it may not see: a name or an id of it is answered as one of nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_caller_may_not_see_is_not_there_for_it() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    let (mut nodes, mut accounts) =
+        (NodesClient::new(channel(&m.addr).await), AccountsClient::new(channel(&m.addr).await));
+    let node = connected(&mut nodes).await.id;
+    // Setting two things is one, or none: what may not be is found before anything is written.
+    let set = |model: &str| {
+        let default_model = Some(model.to_string());
+        req(SetAccountDefaultsRequest { name: "work".into(), expires_ms: Some(9_000_000_000_000), default_model })
+    };
+    assert_eq!(accounts.set(set("not a model!")).await.unwrap_err().code(), Code::InvalidArgument);
+    let work = accounts.list(req(ListAccountsRequest {})).await.unwrap().into_inner().accounts.remove(0);
+    assert!(!work.expiry_set, "{work:?}");
+
+    let mut admin = AdminClient::new(channel(&m.addr).await);
+    let actions = ["ViewNode", "ViewSession", "ViewAccount"].map(|a| format!(r#"Saarthi::Action::"{a}""#)).join(", ");
+    let text = format!("forbid (principal, action in [{actions}], resource);");
+    admin.set_policy(req(SetPolicyRequest { id: "blind".into(), text })).await.unwrap();
+    let mut said = Vec::new();
+    for node in [&node, "test-node", "nothing"] {
+        said.push(nodes.health(req(HealthRequest { node: node.into(), since_ms: 0 })).await.unwrap_err());
+    }
+    for account in ["work", "nothing"] {
+        said.push(accounts.models(req(ModelsRequest { account: account.into() })).await.unwrap_err());
+        let set = SetAccountDefaultsRequest { name: account.into(), ..Default::default() };
+        said.push(accounts.set(req(set)).await.unwrap_err());
+    }
+    for session in [&id, "s_nothing"] {
+        let session = session.to_string();
+        said.push(c.get(req(GetRequest { session: session.clone() })).await.unwrap_err());
+        said.push(c.kill(req(KillRequest { session: session.clone() })).await.unwrap_err());
+        said.push(c.wait(req(WaitRequest { session: session.clone(), ..Default::default() })).await.unwrap_err());
+        said.push(c.events(req(EventsRequest { session: session.clone(), ..Default::default() })).await.unwrap_err());
+        said.push(c.resume(req(ResumeRequest { session: session.clone(), ..Default::default() })).await.unwrap_err());
+        let from = Some(From { session: session.clone(), ..Default::default() });
+        said.push(c.start(req(StartRequest { from, ..Default::default() })).await.unwrap_err());
+        let labels = SetLabelsRequest { sessions: vec![session], ..Default::default() };
+        said.push(c.set_labels(req(labels)).await.unwrap_err());
+    }
+    for e in &said {
+        assert_eq!((e.code(), why(e)), (Code::NotFound, None), "{e:?}");
+        for name in ["test-node", "work", &node, &id] {
+            assert!(
+                !e.message().contains(name) || said.iter().any(|o| o.message() == e.message().replace(name, "nothing")),
+                "{e:?}"
+            );
+        }
+    }
+    assert_eq!(c.list(req(ListRequest::default())).await.unwrap().into_inner(), ListResponse::default());
+    m.hub.unwrap().stop();
+}

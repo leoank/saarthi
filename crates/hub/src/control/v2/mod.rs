@@ -48,16 +48,24 @@ fn done(result: Result<CommandResult, Status>) -> Result<CommandResult, Status> 
 }
 
 impl Hub {
-    /// A node by its id or its name. A client whose credential came with no node's has none of its own.
-    async fn node_called(&self, node: &str) -> Result<String, Status> {
+    /// A node by its id or its name, among those that `client` may see: of another it is not told that it is there.
+    /// A client whose credential came with no node's has none of its own.
+    async fn node_called(&self, client: &str, node: &str) -> Result<String, Status> {
         if node.is_empty() {
             return Err(Status::invalid_argument("name a machine: this client has none of its own"));
         }
-        if self.db.node(node).await.map_err(internal)?.is_some() {
-            return Ok(node.into());
+        let mut seen = self.nodes_for(client).await?.into_iter();
+        let called = seen.find(|n| n.id == node || n.name == node).map(|n| n.id);
+        called.ok_or_else(|| Status::not_found(format!("no machine called {node}")))
+    }
+
+    /// An account that a request picks, if `client` may see it: another is not there for it.
+    fn account_picked(&self, client: &str, account: String) -> Result<Option<String>, Status> {
+        let picked = picked(account);
+        if let Some(name) = picked.as_ref().filter(|name| !name.is_empty()) {
+            self.sees_account(client, name)?;
         }
-        let id = self.db.node_id(node).await.map_err(internal)?;
-        id.ok_or_else(|| Status::not_found(format!("no machine called {node}")))
+        Ok(picked)
     }
 
     /// A filter as the record has its words. What the hub cannot judge is refused and never passed over.
@@ -75,7 +83,7 @@ impl Hub {
         check_labels(&f.labels)?;
         check_labels(&f.without.iter().map(|k| (k.clone(), String::new())).collect())?;
         Ok(db::Filter {
-            node: if f.node.is_empty() { f.node } else { self.node_called(&f.node).await? },
+            node: if f.node.is_empty() { f.node } else { self.node_called(client, &f.node).await? },
             launched_by: if f.launched_by == "me" { format!("client:{client}") } else { f.launched_by },
             labels: f.labels,
             without: f.without,

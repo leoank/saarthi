@@ -14,7 +14,7 @@ use tokio_stream::StreamExt;
 use tonic::{Code, Request, Response, Status};
 
 use super::watch::again;
-use super::{called, done, internal, picked, unsupported};
+use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{Span, Waited};
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_};
@@ -147,15 +147,16 @@ impl Hub {
         Ok(open.into_iter().map(|(_, p)| p.session_id).collect())
     }
 
-    /// A session by its id alone.
-    pub(super) async fn found(&self, id: &str) -> Result<Known, Status> {
+    /// A session by its id alone, if `client` may see it: of another it is not told that it is there.
+    pub(super) async fn found(&self, client: &str, id: &str) -> Result<Known, Status> {
         let found = self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
+        let found = found.filter(|k| self.sees(client, &k.session));
         found.ok_or_else(|| Status::not_found("no such session"))
     }
 
     /// One that has not ended.
-    async fn living(&self, id: &str) -> Result<Known, Status> {
-        let found = self.found(id).await?;
+    async fn living(&self, client: &str, id: &str) -> Result<Known, Status> {
+        let found = self.found(client, id).await?;
         match found.session.ended_ms {
             None => Ok(found),
             Some(_) => {
@@ -196,13 +197,13 @@ impl Hub {
 
     async fn start_new(&self, client: &str, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
         let begin = Begin {
-            node: self.node_called(&r.node).await?,
+            node: self.node_called(client, &r.node).await?,
             cwd: r.cwd,
             create: r.create,
             prompt: r.prompt,
             model: r.model,
             profile: if r.profile == HOST { String::new() } else { r.profile },
-            account: picked(r.account),
+            account: self.account_picked(client, r.account)?,
             harness: r.harness,
             beside: Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras },
         };
@@ -210,19 +211,23 @@ impl Hub {
     }
 
     async fn start_from(&self, client: &str, by: &Attempt, from: From, r: StartRequest) -> Result<Begun, Status> {
-        let parent = self.found(&from.session).await?.session;
+        let parent = self.found(client, &from.session).await?.session;
         if !r.harness.is_empty() && r.harness != parent.harness {
             return Err(unsupported("harness", "a fork goes on in the harness of the session it is made from"));
         }
         let fork = ForkRequest {
-            to_node_id: if r.node.is_empty() { parent.node_id.clone() } else { self.node_called(&r.node).await? },
+            to_node_id: if r.node.is_empty() {
+                parent.node_id.clone()
+            } else {
+                self.node_called(client, &r.node).await?
+            },
             node_id: parent.node_id,
             session_id: from.session,
             cwd: if r.cwd.is_empty() { parent.cwd } else { r.cwd },
             create: r.create,
             prompt: r.prompt,
             model: r.model,
-            claude_token: picked(r.account),
+            claude_token: self.account_picked(client, r.account)?,
             profile: match r.profile.as_str() {
                 "" => None,
                 HOST => Some(String::new()),
@@ -285,14 +290,14 @@ impl sessions_server::Sessions for Hub {
         let (hub, who, session) = (self.clone(), client.clone(), r.session.clone());
         let id = if r.request_id.is_empty() { String::new() } else { format!("Resume {}", r.request_id) };
         let act = |by: Attempt| async move {
-            let node = hub.found(&r.session).await?.session.node_id;
+            let node = hub.found(&who, &r.session).await?.session.node_id;
             let prompted = !r.prompt.is_empty();
             let on = Onward {
                 node,
                 session: r.session.clone(),
                 prompt: r.prompt,
                 model: r.model,
-                account: picked(r.account),
+                account: hub.account_picked(&who, r.account)?,
                 extras: r.extras,
             };
             let begun = hub.resume_session(&who, &by, on).await?;
@@ -311,7 +316,7 @@ impl sessions_server::Sessions for Hub {
         let (hub, who) = (self.clone(), client.clone());
         let id = if r.request_id.is_empty() { String::new() } else { format!("Send {}", r.request_id) };
         let act = |by: Attempt| async move {
-            let k = hub.living(&r.session).await?;
+            let k = hub.living(&who, &r.session).await?;
             let cursor = hub.before_a_prompt(&k).await?;
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
@@ -336,7 +341,7 @@ impl sessions_server::Sessions for Hub {
     async fn unqueue(&self, request: Request<UnqueueRequest>) -> Result<Response<UnqueueResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.living(&r.session).await?.session.node_id;
+        let node = self.living(&client, &r.session).await?.session.node_id;
         let result = done(self.unqueue_prompt(&client, &node, &r.session, r.queued, r.send).await)?;
         Ok(Response::new(UnqueueResponse { was_gone: result.gone }))
     }
@@ -344,7 +349,7 @@ impl sessions_server::Sessions for Hub {
     async fn interrupt(&self, request: Request<InterruptRequest>) -> Result<Response<InterruptResponse>, Status> {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
-        let node = self.living(&id).await?.session.node_id;
+        let node = self.living(&client, &id).await?.session.node_id;
         done(self.interrupt_session(&client, &node, &id, None).await)?;
         Ok(Response::new(InterruptResponse {}))
     }
@@ -352,7 +357,7 @@ impl sessions_server::Sessions for Hub {
     async fn kill(&self, request: Request<KillRequest>) -> Result<Response<KillResponse>, Status> {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
-        let session = self.found(&id).await?.session;
+        let session = self.found(&client, &id).await?.session;
         if session.ended_ms.is_some() {
             self.may_session(&client, "Kill", &session.node_id, &id, json!({})).await?;
             return Ok(Response::new(KillResponse { was_over: true }));
@@ -364,7 +369,7 @@ impl sessions_server::Sessions for Hub {
     async fn set_model(&self, request: Request<SetModelRequest>) -> Result<Response<SetModelResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.living(&r.session).await?.session.node_id;
+        let node = self.living(&client, &r.session).await?.session.node_id;
         let result = done(self.set_session_model(&client, &node, &r.session, r.model, r.effort).await)?;
         Ok(Response::new(SetModelResponse { note: result.note }))
     }
@@ -372,7 +377,7 @@ impl sessions_server::Sessions for Hub {
     async fn set_mode(&self, request: Request<SetModeRequest>) -> Result<Response<SetModeResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.living(&r.session).await?.session.node_id;
+        let node = self.living(&client, &r.session).await?.session.node_id;
         let result = done(self.set_session_mode(&client, &node, &r.session, r.mode).await)?;
         Ok(Response::new(SetModeResponse { note: result.note }))
     }
@@ -380,8 +385,10 @@ impl sessions_server::Sessions for Hub {
     async fn set_account(&self, request: Request<SetAccountRequest>) -> Result<Response<SetAccountResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let session = self.found(&r.session).await?.session;
-        let account = picked(r.account).ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
+        let session = self.found(&client, &r.session).await?.session;
+        let account = self
+            .account_picked(&client, r.account)?
+            .ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
         done(self.move_session(&client, &session.node_id, &r.session, &account).await)?;
         Ok(Response::new(SetAccountResponse { at_resume: session.ended_ms.is_some() }))
     }
@@ -389,7 +396,7 @@ impl sessions_server::Sessions for Hub {
     async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.found(&r.session).await?.session.node_id;
+        let node = self.found(&client, &r.session).await?.session.node_id;
         let CommandResult { output, truncated, .. } = done(self.read_task(&client, &node, &r.session, r.task).await)?;
         Ok(Response::new(TaskOutputResponse { output, truncated }))
     }
@@ -397,7 +404,7 @@ impl sessions_server::Sessions for Hub {
     async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<StopTaskResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.living(&r.session).await?.session.node_id;
+        let node = self.living(&client, &r.session).await?.session.node_id;
         let result = done(self.end_task(&client, &node, &r.session, r.task).await)?;
         Ok(Response::new(StopTaskResponse { note: result.note }))
     }
@@ -405,7 +412,7 @@ impl sessions_server::Sessions for Hub {
     async fn get(&self, request: Request<GetRequest>) -> Result<Response<GetResponse>, Status> {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
-        let k = self.found(&id).await?;
+        let k = self.found(&client, &id).await?;
         self.may_session(&client, "ViewSession", &k.session.node_id, &id, json!({})).await?;
         let about: v1::SessionAboutResponse = self.about(&client, &k.session.node_id, &id).await?;
         let (pid, transcript) = (k.session.pid, k.session.transcript_path.clone());
@@ -499,7 +506,7 @@ impl sessions_server::Sessions for Hub {
     async fn events(&self, request: Request<EventsRequest>) -> Result<Response<Self::EventsStream>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = self.found(&r.session).await?.session.node_id;
+        let node = self.found(&client, &r.session).await?.session.node_id;
         let after = r.after.unwrap_or_default();
         let from = Span {
             after: self.seq_of(&r.session, &after).await?.unwrap_or_default(),
@@ -533,7 +540,7 @@ impl sessions_server::Sessions for Hub {
     async fn wait(&self, request: Request<WaitRequest>) -> Result<Response<WaitResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let session = self.found(&r.session).await?.session;
+        let session = self.found(&client, &r.session).await?.session;
         let timeout = Duration::from_secs(if r.timeout_s == 0 { 300 } else { r.timeout_s.min(3600).into() });
         let after = match &r.after {
             Some(c) => Some(self.seq_of(&r.session, c).await?.ok_or_else(|| Status::not_found("no such place"))?),
@@ -572,7 +579,7 @@ impl sessions_server::Sessions for Hub {
     async fn ask(&self, request: Request<AskRequest>) -> Result<Response<AskResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let k = self.found(&r.session).await?;
+        let k = self.found(&client, &r.session).await?;
         self.may_ask(&client, &k)?;
         let question = |q: saarthi_proto::event::v2::Question| saarthi_harness::Question {
             text: q.text,
@@ -599,7 +606,7 @@ impl sessions_server::Sessions for Hub {
         let r = request.into_inner();
         let mut of = Vec::new();
         for id in &r.sessions {
-            of.push((self.found(id).await?.session.node_id, id.clone()));
+            of.push((self.found(&client, id).await?.session.node_id, id.clone()));
         }
         let all = self.label_sessions(&client, &of, &r.set, &r.remove).await?;
         let labelled = |(session, all)| set_labels_response::Labelled { session, labels: labels(all) };
@@ -609,7 +616,7 @@ impl sessions_server::Sessions for Hub {
     async fn delete(&self, request: Request<DeleteRequest>) -> Result<Response<DeleteResponse>, Status> {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
-        let k = self.found(&id).await?;
+        let k = self.found(&client, &id).await?;
         self.may_session(&client, "DeleteSession", &k.session.node_id, &id, json!({})).await?;
         if k.session.ended_ms.is_none() {
             let is = state(&k, self.asking().await?.contains(&id)).into();
@@ -622,14 +629,15 @@ impl sessions_server::Sessions for Hub {
     async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
         let client = self.client(&request)?;
         let id = request.into_inner().session;
-        let node = if id.is_empty() { String::new() } else { self.found(&id).await?.session.node_id };
+        let node = if id.is_empty() { String::new() } else { self.found(&client, &id).await?.session.node_id };
         self.draft(&client, &node, &id).await.map(|d| Response::new(draft(d)))
     }
 
     async fn set_draft(&self, request: Request<SetDraftRequest>) -> Result<Response<Draft>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let node = if r.session.is_empty() { String::new() } else { self.found(&r.session).await?.session.node_id };
+        let node =
+            if r.session.is_empty() { String::new() } else { self.found(&client, &r.session).await?.session.node_id };
         self.type_draft(&client, &node, &r.session, &r.text).await.map(|d| Response::new(draft(d)))
     }
 }

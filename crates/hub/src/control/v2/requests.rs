@@ -72,16 +72,16 @@ impl Requests for Hub {
         let r = request.into_inner();
         let result = match (r.which, r.decision) {
             (Some(Which::Session(id)), Some(How::Answers(a))) => {
-                let node = self.found(&id).await?.session.node_id;
+                let node = self.found(&client, &id).await?.session.node_id;
                 self.answer_open_question(&client, &node, &id, Some(answers(a))).await
             }
             (Some(Which::Session(_)), _) => {
                 return Err(Status::invalid_argument("a session's question is answered; a request is named by its id"));
             }
             (Some(Which::Request(id)), Some(how)) => {
-                let Some(Asked { node, closed, .. }) = self.db.request(&id).await.map_err(internal)? else {
-                    return Err(Status::not_found("no such request"));
-                };
+                let none = || Status::not_found("no such request");
+                let Asked { node, session, closed } = self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
+                self.found(&client, &session).await.map_err(|_| none())?;
                 if let Some(closed) = closed {
                     let by =
                         if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
