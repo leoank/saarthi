@@ -83,6 +83,10 @@ async fn again(c: &mut SqliteConnection, n: i64, id: &str, node_id: &str, harnes
     }
     let mut batch = Batch::new(c, node_id);
     let mut s = batch.open(id, 0).await?.expect("its own node's");
+    s.given = sqlx::query_scalar::<_, i64>("SELECT coalesce(max(upto), 0) FROM given WHERE session = ?1")
+        .bind(n)
+        .fetch_one(&mut *batch.c)
+        .await? as u64;
     let (first_prompt, last_reply) = (std::mem::take(&mut s.first_prompt), std::mem::take(&mut s.last_reply));
     // A fork's is its parent's.
     if s.chain.len() > 1 {
@@ -284,8 +288,18 @@ mod tests {
         // The fork's first prompt is its parent's as it was when it was forked.
         assert!(differ.len() == 1 && differ[0].starts_with(r#"["f","x","fixed""#), "{differ:#?}");
 
-        // What retention left is left.
+        // The parent thinned, the fork has its lines, whose prompts count for the parent alone.
+        sqlx::raw_sql("UPDATE sessions SET ended_ms = 9 WHERE id = 'f'").execute(&db.pool).await.unwrap();
         db.prune(2).await.unwrap();
+        let counted = async || {
+            let sql = "SELECT session_id || line_id FROM session_prompts ORDER BY 1";
+            sqlx::query_scalar::<_, String>(sql).fetch_all(&db.pool).await.unwrap()
+        };
+        assert_eq!(run(&db, None).await.unwrap(), (1, 0));
+        assert_eq!(counted().await, ["f6", "p1", "p4", "p5"]);
+
+        // What retention left is left.
+        db.prune(10).await.unwrap();
         let thinned = kept(&db).await;
         assert!(run(&db, Some("p")).await.is_err(), "no records are left to read");
         assert_eq!((run(&db, None).await.unwrap(), kept(&db).await), ((0, 0), thinned));

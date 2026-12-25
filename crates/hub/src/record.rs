@@ -130,6 +130,9 @@ pub(crate) struct Open {
     /// The hub made it as a fork: its parent, and its title until it has one, are what the hub wrote.
     forked: bool,
     thinned_ms: i64,
+    /// Up to where its events were another session's, which their prompts count for. Only reading again meets
+    /// those.
+    pub(crate) given: u64,
     pub(crate) first_prompt: String,
     pub(crate) last_reply: String,
     state: State,
@@ -701,6 +704,7 @@ impl<'a> Batch<'a> {
             parent: r.get("parent_id"),
             forked: r.get::<i64, _>("forked_at") > 0,
             thinned_ms: r.get("thinned_ms"),
+            given: 0,
             first_prompt: r.get("first_prompt"),
             last_reply: r.get("last_reply"),
             state: State::decode(r.get::<&[u8], _>("state"))?,
@@ -953,6 +957,9 @@ impl<'a> Batch<'a> {
         if let Some(i) = asked {
             if s.first_prompt.is_empty() {
                 s.first_prompt = i.text.chars().take(PROMPT_CHARS).collect();
+            }
+            if e.seq <= s.given {
+                return Ok(());
             }
             sqlx::query(
                 "INSERT OR IGNORE INTO session_prompts (node_id, session_id, line_id, time_ms, peer)
