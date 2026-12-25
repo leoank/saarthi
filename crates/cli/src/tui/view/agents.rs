@@ -179,7 +179,7 @@ pub(super) fn preview(
     let width = inner.width as usize;
     let waiting = s.waiting_for(&node, &id);
     let state = session_state(&session_info(sess.clone()), waiting as u32);
-    let state = Span::raw(state_word(state)).fg(state_color(state));
+    let state = Span::raw(standing(sess, state)).fg(state_color(state));
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
     let field =
         |label: &str, value: String| Line::from(vec![Span::raw(format!("{label:<9} ")).dim(), Span::raw(value)]);
@@ -303,6 +303,16 @@ fn state_color(state: SessionState) -> Color {
     }
 }
 
+/// How a session stands, in words: with its turn over, what works is its agents.
+fn standing(sess: &Session, state: SessionState) -> String {
+    match state {
+        SessionState::Working if !crate::tui::state::busy(sess) && !sess.agents.is_empty() => {
+            saarthi_core::agents::agents_at_work(sess.agents.len() as u32)
+        }
+        state => state_word(state),
+    }
+}
+
 /// A session's title: its own, else its directory's name.
 fn card_title(sess: &Session) -> String {
     if sess.title.is_empty() { place(&sess.cwd).0 } else { sess.title.clone() }
@@ -316,7 +326,7 @@ fn session_card(s: &State, sess: &Session, now_ms: i64, width: usize) -> ListIte
     let color = state_color(state);
     let mark = Span::raw(state_sign(state)).fg(color);
     let mark = if state == SessionState::NeedsYou { mark.bold() } else { mark };
-    let state = Span::raw(state_word(state)).fg(color);
+    let state = Span::raw(standing(sess, state)).fg(color);
     let title = card_title(sess);
     let launch = match sess.launch() {
         Launch::Wrapper => "terminal",

@@ -334,3 +334,137 @@ fn a_session_with_no_project_says_so_and_the_box_asks_which() {
     let screen = text(&s, 110, 30);
     assert!(screen.contains("Project  (none)"), "{screen}");
 }
+
+/// The story of the design's page: one agent reported and was asked again, one works and started another, one
+/// met a limit, and Claude's own turn is over.
+fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
+    use saarthi_core::{Agent, AgentState::*, Item, Message, Role, Sender, ToolKind};
+    let mut s = sample();
+    let item = |seq: u64, role: Role, text: &str| Item {
+        id: seq.to_string(),
+        seq,
+        time_ms: 60_000 + seq as i64 * 1000,
+        role,
+        text: text.into(),
+        ..Default::default()
+    };
+    let start = |seq: u64, id: &str, text: &str| Item {
+        id: id.into(),
+        kind: ToolKind::Agent,
+        tool: "Agent".into(),
+        ..item(seq, Role::Tool, text)
+    };
+    let told = |seq: u64, from: Sender, report: bool, within: bool, text: &str| Item {
+        message: Some(Message { from, agent: "a1".into(), report }),
+        within,
+        ..item(seq, Role::Message, text)
+    };
+    let o = saarthi_core::opened::OpenedSession::new("a".into(), "s2".into(), true, None);
+    let rows = o.view().push(vec![
+        item(1, Role::User, "Uploads must survive a restart."),
+        item(2, Role::Assistant, "Three things to find out first."),
+        start(3, "t1", "Who calls push"),
+        start(4, "t2", "How servers answer"),
+        start(5, "t3", "What old files look like"),
+        told(
+            6,
+            Sender::Agent,
+            true,
+            true,
+            "Seven callers.\n\nAll of them push.\n\nNone reads it back.\n\nOne is in a signal handler.",
+        ),
+        told(7, Sender::Parent, false, true, "Does anything push before the folder exists?"),
+        item(8, Role::Assistant, "The queue is on disk."),
+    ]);
+    s.pending.clear();
+    s.open("r", "s2", rows as usize);
+    let agent = |id: &str, name: &str, call: &str, parent: &str, state| Agent {
+        id: id.into(),
+        name: name.into(),
+        call: call.into(),
+        parent: parent.into(),
+        state,
+        kind: "Explore".into(),
+        model: "claude-haiku-5-5".into(),
+        started_ms: 60_000,
+        since_ms: 162_000,
+        steps: 18,
+        tokens: 61_000,
+        ..Default::default()
+    };
+    s.heard_of(vec![
+        agent("a1", "Who calls push", "t1", "", Done),
+        Agent { doing: "reads docs/tus.md".into(), ..agent("a2", "How servers answer", "t2", "", Working) },
+        Agent { error: "You've hit your limit".into(), ..agent("a3", "What old files look like", "t3", "", Limit) },
+        Agent { doing: "runs ls".into(), ..agent("a4", "Read the notes", "t9", "a2", Working) },
+    ]);
+    (s, o)
+}
+
+#[test]
+fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
+    let (mut s, o) = with_agents();
+    let screen = shown(&s, Some(&o), 120, 44);
+    // The talk's half of a line.
+    let line = |what: &str| {
+        let mut talk = screen.lines().map(|l| l.split('│').next().unwrap_or_default());
+        talk.find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what:?} in\n{screen}")).to_string()
+    };
+    assert!(line("◦ Who calls push").contains("reported"));
+    assert!(line("⊕ How servers answer").contains("works") && line("× What old files").contains("limit reached"));
+    assert!(screen.contains("← Who calls push") && screen.contains("→ Who calls push"), "{screen}");
+    assert!(screen.contains("Seven callers.") && screen.contains("… 1 more line"), "folded: {screen}");
+    assert!(!screen.contains("signal handler"), "{screen}");
+    for want in [
+        "2 at work",
+        "reads docs/tus.md",
+        "  ⊕ Read the notes",
+        "You've hit your limit",
+        "61k tokens",
+        "2 agents at work · ctrl+a",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
+    }
+    // Too narrow for the two, the list is a sheet that is asked for.
+    let narrow = shown(&s, Some(&o), 80, 40);
+    assert!(!narrow.contains("reads docs/tus.md") && narrow.contains("2 agents at work"), "{narrow}");
+    s.key(Key::Ctrl('a'));
+    let narrow = shown(&s, Some(&o), 80, 40);
+    assert!(narrow.contains(" Agents ") && narrow.contains("reads docs/tus.md"), "{narrow}");
+}
+
+#[test]
+fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
+    let (mut s, _) = with_agents();
+    s.screen.as_mut().unwrap().draft = "and the".into();
+    s.key(Key::Ctrl('a'));
+    s.key(Key::Down);
+    s.key(Key::Down);
+    // Those at work first, the one an agent started under it, then the latest to end.
+    let open = s.key(Key::Enter);
+    assert!(matches!(&open, Some(Action::OpenAgent { id }) if id == "a1" || id == "a3"), "{open:?}");
+    s.open_agent("a2");
+    let o = saarthi_core::opened::OpenedSession::of_agent("r".into(), "s2".into(), "a2".into(), false);
+    let screen = shown(&s, Some(&o), 100, 24);
+    for want in ["How servers answer", "agent of", "Explore · haiku-5-5", "⊕ works", "18 steps", "[ ] the agent"] {
+        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
+    }
+    assert!(!screen.contains("type a prompt"), "{screen}");
+    assert_eq!(s.key(Key::Char('x')), None);
+    assert!(s.screen.as_ref().unwrap().draft.is_empty(), "nobody writes in it");
+    assert_eq!(s.key(Key::Char(']')), Some(Action::OpenAgent { id: "a4".into() }));
+    assert_eq!(s.key(Key::Char('[')), None, "it is the first");
+    assert_eq!(s.key(Key::Esc), Some(Action::Close));
+    s.close_agent();
+    assert_eq!(s.screen.as_ref().unwrap().draft, "and the", "as it was left");
+}
+
+#[test]
+fn a_session_whose_agents_work_is_not_called_ready() {
+    let (mut s, _) = with_agents();
+    s.screen = None;
+    let idle = s.sessions.values_mut().find(|s| s.status() == SessionStatus::Idle).unwrap();
+    idle.agents = vec![Default::default(); 2];
+    let screen = text(&s, 110, 30);
+    assert!(screen.contains("2 agents at work"), "{screen}");
+}

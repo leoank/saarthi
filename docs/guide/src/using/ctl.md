@@ -80,7 +80,7 @@ session started in it.
 `kill` on any session (a plain `claude` gets SIGTERM). Each command prints `ok`, or `ok:`
 followed by a note from the node, for example when a prompt is held for approval in a
 bypass-permissions session, or the reason it could not be done. `wait` prints how the turn
-ended and its seq on stderr (`stopped 812`); `--after 812` waits for the turn after that one,
+ended and its seq on stderr (`stopped 812`, or `stopped 812, 2 agents at work` when Claude goes on by itself once they are done); `--after 812` waits for the turn after that one,
 and `--timeout <seconds>` gives up with exit status 2.
 
 ## Starting sessions and switching keep-awake

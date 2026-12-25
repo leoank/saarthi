@@ -3,9 +3,9 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashSet};
 
-use saarthi_core::Question;
 use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODE_CYCLE;
+use saarthi_core::{Agent, Question};
 use saarthi_proto::event::v1::PendingKind;
 use saarthi_proto::event::v2::Caps;
 
@@ -56,6 +56,9 @@ pub struct Screen {
     pub context: Option<(u64, u64)>,
     pub cost: f64,
     pub queued: Vec<(String, String)>,
+    /// The session's agents, and of those the one whose conversation this is, when it is not the session's.
+    pub agents: Vec<Agent>,
+    pub agent: Option<String>,
 }
 
 impl State {
@@ -113,12 +116,18 @@ impl State {
     /// arrows move and scroll, and the rest are control keys. While a request of the session
     /// waits, the box asks it instead: ↑↓ or 1 and 2 choose, Enter decides.
     pub(super) fn screen_key(&mut self, key: Key) -> (Mode, Option<Action>) {
+        if let Some(done) = self.agent_key(key) {
+            return done;
+        }
         let Some(sc) = self.screen.as_ref() else {
             return (Mode::Normal, None);
         };
-        let (node, session) = (sc.node.clone(), sc.session.clone());
-        let asked =
-            self.waiting().into_iter().find(|(n, p)| n == &node && p.session_id == session).map(|(_, p)| p.id.clone());
+        let (node, session, own) = (sc.node.clone(), sc.session.clone(), sc.agent.is_none());
+        let asked = self
+            .waiting()
+            .into_iter()
+            .find(|(n, p)| own && n == &node && p.session_id == session)
+            .map(|(_, p)| p.id.clone());
         let question = asked
             .as_ref()
             .is_some_and(|id| self.pending.iter().any(|(_, p)| &p.id == id && p.kind() == PendingKind::Question));
@@ -231,6 +240,11 @@ impl State {
             // Another of the hub's accounts, from its next API request (ADR-0086).
             Key::Ctrl('t') => return self.account_mode(node, session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
+            Key::Ctrl('a') if sc.agents.is_empty() => {
+                self.say("Claude started no agents in it", false);
+                return (Mode::Normal, None);
+            }
+            Key::Ctrl('a') => return (Mode::Agents { at: 0 }, None),
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
                 if self.tasks(&node, &session).is_empty() {

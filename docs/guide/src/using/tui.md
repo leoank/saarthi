@@ -86,10 +86,10 @@ conversation (and the app follows it): your prompts after `❯` on a band, Claud
 after `⏺` with their Markdown, each tool call as `⏺` and what it did, with `⎿` and the first
 lines of its output under it (an edit's diff at once), a question Claude asked
 (AskUserQuestion) with every question and its options, the one picked marked ✔ or *waiting
-for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do, a subagent's
-task with the first lines of its report, thinking as `✻ Thinking…`, and each
+for an answer*, a task list (TodoWrite) as ☒ done, ◼ under way and ☐ to do,
+thinking as `✻ Thinking…`, and each
 finished turn folded under a line such as *✻ Worked for 2m 36s · 2 edits · 3 reads*,
-keeping its last reply in view. What stopped a turn is in red at its end: *INTERRUPTED*, *KILLED*,
+keeping its last reply in view, what you typed while it ran, and its agents. What stopped a turn is in red at its end: *INTERRUPTED*, *KILLED*,
 or *FAILED* with the API's words under it. While Claude works, *✻ Working… (2m 14s · ↓ 3.4k tokens)*
 under the last row says how long the turn has run and the tokens it has written. It follows the session live and stays at the end while you
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.
@@ -124,6 +124,18 @@ While Claude runs shells in the background, the session is listed with the worki
 their count stays in view, as in Claude Code:
 at the right end of the line under the box (*◌ 2 shells · ctrl+b*), on the session's card in
 Agents, and in total on the line above the list.
+
+**Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
+*waits*, `◦` *reported*, `×` *failed* or *limit reached*, `■` *stopped*. What an agent sends Claude is after
+`←`, what Claude sends it after `→`, each with the agent's name and its first lines; Enter shows the rest.
+None of it is a prompt of yours. While any works, the list of them is beside the talk (in a window of 100
+columns or more), those at work first, each with what it did last, its tokens, model and kind. Ctrl-A goes
+into the list, or shows it in a narrower window; Enter on an agent there, or on the line it was started at,
+opens its own conversation. That one you read: `[` and `]` go to the agent before and after, Esc back to
+the session.
+
+A session whose turn is over while agents work says so in the list, *2 agents at work*, and stands with the
+working ones: Claude goes on by itself when they are done. You can send a prompt meanwhile.
 
 An ended session opens the same way, read from the hub; a prompt typed in its box resumes
 it there, under the account it last ran on, and its conversation goes on live.
@@ -206,6 +218,7 @@ status line still says what was sent.
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Ctrl-G | the project it is of (see *Projects*) |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
+| | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
 | | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |

@@ -29,7 +29,7 @@ pub struct TurnSummary {
     pub finished: bool,
     /// How long it worked, from the prompt to its end: "45s", "2m 36s", "1h 4m".
     pub worked: String,
-    /// "2 edits", "3 reads", "1 command", "2 searches", "1 other tool", the ones there are.
+    /// "2 edits", "3 reads", "1 command", "2 searches", "3 agents", "1 other tool", the ones there are.
     pub parts: Vec<String>,
     /// Tool calls that failed.
     pub failed: u32,
@@ -146,16 +146,16 @@ impl Turn {
             || self.body.iter().filter(|i| items[**i].role == Role::Assistant).count() > 1
     }
 
-    /// Folded, a turn keeps its last reply, how it ended, its notices, the prompts and messages in it and a
-    /// compaction's summary (itself folded, under the "Conversation compacted" notice) in view.
+    /// Folded, a turn keeps its last reply, how it ended, its notices, the prompts and messages in it, where it
+    /// started an agent and a compaction's summary (itself folded, under the "Conversation compacted" notice) in view.
     fn folded(&self, items: &[Item]) -> Vec<usize> {
-        let own = |i: &usize| items[*i].role == Role::Assistant && items[*i].parent.is_empty();
-        let reply = self.body.iter().rfind(|i| own(i));
+        let own = |i: &usize| items[*i].parent.is_empty();
+        let reply = self.body.iter().rfind(|i| items[**i].role == Role::Assistant && own(i));
         let kept = |i: &&usize| {
             let role = items[**i].role;
             Some(*i) == reply
                 || matches!(role, Role::Turn | Role::System | Role::Stopped | Role::Compaction)
-                || matches!(role, Role::User | Role::Message) && items[**i].parent.is_empty()
+                || own(i) && (matches!(role, Role::User | Role::Message) || items[**i].kind == ToolKind::Agent)
         };
         self.body.iter().filter(kept).copied().collect()
     }
@@ -167,13 +167,15 @@ impl Turn {
         let reads = count(|k| k == ToolKind::Read);
         let commands = count(|k| k == ToolKind::Shell);
         let searches = count(|k| matches!(k, ToolKind::Search | ToolKind::Fetch));
-        let other = calls.len() - edits - reads - commands - searches;
+        let agents = count(|k| k == ToolKind::Agent);
+        let other = calls.len() - edits - reads - commands - searches - agents;
         let n = |k: usize, one: &str, many: &str| (k > 0).then(|| format!("{k} {}", if k == 1 { one } else { many }));
         let parts = [
             n(edits, "edit", "edits"),
             n(reads, "read", "reads"),
             n(commands, "command", "commands"),
             n(searches, "search", "searches"),
+            n(agents, "agent", "agents"),
             n(other, "other tool", "other tools"),
         ]
         .into_iter()
@@ -592,7 +594,7 @@ mod tests {
         v.push(vec![item(6, Role::Stopped)]);
         let rows = v.rows(0, 9);
         assert!(rows[1].summary.as_ref().unwrap().finished && !rows[1].open);
-        assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 3, 6]);
+        assert_eq!(rows.iter().map(|r| r.item.seq).collect::<Vec<_>>(), [1, 1, 2, 3, 6]);
     }
 
     /// What is typed or comes while claude works is part of the turn, stays in view when it folds, and is on the
@@ -615,10 +617,10 @@ mod tests {
         let shown: Vec<_> = rows.iter().map(|r| (r.kind == RowKind::Header, r.item.seq)).collect();
         assert_eq!(
             shown,
-            [(false, 1), (true, 1), (false, 3), (false, 4), (false, 5), (false, 6), (false, 7), (false, 8)]
+            [(false, 1), (true, 1), (false, 2), (false, 3), (false, 4), (false, 5), (false, 6), (false, 7), (false, 8)]
         );
         assert_eq!(rows[1].summary.as_ref().unwrap().worked, "5s");
-        assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(v.prompts().iter().map(|p| p.row).collect::<Vec<_>>(), [0, 3]);
         assert_eq!(v.turn_began(), Some(7000));
     }
 

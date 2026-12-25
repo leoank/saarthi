@@ -105,6 +105,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("ctrl-f", "fork it onto a machine, this or another"),
             ("ctrl-g", "the project it is of"),
             (
+                "ctrl-a",
+                "its agents: ↑↓ pick, ⏎ one's conversation, which is read and not written to: [ ] the agent before or after, esc back",
+            ),
+            (
                 "ctrl-b",
                 "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), → its detail to scroll, y copy its command, V select, e the whole command, esc back",
             ),

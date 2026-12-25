@@ -230,6 +230,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
                     Some(FromSession::Changed) => {
                         if let Some(o) = &open.session {
                             state.rows_changed(o.apply() as usize, 0);
+                            state.heard_of(o.agents());
                             // a question left open in it (item 26)
                             if let Some(sc) = state.screen.as_mut() {
                                 sc.open_question = session::open_question(o);
@@ -308,7 +309,7 @@ pub async fn run(route: &crate::route::Route, token: &str) -> Result<()> {
         }
     }
     .await;
-    if let Some(o) = open.session.take() {
+    for o in [open.session.take(), open.under.take()].into_iter().flatten() {
         o.stop();
         let _ = o.save();
     }

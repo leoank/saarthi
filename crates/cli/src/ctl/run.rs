@@ -137,7 +137,10 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                     if !r.error.is_empty() {
                         eprintln!("{}", r.error);
                     }
-                    eprintln!("{} {}", r.end, r.seq);
+                    match saarthi_core::agents::agents_at_work(r.agents) {
+                        still if still.is_empty() => eprintln!("{} {}", r.end, r.seq),
+                        still => eprintln!("{} {}, {still}", r.end, r.seq),
+                    }
                     break;
                 }
                 after_seq = r.seq;

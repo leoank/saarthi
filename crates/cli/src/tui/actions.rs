@@ -202,8 +202,27 @@ fn report_core(
 pub(super) fn session_action(a: &Action) -> bool {
     matches!(
         a,
-        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. }
+        Action::Open { .. }
+            | Action::OpenAgent { .. }
+            | Action::Close
+            | Action::Activate { .. }
+            | Action::Older
+            | Action::JumpPrompt { .. }
     )
+}
+
+/// Follows a conversation from what it holds on.
+async fn follow(
+    o: &Arc<OpenedSession>,
+    hub: Arc<saarthi_core::Hub>,
+    state: &mut State,
+    tx: &mpsc::UnboundedSender<FromSession>,
+) {
+    match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => state.say(format!("the session: {e}"), true),
+        Err(_) => state.say("the hub did not answer", true),
+    }
 }
 
 /// The actions on the session open full screen, which go through the core.
@@ -221,10 +240,11 @@ pub(super) async fn act_in_session(
             let same = open.preview.as_ref().is_some_and(|(k, _)| k == &(node.clone(), session.clone()));
             end_preview(open, same);
             let Some(hub) = core_hub(address, token, open, state).await else { return };
-            if let Some(o) = open.session.take() {
+            for o in [open.session.take(), open.under.take()].into_iter().flatten() {
                 o.stop();
                 let _ = o.save();
             }
+            state.under = None;
             let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
             let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
             state.open(&node, &session, o.view().len() as usize);
@@ -232,12 +252,32 @@ pub(super) async fn act_in_session(
                 sc.cost = cost(&o.usage());
                 sc.open_question = super::session::open_question(&o);
             }
-            match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => state.say(format!("the session: {e}"), true),
-                Err(_) => state.say("the hub did not answer", true),
-            }
+            follow(&o, hub, state, tx).await;
             open.session = Some(o);
+        }
+        Action::OpenAgent { id } => {
+            let Some(hub) = core_hub(address, token, open, state).await else { return };
+            let Some(sc) = &state.screen else { return };
+            let o = OpenedSession::of_agent(sc.node.clone(), sc.session.clone(), id.clone(), false);
+            // The session waits as it is, and goes on from there.
+            if let Some(was) = open.session.replace(o.clone()) {
+                was.stop();
+                if sc.agent.is_none() {
+                    open.under = Some(was);
+                }
+            }
+            state.open_agent(&id);
+            follow(&o, hub, state, tx).await;
+        }
+        Action::Close if open.under.is_some() => {
+            if let Some(o) = open.session.take() {
+                o.stop();
+            }
+            state.close_agent();
+            open.session = open.under.take();
+            if let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) {
+                follow(&o, hub, state, tx).await;
+            }
         }
         Action::Close => {
             if let Some(o) = open.session.take() {
@@ -253,6 +293,10 @@ pub(super) async fn act_in_session(
                 let rows = o.view().set_open(r.turn_start, !r.open) as usize;
                 sc.rows = rows;
                 sc.cursor = row.min(rows.saturating_sub(1));
+            } else if let Some(a) = sc.agents.iter().find(|a| sc.agent.is_none() && a.call == r.item.id) {
+                // The line an agent was started at is the way to it.
+                let id = a.id.clone();
+                Box::pin(act_in_session(address, token, open, state, Action::OpenAgent { id }, tx)).await;
             } else if !sc.expanded.remove(&r.key) {
                 sc.expanded.insert(r.key);
             }
@@ -424,9 +468,8 @@ pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, Strin
     };
     match action {
         Action::Quit | Action::Reload | Action::FilterChanged => Ok(String::new()),
-        Action::Open { .. } | Action::Close | Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => {
-            Ok(String::new())
-        }
+        Action::Open { .. } | Action::OpenAgent { .. } | Action::Close => Ok(String::new()),
+        Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
         Action::Unqueue { node, session, id, send } => {
             let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
             report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
