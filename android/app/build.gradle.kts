@@ -36,6 +36,8 @@ android {
         create("dusk") {
             initWith(getByName("debug"))
             matchingFallbacks += "debug"
+            // Held in the hand and judged by how it moves, so compiled as a release is.
+            isDebuggable = false
             applicationIdSuffix = ".dusk"
             manifestPlaceholders["label"] = "saarthi dusk"
             versionNameSuffix = "-dusk.$DUSK"
