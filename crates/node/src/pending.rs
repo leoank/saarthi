@@ -16,6 +16,7 @@ use tokio::sync::{Mutex, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::outbox::{Outbox, now_ms};
+use crate::refusal::Refusal;
 
 /// How long the hub may be gone before the terminals get their dialogs back. A link that flaps
 /// or a hub that restarts is back sooner (the link tries again after 1, 3 and 7 s), so a
@@ -126,21 +127,21 @@ impl Pending {
 
     /// Applies a resolution from the hub. An error says why it was refused and leaves the
     /// request held.
-    pub async fn resolve(&self, resolution: &Resolution) -> Result<(), String> {
+    pub async fn resolve(&self, resolution: &Resolution) -> Result<(), Refusal> {
         let mut held = self.held.lock().await;
         let Some(h) = held.get(&resolution.pending_id) else {
-            return Err("no such pending request on this node; it may have been released".into());
+            return Err(Refusal::missing("no such pending request on this node; it may have been released"));
         };
         let decision = match &resolution.decision {
             Some(resolution::Decision::Allow(_)) => Decision::Allow,
             Some(resolution::Decision::Deny(deny)) => Decision::Deny(deny.message.clone()),
             Some(resolution::Decision::Answers(answers)) => {
                 if h.request.kind() != PendingKind::Question {
-                    return Err("answers apply only to a question".into());
+                    return Err(Refusal::invalid("answers apply only to a question"));
                 }
-                Decision::Answers(checked(&h.questions, answers)?)
+                Decision::Answers(checked(&h.questions, answers).map_err(Refusal::invalid)?)
             }
-            None => return Err("the resolution has no decision".into()),
+            None => return Err(Refusal::invalid("the resolution has no decision")),
         };
         let h = held.remove(&resolution.pending_id).expect("checked above");
         if h.request.kind() == PendingKind::Question {

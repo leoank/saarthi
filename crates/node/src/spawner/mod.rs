@@ -26,6 +26,7 @@ use std::time::Duration;
 use saarthi_harness::claude::LAUNCH_MODES;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
+use saarthi_proto::control::v2::State;
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
 use saarthi_proto::node::v2::Account;
 use serde_json::Value;
@@ -37,6 +38,7 @@ pub use copies::{Carried, ForFork, Resumed};
 use crate::containment::{self, Child, Proc, Profile, Profiles};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
+use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
 
@@ -199,18 +201,18 @@ impl Spawner {
         mode: &str,
         profile: &str,
         account: Option<&Account>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Refusal> {
         if uuid::Uuid::parse_str(id).is_err() {
-            return Err("the session id is not a UUID".into());
+            return Err(Refusal::invalid("the session id is not a UUID"));
         }
         // Anything else is refused, so a client cannot pass other flags through it.
         if !mode.is_empty() && !LAUNCH_MODES.contains(&mode) {
-            return Err(format!("{mode} is not a permission mode claude knows"));
+            return Err(Refusal::invalid(format!("{mode} is not a permission mode claude knows")));
         }
-        let harness = self.sessions.harness_called(harness)?;
-        let profile = self.contained.profiles.get(profile)?.cloned();
-        let dir = self.allowed(cwd, create)?;
-        self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account).await
+        let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
+        let profile = self.contained.profiles.get(profile).map_err(Refusal::invalid)?.cloned();
+        let dir = self.allowed(cwd, create).map_err(Refusal::invalid)?;
+        Ok(self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account).await?)
     }
 
     /// Starts the harness for session `id` in `dir`, as a new session or a resumed one, and sends
@@ -444,8 +446,8 @@ impl Spawner {
     }
 
     /// Says `control` to a session, in its harness's words; the name its reply will have, if any.
-    async fn say(&self, id: &str, control: Control<'_>) -> Result<Option<String>, String> {
-        let gone = || "the spawned session is not running".to_string();
+    async fn say(&self, id: &str, control: Control<'_>) -> Result<Option<String>, Refusal> {
+        let gone = || Refusal::state(State::Ended, "the spawned session is not running");
         let process = self.procs.lock().await.get(id).map(|p| p.ends.clone()).ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
         for line in sent.lines {
@@ -466,9 +468,9 @@ impl Spawner {
         }
     }
 
-    pub async fn prompt(&self, id: &str, text: &str) -> Result<(), String> {
+    pub async fn prompt(&self, id: &str, text: &str) -> Result<(), Refusal> {
         if text.trim().is_empty() {
-            return Err("the prompt is empty".into());
+            return Err(Refusal::invalid("the prompt is empty"));
         }
         self.sessions.set_suggestion(id, "").await;
         self.say(id, Control::Prompt(text)).await?;
@@ -477,7 +479,7 @@ impl Spawner {
     }
 
     /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.
-    pub async fn set_model(&self, id: &str, model: &str, effort: &str) -> Result<(), String> {
+    pub async fn set_model(&self, id: &str, model: &str, effort: &str) -> Result<(), Refusal> {
         self.say(id, Control::Model { model, effort }).await.map(|_| ())
     }
 
@@ -491,8 +493,8 @@ impl Spawner {
     }
 
     /// Asks something of a session and waits for its reply, or why the session refused it.
-    async fn ask(&self, id: &str, control: Control<'_>) -> Result<Answer, String> {
-        let gone = || "the spawned session is not running".to_string();
+    async fn ask(&self, id: &str, control: Control<'_>) -> Result<Answer, Refusal> {
+        let gone = || Refusal::state(State::Ended, "the spawned session is not running");
         let process = self.procs.lock().await.get(id).map(|p| p.ends.clone()).ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
         let Some(name) = sent.reply else { return Err("the session gives no answer to that".into()) };
@@ -503,17 +505,17 @@ impl Spawner {
         for line in sent.lines {
             if let Err(e) = send(&process.input, line).await {
                 self.answers.lock().await.remove(&key);
-                return Err(e);
+                return Err(e.into());
             }
         }
         // Not kept while waiting: it would hold the session's input open.
         drop(process);
         match tokio::time::timeout(ASK_WAIT, rx).await {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(_)) => Err("the spawned session ended".into()),
+            Ok(Ok(answer)) => answer.map_err(Refusal::from),
+            Ok(Err(_)) => Err(Refusal::state(State::Ended, "the spawned session ended")),
             Err(_) => {
                 self.answers.lock().await.remove(&key);
-                Err("the session did not answer".into())
+                Err(Refusal::unsure("the session did not answer"))
             }
         }
     }
@@ -522,9 +524,13 @@ impl Spawner {
     /// API request under it; claude, holding only the dummy, neither knows nor needs to
     /// ([[EXP-20261214-rkr4j5]]). Refused for a session under the machine's own login or a
     /// token the node holds.
-    pub async fn switch_account(&self, id: &str, name: &str) -> Result<(), String> {
+    pub async fn switch_account(&self, id: &str, name: &str) -> Result<(), Refusal> {
         let Some(account) = self.accounts.lock().await.get(id).cloned() else {
-            return Err("the session runs under the machine's own login (or a token the node holds), which is inside claude: resume it under one of the hub's accounts to move it".into());
+            return Err(Refusal::unsupported(
+                "account",
+                "the session runs under the machine's own login (or a token the node holds), which is inside claude: \
+                 resume it under one of the hub's accounts to move it",
+            ));
         };
         *account.write().expect("not poisoned") = name.to_string();
         self.sessions.set_account(id, name).await;
@@ -533,7 +539,7 @@ impl Spawner {
     }
 
     /// Switches the session's permission mode; Claude Code refuses bypass unless started with it.
-    pub async fn set_permission_mode(&self, id: &str, mode: &str) -> Result<(), String> {
+    pub async fn set_permission_mode(&self, id: &str, mode: &str) -> Result<(), Refusal> {
         if let Answer::Mode(now) = self.ask(id, Control::Mode(mode)).await? {
             self.sessions.set_permission_mode(id, &now).await;
         }
@@ -541,7 +547,7 @@ impl Spawner {
     }
 
     /// The end of what a background shell has written, and whether more came before it.
-    pub async fn task_output(&self, id: &str, task_id: &str) -> Result<(String, bool), String> {
+    pub async fn task_output(&self, id: &str, task_id: &str) -> Result<(String, bool), Refusal> {
         let Answer::Output { text, cut } = self.ask(id, Control::TaskOutput(task_id)).await? else {
             return Err("the session gave no output".into());
         };
@@ -550,12 +556,12 @@ impl Spawner {
     }
 
     /// Stops a background shell; the stream reports its end.
-    pub async fn stop_task(&self, id: &str, task_id: &str) -> Result<(), String> {
+    pub async fn stop_task(&self, id: &str, task_id: &str) -> Result<(), Refusal> {
         self.ask(id, Control::StopTask(task_id)).await.map(|_| ())
     }
 
     /// Stops the running turn; a follow-up prompt, if any, starts the next one.
-    pub async fn interrupt(&self, id: &str, then_prompt: Option<&str>) -> Result<(), String> {
+    pub async fn interrupt(&self, id: &str, then_prompt: Option<&str>) -> Result<(), Refusal> {
         self.say(id, Control::Interrupt).await?;
         if let Some(text) = then_prompt.filter(|t| !t.trim().is_empty()) {
             self.prompt(id, text).await?;
@@ -566,10 +572,10 @@ impl Spawner {
     /// Interrupts the running turn and closes the session's input, which ends it; the
     /// process is killed if it lingers. Without the interrupt, claude finishes the turn
     /// before it reads the end of its input. Returns once it has ended.
-    pub async fn kill(&self, id: &str) -> Result<(), String> {
+    pub async fn kill(&self, id: &str) -> Result<(), Refusal> {
         // One already killed is waited for all the same.
         if !self.end(id).await && !self.sessions.is_live(id).await {
-            return Err("the spawned session is not running".into());
+            return Err(Refusal::state(State::Ended, "the spawned session is not running"));
         }
         let ended = async {
             while self.sessions.is_live(id).await {

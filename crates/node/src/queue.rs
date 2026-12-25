@@ -132,7 +132,7 @@ impl Queue {
 pub async fn run<F, Fut>(queue: Arc<Queue>, deliver: F)
 where
     F: Fn(String, String) -> Fut,
-    Fut: std::future::Future<Output = Result<String, String>>,
+    Fut: std::future::Future<Output = crate::control::Outcome>,
 {
     let mut tick = tokio::time::interval(TICK);
     loop {

@@ -10,17 +10,19 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
+use saarthi_proto::control::v2::State;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 use tokio::time::Instant;
 
 use crate::disk::Disk;
+use crate::refusal::Refusal;
 use crate::sessions::{PromptTarget, Sessions};
 use crate::spawner::Spawner;
 use crate::wrapper::{AT_DIALOG, ToWrapper, Turn, Wrappers};
 
 /// A note for the person, empty for none, or why it was refused.
-pub type Outcome = Result<String, String>;
+pub type Outcome = Result<String, Refusal>;
 
 #[async_trait]
 pub trait SessionControl: Send + Sync {
@@ -31,32 +33,45 @@ pub trait SessionControl: Send + Sync {
     async fn kill(&self) -> Outcome;
 
     async fn set_model(&self, _model: &str, _effort: &str) -> Outcome {
-        Err("the session was started outside saarthi run, so its model can only be changed at its terminal".into())
+        Err(Refusal::unsupported(
+            "models",
+            "the session was started outside saarthi run, so its model can only be changed at its terminal",
+        ))
     }
 
     async fn set_mode(&self, _mode: &str) -> Outcome {
-        Err("the session was started outside saarthi run, so its mode can only be changed at its terminal".into())
+        Err(Refusal::unsupported(
+            "modes",
+            "the session was started outside saarthi run, so its mode can only be changed at its terminal",
+        ))
     }
 
     async fn switch_account(&self, _name: &str) -> Outcome {
-        Err("the session was started outside saarthi, under the machine's own login, so its account cannot be switched"
-            .into())
+        Err(Refusal::unsupported(
+            "account",
+            "the session was started outside saarthi, under the machine's own login, so its account cannot be switched",
+        ))
     }
 
     /// Answers the question it has open at its terminal, once the node no longer holds it.
     async fn answer(&self, _answers: &BTreeMap<String, Vec<String>>) -> Outcome {
-        Err("its question waits at its terminal: only a session under saarthi run can be answered from here once the node no longer holds it".into())
+        Err(Refusal::unsupported(
+            "dialogs",
+            "its question waits at its terminal: only a session under saarthi run can be answered from here once the \
+             node no longer holds it",
+        ))
     }
 
     /// The end of a background shell's output, and whether more came before it.
-    async fn task_output(&self, id: &str) -> Result<(String, bool), String>;
+    async fn task_output(&self, id: &str) -> Result<(String, bool), Refusal>;
 
     fn harness(&self) -> &Arc<dyn Harness>;
 
     /// No request stops one at a terminal: the agent is asked to.
     async fn stop_task(&self, id: &str) -> Outcome {
-        let text =
-            self.harness().stop_task_prompt(id).ok_or("its background tasks can only be stopped at its terminal")?;
+        let text = self.harness().stop_task_prompt(id).ok_or_else(|| {
+            Refusal::unsupported("stop_task", "its background tasks can only be stopped at its terminal")
+        })?;
         let note = self.prompt(&text).await?;
         Ok(if note.is_empty() { "asked Claude to stop it: its next turn does".to_string() } else { note })
     }
@@ -82,10 +97,10 @@ impl Controls {
     }
 
     /// A background shell's output from the file its session's records name.
-    async fn output_from_file(&self, id: &str, task: &str) -> Result<(String, bool), String> {
+    async fn output_from_file(&self, id: &str, task: &str) -> Result<(String, bool), Refusal> {
         match self.sessions.task_output_file(id, task).await {
-            Some(path) => crate::tasks::read_tail(&path),
-            None => Err("no output of that background shell is known".into()),
+            Some(path) => crate::tasks::read_tail(&path).map_err(Refusal::from),
+            None => Err(Refusal::missing("no output of that background shell is known")),
         }
     }
 }
@@ -119,7 +134,7 @@ impl SessionControl for Spawned {
     async fn switch_account(&self, name: &str) -> Outcome {
         self.c.spawner.switch_account(&self.id, name).await.map(|()| String::new())
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
         match self.c.spawner.task_output(&self.id, task).await {
             Ok(output) => Ok(output),
             Err(e) => self.c.output_from_file(&self.id, task).await.map_err(|_| e),
@@ -154,15 +169,22 @@ impl SessionControl for Wrapped {
     }
     /// Typed at the terminal, so the agent sees the person's own prompt (ADR-0027).
     async fn prompt(&self, text: &str) -> Outcome {
-        self.keys(Intent::Prompt(text), View::default()).await
+        let note = self.keys(Intent::Prompt(text), View::default()).await?;
+        self.c.sessions.prompted(&self.id).await;
+        Ok(note)
     }
     /// The wrapper types the sequence itself, as it is one that must not stop halfway.
     async fn interrupt(&self, then: Option<&str>) -> Outcome {
         let then_prompt = then.map(str::to_string);
-        self.c.wrappers.command(&self.id, ToWrapper::Interrupt { then_prompt }).await.map(|()| String::new())
+        let prompts = then_prompt.is_some();
+        self.c.wrappers.command(&self.id, ToWrapper::Interrupt { then_prompt }).await?;
+        if prompts {
+            self.c.sessions.prompted(&self.id).await;
+        }
+        Ok(String::new())
     }
     async fn kill(&self) -> Outcome {
-        self.c.wrappers.kill(&self.id).await.map(|()| String::new())
+        self.c.wrappers.kill(&self.id).await.map(|()| String::new()).map_err(Refusal::from)
     }
     async fn set_model(&self, model: &str, effort: &str) -> Outcome {
         self.keys(Intent::Model { model, effort }, View::default()).await
@@ -172,7 +194,7 @@ impl SessionControl for Wrapped {
         self.keys(Intent::Mode(mode), View { mode: &now, ..Default::default() }).await
     }
     async fn switch_account(&self, name: &str) -> Outcome {
-        self.c.wrappers.switch_account(&self.id, name).await.map(|()| String::new())
+        self.c.wrappers.switch_account(&self.id, name).await.map(|()| String::new()).map_err(Refusal::from)
     }
     async fn answer(&self, answers: &BTreeMap<String, Vec<String>>) -> Outcome {
         let file = self.c.sessions.transcript_path(&self.id).await.ok_or("its transcript is not known")?;
@@ -183,7 +205,7 @@ impl SessionControl for Wrapped {
         };
         let wrappers = &self.c.wrappers;
         let mut turn = wrappers.turn(&self.id, self.by).await?;
-        let (call, questions) = open().await.ok_or("it has no question waiting")?;
+        let (call, questions) = open().await.ok_or_else(|| Refusal::missing("it has no question waiting"))?;
         let terminal = self.harness.terminal().ok_or("no keys are known for this harness's terminal")?;
         let keys = terminal.keys(Intent::Answers(answers), &View { open: &questions, ..Default::default() })?;
         if !wrappers.asks(&self.id).await {
@@ -211,7 +233,7 @@ impl SessionControl for Wrapped {
         }
         Ok(keys.note.to_string())
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
         self.c.output_from_file(&self.id, task).await
     }
 }
@@ -285,7 +307,7 @@ async fn type_keys(wrappers: Arc<Wrappers>, config: PathBuf, id: String, keys: K
     for step in steps {
         turn.typed().await;
         if wrappers.dialog(&id).await.is_some() {
-            return Err(AT_DIALOG.into());
+            return Err(Refusal::state(State::Waiting, AT_DIALOG));
         }
         press(&wrappers, &mut turn, step).await?;
     }
@@ -354,26 +376,31 @@ impl SessionControl for Bare {
     }
     async fn prompt(&self, text: &str) -> Outcome {
         let target = self.c.sessions.prompt_target(&self.id).await?;
-        send_to_mailbox(&self.c.sessions, &self.id, &target, text).await
+        let note = send_to_mailbox(&self.c.sessions, &self.id, &target, text).await?;
+        // With a note it waits for the person at the terminal.
+        if note.is_empty() {
+            self.c.sessions.prompted(&self.id).await;
+        }
+        Ok(note)
     }
     async fn interrupt(&self, _then: Option<&str>) -> Outcome {
-        Err("this session is not under the saarthi wrapper".into())
+        Err(Refusal::unsupported("interrupt", "this session is not under the saarthi wrapper"))
     }
     /// SIGTERM to the pid the harness gave.
     async fn kill(&self) -> Outcome {
         let Some(pid) = self.c.sessions.pid(&self.id).await else {
-            return Err("no running process of this session is known".into());
+            return Err(Refusal::state(State::Ended, "no running process of this session is known"));
         };
         if self.c.sessions.session_for_pid(pid).await.as_deref() != Some(&self.id) {
-            return Err("the session has ended".into());
+            return Err(Refusal::state(State::Ended, "the session has ended"));
         }
         let pid = libc::pid_t::try_from(pid).map_err(|_| "bad pid".to_string())?;
         if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
-            return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()));
+            return Err(format!("SIGTERM to {pid}: {}", std::io::Error::last_os_error()).into());
         }
         Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), String> {
+    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
         self.c.output_from_file(&self.id, task).await
     }
 }
@@ -381,14 +408,14 @@ impl SessionControl for Bare {
 /// Sends a prompt to the mailbox a session's harness lists for it.
 async fn send_to_mailbox(sessions: &Sessions, id: &str, target: &PromptTarget, text: &str) -> Outcome {
     if text.trim().is_empty() {
-        return Err("the prompt is empty".into());
+        return Err(Refusal::invalid("the prompt is empty"));
     }
     let to = Found { pid: target.pid, session: id.into(), mailbox: target.socket.clone(), ..Default::default() };
     let harness = sessions.harness_of(id).await;
     let observer = harness.observer();
     let letter = observer
         .and_then(|o| o.letter(&to, sessions.claude_dir(), &target.permission_mode, text, &Disk))
-        .ok_or("nothing from outside reaches a session of this harness")?;
+        .ok_or_else(|| Refusal::unsupported("steer", "nothing from outside reaches a session of this harness"))?;
     post(&target.socket, &letter).await?;
     Ok(letter.note.to_string())
 }

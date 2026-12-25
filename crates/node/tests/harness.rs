@@ -330,7 +330,7 @@ esac; done
     assert!(got.contains(r#""outcome":"allowed""#), "{got}");
     // What it cannot do is refused in the driver's own words.
     let control = n.controls.of(&id, soon()).await;
-    assert_eq!(control.set_mode("plan").await.unwrap_err(), "this agent cannot do that");
+    assert_eq!(&*control.set_mode("plan").await.unwrap_err(), "this agent cannot do that");
     control.kill().await.unwrap();
 }
 
@@ -352,7 +352,7 @@ async fn a_session_is_of_the_harness_named_for_it() {
     }
     let id = uuid::Uuid::new_v4().to_string();
     let err = spawner.spawn("codex", &id, &cwd, "", "", false, "", "", None).await.unwrap_err();
-    assert_eq!(err, "this node runs no sessions of codex");
+    assert_eq!(&*err, "this node runs no sessions of codex");
 }
 
 /// What the harness says can be done with a session is what the node does or refuses.

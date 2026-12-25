@@ -14,7 +14,6 @@ use tonic::Status;
 
 use super::{check_labels, internal};
 use crate::authz::{Res, account_context, spawn_context};
-use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
@@ -99,7 +98,7 @@ impl Hub {
             account,
             harness: b.harness,
         });
-        let result = self.live.command(&b.node, &id, action).await?;
+        let result = self.ask(&b.node, &id, action).await?;
         if result.ok {
             self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
         }
@@ -142,7 +141,7 @@ impl Hub {
             harness_session: session.harness_session,
             harness: session.harness,
         });
-        let result = self.live.command_within(node, id, action, CARRY_TIMEOUT).await?;
+        let result = self.ask_to_carry(node, id, action).await?;
         // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
         if !result.fork_in.is_empty() {
             let fork = ForkRequest {
@@ -173,7 +172,7 @@ impl Hub {
         self.may_session(client, "Prompt", node, id, json!({})).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
-        let result = self.live.command(node, id, action).await;
+        let result = self.ask(node, id, action).await;
         if let Some(note) = note.filter(|_| !result.as_ref().is_ok_and(|r| r.ok)) {
             self.db.forget_sent(note).await.map_err(internal)?;
         }
@@ -204,7 +203,7 @@ impl Hub {
         then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
-        self.live.command(node, id, Action::Interrupt(Interrupt { then_prompt })).await
+        self.ask(node, id, Action::Interrupt(Interrupt { then_prompt })).await
     }
 
     pub(crate) async fn unqueue_prompt(
@@ -216,12 +215,12 @@ impl Hub {
         send: bool,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Unqueue", node, id, json!({})).await?;
-        self.live.command(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
+        self.ask(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
     }
 
     pub(crate) async fn kill_session(&self, client: &str, node: &str, id: &str) -> Result<CommandResult, Status> {
         self.may_session(client, "Kill", node, id, json!({})).await?;
-        let result = self.live.command(node, id, Action::Kill(Kill {})).await?;
+        let result = self.ask(node, id, Action::Kill(Kill {})).await?;
         // The node has nothing of it running: it ends here, so it can be resumed.
         if result.gone
             && let Some(mut session) = self.db.session(node, id).await.map_err(internal)?
@@ -252,7 +251,7 @@ impl Hub {
         effort: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "SetModel", node, id, json!({})).await?;
-        self.live.command(node, id, Action::SetModel(SetModel { model, effort })).await
+        self.ask(node, id, Action::SetModel(SetModel { model, effort })).await
     }
 
     pub(crate) async fn set_session_mode(
@@ -263,7 +262,7 @@ impl Hub {
         mode: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "SetPermissionMode", node, id, json!({})).await?;
-        self.live.command(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
+        self.ask(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
     }
 
     /// Moves a session to another account (ADR-0086): one that runs from its next API request, one that ended
@@ -294,7 +293,7 @@ impl Hub {
         }
         // The node refuses one under the machine's own login ([[EXP-20261214-rkr4j5]]).
         let action = Action::SwitchAccount(SwitchAccount { account: account.into() });
-        let result = self.live.command(node, id, action).await?;
+        let result = self.ask(node, id, action).await?;
         if result.ok {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;
         }
@@ -310,7 +309,7 @@ impl Hub {
         task_id: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "TaskOutput", node, id, json!({})).await?;
-        self.live.command(node, id, Action::TaskOutput(TaskOutput { task_id })).await
+        self.ask(node, id, Action::TaskOutput(TaskOutput { task_id })).await
     }
 
     pub(crate) async fn end_task(
@@ -321,7 +320,7 @@ impl Hub {
         task_id: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "StopTask", node, id, json!({})).await?;
-        self.live.command(node, id, Action::StopTask(StopTask { task_id })).await
+        self.ask(node, id, Action::StopTask(StopTask { task_id })).await
     }
 
     /// Deletes one that has ended from the record, for good (ADR-0065).

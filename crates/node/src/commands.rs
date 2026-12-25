@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::link::{Parts, act};
+use crate::refusal::Refusal;
 
 /// How long a command has from when it came: the 15 s the hub waits (its `live.rs`), less what the
 /// command and its answer take on their way.
@@ -46,6 +47,18 @@ fn at_once(cmd: &Command) -> bool {
     matches!(cmd.action, Some(Kill(_) | Interrupt(_) | Resolve(_) | AnswerQuestion(_)))
 }
 
+/// Whether a command makes something that a second one would make again. Its answer is remembered.
+fn makes(cmd: &Command) -> bool {
+    use command::Action::*;
+    matches!(cmd.action, Some(Spawn(_) | Resume(_) | Fork(_) | Prompt(_)))
+}
+
+/// How long an answer is remembered: as long as the hub keeps what a client asked for by an id of its own.
+const REMEMBERED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The commands that made something, by their ids, with when each came and its answer once there is one.
+type Asked = Arc<Mutex<HashMap<String, (Instant, Option<CommandResult>)>>>;
+
 /// Commands under way and waiting; dropped, it stops them.
 pub(crate) struct Commands {
     parts: Arc<Parts>,
@@ -53,12 +66,13 @@ pub(crate) struct Commands {
     holder: Option<PathBuf>,
     /// By session; one with no command under way is not here.
     lines: Arc<Mutex<HashMap<String, Line>>>,
+    asked: Asked,
     tasks: JoinSet<()>,
 }
 
 impl Commands {
     pub(crate) fn new(parts: Arc<Parts>, holder: Option<PathBuf>) -> Self {
-        Self { parts, holder, lines: Default::default(), tasks: JoinSet::new() }
+        Self { parts, holder, lines: Default::default(), asked: Default::default(), tasks: JoinSet::new() }
     }
 
     /// Takes a command that has just come: it starts now, or after those of its session before
@@ -68,7 +82,31 @@ impl Commands {
             ended.expect("a command panicked");
         }
         let (session, came) = (cmd.session_id.clone(), Instant::now());
-        let (parts, holder) = (self.parts.clone(), self.holder.clone());
+        let (parts, holder, asked) = (self.parts.clone(), self.holder.clone(), self.asked.clone());
+        if makes(&cmd) {
+            let mut asked = asked.lock().expect("not poisoned");
+            asked.retain(|_, (came, _)| came.elapsed() < REMEMBERED);
+            let answer = match asked.get(&cmd.id) {
+                Some((_, Some(result))) => result.clone(),
+                // It is under way, and its answer is this one's.
+                Some((_, None)) => return,
+                None if cmd.again => failed(
+                    &cmd,
+                    Refusal::unsure(
+                        "the node was restarted since it was asked for this: it may have been done, so look before \
+                         you ask for it anew",
+                    ),
+                ),
+                None => {
+                    asked.insert(cmd.id.clone(), (came, None));
+                    CommandResult::default()
+                }
+            };
+            if !answer.command_id.is_empty() {
+                self.tasks.spawn(async move { parts.sessions.command_result(answer).await });
+                return;
+            }
+        }
         let mut lines = self.lines.lock().expect("not poisoned");
         let line = lines.get_mut(&session);
         // Before the session is there it cannot be stopped, and would start after it had been.
@@ -90,6 +128,9 @@ impl Commands {
             let mut next = Some((cmd, came));
             while let Some((cmd, came)) = next {
                 let result = in_time(&cmd, came, &parts, holder.as_deref()).await;
+                if let Some((_, answer)) = asked.lock().expect("not poisoned").get_mut(&cmd.id) {
+                    *answer = Some(result.clone());
+                }
                 parts.sessions.command_result(result).await;
                 let mut lines = lines.lock().expect("not poisoned");
                 let line = lines.get_mut(&session).expect("there while a command is under way");
@@ -107,7 +148,10 @@ impl Commands {
 async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Path>) -> CommandResult {
     // The hub has said that it failed, or is about to, and the person may have sent it again.
     if came.elapsed() >= COMMAND_WAIT {
-        return failed(cmd, "the session's commands before it took too long, so the node did not start it");
+        return failed(
+            cmd,
+            Refusal::later("the session's commands before it took too long, so the node did not start it"),
+        );
     }
     use command::Action::*;
     let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
@@ -122,14 +166,14 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
         // for a turn, before the first, until `until`.
         Some(AnswerQuestion(_) | SetModel(_) | SwitchAccount(_) | Interrupt(_) | Unqueue(_)) => doing.await,
         _ => tokio::time::timeout_at(until, doing).await.unwrap_or_else(|_| {
-            failed(cmd, "what it waited for on the machine did not answer, so the node gave it up")
+            failed(cmd, Refusal::unsure("what it waited for on the machine did not answer, so the node gave it up"))
         }),
     }
 }
 
-fn failed(cmd: &Command, why: &str) -> CommandResult {
+fn failed(cmd: &Command, why: Refusal) -> CommandResult {
     tracing::warn!(id = %cmd.id, session = %cmd.session_id, "a command failed: {why}");
-    CommandResult { command_id: cmd.id.clone(), error: why.into(), ..Default::default() }
+    why.on(CommandResult { command_id: cmd.id.clone(), ..Default::default() })
 }
 
 #[cfg(test)]
@@ -351,7 +395,7 @@ mod tests {
         let cmd =
             Command { session_id: "s1".into(), action: Some(command::Action::Prompt(prompt)), ..Default::default() };
         let r = in_time(&cmd, Instant::now(), &parts, None).await;
-        assert!(r.ok && r.queued, "{r:?}");
+        assert!(r.ok && !r.queued.is_empty(), "{r:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(typed.lock().unwrap().is_empty());
     }
@@ -394,10 +438,14 @@ mod tests {
         ] {
             let r = carry_out(&parts, action).await;
             assert!(!r.ok && r.error.contains("waiting at a dialog"), "{r:?}");
+            let waiting =
+                saarthi_proto::control::v2::WrongState { is: saarthi_proto::control::v2::State::Waiting.into() };
+            let why = r.failure.unwrap().why;
+            assert_eq!(why, Some(saarthi_proto::control::v2::failure::Why::State(waiting)));
         }
         // Queued, it waits for the dialog to go; sent from the queue all the same, it stays there.
         let r = carry_out(&parts, prompt("later", true)).await;
-        assert!(r.ok && r.queued, "{r:?}");
+        assert!(r.ok && !r.queued.is_empty(), "{r:?}");
         let queued = parts.queue.first("s1").await.unwrap();
         let r = carry_out(&parts, command::Action::Unqueue(Unqueue { queued_id: queued, send: true })).await;
         assert!(!r.ok && r.error.contains("waiting at a dialog"), "{r:?}");
@@ -409,7 +457,10 @@ mod tests {
         assert!(carry_out(&parts, interrupt).await.ok);
         until("the interrupt was typed", || typed.lock().unwrap().iter().any(|l| l.contains("instead"))).await;
 
+        // The node's scans see it work, and then idle.
+        parts.sessions.apply_registry(&[record(4247, "s1", "busy")]).await;
         registry_says(dir.path(), 4247, "idle", "");
+        parts.sessions.apply_registry(&[record(4247, "s1", "idle")]).await;
         until("the queued prompt went", || typed.lock().unwrap().iter().any(|l| l.contains("later"))).await;
         assert!(carry_out(&parts, prompt("now", false)).await.ok);
     }
@@ -551,8 +602,53 @@ mod tests {
 
     /// What a command of `s1` came to, taken as from the hub, beside those before it.
     async fn takes(commands: &mut Commands, id: &str, action: command::Action) {
-        commands.take(Command { id: id.into(), session_id: "s1".into(), action: Some(action) });
+        commands.take(Command { id: id.into(), session_id: "s1".into(), action: Some(action), ..Default::default() });
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    /// Asked twice by one id a prompt is typed once and answered twice, and by the time it is answered the
+    /// session has been said to work. One that a node before this one was asked for is not done.
+    #[tokio::test]
+    async fn a_prompt_asked_again_by_its_id_goes_once() {
+        use saarthi_proto::control::v2::failure::Why;
+        use saarthi_proto::event::v1::SessionStatus;
+        use saarthi_proto::node::v2::node_message::Body;
+        let dir = tempfile::tempdir().unwrap();
+        let (outbox, mut rx) = Outbox::new(1000);
+        let (parts, socket) = (parts_to(dir.path(), outbox), dir.path().join("w/node.sock"));
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let typed = wrapped(&parts, &socket, 4270, "s1").await;
+        registry_says(dir.path(), 4270, "idle", "");
+        let mut commands = Commands::new(parts.clone(), None);
+        let mut ask = |text: &str, id: &str, again| {
+            let action = Some(prompt(text, false));
+            commands.take(Command { id: id.into(), session_id: "s1".into(), action, again });
+        };
+        let (mut status, mut answers) = (SessionStatus::Unspecified, Vec::new());
+        ask("go on", "c1", false);
+        while answers.len() < 3 {
+            match tokio::time::timeout(Duration::from_secs(15), rx.recv()).await.expect("unanswered").unwrap().body {
+                Some(Body::Session(s)) => status = s.status(),
+                Some(Body::CommandResult(r)) => {
+                    assert_eq!(status, SessionStatus::Busy, "{r:?}");
+                    answers.push(r);
+                    match answers.len() {
+                        1 => ask("go on", "c1", true),
+                        2 => ask("and on", "c2", true),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(answers[0].ok && answers[0] == answers[1], "{answers:?}");
+        let failure = answers[2].failure.clone().unwrap().why;
+        assert!(!answers[2].ok && matches!(failure, Some(Why::Unsure(_))), "{answers:?}");
+        assert_eq!(typed.lock().unwrap().iter().filter(|l| l.contains("on")).count(), 1);
+        // Its registry has it idle, as a command of claude's own leaves it: that is believed in a while.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        parts.sessions.apply_registry(&[record(4270, "s1", "idle")]).await;
+        assert_eq!(parts.sessions.idle("s1").await, Some(true));
     }
 
     /// At a terminal that takes nothing a session is killed all the same, and nothing asked of it

@@ -63,17 +63,17 @@ impl Hub {
 
     pub(crate) async fn keep_awake(&self, client: &str, node: &str, on: bool) -> Result<CommandResult, Status> {
         self.authz.check(client, "SetKeepAwake", Res::Node(node), json!({}))?;
-        self.live.command(node, "", Action::SetKeepAwake(SetKeepAwake { on })).await
+        self.ask(node, "", Action::SetKeepAwake(SetKeepAwake { on })).await
     }
 
     pub(crate) async fn shells(&self, client: &str, node: &str) -> Result<CommandResult, Status> {
         self.authz.check(client, "ListShells", Res::Node(node), json!({}))?;
-        self.live.command(node, "", Action::ListShells(ListShells {})).await
+        self.ask(node, "", Action::ListShells(ListShells {})).await
     }
 
     pub(crate) async fn end_shell(&self, client: &str, node: &str, shell: String) -> Result<CommandResult, Status> {
         self.authz.set_shell(node, &shell).map_err(internal)?;
         self.authz.check(client, "KillShell", Res::Shell { node, id: &shell }, json!({}))?;
-        self.live.command(node, "", Action::KillShell(KillShell { shell_id: shell })).await
+        self.ask(node, "", Action::KillShell(KillShell { shell_id: shell })).await
     }
 }

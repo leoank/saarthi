@@ -43,7 +43,7 @@ impl Hub {
             None => "none",
         };
         let action = Action::Resolve(Resolution { pending_id: id.into(), decision });
-        let result = self.live.command(node, &open.session_id, action).await?;
+        let result = self.ask(node, &open.session_id, action).await?;
         if result.ok {
             self.db.record_resolution(id, client, how).await.map_err(internal)?;
         }
@@ -61,6 +61,6 @@ impl Hub {
         answers: Option<Answers>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Resolve", node, id, json!({})).await?;
-        self.live.command(node, id, Action::AnswerQuestion(AnswerQuestion { answers })).await
+        self.ask(node, id, Action::AnswerQuestion(AnswerQuestion { answers })).await
     }
 }

@@ -38,7 +38,7 @@ fn response(r: CommandResult) -> Response<CommandResponse> {
         ok: r.ok,
         error: r.error,
         note: r.note,
-        queued: r.queued,
+        queued: !r.queued.is_empty(),
         memory_added: r.memory_added,
         memory_kept: r.memory_kept,
         ..Default::default()
@@ -645,8 +645,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let mut inbound = request.into_inner();
         let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
-        let head =
-            first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
+        let head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
         let headers = head.headers.into_iter().map(|h| v2::HttpHeader { name: h.name, value: h.value }).collect();
         let what = What::Service(v2::service_up::Open {
             node: String::new(),
@@ -656,9 +655,9 @@ impl ControlService for Hub {
             headers,
             has_body: head.has_body,
         });
-        let down = tokio_stream::iter([Ok(first.body)]).chain(inbound.map(|m| m.map(|m| m.body))).map(|m| {
-            m.map(|b| Down::Service(v2::ServiceUp { body: Some(v2::service_up::Body::BodyPiece(b)) }))
-        });
+        let down = tokio_stream::iter([Ok(first.body)])
+            .chain(inbound.map(|m| m.map(|m| m.body)))
+            .map(|m| m.map(|b| Down::Service(v2::ServiceUp { body: Some(v2::service_up::Body::BodyPiece(b)) })));
         let up = crate::tunnel::open(self, &client, &first.node_id, what, down).await?;
         Ok(Response::new(Box::pin(ReceiverStream::new(up).filter_map(|m| {
             use v2::service_down::Body::*;

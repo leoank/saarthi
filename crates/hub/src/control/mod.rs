@@ -15,12 +15,18 @@ mod v1;
 use std::pin::Pin;
 use std::time::Duration;
 
+use saarthi_proto::control::v2::Away;
+use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::Session;
+use saarthi_proto::failure::{fail, why};
+use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::node::v2::command::Action;
 use serde_json::json;
 use tokio_stream::Stream;
 use tonic::{Request, Status};
 
 use crate::authz::Res;
+use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
@@ -40,6 +46,35 @@ impl Hub {
     /// The person a client is a device of, else the client itself.
     pub(crate) fn person(&self, client: &str) -> String {
         self.client_tokens.person_of(client).unwrap_or_else(|| client.to_string())
+    }
+
+    /// Asks a node to do something, for one that is not there says which it is, and waits for its answer.
+    pub(crate) async fn ask(&self, node: &str, session: &str, action: Action) -> Result<CommandResult, Status> {
+        self.away(node, self.live.command(node, session, action).await).await
+    }
+
+    /// The same, for a start: it may have a conversation to fetch.
+    pub(crate) async fn ask_to_carry(
+        &self,
+        node: &str,
+        session: &str,
+        action: Action,
+    ) -> Result<CommandResult, Status> {
+        self.away(node, self.live.command_within(node, session, action, CARRY_TIMEOUT).await).await
+    }
+
+    /// Names the node in the failure that says that it is away.
+    pub(crate) async fn away<T>(&self, node: &str, answer: Result<T, Status>) -> Result<T, Status> {
+        match answer {
+            Err(e) if matches!(why(&e), Some(Why::Away(_))) => {
+                Err(fail(e.message(), Why::Away(Away { hub: false, node: self.node_name(node).await? })))
+            }
+            answer => answer,
+        }
+    }
+
+    pub(crate) async fn node_name(&self, id: &str) -> Result<String, Status> {
+        Ok(self.db.node(id).await.map_err(internal)?.map(|n| n.name).unwrap_or_default())
     }
 
     /// The session joins the entity set from its record, if it has not yet.

@@ -81,6 +81,7 @@ impl NodeService for Hub {
                                 pending_id: "p1".into(),
                                 decision: Some(resolution::Decision::Allow(Default::default())),
                             })),
+                            ..Default::default()
                         })
                     }
                     _ => continue,

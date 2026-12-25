@@ -12,6 +12,7 @@ use std::time::Duration;
 use saarthi_harness::claude::Claude;
 use saarthi_harness::fact::{Body, Mark, SILENT_IN_CALL_MS, Status, TaskNews};
 use saarthi_harness::{Dialog, Files, Harness, HookEvent, Origin, Records, wire};
+use saarthi_proto::control::v2::State;
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::event::v2;
 use serde_json::Value;
@@ -20,6 +21,7 @@ use tokio::task::JoinHandle;
 
 use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
+use crate::refusal::Refusal;
 use crate::registry::Record;
 use crate::transcript::{self, Read, TailState, Told};
 
@@ -77,6 +79,8 @@ struct Entry {
     /// Started by the node's spawner, which owns its input and knows idle from busy; the
     /// registry's status of such a session stays `busy` (EXP-20261106-37f79k).
     spawned: bool,
+    /// When a prompt was handed to it at its terminal, until it says itself that it works.
+    prompted: Option<std::time::Instant>,
     tail: Option<Tail>,
     /// Each background shell's output file, as a spawned session's stream named it.
     task_outputs: HashMap<String, String>,
@@ -100,6 +104,10 @@ struct Tail {
 /// How often the running shells of terminal sessions are checked for an end the transcript
 /// did not record.
 const SHELL_SWEEP: Duration = Duration::from_secs(30);
+
+/// How long a session at a terminal may be listed as idle after a prompt before that is believed: one that
+/// starts no turn, as a command of the harness's own, leaves it idle.
+const TAKES_A_PROMPT: Duration = Duration::from_secs(3);
 
 impl Sessions {
     /// What the sessions tell the hub through.
@@ -493,6 +501,20 @@ impl Sessions {
         self.change(id, set).await;
     }
 
+    /// A prompt was handed to a session at a terminal: it works, and is said to before the prompt is answered
+    /// for. Its registry says so a moment later.
+    pub async fn prompted(&self, id: &str) {
+        let set = |e: &mut Entry| {
+            let changes = e.session.ended_ms.is_none() && e.session.status() != SessionStatus::Busy;
+            if changes {
+                e.session.status = SessionStatus::Busy.into();
+                e.prompted = Some(std::time::Instant::now());
+            }
+            changes
+        };
+        self.change(id, set).await;
+    }
+
     /// Ends a session whose process the node saw exit, if nothing has ended it yet.
     pub async fn finish(&self, id: &str) {
         self.change(id, Entry::end).await;
@@ -521,13 +543,13 @@ impl Sessions {
     }
 
     /// Where to deliver a prompt to a session, or why it cannot be prompted.
-    pub async fn prompt_target(&self, id: &str) -> Result<PromptTarget, String> {
+    pub async fn prompt_target(&self, id: &str) -> Result<PromptTarget, Refusal> {
         let entries = self.entries.lock().await;
         let Some(e) = entries.get(id) else {
-            return Err("no such session on this node".into());
+            return Err(Refusal::missing("no such session on this node"));
         };
         if e.session.ended_ms.is_some() {
-            return Err("the session has ended".into());
+            return Err(Refusal::state(State::Ended, "the session has ended"));
         }
         if e.socket.is_empty() {
             return Err("the session has no messaging socket in Claude Code's registry".into());
@@ -565,6 +587,7 @@ impl Sessions {
         // Which agents work is known of the time after a turn: said at its end, and no more once the next begins.
         if event.facts.iter().any(|f| matches!(f.body, Body::Mark(Mark::Asked { .. } | Mark::Soon { .. }))) {
             entry.session.agents.clear();
+            entry.prompted = None;
         }
         let mut marks = Vec::new();
         for fact in &event.facts {
@@ -627,7 +650,10 @@ impl Sessions {
             }
             let said = saarthi_harness::claude::registry::status(&record.status);
             entry.waits = said == Status::Waiting;
-            if !entry.spawned {
+            if entry.prompted.is_some_and(|at| said != Status::Idle || at.elapsed() > TAKES_A_PROMPT) {
+                entry.prompted = None;
+            }
+            if !entry.spawned && entry.prompted.is_none() {
                 s.status = status(said).into();
             }
             if s.cwd.is_empty() {
@@ -867,6 +893,7 @@ impl Entry {
             socket: String::new(),
             config: PathBuf::new(),
             spawned: false,
+            prompted: None,
             tail: None,
             task_outputs: HashMap::new(),
         }
@@ -1177,7 +1204,7 @@ mod tests {
         sessions.apply_registry(&[record]).await;
         // The process left the registry: the session ended.
         sessions.apply_registry(&[]).await;
-        assert_eq!(sessions.prompt_target("s1").await.unwrap_err(), "the session has ended");
+        assert_eq!(&*sessions.prompt_target("s1").await.unwrap_err(), "the session has ended");
 
         let seen = drain_sessions(&mut rx);
         assert_eq!(seen.len(), 3);

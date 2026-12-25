@@ -293,6 +293,10 @@ took and in which mode, which go on the call's item.
   did is not started, since the person is told that it failed. One of several steps is finished
   once begun: starting a session, a question's keys, a model or account switch, an interrupt
   with a prompt, a queued prompt sent. An answer of the last minute goes again on a new link.
+  An answer that is a refusal says which of the failures of control v2 it is, beside its words
+  (`refusal.rs`). What a start and a prompt came to is remembered for a day by the command's id: asked
+  again by the same id, the node says it again and does nothing twice, and one restarted in between says
+  that it may have been done. A session that takes a prompt is reported busy before the prompt is answered.
   What stays possible: a command delayed on its way to the node, whose time there starts late,
   and an answer that comes back after the 15 s. Both are carried out though the hub could not
   say so.

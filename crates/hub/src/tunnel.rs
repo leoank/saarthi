@@ -72,7 +72,7 @@ pub async fn open(
     }
     let more = !matches!(&what, What::Service(s) if !s.has_body);
     let (tx, rx) = mpsc::channel(32);
-    let from_node = hub.live.open_tunnel(node, what, rx).await?;
+    let from_node = hub.away(node, hub.live.open_tunnel(node, what, rx).await).await?;
     tracing::info!(%client, %node, action, "opened on a node");
     if more {
         // The client going away drops `tx`, which ends the node's stream.

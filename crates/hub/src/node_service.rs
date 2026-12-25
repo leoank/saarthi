@@ -16,8 +16,8 @@ use saarthi_proto::event::v2;
 use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
-    Account, AccountReply, AccountRequest, Ack, ClaudeApiRequest, HubMessage, NodeMessage, Registered, TunnelUp,
-    SessionName, SessionTranscriptPart, SessionTranscriptRequest, hub_message, node_message::Body,
+    Account, AccountReply, AccountRequest, Ack, ClaudeApiRequest, HubMessage, NodeMessage, Registered, SessionName,
+    SessionTranscriptPart, SessionTranscriptRequest, TunnelUp, hub_message, node_message::Body,
 };
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;

@@ -5,6 +5,7 @@ syntax = "proto3";
 package saarthi.node.v2;
 
 import "saarthi/event/v1/event.proto";
+import "saarthi/control/v2/errors.proto";
 import "saarthi/control/v2/nodes.proto";
 import "saarthi/event/v2/event.proto";
 import "saarthi/shells/v1/shells.proto";
@@ -237,8 +238,12 @@ message Ack {
 }
 
 message Command {
+  // Of one that starts or prompts something the node keeps the answer for a day: asked again by the same
+  // id, it says it again and does nothing twice.
   string id = 1;
   string session_id = 2;
+  // It was asked before. A node that does not remember it says that it may have been done.
+  bool again = 22;
   oneof action {
     saarthi.event.v1.Resolution resolve = 3;
     Prompt prompt = 4;
@@ -456,14 +461,16 @@ message CommandResult {
   string command_id = 1;
   bool ok = 2;
   string error = 3;             // why it was refused, shown to the person as is
+  int32 code = 5;               // and as which gRPC status, with what a program is told of it (ADR-0103)
+  saarthi.control.v2.Failure failure = 18;
   string note = 4;              // a caveat on a command carried out, such as a prompt held
                                 // for approval at the terminal; shown as is
   saarthi.event.v2.Windows windows = 14; // Probe only: the account's quota windows
-  // Kill only: the session is not running on this node (it went away with a reboot, a crash or
-  // a wipe); the hub ends it.
+  // Kill: the session is not running on this node (it went away with a reboot, a crash or
+  // a wipe); the hub ends it. Unqueue: it was not queued any more.
   bool gone = 6;
-  // Prompt only: held in the session's queue rather than delivered.
-  bool queued = 7;
+  // Prompt only: held in the session's queue rather than delivered, by this id.
+  string queued = 7;
   // Resume only: it cannot go on under its own id, for the reason in `error`, and nothing was done;
   // a fork of what the hub has of it can, in this directory (ADR-0066, ADR-0099).
   string fork_in = 8;

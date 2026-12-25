@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use saarthi_proto::control::v1::Update;
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::{Away, Unsupported, Unsure};
 use saarthi_proto::event::v1::LaunchProfile;
+use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::open_tunnel::What;
 use saarthi_proto::node::v2::{
     Command, CommandResult, HubMessage, OpenTunnel, TunnelDown, command, hub_message, tunnel_up,
@@ -28,6 +31,11 @@ pub const CARRY_TIMEOUT: Duration = Duration::from_secs(4 * 60);
 
 /// How long a tunnel waits for the node to dial it back (ADR-0052).
 const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Nothing was done, as the node is not there; [`Hub::away`](crate::node_service::Hub::away) says which.
+fn away(why: &str) -> Status {
+    fail(why, Why::Away(Away::default()))
+}
 
 pub type ToNode = mpsc::Sender<Result<HubMessage, Status>>;
 
@@ -152,13 +160,16 @@ impl Live {
         down: FromClient,
     ) -> Result<FromNode, Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
-            None => return Err(Status::unavailable("the node is not connected")),
+            None => return Err(away("the node is not connected")),
             Some(n) => match &what {
                 What::Service(s) if !n.services.contains(&s.service) => {
                     return Err(Status::not_found(format!("the node offers no service named {}", s.service)));
                 }
                 What::Terminal(_) | What::Exec(_) if !n.terminal => {
-                    return Err(Status::failed_precondition("the node offers no terminal: it runs without --terminal"));
+                    return Err(fail(
+                        "the node offers no terminal: it runs without --terminal",
+                        Why::Unsupported(Unsupported { what: "terminal".into() }),
+                    ));
                 }
                 _ => n.tx.clone(),
             },
@@ -169,7 +180,7 @@ impl Live {
         let open = OpenTunnel { id: id.clone(), what: Some(what) };
         if tx.send(Ok(HubMessage { body: Some(hub_message::Body::OpenTunnel(open)) })).await.is_err() {
             self.tunnels.lock().await.remove(&id);
-            return Err(Status::unavailable("the node went away"));
+            return Err(away("the node went away"));
         }
         let live = self.clone();
         tokio::spawn(async move {
@@ -211,15 +222,15 @@ impl Live {
     ) -> Result<CommandResult, Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) => n.tx.clone(),
-            None => return Err(Status::unavailable("the node is not connected")),
+            None => return Err(away("the node is not connected")),
         };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (done, result) = oneshot::channel();
         self.waiting.lock().await.insert(id.clone(), done);
-        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action) };
+        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action), again: false };
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
-            Err(_) => Err(Status::unavailable("the node went away")),
+            Err(_) => Err(away("the node went away")),
             Ok(()) => self.answer(node_id, result, timeout).await,
         };
         self.waiting.lock().await.remove(&id);
@@ -236,11 +247,12 @@ impl Live {
         loop {
             let look = until.min(Instant::now() + COMMAND_TIMEOUT);
             match tokio::time::timeout_at(look, &mut result).await {
-                Ok(result) => return result.map_err(|_| Status::unavailable("the node went away")),
+                Ok(result) => return result.map_err(|_| away("the node went away")),
                 Err(_) if look < until && self.nodes.lock().await.contains_key(node_id) => {}
                 Err(_) => {
-                    return Err(Status::deadline_exceeded(
+                    return Err(fail(
                         "the node did not answer in time; it may have been done all the same, so look before you ask again",
+                        Why::Unsure(Unsure {}),
                     ));
                 }
             }

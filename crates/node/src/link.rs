@@ -28,11 +28,12 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::{Channel, Endpoint};
 
 use crate::commands::Commands;
-use crate::control::Controls;
+use crate::control::{Controls, Outcome};
 use crate::hub_client::HubClient;
 use crate::ids::Ids;
 use crate::outbox::Outbox;
 use crate::pending::Pending;
+use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::spawner::{Carried, Resumed, Spawner};
 use crate::unacked::{self, Unacked};
@@ -176,7 +177,7 @@ fn fitting(mut msg: NodeMessage) -> NodeMessage {
             let (command_id, error) =
                 (std::mem::take(&mut r.command_id), format!("the answer is {mb} MB, too large to send"));
             tracing::error!(id = %command_id, mb, "a command's answer is too large for the hub");
-            *r = CommandResult { command_id, error, ..Default::default() };
+            *r = Refusal::from(error).on(CommandResult { command_id, ..Default::default() });
         }
         _ => {
             tracing::error!(mb, "a message too large for the hub is left out");
@@ -545,7 +546,10 @@ fn named(mut msg: NodeMessage, ids: &Ids) -> NodeMessage {
 fn own(mut cmd: Command, ids: &Ids) -> Command {
     use command::Action;
     match &cmd.action {
-        Some(Action::Spawn(_) | Action::Fork(_)) => ids.bind(&uuid::Uuid::new_v4().to_string(), &cmd.session_id),
+        // Asked again, it may have one.
+        Some(Action::Spawn(_) | Action::Fork(_)) if !cmd.again => {
+            ids.bind(&uuid::Uuid::new_v4().to_string(), &cmd.session_id)
+        }
         Some(
             Action::Resume(Resume { harness_session, .. }) | Action::ReadMemory(ReadMemory { harness_session, .. }),
         ) if !harness_session.is_empty() => ids.bind(harness_session, &cmd.session_id),
@@ -563,7 +567,7 @@ fn own(mut cmd: Command, ids: &Ids) -> Command {
 pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>, by: Instant) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
-    let mut queued = false;
+    let mut queued = String::new();
     let mut fork_in = String::new();
     let mut output = (String::new(), false);
     let mut wanted = None;
@@ -571,47 +575,46 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
-    let outcome = match &cmd.action {
+    let outcome: Outcome = match &cmd.action {
         Some(command::Action::Resolve(r)) => pending.resolve(r).await.map(|()| String::new()),
         // A question the node still holds is answered through what opened it; one whose hold ended
         // waits in the harness's own dialog (item 27).
         Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, id, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
-            Err(e) => Err(e),
+            Err(e) => Err(Refusal::invalid(e)),
             Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
-                queue.push(id, &text).await;
-                queued = true;
+                queued = queue.push(id, &text).await;
                 Ok(String::new())
             }
             Ok(text) => controls.of(id, by).await.prompt(&text).await,
         },
         Some(command::Action::SetModel(m)) if !sessions.harness_of(id).await.accepts(&m.model, &m.effort) => {
-            Err(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort))
+            Err(Refusal::invalid(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort)))
         }
         Some(command::Action::SetModel(m)) => controls.of(id, by).await.set_model(&m.model, &m.effort).await,
         Some(command::Action::ReadMemory(m)) => {
             wanted = Some(spawner.for_a_fork(id, &m.cwd, m.skip).await);
             Ok(String::new())
         }
-        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map(|c| {
+        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map_err(Refusal::from).map(|c| {
             carried = c;
             String::new()
         }),
         Some(command::Action::SwitchAccount(a)) if a.account.is_empty() => {
-            Err("name one of the hub's accounts to move the session to".into())
+            Err(Refusal::invalid("name one of the hub's accounts to move the session to"))
         }
         Some(command::Action::SwitchAccount(a)) => controls.of(id, by).await.switch_account(&a.account).await,
         Some(command::Action::SetPermissionMode(m))
             if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
         {
-            Err(format!("not a permission mode Claude Code takes: {:?}", m.mode))
+            Err(Refusal::invalid(format!("not a permission mode Claude Code takes: {:?}", m.mode)))
         }
         Some(command::Action::SetPermissionMode(m)) => controls.of(id, by).await.set_mode(&m.mode).await,
         Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {
-            Err(format!("not a background shell's id: {:?}", t.task_id))
+            Err(Refusal::invalid(format!("not a background shell's id: {:?}", t.task_id)))
         }
         Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
-            Err(format!("not a background shell's id: {:?}", t.task_id))
+            Err(Refusal::invalid(format!("not a background shell's id: {:?}", t.task_id)))
         }
         Some(command::Action::TaskOutput(t)) => controls.of(id, by).await.task_output(&t.task_id).await.map(|o| {
             output = o;
@@ -628,7 +631,10 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                 sent
             }
             Some(_) => Ok(String::new()),
-            None => Ok("it was no longer queued".into()),
+            None => {
+                gone = true;
+                Ok("it was no longer queued".into())
+            }
         },
         Some(command::Action::Interrupt(i)) => controls.of(id, by).await.interrupt(i.then_prompt.as_deref()).await,
         // Nothing of it runs here: the node restarted since, or it was never this node's.
@@ -660,15 +666,16 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                     fork_in = cwd;
                     Err(why)
                 }
-            }),
+            })
+            .map_err(Refusal::from),
         Some(command::Action::SetKeepAwake(k)) => {
             keep_awake.store(k.on, Ordering::Relaxed);
             tracing::info!(on = k.on, "keep-awake switched from a client");
             Ok(String::new())
         }
-        Some(command::Action::Probe(_)) => Err("a probe is run apart".to_string()),
+        Some(command::Action::Probe(_)) => Err("a probe is run apart".into()),
         Some(command::Action::ListShells(_)) | Some(command::Action::KillShell(_)) if holder.is_none() => {
-            Err("this node offers no terminal: it runs without --terminal".to_string())
+            Err("this node offers no terminal: it runs without --terminal".into())
         }
         // No holder answering holds no shells.
         Some(command::Action::ListShells(_)) => match crate::shells::connect(holder.unwrap()).await {
@@ -677,34 +684,31 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
                     shells = r.into_inner().shells;
                     Ok(String::new())
                 }
-                Err(e) => Err(format!("the shell holder: {}", e.message())),
+                Err(e) => Err(format!("the shell holder: {}", e.message()).into()),
             },
             Err(_) => Ok(String::new()),
         },
         Some(command::Action::KillShell(k)) => match crate::shells::connect(holder.unwrap()).await {
             Ok(mut c) => match c.kill(saarthi_proto::shells::v1::KillRequest { id: k.shell_id.clone() }).await {
                 Ok(r) if r.get_ref().killed => Ok(String::new()),
-                Ok(_) => Err("no such shell: it ended or was killed".to_string()),
-                Err(e) => Err(format!("the shell holder: {}", e.message())),
+                Ok(_) => Err(Refusal::missing("no such shell: it ended or was killed")),
+                Err(e) => Err(format!("the shell holder: {}", e.message()).into()),
             },
-            Err(_) => Err("no such shell: the shell holder is not running".to_string()),
+            Err(_) => Err(Refusal::missing("no such shell: the shell holder is not running")),
         },
-        None => Err("the command has no action".to_string()),
+        None => Err(Refusal::invalid("this node does not know what it is asked: update saarthi-node there")),
     };
     if let Err(e) = &outcome {
         tracing::info!(id = %cmd.id, session = %cmd.session_id, error = %e, "command refused");
     }
-    let (ok, note, error) = match outcome {
-        Ok(note) => (true, note, String::new()),
-        Err(error) => (false, String::new(), error),
+    let (note, refusal) = match outcome {
+        Ok(note) => (note, None),
+        Err(refusal) => (String::new(), Some(refusal)),
     };
     let wanted = wanted.unwrap_or_default();
-    CommandResult {
+    let result = CommandResult {
         command_id: cmd.id.clone(),
-        ok,
-        error,
         note,
-        windows: None,
         gone,
         queued,
         fork_in,
@@ -716,6 +720,11 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         standing: Some(wanted.standing),
         memory_added: carried.added,
         memory_kept: carried.kept,
+        ..Default::default()
+    };
+    match refusal {
+        None => CommandResult { ok: true, ..result },
+        Some(r) => r.on(result),
     }
 }
 
@@ -761,7 +770,7 @@ async fn answer_question(
     id: &str,
     a: &saarthi_proto::node::v2::AnswerQuestion,
     by: Instant,
-) -> Result<String, String> {
+) -> Outcome {
     let answers = a.answers.clone().unwrap_or_default();
     let held = pending.snapshot().await.into_iter().find(|p| p.session_id == id && p.kind() == PendingKind::Question);
     if let Some(p) = held {

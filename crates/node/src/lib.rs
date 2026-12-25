@@ -24,6 +24,7 @@ pub mod outbox;
 pub mod pending;
 pub mod questions;
 pub mod queue;
+pub mod refusal;
 pub mod registry;
 pub mod restore;
 #[cfg(feature = "daemon")]

@@ -350,10 +350,15 @@ pub struct Ack {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Command {
+    /// Of one that starts or prompts something the node keeps the answer for a day: asked again by the same
+    /// id, it says it again and does nothing twice.
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub session_id: ::prost::alloc::string::String,
+    /// It was asked before. A node that does not remember it says that it may have been done.
+    #[prost(bool, tag = "22")]
+    pub again: bool,
     #[prost(
         oneof = "command::Action",
         tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"
@@ -686,6 +691,11 @@ pub struct CommandResult {
     /// why it was refused, shown to the person as is
     #[prost(string, tag = "3")]
     pub error: ::prost::alloc::string::String,
+    /// and as which gRPC status, with what a program is told of it (ADR-0103)
+    #[prost(int32, tag = "5")]
+    pub code: i32,
+    #[prost(message, optional, tag = "18")]
+    pub failure: ::core::option::Option<super::super::control::v2::Failure>,
     /// a caveat on a command carried out, such as a prompt held
     #[prost(string, tag = "4")]
     pub note: ::prost::alloc::string::String,
@@ -694,13 +704,13 @@ pub struct CommandResult {
     /// Probe only: the account's quota windows
     #[prost(message, optional, tag = "14")]
     pub windows: ::core::option::Option<super::super::event::v2::Windows>,
-    /// Kill only: the session is not running on this node (it went away with a reboot, a crash or
-    /// a wipe); the hub ends it.
+    /// Kill: the session is not running on this node (it went away with a reboot, a crash or
+    /// a wipe); the hub ends it. Unqueue: it was not queued any more.
     #[prost(bool, tag = "6")]
     pub gone: bool,
-    /// Prompt only: held in the session's queue rather than delivered.
-    #[prost(bool, tag = "7")]
-    pub queued: bool,
+    /// Prompt only: held in the session's queue rather than delivered, by this id.
+    #[prost(string, tag = "7")]
+    pub queued: ::prost::alloc::string::String,
     /// Resume only: it cannot go on under its own id, for the reason in `error`, and nothing was done;
     /// a fork of what the hub has of it can, in this directory (ADR-0066, ADR-0099).
     #[prost(string, tag = "8")]

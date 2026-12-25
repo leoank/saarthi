@@ -16,7 +16,10 @@ use cedar_policy::{
     Authorizer, Context, Decision, Entities, Entity, EntityUid, PolicyId, PolicySet, Request, Schema, ValidationMode,
     Validator,
 };
+use saarthi_proto::control::v2::Refused;
+use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::Session;
+use saarthi_proto::failure::fail;
 use serde_json::{Value, json};
 use tonic::Status;
 
@@ -255,6 +258,8 @@ impl Authz {
                 format!("does not fit the schema: {e:#}")
             }
         };
+        let refused =
+            Refused { action: action.to_string(), resource: res.uid().to_string(), reason: reason.to_string() };
         if let Some(tx) = self.refusals.get() {
             let refusal = Refusal {
                 time_ms: crate::node_service::now_ms(),
@@ -268,7 +273,7 @@ impl Authz {
                 tracing::warn!("a refusal went unrecorded: too many at once");
             }
         }
-        Err(Status::permission_denied(format!("not allowed: {action} on this {}", res.kind())))
+        Err(fail(format!("not allowed: {action} on this {}", res.kind()), Why::Refused(refused)))
     }
 
     /// Records every refusal from now on in the hub's database, for the admin page (phase

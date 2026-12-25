@@ -5,6 +5,7 @@ use prost::Message;
 use tonic::{Code, Status};
 
 use crate::control::v2::{Detail, Details, Failure, failure::Why};
+use crate::node::v2::CommandResult;
 
 const TYPE_URL: &str = "type.googleapis.com/saarthi.control.v2.Failure";
 
@@ -17,8 +18,23 @@ pub fn fail(message: impl Into<String>, why: Why) -> Status {
         Why::Unsure(_) => Code::DeadlineExceeded,
         Why::Closed(_) => Code::NotFound,
     };
-    let message = message.into();
-    let detail = Detail { type_url: TYPE_URL.into(), value: Failure { why: Some(why) }.encode_to_vec() };
+    status(code, message.into(), Failure { why: Some(why) })
+}
+
+/// The status of a command that a node did not carry out, as it says itself; `None` for one that it did.
+pub fn of(result: &CommandResult) -> Option<Status> {
+    if result.ok {
+        return None;
+    }
+    let code = Some(Code::from(result.code)).filter(|c| *c != Code::Ok).unwrap_or(Code::FailedPrecondition);
+    Some(match &result.failure {
+        Some(failure) => status(code, result.error.clone(), failure.clone()),
+        None => Status::new(code, result.error.clone()),
+    })
+}
+
+fn status(code: Code, message: String, failure: Failure) -> Status {
+    let detail = Detail { type_url: TYPE_URL.into(), value: failure.encode_to_vec() };
     let details = Details { code: code as i32, message: message.clone(), details: vec![detail] };
     Status::with_details(code, message, details.encode_to_vec().into())
 }

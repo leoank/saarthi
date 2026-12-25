@@ -16,7 +16,6 @@ use tonic::Status;
 use crate::authz::{Res, account_context, spawn_context};
 use crate::control::{LINE_WAIT, internal};
 use crate::db::Db;
-use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
 
@@ -422,7 +421,7 @@ impl Hub {
             harness_session: parent.harness_session.clone(),
             skip: r.skip_memory,
         };
-        let asked = self.live.command(&r.node_id, &r.session_id, command::Action::ReadMemory(read)).await;
+        let asked = self.ask(&r.node_id, &r.session_id, command::Action::ReadMemory(read)).await;
         let mut standing = Standing { directory: parent.cwd.clone(), ..Default::default() };
         let memory = match asked {
             Ok(m) if m.ok => {
@@ -488,7 +487,7 @@ impl Hub {
             machine: self.node_name(&r.to_node_id).await?,
             memory: memory.unwrap_or_default(),
         });
-        let result = match self.live.command_within(&r.to_node_id, &id, action, CARRY_TIMEOUT).await {
+        let result = match self.ask_to_carry(&r.to_node_id, &id, action).await {
             // It may have been made all the same, and is told of when its node is back.
             Err(e) if e.code() == tonic::Code::DeadlineExceeded => return Err(e),
             done => done,
@@ -517,9 +516,5 @@ impl Hub {
     async fn source(&self, node: &str, id: &str) -> Result<Session, Status> {
         let known = self.db.session(node, id).await.map_err(internal)?.filter(|s| !s.harness.is_empty());
         known.ok_or_else(|| Status::not_found("no such session on this node"))
-    }
-
-    async fn node_name(&self, id: &str) -> Result<String, Status> {
-        Ok(self.db.node(id).await.map_err(internal)?.map(|n| n.name).unwrap_or_default())
     }
 }
