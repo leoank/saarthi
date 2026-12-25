@@ -73,7 +73,15 @@ impl Db {
                 path.display()
             );
         }
-        sqlx::migrate!("./migrations").run(&pool).await.context("migrating")?;
+        sqlx::migrate!("./migrations").run(&pool).await.map_err(|e| match e {
+            sqlx::migrate::MigrateError::VersionMissing(_) => anyhow::anyhow!(
+                "{} was last written by a newer hub, and this one of {} cannot read it: start that hub or a later one, or \
+                 put back the copy of it from before the upgrade",
+                path.display(),
+                env!("CARGO_PKG_VERSION")
+            ),
+            e => anyhow::Error::new(e).context("migrating"),
+        })?;
         let deleted: Vec<(String, String)> =
             sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
         let deleted = std::sync::Arc::new(std::sync::RwLock::new(deleted.into_iter().collect()));

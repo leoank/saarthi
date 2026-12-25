@@ -345,6 +345,9 @@ pub struct Registered {
     /// The registered sessions the hub knows under another id than the node gave.
     #[prost(message, repeated, tag = "3")]
     pub names: ::prost::alloc::vec::Vec<SessionName>,
+    /// the hub's: either says who is the older of the two
+    #[prost(string, tag = "4")]
+    pub version: ::prost::alloc::string::String,
 }
 /// The hub has stored every event up to and including seq; the node may drop them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

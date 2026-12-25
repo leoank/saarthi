@@ -234,6 +234,7 @@ message Registered {
   uint64 last_seq = 2;
   // The registered sessions the hub knows under another id than the node gave.
   repeated SessionName names = 3;
+  string version = 4;           // the hub's: either says who is the older of the two
 }
 
 // The hub has stored every event up to and including seq; the node may drop them.

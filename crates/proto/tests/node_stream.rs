@@ -71,6 +71,7 @@ impl NodeService for Hub {
                         node_id: "n1".into(),
                         last_seq: 0,
                         names: Vec::new(),
+                        version: String::new(),
                     }),
                     Some(node_message::Body::Event(e)) => {
                         tx.send(Ok(HubMessage { body: Some(hub_message::Body::Ack(Ack { seq: e.seq })) })).await.ok();

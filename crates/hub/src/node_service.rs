@@ -334,6 +334,7 @@ async fn serve_node(
             node_id: node_id.clone(),
             last_seq,
             names: names.into_iter().map(|(_, name)| name).collect(),
+            version: env!("CARGO_PKG_VERSION").into(),
         }),
     )
     .await?;
@@ -348,6 +349,9 @@ async fn serve_node(
     let link = hub.live.link(&node_id, tx.clone(), offers).await;
     tracing::info!(node = %name, %node_id, last_seq, sessions = register.sessions.len(),
         pending = register.pending.len(), "node registered");
+    if let Some(who) = saarthi_proto::release::behind(env!("CARGO_PKG_VERSION"), &register.version) {
+        tracing::warn!(node = %name, version = %register.version, "a node of another release, whose news does not work until {who} is upgraded");
+    }
     hub.show_node(&node_id).await?;
     for s in register.sessions.into_iter().chain(gone_sessions) {
         let s = db.session(&node_id, &s.id).await?.unwrap_or(s);

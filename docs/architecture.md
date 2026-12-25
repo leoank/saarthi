@@ -550,6 +550,11 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   inherits its first lines as far as its parent has them. The old file is only read, and the way there
   and back is tried by a test that runs the guide's own commands
   ([[EXP-20261224-k2gsd2]]).
+- **From release to release.** `0001_record.sql` is as 0.30.0 has it, and a test holds it to that; what changes is a
+  migration more. A hub does not start on a record that a newer one wrote, and says so. A node and a hub of two
+  releases next to each other talk: what the older does not know is passed over or, when it is asked for something,
+  refused as unsupported, and it never ends the link. Each says its version as they link, and the log on both
+  sides which is to be upgraded (`proto/release.rs`).
 - **A prompt typed during a turn** joins it, and Claude Code writes it in a `queued_command` attachment and
   in no user line; one still queued when the turn ends is a user line and in no attachment
   ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn: the first is
