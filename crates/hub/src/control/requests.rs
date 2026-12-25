@@ -24,6 +24,11 @@ impl Hub {
         Ok(open)
     }
 
+    /// Whether a client may decide a session's requests.
+    pub(crate) fn may_resolve(&self, client: &str, node: &str, session: &str) -> bool {
+        self.authz.allows(client, "Resolve", Res::Session { node, id: session }, json!({}))
+    }
+
     /// Decides a request; what a client decided is written down once its node took it.
     pub(crate) async fn resolve_request(
         &self,

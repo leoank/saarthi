@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
+use saarthi_proto::control::v2::LastTurn;
 use saarthi_proto::event::v2::{
     Agent, AgentState, AtWork, Before, Ended, Event, Fact, From, Item, Reason, Record, RecordKind, Request,
     RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
@@ -140,6 +141,9 @@ pub(crate) struct Open {
     pub(crate) given: u64,
     pub(crate) first_prompt: String,
     pub(crate) last_reply: String,
+    model: String,
+    effort: String,
+    last_turn: Option<LastTurn>,
     state: State,
     /// Its usage rows changed.
     pub(crate) counted: bool,
@@ -149,6 +153,13 @@ pub(crate) struct Open {
     worked: bool,
     /// It ended, as its node says.
     over: bool,
+}
+
+impl Open {
+    fn runs_on(&mut self, model: Option<&String>, effort: Option<&String>) {
+        model.inspect(|m| self.model.clone_from(m));
+        effort.inspect(|e| self.effort.clone_from(e));
+    }
 }
 
 /// The agents of a session that a batch has said something of.
@@ -753,7 +764,7 @@ impl<'a> Batch<'a> {
         .await?;
         let r = sqlx::query(
             "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
-                    last_reply, state, forked_at, thinned_ms, work,
+                    last_reply, model, effort, last_turn, state, forked_at, thinned_ms, work,
                     ended_ms IS NOT NULL AND harness <> '' AS over FROM sessions WHERE id = ?1",
         )
         .bind(id)
@@ -778,6 +789,9 @@ impl<'a> Batch<'a> {
             given: 0,
             first_prompt: r.get("first_prompt"),
             last_reply: r.get("last_reply"),
+            model: r.get("model"),
+            effort: r.get("effort"),
+            last_turn: Some(LastTurn::decode(r.get::<&[u8], _>("last_turn"))?).filter(|t| t.ended_ms > 0),
             state: State::decode(r.get::<&[u8], _>("state"))?,
             counted: false,
             agents: Touched::default(),
@@ -1015,6 +1029,17 @@ impl<'a> Batch<'a> {
         self.of_agents(s, e).await?;
         for body in e.facts.iter().filter_map(|f| f.body.as_ref()) {
             match body {
+                Body::Usage(Usage { model, effort, agent, .. }) if agent.is_empty() && !model.starts_with('<') => {
+                    s.runs_on(Some(model), Some(effort).filter(|e| !e.is_empty()));
+                }
+                Body::State(state) => s.runs_on(state.model.as_ref(), state.effort.as_ref()),
+                Body::Turn(Turn { ended: Some(end), .. }) => {
+                    let ended = LastTurn { reason: end.reason, error: end.error.clone(), ended_ms: e.time_ms };
+                    s.last_turn = Some(ended);
+                }
+                _ => {}
+            }
+            match body {
                 Body::Usage(u) => self.usage(s, u, e).await?,
                 Body::Item(i) if i.text.is_empty() || !i.parent.is_empty() => {}
                 Body::Item(i) if i.role() == Role::User => asked = Some((i, 0)),
@@ -1192,7 +1217,8 @@ impl<'a> Batch<'a> {
         for s in self.open.into_values().flatten() {
             sqlx::query(
                 "UPDATE sessions SET last_seq = ?2, lines = ?3, title = ?4, title_source = ?5, git_branch = ?6,
-                                     parent_id = ?7, first_prompt = ?8, last_reply = ?9, state = ?10 WHERE n = ?1",
+                                     parent_id = ?7, first_prompt = ?8, last_reply = ?9, state = ?10, model = ?11,
+                                     effort = ?12, last_turn = ?13 WHERE n = ?1",
             )
             .bind(s.n)
             .bind(s.last_seq as i64)
@@ -1204,6 +1230,9 @@ impl<'a> Batch<'a> {
             .bind(&s.first_prompt)
             .bind(&s.last_reply)
             .bind(s.state.encode_to_vec())
+            .bind(&s.model)
+            .bind(&s.effort)
+            .bind(s.last_turn.as_ref().map(Message::encode_to_vec).unwrap_or_default())
             .execute(&mut *self.c)
             .await?;
             if s.worked {

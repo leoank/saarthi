@@ -125,7 +125,7 @@ pub fn agent(a: &Agent) -> v2::Agent {
     }
 }
 
-fn tool(t: &Tool) -> v2::Tool {
+pub fn tool(t: &Tool) -> v2::Tool {
     let kind = match t.kind {
         ToolKind::Other => v2::ToolKind::Unspecified,
         ToolKind::Shell => v2::ToolKind::Shell,

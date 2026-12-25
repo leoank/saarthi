@@ -2,13 +2,16 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::Duration;
 
-use common::{CLIENT_TOKENS, HubProc, TOKENS, fake_claude_api, post_hook, req, start_node};
+use common::{
+    CLIENT_TOKENS, HubProc, NodeProc, TOKENS, config, fake_claude_api, post_hook, req, start_node, start_spawning_node,
+};
 use saarthi_hub::accounts::Accounts;
 use saarthi_hub::config::Config;
 use saarthi_hub::tokens::Tokens;
-use saarthi_proto::control::v1::{SetLabelsRequest, control_service_client::ControlServiceClient};
 use saarthi_proto::control::v2::accounts_client::AccountsClient;
 use saarthi_proto::control::v2::admin_client::AdminClient;
 use saarthi_proto::control::v2::failure::Why;
@@ -16,6 +19,8 @@ use saarthi_proto::control::v2::hub_client::HubClient;
 use saarthi_proto::control::v2::labels_client::LabelsClient;
 use saarthi_proto::control::v2::nodes_client::NodesClient;
 use saarthi_proto::control::v2::notifications_client::NotificationsClient;
+use saarthi_proto::control::v2::requests_client::RequestsClient;
+use saarthi_proto::control::v2::sessions_client::SessionsClient;
 use saarthi_proto::control::v2::stats_client::StatsClient;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::failure::why;
@@ -144,7 +149,7 @@ async fn accounts_labels_and_people_are_read_and_set() {
     let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
     let node = start_node(&addr, "t-node", &dir.path().join(".claude"), HOLD).await;
     let ch = channel(&addr).await;
-    let id = connected(&mut NodesClient::new(ch.clone())).await.id;
+    connected(&mut NodesClient::new(ch.clone())).await;
 
     let mut accounts = AccountsClient::new(ch.clone());
     let set = SetAccountDefaultsRequest {
@@ -189,10 +194,9 @@ async fn accounts_labels_and_people_are_read_and_set() {
     assert_eq!(r.into_inner().filed, 2);
     let e = labels.set_rule(req(SetRuleRequest { rule: Some(rule("github.com/x")), dry_run: false })).await;
     assert!(matches!(why(&e.unwrap_err()), Some(Why::Unsupported(u)) if u.what == "rule.remote"));
-    let mut v1 = ControlServiceClient::new(ch.clone());
+    let mut sessions = SessionsClient::new(ch.clone());
     let set = [("project".to_string(), "other".to_string())].into();
-    let r = SetLabelsRequest { node_id: id, session_id: "s3".into(), set, remove: vec![] };
-    v1.set_labels(req(r)).await.unwrap();
+    sessions.set_labels(req(SetLabelsRequest { sessions: vec!["s3".into()], set, remove: vec![] })).await.unwrap();
     let values = labels.values(req(ValuesRequest::default())).await.unwrap().into_inner().values;
     let mut values: Vec<_> = values.into_iter().map(|v| (v.value, v.sessions)).collect();
     values.sort();
@@ -256,4 +260,305 @@ async fn accounts_labels_and_people_are_read_and_set() {
     let refused = admin.refusals(req(RefusalsRequest::default())).await.unwrap().into_inner().refusals;
     assert_eq!(refused[0].action, "ViewAudit");
     hub.stop();
+}
+
+/// A claude that keeps a transcript and answers each prompt with what it was asked, slowly when it is asked for
+/// something slow; what it was started with and what it read is in LOG.
+const FAKE: &str = r#"#!/bin/sh
+for a in "$@"; do
+  case "$last" in --session-id | --resume) sid=$a ;; esac
+  last=$a
+done
+echo "started $sid" >> LOG
+file=CLAUDE/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$sid.jsonl
+mkdir -p "$(dirname "$file")"
+touch "$file"
+while IFS= read -r line; do
+  echo "$line" >> LOG
+  case "$line" in
+    *'"type":"user"'*)
+      text=$(printf %s "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
+      n=$(wc -l < "$file" | tr -d ' ')
+      before=$([ "$n" -gt 0 ] && tail -1 "$file" | sed 's/.*"uuid":"\([^"]*\)".*/"\1"/' || echo null)
+      echo '{"type":"user","uuid":"'"$sid-$n"'","parentUuid":'"$before"',"sessionId":"'"$sid"'","message":{"role":"user","content":"'"$text"'"}}' >> "$file"
+      case "$text" in *slow*) sleep 2 ;; esac
+      echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
+      echo '{"type":"result","subtype":"success"}'
+      ;;
+  esac
+done
+"#;
+
+/// A hub and a node that starts that claude under `work`.
+struct Machine {
+    dir: tempfile::TempDir,
+    addr: String,
+    hub: Option<HubProc>,
+    node: NodeProc,
+}
+
+impl Machine {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().canonicalize().unwrap();
+        let (work, claude) = (at.join("work"), at.join(".claude"));
+        std::fs::create_dir_all(work.join("app")).unwrap();
+        std::fs::create_dir_all(work.join("other")).unwrap();
+        let fake = at.join("claude");
+        let q = |p: &Path| p.to_string_lossy().into_owned();
+        std::fs::write(&fake, FAKE.replace("LOG", &q(&at.join("log"))).replace("CLAUDE", &q(&claude))).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = Config { accounts: Accounts::parse("work t-work\n").unwrap(), ..config(&at.join("hub.db")) };
+        let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
+        let node = start_spawning_node(&addr, "t-node", &claude, HOLD, &q(&fake), &[work], Default::default()).await;
+        connected(&mut NodesClient::new(channel(&addr).await)).await;
+        Self { dir, addr, hub: Some(hub), node }
+    }
+
+    fn at(&self, path: &str) -> String {
+        self.dir.path().canonicalize().unwrap().join(path).to_string_lossy().into_owned()
+    }
+
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.at("log")).unwrap_or_default()
+    }
+
+    async fn sessions(&self) -> SessionsClient<Channel> {
+        SessionsClient::new(channel(&self.addr).await)
+    }
+
+    fn asked(&self, prompt: &str) -> StartRequest {
+        StartRequest {
+            node: "test-node".into(),
+            cwd: self.at("work/app"),
+            prompt: prompt.into(),
+            account: "local".into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// The session once `f` holds of it.
+async fn until(c: &mut SessionsClient<Channel>, id: &str, f: impl Fn(&Session) -> bool) -> Session {
+    let mut last = None;
+    for _ in 0..500 {
+        let got = c.get(req(GetRequest { session: id.into() })).await;
+        last = got.ok().and_then(|g| g.into_inner().session);
+        if let Some(s) = last.clone().filter(|s| f(s)) {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("it never came to it: {last:?}");
+}
+
+fn ids(all: &[&String]) -> Vec<String> {
+    all.iter().map(|id| id.to_string()).collect()
+}
+
+fn seq(c: &Option<Cursor>) -> u64 {
+    c.as_ref().unwrap().seq
+}
+
+async fn list(c: &mut SessionsClient<Channel>, filter: Filter) -> Vec<String> {
+    let r = ListRequest { filter: Some(filter), ..Default::default() };
+    let found = c.list(req(r)).await.unwrap().into_inner().found;
+    found.into_iter().map(|f| f.session.unwrap().id).collect()
+}
+
+fn labels(all: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+    all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_started_once_steered_and_gone_on_with() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let start = StartRequest { request_id: "r1".into(), labels: labels(&[("job", "7")]), ..m.asked("write the tests") };
+    let mut other = m.sessions().await;
+    let (one, two) = tokio::join!(c.start(req(start.clone())), other.start(req(start.clone())));
+    let (one, two) = (one.unwrap().into_inner(), two.unwrap().into_inner());
+    assert_eq!(one, two);
+    let id = one.session;
+    assert_eq!(c.start(req(start)).await.unwrap().into_inner().session, id);
+    assert!(id.starts_with("s_") && seq(&one.cursor) == 0 && !one.starting);
+
+    let s = until(&mut c, &id, |s| s.state() == State::Idle && s.last_turn.is_some()).await;
+    assert_eq!(m.log().matches("started").count(), 1);
+    assert_eq!((s.origin(), s.harness.as_str(), s.profile.as_str()), (Origin::Spawned, "claude-code", "host"));
+    assert_eq!((s.first_prompt.as_str(), s.last_reply.as_str()), ("write the tests", "did: write the tests"));
+    assert_eq!((s.model.as_str(), s.account.as_str()), ("claude-opus-5-6", "local"));
+    assert_eq!((s.launched_by.as_str(), s.labels["job"].value.as_str()), ("client:test-client", "7"));
+    let can = |s: &Session| s.can().collect::<Vec<_>>();
+    use Act::*;
+    assert_eq!(can(&s), [Read, Send, Kill, Fork, SetModel, SetMode, SetLabels]);
+
+    // Whoever looks once a prompt is answered for sees it at work, and one that is queued says by which id.
+    let send = |text: &str, when: When, request_id: &str| {
+        let (session, text) = (id.clone(), text.to_string());
+        req(SendRequest { session, text, when: when.into(), request_id: request_id.into(), ..Default::default() })
+    };
+    let sent = c.send(send("slow", When::Unspecified, "p1")).await.unwrap().into_inner();
+    assert!(sent.queued.is_empty() && seq(&sent.cursor) > 0, "{sent:?}");
+    assert_eq!(c.send(send("slow", When::Unspecified, "p1")).await.unwrap().into_inner(), sent);
+    let s = c.get(req(GetRequest { session: id.clone() })).await.unwrap().into_inner().session.unwrap();
+    assert_eq!((s.state(), can(&s)[2]), (State::Busy, Interrupt));
+    let queued = c.send(send("then this", When::Queued, "")).await.unwrap().into_inner().queued;
+    assert!(!queued.is_empty());
+    let take = |queued: &str| req(UnqueueRequest { session: id.clone(), queued: queued.into(), send: false });
+    assert!(!c.unqueue(take(&queued)).await.unwrap().into_inner().was_gone);
+    assert!(c.unqueue(take(&queued)).await.unwrap().into_inner().was_gone);
+    until(&mut c, &id, |s| s.last_reply == "did: slow" && s.state() == State::Idle).await;
+    assert_eq!(m.log().matches(r#"slow"#).count(), 1);
+
+    // What a program is told when it cannot.
+    let e = c.start(req(StartRequest { cwd: "/etc".into(), ..m.asked("") })).await.unwrap_err();
+    assert_eq!(e.code(), Code::InvalidArgument, "{e:?}");
+    let e = c.set_mode(req(SetModeRequest { session: id.clone(), mode: "sideways".into() })).await.unwrap_err();
+    assert_eq!(e.code(), Code::InvalidArgument, "{e:?}");
+    let local = SetAccountRequest { session: id.clone(), account: "work".into() };
+    let e = c.set_account(req(local)).await.unwrap_err();
+    assert!(matches!(why(&e), Some(Why::Unsupported(u)) if u.what == "account"), "{e:?}");
+    let e = c.delete(req(DeleteRequest { session: id.clone() })).await.unwrap_err();
+    assert_eq!(why(&e), Some(Why::State(WrongState { is: State::Idle.into() })));
+    let e = c.resume(req(ResumeRequest { session: id.clone(), ..Default::default() })).await.unwrap_err();
+    assert_eq!(why(&e), Some(Why::State(WrongState { is: State::Idle.into() })));
+    let e = c.kill(req(KillRequest { session: "s_nope".into() })).await.unwrap_err();
+    assert_eq!((e.code(), why(&e)), (Code::NotFound, None));
+
+    // A draft is its launcher's.
+    let draft = SetDraftRequest { session: id.clone(), text: "and th".into() };
+    assert_eq!(c.set_draft(req(draft)).await.unwrap().into_inner().by, "client:test-client");
+    assert_eq!(c.get_draft(req(GetDraftRequest { session: id.clone() })).await.unwrap().into_inner().text, "and th");
+
+    assert!(!c.kill(req(KillRequest { session: id.clone() })).await.unwrap().into_inner().was_over);
+    let s = until(&mut c, &id, |s| s.state() == State::Ended).await;
+    assert_eq!(can(&s), [Read, Resume, Fork, SetAccount, SetLabels, Delete]);
+    assert!(c.kill(req(KillRequest { session: id.clone() })).await.unwrap().into_inner().was_over);
+    let e = c.send(send("more", When::Unspecified, "")).await.unwrap_err();
+    assert_eq!(why(&e), Some(Why::State(WrongState { is: State::Ended.into() })));
+
+    let on =
+        ResumeRequest { session: id.clone(), prompt: "go on".into(), request_id: "r2".into(), ..Default::default() };
+    let r = c.resume(req(on.clone())).await.unwrap().into_inner();
+    assert!(r.session == id && seq(&r.cursor) > seq(&sent.cursor), "{r:?}");
+    until(&mut c, &id, |s| s.last_reply == "did: go on" && s.state() == State::Idle).await;
+    // Said of a prompt too, by a hub that was started since: it was kept.
+    let Machine { mut hub, addr, dir, node } = m;
+    hub.take().unwrap().stop();
+    let (hub, _) = HubProc::start(&dir.path().canonicalize().unwrap().join("hub.db"), &addr);
+    connected(&mut NodesClient::new(channel(&addr).await)).await;
+    let mut c = SessionsClient::new(channel(&addr).await);
+    assert_eq!(c.resume(req(on)).await.unwrap().into_inner(), r);
+    let got = c.get(req(GetRequest { session: id.clone() })).await.unwrap().into_inner();
+    assert!(got.held.unwrap().lines >= 6 && got.transcript.ends_with(".jsonl") && got.lineage.is_none());
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    until(&mut c, &id, |s| s.state() == State::Ended).await;
+    c.delete(req(DeleteRequest { session: id.clone() })).await.unwrap();
+    assert_eq!(c.get(req(GetRequest { session: id })).await.unwrap_err().code(), Code::NotFound);
+    drop(node);
+    hub.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let mut all = Vec::new();
+    for (prompt, dir, job) in
+        [("the first", "work/app", "1"), ("the second", "work/other", "2"), ("the third", "work/app", "1")]
+    {
+        let r = StartRequest { cwd: m.at(dir), labels: labels(&[("job", job)]), ..m.asked(prompt) };
+        let id = c.start(req(r)).await.unwrap().into_inner().session;
+        until(&mut c, &id, |s| s.last_turn.is_some()).await;
+        all.insert(0, id);
+    }
+    let [third, second, first] = &all[..] else { unreachable!() };
+    // Forked at its last turn, into the same place, under labels of its own beside its parent's.
+    let from = Some(From { session: second.clone(), ..Default::default() });
+    let r = StartRequest { from, labels: labels(&[("job", "3"), ("kind", "try")]), ..Default::default() };
+    let r = c.start(req(StartRequest { prompt: "differently".into(), ..r })).await.unwrap().into_inner();
+    let fork = until(&mut c, &r.session, |s| s.last_reply == "did: differently").await;
+    assert_eq!((fork.cwd, &fork.parent), (m.at("work/other"), second));
+    assert_eq!((fork.labels["job"].value.as_str(), fork.labels["kind"].value.as_str()), ("3", "try"));
+    let got = c.get(req(GetRequest { session: r.session.clone() })).await.unwrap().into_inner();
+    assert_eq!(got.lineage.unwrap().at.unwrap().seq, seq(&r.cursor));
+    c.kill(req(KillRequest { session: first.clone() })).await.unwrap();
+    until(&mut c, first, |s| s.state() == State::Ended).await;
+    let fork = &r.session;
+
+    let any = Filter::default;
+    assert_eq!(list(&mut c, any()).await, ids(&[fork, third, second, first]));
+    assert_eq!(list(&mut c, Filter { life: Life::Live.into(), ..any() }).await, ids(&[fork, third, second]));
+    assert_eq!(list(&mut c, Filter { life: Life::Ended.into(), ..any() }).await, ids(&[first]));
+    assert_eq!(list(&mut c, Filter { cwd: m.at("work/app"), ..any() }).await, ids(&[third, first]));
+    assert_eq!(list(&mut c, Filter { cwd: m.at("work/ap"), ..any() }).await, ids(&[]));
+    assert_eq!(list(&mut c, Filter { labels: labels(&[("job", "1")]), ..any() }).await, ids(&[third, first]));
+    assert_eq!(list(&mut c, Filter { without: vec!["kind".into()], ..any() }).await, ids(&[third, second, first]));
+    assert_eq!(list(&mut c, Filter { launched_by: "me".into(), node: "test-node".into(), ..any() }).await.len(), 4);
+    assert_eq!(list(&mut c, Filter { session: first.clone(), ..any() }).await, ids(&[first]));
+    let found =
+        c.list(req(ListRequest { filter: Some(Filter { text: "second".into(), ..any() }), ..Default::default() }));
+    let found = found.await.unwrap().into_inner().found;
+    assert_eq!((&found[0].session.as_ref().unwrap().id, found[0].at.as_ref().unwrap().seq > 0), (second, true));
+    assert!(found[0].snippet.contains("second") && found[0].spent[0].output == 20, "{found:?}");
+    let (mut page, mut paged) = (String::new(), Vec::new());
+    loop {
+        let r = ListRequest { page, limit: 3, ..Default::default() };
+        let r = c.list(req(r)).await.unwrap().into_inner();
+        paged.extend(r.found.into_iter().map(|f| f.session.unwrap().id));
+        page = r.next;
+        if page.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(paged, ids(&[fork, third, second, first]));
+
+    // On all or on none.
+    let on = |sessions: &[&String]| {
+        let sessions = sessions.iter().map(|s| s.to_string()).collect();
+        req(SetLabelsRequest { sessions, set: labels(&[("project", "app")]), remove: vec!["job".into()] })
+    };
+    assert_eq!(c.set_labels(on(&[first, &"s_nope".to_string()])).await.unwrap_err().code(), Code::NotFound);
+    assert!(list(&mut c, Filter { labels: labels(&[("project", "app")]), ..any() }).await.is_empty());
+    let set = c.set_labels(on(&[first, third])).await.unwrap().into_inner().sessions;
+    assert_eq!((&set[1].session, set[1].labels.len()), (third, 1));
+    assert_eq!(list(&mut c, Filter { without: vec!["project".into()], ..any() }).await, ids(&[fork, second]));
+
+    // A call that waits for a person, as an item shows it.
+    let own = c.get(req(GetRequest { session: third.clone() })).await.unwrap().into_inner().session.unwrap();
+    let ask = |own: &str| {
+        serde_json::json!({"session_id": own, "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+            "cwd": "/w", "tool_input": {"command": "make all", "description": "Build"}})
+        .to_string()
+    };
+    let hooks = m.node.hooks;
+    let held = tokio::spawn(post_hook(hooks, ask(&own.harness_session)));
+    let mut requests = RequestsClient::new(channel(&m.addr).await);
+    let of = |s: &String| req(ListRequestsRequest { filter: Some(Filter { session: s.clone(), ..any() }) });
+    let open = loop {
+        if let Some(r) = requests.list(of(third)).await.unwrap().into_inner().requests.pop() {
+            break r;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let tool = open.tool.clone().unwrap();
+    assert_eq!((tool.name.as_str(), tool.input.as_str(), open.can_resolve), ("Bash", "make all", true));
+    assert!(requests.list(of(first)).await.unwrap().into_inner().requests.is_empty());
+    let s = c.get(req(GetRequest { session: third.clone() })).await.unwrap().into_inner().session.unwrap();
+    assert_eq!(s.state(), State::Waiting);
+    let decide = || {
+        let which = Some(resolve_request::Which::Request(open.id.clone()));
+        req(ResolveRequest { which, decision: Some(resolve_request::Decision::Allow(Allow {})) })
+    };
+    requests.resolve(decide()).await.unwrap();
+    assert!(held.await.unwrap().contains("allow"));
+    let e = loop {
+        match requests.resolve(decide()).await {
+            Err(e) if matches!(why(&e), Some(Why::Closed(_))) => break e,
+            _ => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
+    assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "test-client" && c.decision == "allow"), "{e:?}");
+    m.hub.unwrap().stop();
 }

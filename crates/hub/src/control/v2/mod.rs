@@ -4,7 +4,9 @@
 mod admin;
 mod hub;
 mod nodes;
+mod requests;
 mod rest;
+mod sessions;
 
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Filter, Life, Unsupported};

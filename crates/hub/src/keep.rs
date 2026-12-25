@@ -175,6 +175,7 @@ impl Db {
             ("DELETE FROM usage_alerts WHERE created_ms < ?1", PAST_DAYS),
             ("DELETE FROM requests WHERE closed_ms < ?1", PAST_DAYS),
             ("DELETE FROM sent_prompts WHERE time_ms < ?1", PAST_DAYS),
+            ("DELETE FROM asked WHERE asked_ms < ?1", 1),
         ] {
             sqlx::query(sql).bind(now_ms - days * DAY_MS).execute(&mut *tx).await?;
         }

@@ -8,6 +8,7 @@ mod events;
 mod labels;
 mod nodes;
 mod notifications;
+mod once;
 mod requests;
 mod sessions;
 mod v1;
@@ -28,11 +29,12 @@ use tonic::{Request, Status};
 
 use crate::authz::Res;
 use crate::db::Filter;
-use crate::live::CARRY_TIMEOUT;
 use crate::node_service::Hub;
 
 pub(crate) use admin::Caller;
-pub(crate) use sessions::{Begin, Outgoing};
+pub use once::Once;
+pub(crate) use once::{Attempt, Came};
+pub(crate) use sessions::{Begin, Begun, Onward, Outgoing};
 
 /// How long the last lines of a session are waited for to come from its node.
 pub(crate) const LINE_WAIT: Duration = Duration::from_secs(5);
@@ -55,14 +57,17 @@ impl Hub {
         self.away(node, self.live.command(node, session, action).await).await
     }
 
-    /// The same, for a start: it may have a conversation to fetch.
-    pub(crate) async fn ask_to_carry(
+    /// The same by an id of its own, waiting longer: a start may have a conversation to fetch.
+    pub(crate) async fn ask_by(
         &self,
+        by: &Attempt,
         node: &str,
         session: &str,
         action: Action,
+        within: Duration,
     ) -> Result<CommandResult, Status> {
-        self.away(node, self.live.command_within(node, session, action, CARRY_TIMEOUT).await).await
+        let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within);
+        self.away(node, asked.await).await
     }
 
     /// Names the node in the failure that says that it is away.

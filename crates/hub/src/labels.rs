@@ -138,26 +138,39 @@ impl Db {
         Ok(())
     }
 
-    /// Sets and removes labels on a session; its labels after, or None when the hub has no
-    /// such session.
+    /// Sets and removes labels on sessions, on all or none; the labels of each after, or None when the hub lacks
+    /// one of them.
     pub async fn set_labels(
         &self,
-        node_id: &str,
-        id: &str,
+        ids: &[&str],
         set: &HashMap<String, String>,
         remove: &[String],
-    ) -> Result<Option<HashMap<String, String>>> {
-        let Some(s) = self.session(node_id, id).await? else { return Ok(None) };
-        let mut labels = s.labels;
-        for k in remove {
-            labels.remove(k);
+    ) -> Result<Option<Vec<HashMap<String, String>>>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut all = Vec::new();
+        for id in ids {
+            let text: Option<String> = sqlx::query_scalar("SELECT labels FROM sessions WHERE id = ?1")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let Some(text) = text else { return Ok(None) };
+            let mut labels: HashMap<String, String> = serde_json::from_str(&text).unwrap_or_default();
+            for k in remove {
+                labels.remove(k);
+            }
+            labels.extend(set.clone());
+            if labels.len() > MAX_LABELS {
+                anyhow::bail!(TooMany);
+            }
+            sqlx::query("UPDATE sessions SET labels = ?2 WHERE id = ?1")
+                .bind(id)
+                .bind(serde_json::to_string(&labels.iter().collect::<BTreeMap<_, _>>())?)
+                .execute(&mut *tx)
+                .await?;
+            all.push(labels);
         }
-        labels.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
-        if labels.len() > MAX_LABELS {
-            anyhow::bail!(TooMany);
-        }
-        self.write_labels(node_id, id, &labels).await?;
-        Ok(Some(labels))
+        tx.commit().await?;
+        Ok(Some(all))
     }
 
     async fn write_labels(&self, node_id: &str, id: &str, labels: &HashMap<String, String>) -> Result<()> {
@@ -209,7 +222,7 @@ mod tests {
         let s = |id: &str, cwd: &str| Session { id: id.into(), cwd: cwd.into(), ..Default::default() };
         db.store_session(&node, &s("old", "/w/app/sub")).await.unwrap();
         db.store_session(&node, &s("hand", "/w/app")).await.unwrap();
-        db.set_labels(&node, "hand", &[("project".into(), "mine".into())].into(), &[]).await.unwrap();
+        db.set_labels(&["hand"], &[("project".into(), "mine".into())].into(), &[]).await.unwrap();
         db.store_session(&node, &s("other", "/w/apple")).await.unwrap();
         assert_eq!(db.set_label_rule(&rule("app", "/w/app/", &[("project", "app")])).await.unwrap(), 1);
         let labels = |id: &str| {
@@ -225,20 +238,17 @@ mod tests {
         db.store_session(&node, &s("new", "/w/app")).await.unwrap();
         assert_eq!(labels("new").await.get("project").map(String::as_str), Some("app"));
         // Removed and changed by hand.
-        let after = db
-            .set_labels(&node, "new", &[("job".into(), "7".into())].into(), &["project".into()])
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(after, [("job".to_string(), "7".to_string())].into());
-        assert!(db.set_labels(&node, "nope", &HashMap::new(), &[]).await.unwrap().is_none());
+        let after =
+            db.set_labels(&["new"], &[("job".into(), "7".into())].into(), &["project".into()]).await.unwrap().unwrap();
+        assert_eq!(after, [[("job".to_string(), "7".to_string())].into()]);
+        assert!(db.set_labels(&["new", "nope"], &HashMap::new(), &[]).await.unwrap().is_none());
         // Over the limit: refused, and nothing written; a rule fills only what room is left.
         let many: HashMap<String, String> = (0..16).map(|i| (format!("k{i:02}"), "v".to_string())).collect();
-        let err = db.set_labels(&node, "new", &many, &[]).await.unwrap_err();
+        let err = db.set_labels(&["new"], &many, &[]).await.unwrap_err();
         assert!(err.downcast_ref::<TooMany>().is_some());
         assert_eq!(labels("new").await.len(), 1);
         let fifteen: HashMap<String, String> = (0..15).map(|i| (format!("k{i:02}"), "v".to_string())).collect();
-        db.set_labels(&node, "new", &fifteen, &[]).await.unwrap();
+        db.set_labels(&["new"], &fifteen, &[]).await.unwrap();
         db.set_label_rule(&rule("wide", "/w", &[("a", "1"), ("b", "2")])).await.unwrap();
         assert_eq!(labels("new").await.len(), 16);
         let prefixes: Vec<String> = db.label_rules().await.unwrap().into_iter().map(|r| r.cwd_prefix).collect();

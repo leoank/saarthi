@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use saarthi_proto::control::v2::LastTurn;
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
-use saarthi_proto::event::v2::{Caps, RequestKind, Spent};
+use saarthi_proto::event::v2::{Caps, CloseReason, RequestClosed, RequestKind, Spent};
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
@@ -231,11 +232,11 @@ impl Db {
         let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, _)));
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
-                                   started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps)
+                                   started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
                      COALESCE((SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2),
                               'node:' || COALESCE((SELECT name FROM nodes WHERE id = ?1), '')),
-                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18)
+                     COALESCE((SELECT labels FROM launches WHERE node_id = ?1 AND session_id = ?2), '{}'), ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT (id) DO UPDATE SET
                harness = excluded.harness, harness_session = excluded.harness_session, cwd = excluded.cwd, transcript_path = excluded.transcript_path,
                launch = excluded.launch, pid = excluded.pid, account_label = excluded.account_label,
@@ -248,7 +249,7 @@ impl Db {
                prompt_suggestion = excluded.prompt_suggestion,
                launched_by = CASE WHEN launched_by = '' THEN excluded.launched_by ELSE launched_by END,
                labels = CASE WHEN launched_by = '' THEN excluded.labels ELSE labels END,
-               background_tasks = excluded.background_tasks,
+               background_tasks = excluded.background_tasks, at_dialog = excluded.at_dialog,
                work = iif(excluded.ended_ms IS NULL, work, ''), waits = waits AND excluded.ended_ms IS NULL,
                caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
             // account is set by `set_session_account` when the hub starts or resumes
@@ -275,6 +276,7 @@ impl Db {
         .bind(encode_tasks(&s.background_tasks))
         .bind(&s.harness_session)
         .bind(s.caps.as_ref().map(|c| c.encode_to_vec()).unwrap_or_default())
+        .bind(s.at_dialog)
         .execute(&self.pool)
         .await?;
         // A token the node reports (started at its terminal, or switched there): from the
@@ -340,6 +342,23 @@ impl Db {
         .fetch_optional(&self.pool)
         .await?;
         Ok(row.map(|r| pending_from_row(&r)))
+    }
+
+    /// Which node holds or held a request; and how it was closed, once it was.
+    pub async fn request(&self, id: &str) -> Result<Option<(String, Option<RequestClosed>)>> {
+        let row = sqlx::query("SELECT node_id, closed_ms, reason, by, decision FROM requests WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.map(|r| {
+            let closed = r.get::<Option<i64>, _>("closed_ms").map(|_| RequestClosed {
+                id: id.into(),
+                reason: CloseReason::from_str_name(r.get("reason")).unwrap_or_default().into(),
+                by: r.get("by"),
+                decision: r.get("decision"),
+            });
+            (r.get("node_id"), closed)
+        }))
     }
 
     /// Every open request, oldest first, with its node id.
@@ -601,6 +620,52 @@ impl Db {
         Ok(rows.iter().map(|r| (session_from(r), r.get("first_prompt"), spent(r.get("usage")))).collect())
     }
 
+    /// A page of the sessions that `filter` keeps, newest first and from the one after `after` on: those that
+    /// live, and of those that ended the ones that said anything.
+    pub async fn page(&self, filter: &Filter, after: Option<(i64, i64)>, limit: u32) -> Result<Vec<Known>> {
+        let (started_ms, n) = after.unwrap_or((i64::MAX, i64::MAX));
+        let rows = sqlx::query(concat!(
+            "SELECT * FROM sessions s WHERE ",
+            filter_sql!(),
+            " AND harness <> '' AND (ended_ms IS NULL OR lines > 0) AND (started_ms, n) < (?2, ?3)
+              ORDER BY started_ms DESC, n DESC LIMIT ?4"
+        ))
+        .bind(filter.json())
+        .bind(started_ms)
+        .bind(n)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        self.known(rows).await
+    }
+
+    /// The sessions of these ids, in no order.
+    pub async fn sessions_of(&self, ids: &[String]) -> Result<Vec<Known>> {
+        let rows =
+            sqlx::query("SELECT * FROM sessions WHERE harness <> '' AND id IN (SELECT value FROM json_each(?1))")
+                .bind(serde_json::to_string(ids)?)
+                .fetch_all(&self.pool)
+                .await?;
+        self.known(rows).await
+    }
+
+    async fn known(&self, rows: Vec<SqliteRow>) -> Result<Vec<Known>> {
+        let mut known: Vec<Known> = rows.iter().map(known_from).collect();
+        let mut sessions: Vec<Session> = known.iter_mut().map(|k| std::mem::take(&mut k.session)).collect();
+        self.with_agents(&mut sessions).await?;
+        known.iter_mut().zip(sessions).for_each(|(k, s)| k.session = s);
+        Ok(known)
+    }
+
+    /// The seq of a session's latest event, and which reading that is of.
+    pub async fn cursor(&self, id: &str) -> Result<(u64, u32)> {
+        let seq: Option<i64> = sqlx::query_scalar("SELECT max(last_seq, upto) FROM sessions WHERE id = ?1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok((seq.unwrap_or(0) as u64, self.reading(id).await?))
+    }
+
     /// One session as stored.
     pub async fn session(&self, node_id: &str, id: &str) -> Result<Option<Session>> {
         let row = sqlx::query("SELECT * FROM sessions WHERE node_id = ?1 AND id = ?2")
@@ -769,6 +834,35 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
         from_records: false,
         agents: Vec::new(),
+        at_dialog: r.get("at_dialog"),
+    }
+}
+
+/// A session with what its row says beside what its node does.
+#[derive(Debug, Clone, Default)]
+pub struct Known {
+    pub session: Session,
+    pub first_prompt: String,
+    /// As an answer or a switch last said.
+    pub model: String,
+    pub effort: String,
+    pub last_turn: Option<LastTurn>,
+    pub spent: Vec<Spent>,
+    /// By which a page goes on: when it started, and which row it is.
+    pub at: (i64, i64),
+}
+
+fn known_from(r: &SqliteRow) -> Known {
+    Known {
+        session: session_from(r),
+        first_prompt: r.get("first_prompt"),
+        model: r.get("model"),
+        effort: r.get("effort"),
+        last_turn: Some(r.get::<&[u8], _>("last_turn"))
+            .filter(|t| !t.is_empty())
+            .and_then(|t| LastTurn::decode(t).ok()),
+        spent: spent(r.get("usage")),
+        at: (r.get("started_ms"), r.get("n")),
     }
 }
 

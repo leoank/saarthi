@@ -94,6 +94,9 @@ pub struct Session {
     /// says their ids and the hub the rest.
     #[prost(message, repeated, tag = "27")]
     pub agents: ::prost::alloc::vec::Vec<super::v2::Agent>,
+    /// a dialog waits for the person at its terminal; busy all the same
+    #[prost(bool, tag = "28")]
+    pub at_dialog: bool,
 }
 /// A shell Claude Code runs in the background for a session (`run_in_background`), as its
 /// stream and its `Stop` hooks report it (EXP-20261209-m72qv9).

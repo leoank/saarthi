@@ -18,7 +18,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
 use super::events::Span;
-use super::{Begin, Outgoing, Stream_, async_stream, filter, internal};
+use super::{Attempt, Begin, Begun, Onward, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
 use crate::db::Filter;
 use crate::node_service::{Hub, now_ms};
@@ -47,10 +47,10 @@ fn response(r: CommandResult) -> Response<CommandResponse> {
 }
 
 /// The answer to a start, with the id of what it made.
-fn started((id, r): (String, CommandResult)) -> Response<CommandResponse> {
-    let mut response = response(r);
+fn started(b: Begun) -> Response<CommandResponse> {
+    let mut response = response(b.result);
     if response.get_ref().ok {
-        response.get_mut().session_id = id;
+        response.get_mut().session_id = b.id;
     }
     response
 }
@@ -279,7 +279,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let out = Outgoing { text: r.text, queue: r.queue, attachments: r.attachments };
-        self.send_prompt(&client, &r.node_id, &r.session_id, out).await.map(response)
+        self.send_prompt(&client, &r.node_id, &r.session_id, &Attempt::new(), out).await.map(response)
     }
 
     async fn answer_question(
@@ -336,6 +336,9 @@ impl ControlService for Hub {
     ) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
+        if r.claude_token.is_empty() {
+            return Err(Status::invalid_argument("name one of the hub's accounts to move the session to"));
+        }
         self.move_session(&client, &r.node_id, &r.session_id, &r.claude_token).await.map(response)
     }
 
@@ -392,26 +395,32 @@ impl ControlService for Hub {
             harness: String::new(),
             labels: r.labels,
         };
-        self.begin(&client, begin).await.map(started)
+        self.begin(&client, &Attempt::new(), begin).await.map(started)
     }
 
     async fn fork(&self, request: Request<ForkRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
-        self.fork_session(&client, request.into_inner(), None).await.map(started)
+        self.fork_session(&client, &Attempt::new(), request.into_inner(), &Default::default(), None).await.map(started)
     }
 
     async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let resumed = self.resume_session(&client, &r.node_id, &r.session_id, r.prompt, r.model, r.claude_token);
-        resumed.await.map(started)
+        let on = Onward {
+            node: r.node_id,
+            session: r.session_id,
+            prompt: r.prompt,
+            model: r.model,
+            account: r.claude_token,
+        };
+        self.resume_session(&client, &Attempt::new(), on).await.map(started)
     }
 
     async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<CommandResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let labels = self.label_session(&client, &r.node_id, &r.session_id, &r.set, &r.remove).await?;
-        let shown: std::collections::BTreeMap<_, _> = labels.iter().collect();
+        let labels = self.label_sessions(&client, &[(r.node_id, r.session_id)], &r.set, &r.remove).await?;
+        let shown: std::collections::BTreeMap<_, _> = labels.iter().flatten().collect();
         let note = shown.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         Ok(Response::new(CommandResponse { ok: true, note, ..Default::default() }))
     }

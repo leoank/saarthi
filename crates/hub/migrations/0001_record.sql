@@ -37,6 +37,7 @@ CREATE TABLE sessions (
   prompt_suggestion TEXT NOT NULL DEFAULT '',
   background_tasks  BLOB NOT NULL DEFAULT X'', -- length-delimited saarthi.event.v1.BackgroundTask
   caps              BLOB NOT NULL DEFAULT X'', -- a saarthi.event.v2.Caps
+  at_dialog         INTEGER NOT NULL DEFAULT 0, -- one waits for the person at its terminal
   -- The hub's own.
   launched_by       TEXT NOT NULL DEFAULT '', -- `client:<name>` or `node:<name>` (ADR-0082)
   labels            TEXT NOT NULL DEFAULT '{}',
@@ -46,6 +47,9 @@ CREATE TABLE sessions (
   git_branch        TEXT NOT NULL DEFAULT '',
   first_prompt      TEXT NOT NULL DEFAULT '', -- its opening
   last_reply        TEXT NOT NULL DEFAULT '', -- the opening of the latest
+  model             TEXT NOT NULL DEFAULT '', -- as an answer or a switch last said, and the effort with it
+  effort            TEXT NOT NULL DEFAULT '',
+  last_turn         BLOB NOT NULL DEFAULT X'', -- how the last that ended did, a saarthi.control.v2.LastTurn
   usage             TEXT NOT NULL DEFAULT '', -- token totals by model, JSON; outlive its lines
   state             BLOB NOT NULL DEFAULT X'', -- the saarthi.event.v2.State its patches add up to
   thinned_ms        INTEGER NOT NULL DEFAULT 0, -- its lines up to then were dropped by retention, and are not taken again
@@ -191,6 +195,19 @@ CREATE TABLE launches (
   labels      TEXT NOT NULL DEFAULT '{}',
   PRIMARY KEY (node_id, session_id)
 );
+
+-- What a client asked for under an id of its own (ADR-0103), for a day: asked again, it is answered as it was
+-- then, or gone on with, and never done twice.
+CREATE TABLE asked (
+  client     TEXT NOT NULL,
+  request    TEXT NOT NULL,                  -- the call and the client's id for it
+  command    TEXT NOT NULL,                  -- the id its node was asked by
+  session_id TEXT NOT NULL,                  -- the one it starts, if it does
+  asked_ms   INTEGER NOT NULL,
+  failed     INTEGER NOT NULL DEFAULT 0,
+  answer     BLOB,                           -- the call's answer, or the status it failed with; NULL until then
+  PRIMARY KEY (client, request)
+) WITHOUT ROWID;
 
 -- So nothing a node sends for one later brings it back (ADR-0065).
 CREATE TABLE deleted_sessions (

@@ -1,6 +1,7 @@
 //! Forks (ADR-0099): where one is cut, what it reads of its parent, written down before its node is asked
 //! for it, and where each line it reads was written, which is where a restore moves its paths from.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -14,8 +15,9 @@ use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
 use crate::authz::{Res, account_context, spawn_context};
-use crate::control::{LINE_WAIT, internal};
+use crate::control::{Attempt, Begun, LINE_WAIT, internal};
 use crate::db::Db;
+use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
 
@@ -49,6 +51,8 @@ pub struct Child<'a> {
     /// Who forked, `client:<name>`.
     pub by: &'a str,
     pub upto: u64,
+    /// Beside its parent's, and in place of those of the same key.
+    pub labels: &'a HashMap<String, String>,
 }
 
 /// The seqs an event of session `n` at `at` may have, for a query.
@@ -108,8 +112,8 @@ impl Db {
         // With no harness it is no session yet; its node's first word of it makes it one.
         let n: i64 = sqlx::query_scalar(
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
-                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, forked_at, forked_from)
-             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, labels, title, title_source, ?5, node_id
+                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from)
+             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id
              FROM sessions WHERE id = ?6 RETURNING n",
         )
         .bind(child.id)
@@ -118,6 +122,7 @@ impl Db {
         .bind(child.by)
         .bind(child.upto as i64)
         .bind(&parent.id)
+        .bind(serde_json::to_string(child.labels)?)
         .fetch_one(&mut *tx)
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
@@ -395,10 +400,14 @@ impl Hub {
     pub(crate) async fn fork_session(
         &self,
         client: &str,
+        by: &Attempt,
         r: ForkRequest,
+        labels: &HashMap<String, String>,
         instead: Option<&str>,
-    ) -> Result<(String, CommandResult), Status> {
+    ) -> Result<Begun, Status> {
         let mut parent = self.source(&r.node_id, &r.session_id).await?;
+        let both = parent.labels.clone().into_iter().chain(labels.clone()).collect();
+        crate::control::check_labels(&both)?;
         let whose = "the session's last; pick another";
         let under = self.under(r.claude_token, parent.account.clone(), whose, r.model).await?;
         // It stays in the sandbox it is in, unless told.
@@ -455,17 +464,24 @@ impl Hub {
         let working = at_work(&parent);
         // The hub names the session and writes down what it is a fork of; the forker launched it, and it
         // carries on the work, under the same labels.
-        let id = crate::db::new_session_id();
+        let id = by.session.clone();
         let point = self.db.fork_point(harness, &parent.id, r.at.as_deref(), working).await.map_err(internal)?;
         let point = match point {
             Ok(point) => point,
-            Err(why) => return Ok((id, CommandResult { error: why.into(), ..Default::default() })),
+            Err(why) => {
+                let result = CommandResult { error: why.into(), ..Default::default() };
+                return Ok(Begun { id, cursor: (0, 0), result });
+            }
         };
         notes.extend(point.note);
 
-        let by = format!("client:{client}");
-        let child = Child { id: &id, node_id: &r.to_node_id, by: &by, upto: point.upto };
-        self.db.begin_fork(&parent, &child).await.map_err(internal)?;
+        let launcher = format!("client:{client}");
+        let child = Child { id: &id, node_id: &r.to_node_id, by: &launcher, upto: point.upto, labels };
+        // Written down already, when it is asked for again.
+        if !by.again || self.db.lineage(&id).await.map_err(internal)?.is_none() {
+            self.db.begin_fork(&parent, &child).await.map_err(internal)?;
+        }
+        let cursor = (point.upto, self.db.reading(&id).await.map_err(internal)?);
         let carried = memory.as_ref().map(Vec::len);
         let author = Author {
             node_id: r.node_id,
@@ -487,7 +503,7 @@ impl Hub {
             machine: self.node_name(&r.to_node_id).await?,
             memory: memory.unwrap_or_default(),
         });
-        let result = match self.ask_to_carry(&r.to_node_id, &id, action).await {
+        let result = match self.ask_by(by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await {
             // It may have been made all the same, and is told of when its node is back.
             Err(e) if e.code() == tonic::Code::DeadlineExceeded => return Err(e),
             done => done,
@@ -497,7 +513,7 @@ impl Hub {
         }
         let result = result?;
         if !result.ok {
-            return Ok((id, CommandResult { error: result.error, ..Default::default() }));
+            return Ok(Begun { id, cursor, result });
         }
         self.db.set_session_account(&r.to_node_id, &id, &under.name).await.map_err(internal)?;
         let memory = match (carried, result.memory_added.len()) {
@@ -509,7 +525,7 @@ impl Hub {
         };
         let said = instead.map(str::to_string).into_iter().chain([memory, result.note.clone()]).chain(notes);
         let note = said.filter(|n| !n.is_empty()).collect::<Vec<_>>().join("; ");
-        Ok((id, CommandResult { note, ..result }))
+        Ok(Begun { id, cursor, result: CommandResult { note, ..result } })
     }
 
     /// The session to fork, which one only written down is not yet.

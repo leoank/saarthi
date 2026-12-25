@@ -70,8 +70,6 @@ struct Entry {
     harness: Arc<dyn Harness>,
     /// Seen in the registry, so leaving it means the process is gone.
     in_registry: bool,
-    /// The registry says that it is at a dialog.
-    waits: bool,
     /// From the registry: where a prompt can be delivered.
     socket: String,
     /// The harness's directory whose registry lists it, once seen there.
@@ -328,9 +326,9 @@ impl Sessions {
             // Agents that nobody has heard of for longer than one works in silence keep nothing awake: their end
             // may have been lost, and a terminal calls itself busy for as long as it counts on them.
             let silent = !e.session.agents.is_empty()
-                && !e.waits
+                && !e.session.at_dialog
                 && written_ms.is_some_and(|at| now_ms() - at > SILENT_IN_CALL_MS);
-            (!silent).then(|| Busy { id: e.session.id.clone(), waits: e.waits, written_ms })
+            (!silent).then(|| Busy { id: e.session.id.clone(), waits: e.session.at_dialog, written_ms })
         };
         busy.filter_map(one).collect()
     }
@@ -649,7 +647,7 @@ impl Sessions {
                 }
             }
             let said = saarthi_harness::claude::registry::status(&record.status);
-            entry.waits = said == Status::Waiting;
+            s.at_dialog = said == Status::Waiting;
             if entry.prompted.is_some_and(|at| said != Status::Idle || at.elapsed() > TAKES_A_PROMPT) {
                 entry.prompted = None;
             }
@@ -861,6 +859,7 @@ impl Entry {
         }
         self.session.ended_ms = Some(now_ms());
         self.session.status = SessionStatus::Unspecified.into();
+        self.session.at_dialog = false;
         self.session.agents.clear();
         self.in_registry = false;
         if let Some(tail) = &self.tail {
@@ -889,7 +888,6 @@ impl Entry {
             session,
             harness,
             in_registry: false,
-            waits: false,
             socket: String::new(),
             config: PathBuf::new(),
             spawned: false,

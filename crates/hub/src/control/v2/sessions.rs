@@ -1,0 +1,539 @@
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use saarthi_harness::{named, wire};
+use saarthi_proto::control::v1::{self, ForkRequest};
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::*;
+use saarthi_proto::event::v1::{BackgroundTask, Launch, SessionStatus};
+use saarthi_proto::event::v2::{Caps, Event};
+use saarthi_proto::failure::fail;
+use saarthi_proto::node::v2::CommandResult;
+use serde_json::json;
+use tonic::{Request, Response, Status};
+
+use super::{called, done, internal, picked, unsupported};
+use crate::authz::{Res, account_context};
+use crate::control::{Attempt, Begin, Begun, Came, Onward, Outgoing, Stream_};
+use crate::db::{Filter as Kept, Known};
+use crate::node_service::{Hub, now_ms};
+
+/// How long a call may take that is not said to wait: under the 20 s that a client is promised.
+const ANSWERS_IN: Duration = Duration::from_secs(18);
+
+/// How long the end of a turn that is over may be on its way.
+const END_COMES: Duration = Duration::from_millis(1500);
+
+fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
+    Some(Cursor { seq, reading, record: String::new() })
+}
+
+fn state(k: &Known, asked: bool) -> State {
+    match k.session.status() {
+        _ if k.session.ended_ms.is_some() => State::Ended,
+        _ if asked || k.session.at_dialog => State::Waiting,
+        SessionStatus::Busy => State::Busy,
+        SessionStatus::Idle => State::Idle,
+        SessionStatus::Unspecified => State::Unspecified,
+    }
+}
+
+fn task(t: BackgroundTask) -> Task {
+    let state = match t.status.as_str() {
+        "running" => TaskState::Running,
+        "completed" => TaskState::Completed,
+        "failed" => TaskState::Failed,
+        "killed" | "stopped" => TaskState::Stopped,
+        _ => TaskState::Unspecified,
+    };
+    Task {
+        id: t.id,
+        kind: t.kind,
+        state: state.into(),
+        description: t.description,
+        command: t.command,
+        started_ms: t.started_ms,
+        ended_ms: t.ended_ms,
+    }
+}
+
+/// Who set each is not known yet.
+fn labels(all: HashMap<String, String>) -> HashMap<String, Label> {
+    all.into_iter().map(|(k, value)| (k, Label { value, ..Default::default() })).collect()
+}
+
+impl Hub {
+    /// What `client` would not be refused now of a session: the policies allow it, its harness can, and it is in a
+    /// state for it.
+    fn can(&self, client: &str, k: &Known, caps: &Caps, state: State) -> Vec<i32> {
+        let s = &k.session;
+        let lives = state != State::Ended;
+        let allows =
+            |action, context| self.authz.allows(client, action, Res::Session { node: &s.node_id, id: &s.id }, context);
+        let yes = |action| allows(action, json!({}));
+        let works = matches!(state, State::Busy | State::Waiting);
+        // What the machine's own login runs, or a session begun by hand, holds its account for as long as it lives.
+        let moves = !lives || (s.launch() != Launch::Bare && !s.account.is_empty());
+        let acts = [
+            (Act::Read, yes("StreamSession")),
+            (Act::Send, lives && yes("Prompt")),
+            (Act::Interrupt, works && caps.interrupt && yes("Interrupt")),
+            (Act::Kill, lives && yes("Kill")),
+            (Act::Resume, !lives && caps.resume && allows("Resume", account_context(&s.account))),
+            (Act::Fork, caps.fork && allows("Resume", account_context(&s.account))),
+            (Act::SetModel, lives && caps.models && yes("SetModel")),
+            (Act::SetMode, lives && !caps.modes.is_empty() && yes("SetPermissionMode")),
+            (Act::SetAccount, moves && allows("SwitchAccount", account_context(&s.account))),
+            (Act::StopTask, lives && s.background_tasks.iter().any(|t| t.status == "running") && yes("StopTask")),
+            (Act::SetLabels, yes("SetLabels")),
+            (Act::Delete, !lives && yes("DeleteSession")),
+        ];
+        acts.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect()
+    }
+
+    /// A session as `client` is told of it; `asked` when a request of its is open.
+    pub(super) fn session_for(&self, client: &str, k: Known, asked: bool) -> Session {
+        let state = state(&k, asked);
+        let origin = wire::origin(k.session.launch());
+        let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
+        let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state);
+        let s = k.session;
+        Session {
+            state: state.into(),
+            can,
+            caps,
+            origin: match s.launch() {
+                Launch::Bare => Origin::Bare,
+                Launch::Wrapper => Origin::Wrapped,
+                Launch::Spawned => Origin::Spawned,
+                Launch::Unspecified => Origin::Unspecified,
+            }
+            .into(),
+            id: s.id,
+            node: s.node_id,
+            harness: s.harness,
+            harness_session: s.harness_session,
+            cwd: s.cwd,
+            branch: s.git_branch,
+            remote: String::new(),
+            started_ms: s.started_ms,
+            ended_ms: s.ended_ms.unwrap_or_default(),
+            title: s.title,
+            first_prompt: k.first_prompt,
+            last_reply: s.last_reply,
+            last_turn: k.last_turn,
+            account: called(s.account),
+            model: k.model,
+            effort: k.effort,
+            mode: s.permission_mode,
+            profile: if s.profile.is_empty() { HOST.into() } else { s.profile },
+            bounds: None,
+            launched_by: s.launched_by,
+            parent: s.parent_id,
+            labels: labels(s.labels),
+            tasks: s.background_tasks.into_iter().map(task).collect(),
+            suggestion: s.prompt_suggestion,
+            agents: s.agents,
+        }
+    }
+
+    /// The sessions with a request open.
+    pub(super) async fn asking(&self) -> Result<HashSet<String>, Status> {
+        let open = self.db.open_pendings().await.map_err(internal)?;
+        Ok(open.into_iter().map(|(_, p)| p.session_id).collect())
+    }
+
+    /// A session by its id alone.
+    pub(super) async fn found(&self, id: &str) -> Result<Known, Status> {
+        let found = self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
+        found.ok_or_else(|| Status::not_found("no such session"))
+    }
+
+    /// One that has not ended.
+    async fn living(&self, id: &str) -> Result<Known, Status> {
+        let found = self.found(id).await?;
+        match found.session.ended_ms {
+            None => Ok(found),
+            Some(_) => {
+                let ended = Why::State(WrongState { is: State::Ended.into() });
+                Err(fail("the session has ended: resume it", ended))
+            }
+        }
+    }
+
+    /// Where a session's events stand before it is prompted. A turn that is over may have its end on the way, which
+    /// whoever waits for the prompt's would take for that.
+    async fn before_a_prompt(&self, k: &Known) -> Result<Option<Cursor>, Status> {
+        let id = &k.session.id;
+        let until = tokio::time::Instant::now() + END_COMES;
+        while k.session.status() == SessionStatus::Idle
+            && self.db.in_a_turn(id, 0).await.map_err(internal)?
+            && tokio::time::Instant::now() < until
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(cursor(self.db.cursor(id).await.map_err(internal)?))
+    }
+
+    async fn start_new(&self, client: &str, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
+        let begin = Begin {
+            node: self.node_called(&r.node).await?,
+            cwd: r.cwd,
+            create: r.create,
+            prompt: r.prompt,
+            model: r.model,
+            mode: r.mode,
+            profile: if r.profile == HOST { String::new() } else { r.profile },
+            account: picked(r.account),
+            harness: r.harness,
+            labels: r.labels,
+        };
+        self.begin(client, by, begin).await
+    }
+
+    async fn start_from(&self, client: &str, by: &Attempt, from: From, r: StartRequest) -> Result<Begun, Status> {
+        let parent = self.found(&from.session).await?.session;
+        if !r.harness.is_empty() && r.harness != parent.harness {
+            return Err(unsupported("harness", "a fork goes on in the harness of the session it is made from"));
+        }
+        if !r.mode.is_empty() {
+            return Err(unsupported("mode", "a fork begins in the person's own mode: set another once it runs"));
+        }
+        let fork = ForkRequest {
+            to_node_id: if r.node.is_empty() { parent.node_id.clone() } else { self.node_called(&r.node).await? },
+            node_id: parent.node_id,
+            session_id: from.session,
+            cwd: if r.cwd.is_empty() { parent.cwd } else { r.cwd },
+            create: r.create,
+            prompt: r.prompt,
+            model: r.model,
+            claude_token: picked(r.account),
+            profile: match r.profile.as_str() {
+                "" => None,
+                HOST => Some(String::new()),
+                _ => Some(r.profile),
+            },
+            at: Some(from.at).filter(|at| !at.is_empty()),
+            skip_memory: from.skip_memory,
+        };
+        self.fork_session(client, by, fork, &r.labels, None).await
+    }
+}
+
+/// The machine itself, as a profile.
+const HOST: &str = "host";
+
+/// The answer to a start of the session called so.
+fn started(session: &str, b: Begun) -> Result<Started, Status> {
+    let result = done(Ok(b.result))?;
+    Ok(Started {
+        session: if b.id.is_empty() { session.into() } else { b.id },
+        starting: false,
+        note: result.note,
+        memory_added: result.memory_added,
+        memory_kept: result.memory_kept,
+        cursor: cursor(b.cursor),
+    })
+}
+
+fn or_starting(came: Came<Started>, session: Option<String>) -> Response<Started> {
+    Response::new(match came {
+        Came::To(started) => started,
+        Came::Not(new) => Started { session: session.unwrap_or(new), starting: true, ..Default::default() },
+    })
+}
+
+#[tonic::async_trait]
+impl sessions_server::Sessions for Hub {
+    async fn start(&self, request: Request<StartRequest>) -> Result<Response<Started>, Status> {
+        let client = self.client(&request)?;
+        let mut r = request.into_inner();
+        if r.bounds.is_some() || r.extras.is_some() {
+            return Err(unsupported("bounds", "this hub starts sessions with nothing beside their person's settings"));
+        }
+        let (hub, who) = (self.clone(), client.clone());
+        let id = Some(std::mem::take(&mut r.request_id)).filter(|id| !id.is_empty());
+        let id = id.map(|id| format!("Start {id}")).unwrap_or_default();
+        let act = |by: Attempt| async move {
+            let begun = match r.from.take() {
+                None => hub.start_new(&who, &by, r).await?,
+                Some(from) => hub.start_from(&who, &by, from, r).await?,
+            };
+            started("", begun)
+        };
+        Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, None))
+    }
+
+    async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<Started>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if r.extras.is_some() {
+            return Err(unsupported("extras", "this hub starts sessions with nothing beside their person's settings"));
+        }
+        let (hub, who, session) = (self.clone(), client.clone(), r.session.clone());
+        let id = if r.request_id.is_empty() { String::new() } else { format!("Resume {}", r.request_id) };
+        let act = |by: Attempt| async move {
+            let node = hub.found(&r.session).await?.session.node_id;
+            let on = Onward {
+                node,
+                session: r.session.clone(),
+                prompt: r.prompt,
+                model: r.model,
+                account: picked(r.account),
+            };
+            let begun = hub.resume_session(&who, &by, on).await?;
+            started(&r.session, begun)
+        };
+        Ok(or_starting(self.once(&client, id, ANSWERS_IN, act).await?, Some(session)))
+    }
+
+    async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        if r.when() == When::Interrupt && !r.attachments.is_empty() {
+            return Err(unsupported("attachments", "a prompt after an interrupt goes without attachments"));
+        }
+        let (hub, who) = (self.clone(), client.clone());
+        let id = if r.request_id.is_empty() { String::new() } else { format!("Send {}", r.request_id) };
+        let act = |by: Attempt| async move {
+            let k = hub.living(&r.session).await?;
+            let cursor = hub.before_a_prompt(&k).await?;
+            let (node, id) = (&k.session.node_id, &r.session);
+            let result = if r.when() == When::Interrupt {
+                hub.may_session(&who, "Prompt", node, id, json!({})).await?;
+                hub.interrupt_session(&who, node, id, Some(r.text)).await
+            } else {
+                let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };
+                let queue = r.when() == When::Queued;
+                let attachments = r.attachments.into_iter().map(attachment).collect();
+                hub.send_prompt(&who, node, id, &by, Outgoing { text: r.text, queue, attachments }).await
+            };
+            let result = done(result)?;
+            Ok(SendResponse { queued: result.queued, note: result.note, cursor })
+        };
+        match self.once(&client, id, ANSWERS_IN, act).await? {
+            Came::To(sent) => Ok(Response::new(sent)),
+            Came::Not(_) => Err(fail("the machine did not answer in time", Why::Unsure(Unsure {}))),
+        }
+    }
+
+    async fn unqueue(&self, request: Request<UnqueueRequest>) -> Result<Response<UnqueueResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.living(&r.session).await?.session.node_id;
+        let result = done(self.unqueue_prompt(&client, &node, &r.session, r.queued, r.send).await)?;
+        Ok(Response::new(UnqueueResponse { was_gone: result.gone }))
+    }
+
+    async fn interrupt(&self, request: Request<InterruptRequest>) -> Result<Response<InterruptResponse>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let node = self.living(&id).await?.session.node_id;
+        done(self.interrupt_session(&client, &node, &id, None).await)?;
+        Ok(Response::new(InterruptResponse {}))
+    }
+
+    async fn kill(&self, request: Request<KillRequest>) -> Result<Response<KillResponse>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let session = self.found(&id).await?.session;
+        if session.ended_ms.is_some() {
+            self.may_session(&client, "Kill", &session.node_id, &id, json!({})).await?;
+            return Ok(Response::new(KillResponse { was_over: true }));
+        }
+        let result = done(self.kill_session(&client, &session.node_id, &id).await)?;
+        Ok(Response::new(KillResponse { was_over: result.gone }))
+    }
+
+    async fn set_model(&self, request: Request<SetModelRequest>) -> Result<Response<SetModelResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.living(&r.session).await?.session.node_id;
+        let result = done(self.set_session_model(&client, &node, &r.session, r.model, r.effort).await)?;
+        Ok(Response::new(SetModelResponse { note: result.note }))
+    }
+
+    async fn set_mode(&self, request: Request<SetModeRequest>) -> Result<Response<SetModeResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.living(&r.session).await?.session.node_id;
+        let result = done(self.set_session_mode(&client, &node, &r.session, r.mode).await)?;
+        Ok(Response::new(SetModeResponse { note: result.note }))
+    }
+
+    async fn set_account(&self, request: Request<SetAccountRequest>) -> Result<Response<SetAccountResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let session = self.found(&r.session).await?.session;
+        let account = picked(r.account).ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
+        done(self.move_session(&client, &session.node_id, &r.session, &account).await)?;
+        Ok(Response::new(SetAccountResponse { at_resume: session.ended_ms.is_some() }))
+    }
+
+    async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.found(&r.session).await?.session.node_id;
+        let CommandResult { output, truncated, .. } = done(self.read_task(&client, &node, &r.session, r.task).await)?;
+        Ok(Response::new(TaskOutputResponse { output, truncated }))
+    }
+
+    async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<StopTaskResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.living(&r.session).await?.session.node_id;
+        let result = done(self.end_task(&client, &node, &r.session, r.task).await)?;
+        Ok(Response::new(StopTaskResponse { note: result.note }))
+    }
+
+    async fn get(&self, request: Request<GetRequest>) -> Result<Response<GetResponse>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let k = self.found(&id).await?;
+        self.may_session(&client, "ViewSession", &k.session.node_id, &id, json!({})).await?;
+        let about: v1::SessionAboutResponse = self.about(&client, &k.session.node_id, &id).await?;
+        let (pid, transcript) = (k.session.pid, k.session.transcript_path.clone());
+        let lineage = match about.lineage {
+            Some(l) => {
+                let reading = self.db.reading(&l.parent_id).await.map_err(internal)?;
+                Some(Lineage { parent: l.parent_id, node: l.node_id, at: cursor((l.seq, reading)) })
+            }
+            None => None,
+        };
+        let asked = self.asking().await?.contains(&id);
+        Ok(Response::new(GetResponse {
+            session: Some(self.session_for(&client, k, asked)),
+            pid,
+            transcript,
+            held: Some(Held {
+                events: about.events,
+                bytes: about.bytes,
+                lines: about.transcript_lines,
+                first_ms: about.first_ms,
+                last_ms: about.last_ms,
+            }),
+            lineage,
+        }))
+    }
+
+    async fn list(&self, request: Request<ListRequest>) -> Result<Response<ListResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let limit = if r.limit > 0 { r.limit.min(200) } else { 50 };
+        let mut filter = r.filter.unwrap_or_default();
+        let text = std::mem::take(&mut filter.text);
+        let filter: Kept = self.filter_of(&client, Some(filter)).await?;
+        let bad = || Status::invalid_argument("not a page of this list");
+        let page: Vec<i64> = r
+            .page
+            .split('.')
+            .filter(|p| !p.is_empty())
+            .map(|p| p.parse().map_err(|_| bad()))
+            .collect::<Result<_, _>>()?;
+        let asking = self.asking().await?;
+        let mut found = Vec::new();
+        let next;
+        if text.trim().is_empty() {
+            let after = match page[..] {
+                [] => None,
+                [started_ms, n] => Some((started_ms, n)),
+                _ => return Err(bad()),
+            };
+            let page = self.db.page(&filter, after, limit).await.map_err(internal)?;
+            next = page.last().filter(|_| page.len() == limit as usize).map(|k| format!("{}.{}", k.at.0, k.at.1));
+            found.extend(page.into_iter().map(|k| (k, String::new(), 0)));
+        } else {
+            // The best of all are found anew for each page, so a page may shift with what is said meanwhile.
+            let from = match page[..] {
+                [] => 0,
+                [from] => usize::try_from(from).map_err(|_| bad())?,
+                _ => return Err(bad()),
+            };
+            let to = from + limit as usize;
+            let mut hits = self.db.search(&text, to + 1, now_ms(), &filter).await.map_err(internal)?;
+            next = (hits.len() > to).then(|| to.to_string());
+            hits.truncate(to);
+            let hits = hits.split_off(from.min(hits.len()));
+            let ids: Vec<String> = hits.iter().map(|h| h.session.id.clone()).collect();
+            let mut known: HashMap<String, Known> = self
+                .db
+                .sessions_of(&ids)
+                .await
+                .map_err(internal)?
+                .into_iter()
+                .map(|k| (k.session.id.clone(), k))
+                .collect();
+            found.extend(hits.into_iter().filter_map(|h| Some((known.remove(&h.session.id)?, h.snippet, h.seq))));
+        }
+        found.retain(|(k, ..)| self.sees(&client, &k.session));
+        let mut all = Vec::with_capacity(found.len());
+        for (mut k, snippet, seq) in found {
+            let at = match seq {
+                0 => None,
+                seq => cursor((seq, self.db.reading(&k.session.id).await.map_err(internal)?)),
+            };
+            let (spent, asked) = (std::mem::take(&mut k.spent), asking.contains(&k.session.id));
+            all.push(Found { session: Some(self.session_for(&client, k, asked)), spent, snippet, at });
+        }
+        Ok(Response::new(ListResponse { found: all, next: next.unwrap_or_default() }))
+    }
+
+    type EventsStream = Stream_<Event>;
+
+    async fn events(&self, _: Request<EventsRequest>) -> Result<Response<Self::EventsStream>, Status> {
+        Err(Status::unimplemented("not served yet"))
+    }
+
+    async fn wait(&self, _: Request<WaitRequest>) -> Result<Response<WaitResponse>, Status> {
+        Err(Status::unimplemented("not served yet"))
+    }
+
+    async fn ask(&self, _: Request<AskRequest>) -> Result<Response<AskResponse>, Status> {
+        Err(Status::unimplemented("not served yet"))
+    }
+
+    async fn set_labels(&self, request: Request<SetLabelsRequest>) -> Result<Response<SetLabelsResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let mut of = Vec::new();
+        for id in &r.sessions {
+            of.push((self.found(id).await?.session.node_id, id.clone()));
+        }
+        let all = self.label_sessions(&client, &of, &r.set, &r.remove).await?;
+        let labelled = |(session, all)| set_labels_response::Labelled { session, labels: labels(all) };
+        Ok(Response::new(SetLabelsResponse { sessions: r.sessions.into_iter().zip(all).map(labelled).collect() }))
+    }
+
+    async fn delete(&self, request: Request<DeleteRequest>) -> Result<Response<DeleteResponse>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let k = self.found(&id).await?;
+        self.may_session(&client, "DeleteSession", &k.session.node_id, &id, json!({})).await?;
+        if k.session.ended_ms.is_none() {
+            let is = state(&k, self.asking().await?.contains(&id)).into();
+            return Err(fail("the session is still running: end it first", Why::State(WrongState { is })));
+        }
+        done(Hub::delete(self, &client, &k.session.node_id, &id).await)?;
+        Ok(Response::new(DeleteResponse {}))
+    }
+
+    async fn get_draft(&self, request: Request<GetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let node = if id.is_empty() { String::new() } else { self.found(&id).await?.session.node_id };
+        self.draft(&client, &node, &id).await.map(|d| Response::new(draft(d)))
+    }
+
+    async fn set_draft(&self, request: Request<SetDraftRequest>) -> Result<Response<Draft>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = if r.session.is_empty() { String::new() } else { self.found(&r.session).await?.session.node_id };
+        self.type_draft(&client, &node, &r.session, &r.text).await.map(|d| Response::new(draft(d)))
+    }
+}
+
+/// A draft as v2 has it, whose writer is named as a launcher is.
+pub(super) fn draft(d: v1::Draft) -> Draft {
+    let by = if d.by.is_empty() { d.by } else { format!("client:{}", d.by) };
+    Draft { session: d.session_id, text: d.text, updated_ms: d.updated_ms, by }
+}

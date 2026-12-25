@@ -1,0 +1,230 @@
+//! What is done once, however often a client asks for it (ADR-0103): a start, a resume or a prompt that it asked
+//! for under an id of its own. Its hanging up stops nothing; asked again within the day, it waits on for the same
+//! or is told what came of it. After a restart of the hub the node is asked again by the same command, which it
+//! knows if it has done it.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::time::Duration;
+
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::failure::{pack, unpack, why};
+use saarthi_proto::prost::Message;
+use sqlx::Row;
+use tokio::sync::{Mutex, watch};
+use tonic::Status;
+
+use super::internal;
+use crate::node_service::{Hub, now_ms};
+
+/// By what ids a call is carried out.
+#[derive(Clone, Debug)]
+pub(crate) struct Attempt {
+    pub command: String,
+    /// The one it makes, if it makes one.
+    pub session: String,
+    /// Its node may have been asked for it already.
+    pub again: bool,
+}
+
+impl Attempt {
+    pub fn new() -> Self {
+        let command = uuid::Uuid::new_v4().simple().to_string();
+        Self { command, session: crate::db::new_session_id(), again: false }
+    }
+}
+
+/// The answer, encoded.
+type Answer = Result<Vec<u8>, Status>;
+
+/// A client and its request.
+type Key = (String, String);
+
+/// One that is under way: the session it is about and its answer when it comes.
+type UnderWay = (String, watch::Receiver<Option<Answer>>);
+
+#[derive(Default)]
+pub struct Once(Mutex<HashMap<Key, UnderWay>>);
+
+/// What a call came to in its time.
+pub(crate) enum Came<T> {
+    To(T),
+    /// The machine is still at it, for the session of this id.
+    Not(String),
+}
+
+impl Hub {
+    /// Does `act`, or what it came to when `client` asked for it before by the same `request`, which is empty for
+    /// one that is not asked for again. Waits for it for `within`.
+    pub(crate) async fn once<T, F>(
+        &self,
+        client: &str,
+        request: String,
+        within: Duration,
+        act: impl FnOnce(Attempt) -> F,
+    ) -> Result<Came<T>, Status>
+    where
+        T: Message + Default,
+        F: Future<Output = Result<T, Status>> + Send + 'static,
+    {
+        let key = (client.to_string(), request);
+        let (session, mut answer) = {
+            let mut under_way = self.once.0.lock().await;
+            if let Some(it) = under_way.get(&key).filter(|_| !key.1.is_empty()) {
+                it.clone()
+            } else {
+                let attempt = match self.db.asked(&key).await.map_err(internal)? {
+                    Some((_, Some(answer))) => return came(&answer),
+                    Some((attempt, None)) => attempt,
+                    None => Attempt::new(),
+                };
+                if !key.1.is_empty() && !attempt.again {
+                    self.db.note_asked(&key, &attempt).await.map_err(internal)?;
+                }
+                let (tx, rx) = watch::channel(None);
+                let session = attempt.session.clone();
+                if !key.1.is_empty() {
+                    under_way.insert(key.clone(), (session.clone(), rx.clone()));
+                }
+                let (hub, doing) = (self.clone(), act(attempt));
+                tokio::spawn(async move {
+                    let answer = doing.await.map(|a| a.encode_to_vec());
+                    if !key.1.is_empty() {
+                        let mut under_way = hub.once.0.lock().await;
+                        if let Err(e) = hub.db.keep_answer(&key, &answer).await {
+                            tracing::warn!(error = %format!("{e:#}"), "what a call came to is not kept");
+                        }
+                        under_way.remove(&key);
+                    }
+                    let _ = tx.send(Some(answer));
+                });
+                (session, rx)
+            }
+        };
+        let done = tokio::time::timeout(within, answer.wait_for(Option::is_some)).await;
+        match done {
+            Ok(Ok(answer)) => came(answer.as_ref().expect("waited for")),
+            Ok(Err(_)) => Err(Status::internal("the call was given up")),
+            Err(_) => Ok(Came::Not(session)),
+        }
+    }
+}
+
+fn came<T: Message + Default>(answer: &Answer) -> Result<Came<T>, Status> {
+    let answer = answer.as_ref().map_err(Clone::clone)?;
+    T::decode(answer.as_slice()).map(Came::To).map_err(|e| internal(e.into()))
+}
+
+impl crate::db::Db {
+    /// What was asked for by this, and what came of it if that is known.
+    async fn asked(&self, (client, request): &Key) -> anyhow::Result<Option<(Attempt, Option<Answer>)>> {
+        let row =
+            sqlx::query("SELECT command, session_id, failed, answer FROM asked WHERE client = ?1 AND request = ?2")
+                .bind(client)
+                .bind(request)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row.map(|r| {
+            let answer =
+                r.get::<Option<Vec<u8>>, _>("answer").map(|a| if r.get("failed") { Err(unpack(&a)) } else { Ok(a) });
+            (Attempt { command: r.get("command"), session: r.get("session_id"), again: true }, answer)
+        }))
+    }
+
+    async fn note_asked(&self, (client, request): &Key, a: &Attempt) -> anyhow::Result<()> {
+        sqlx::query("INSERT INTO asked (client, request, command, session_id, asked_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
+            .bind(client)
+            .bind(request)
+            .bind(&a.command)
+            .bind(&a.session)
+            .bind(now_ms())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Keeps what a call came to. Of one that was not done, as its machine was away, nothing is kept, and one that
+    /// may have been done stays to be asked for.
+    async fn keep_answer(&self, (client, request): &Key, answer: &Answer) -> anyhow::Result<()> {
+        let (failed, answer) = match answer {
+            Ok(answer) => (false, answer.clone()),
+            Err(e) => match why(e) {
+                Some(Why::Unsure(_)) => return Ok(()),
+                Some(Why::Away(_)) => {
+                    let gone = sqlx::query("DELETE FROM asked WHERE client = ?1 AND request = ?2");
+                    gone.bind(client).bind(request).execute(&self.pool).await?;
+                    return Ok(());
+                }
+                _ => (true, pack(e)),
+            },
+        };
+        sqlx::query("UPDATE asked SET failed = ?3, answer = ?4 WHERE client = ?1 AND request = ?2")
+            .bind(client)
+            .bind(request)
+            .bind(failed)
+            .bind(answer)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use saarthi_proto::control::v2::{Away, Started, Unsure};
+    use saarthi_proto::failure::fail;
+
+    use super::*;
+    use crate::config::Config;
+    use crate::tokens::Tokens;
+
+    async fn hub(dir: &std::path::Path) -> Hub {
+        let none = || Tokens::parse("").unwrap();
+        Hub::build(Config::new(dir.join("hub.db"), none(), none())).await.unwrap()
+    }
+
+    async fn ask(hub: &Hub, id: &str, within: u64, takes: u64, answer: Result<&str, Status>) -> Result<String, Status> {
+        let answer = answer.map(str::to_string);
+        let act = |by: Attempt| async move {
+            tokio::time::sleep(Duration::from_millis(takes)).await;
+            answer.map(|note| Started {
+                session: by.session,
+                note: format!("{note} {}", by.again),
+                ..Default::default()
+            })
+        };
+        match hub.once("phone", id.into(), Duration::from_millis(within), act).await? {
+            Came::To(s) => Ok(s.note),
+            Came::Not(session) => Ok(session),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_start_is_waited_for_again_and_its_refusal_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub_ = hub(dir.path()).await;
+        let session = ask(&hub_, "a", 10, 300, Ok("made")).await.unwrap();
+        assert!(session.starts_with("s_"));
+        assert_eq!(ask(&hub_, "a", 9000, 0, Ok("another")).await.unwrap(), "made false");
+        assert_eq!(ask(&hub_, "a", 9000, 0, Ok("another")).await.unwrap(), "made false");
+        assert!(ask(&hub_, "b", 10, 100, Err(Status::not_found("no such directory"))).await.is_ok());
+        assert_eq!(ask(&hub_, "b", 9000, 0, Ok("made")).await.unwrap_err().message(), "no such directory");
+        // Not done for want of its machine, it is done when that is back; what may have been done is asked for as
+        // the same.
+        let away = fail("away", Why::Away(Away::default()));
+        assert!(ask(&hub_, "c", 9000, 0, Err(away)).await.is_err());
+        assert_eq!(ask(&hub_, "c", 9000, 0, Ok("made")).await.unwrap(), "made false");
+        assert!(ask(&hub_, "d", 9000, 0, Err(fail("no answer", Why::Unsure(Unsure {})))).await.is_err());
+        assert_eq!(ask(&hub_, "d", 9000, 0, Ok("made")).await.unwrap(), "made true");
+        // One without an id is another each time.
+        assert_eq!(ask(&hub_, "", 9000, 0, Ok("made")).await.unwrap(), "made false");
+        assert_eq!(ask(&hub_, "", 9000, 0, Ok("again")).await.unwrap(), "again false");
+        // By a hub that was started since.
+        assert!(ask(&hub_, "e", 10, 60_000, Ok("late")).await.unwrap().starts_with("s_"));
+        let new = hub(dir.path()).await;
+        assert_eq!(ask(&new, "a", 9000, 0, Ok("another")).await.unwrap(), "made false");
+        assert_eq!(ask(&new, "e", 9000, 0, Ok("made")).await.unwrap(), "made true");
+        new.db.sweep(now_ms() + 25 * 3_600_000).await.unwrap();
+        assert_eq!(ask(&new, "a", 9000, 0, Ok("another")).await.unwrap(), "another false");
+    }
+}

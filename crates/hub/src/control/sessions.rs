@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
-use saarthi_proto::event::v1::{Launch, Session};
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::{State, Unsupported, WrongState};
+use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
+use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
     self as node, Attachment, CommandResult, Interrupt, Kill, Prompt, Resume, SetModel, SetPermissionMode, Spawn,
     StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
@@ -12,8 +15,9 @@ use saarthi_proto::node::v2::{
 use serde_json::json;
 use tonic::Status;
 
-use super::{check_labels, internal};
+use super::{Attempt, check_labels, internal};
 use crate::authz::{Res, account_context, spawn_context};
+use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT};
 use crate::node_service::{Hub, now_ms};
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
@@ -30,6 +34,24 @@ pub(crate) struct Begin {
     pub account: Option<String>,
     pub harness: String,
     pub labels: HashMap<String, String>,
+}
+
+/// A session that ended, as somebody goes on with it. Of `account`, none is the one it last ran under.
+pub(crate) struct Onward {
+    pub node: String,
+    pub session: String,
+    pub prompt: String,
+    pub model: String,
+    pub account: Option<String>,
+}
+
+/// What a start came to.
+pub(crate) struct Begun {
+    /// The session made; empty for one gone on with under its own id.
+    pub id: String,
+    /// Of the conversation from before its first turn here: its last event and the reading that is of.
+    pub cursor: (u64, u32),
+    pub result: CommandResult,
 }
 
 /// A prompt on its way to a session.
@@ -77,16 +99,15 @@ impl Hub {
         Ok(Some(node::Account { name: under.name.clone() }))
     }
 
-    /// Starts a session: its id, given here so that a client can open it as soon as this returns, and what the
-    /// node says.
-    pub(crate) async fn begin(&self, client: &str, b: Begin) -> Result<(String, CommandResult), Status> {
+    /// Starts a session under an id given here, so that a client can open it as soon as this returns.
+    pub(crate) async fn begin(&self, client: &str, by: &Attempt, b: Begin) -> Result<Begun, Status> {
         check_labels(&b.labels)?;
         let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
         let account = self.account(&under)?;
         let context = spawn_context(&b.node, &b.profile, &under.name, &under.model);
         self.authz.check(client, "Spawn", Res::Node(&b.node), context)?;
-        let id = crate::db::new_session_id();
+        let id = by.session.clone();
         self.db.record_launch(&b.node, &id, &format!("client:{client}"), &b.labels).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
@@ -98,34 +119,31 @@ impl Hub {
             account,
             harness: b.harness,
         });
-        let result = self.ask(&b.node, &id, action).await?;
+        let result = self.ask_by(by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
         if result.ok {
             self.db.set_session_account(&b.node, &id, &under.name).await.map_err(internal)?;
         }
-        Ok((id, result))
+        Ok(Begun { id, cursor: (0, 0), result })
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
-    pub(crate) async fn resume_session(
-        &self,
-        client: &str,
-        node: &str,
-        id: &str,
-        prompt: String,
-        model: String,
-        account: Option<String>,
-    ) -> Result<(String, CommandResult), Status> {
+    pub(crate) async fn resume_session(&self, client: &str, by: &Attempt, on: Onward) -> Result<Begun, Status> {
+        let Onward { node, session: id, prompt, model, account } = on;
+        let (node, id) = (node.as_str(), id.as_str());
         // The node may have restarted since the session ran, so the hub says where it ran.
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
-        if session.ended_ms.is_none() {
-            return Err(Status::failed_precondition("the session is still running"));
+        // Asked again, it may run by now for having been asked.
+        if session.ended_ms.is_none() && !by.again {
+            let is = if session.status() == SessionStatus::Busy { State::Busy } else { State::Idle };
+            return Err(fail("the session is still running", Why::State(WrongState { is: is.into() })));
         }
         let whose = "the session's last; pick another";
         let under = self.under(account.clone(), session.account, whose, model.clone()).await?;
         self.may_session(client, "Resume", node, id, account_context(&under.name)).await?;
         let account_ = self.account(&under)?;
+        let cursor = self.db.cursor(id).await.map_err(internal)?;
         // The last of its own thread, which is what its transcript has.
         let end = match saarthi_harness::named(&session.harness) {
             Some(harness) => self.db.fork_point(harness, id, None, false).await.map_err(internal)?.ok(),
@@ -141,7 +159,7 @@ impl Hub {
             harness_session: session.harness_session,
             harness: session.harness,
         });
-        let result = self.ask_to_carry(node, id, action).await?;
+        let result = self.ask_by(by, node, id, action, CARRY_TIMEOUT).await?;
         // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
         if !result.fork_in.is_empty() {
             let fork = ForkRequest {
@@ -154,12 +172,14 @@ impl Hub {
                 claude_token: account,
                 ..Default::default()
             };
-            return self.fork_session(client, fork, Some(&result.error)).await;
+            // Another command, and the same each time that this one is asked again.
+            let by = Attempt { command: format!("{}-fork", by.command), ..by.clone() };
+            return self.fork_session(client, &by, fork, &HashMap::new(), Some(&result.error)).await;
         }
         if result.ok {
             self.db.set_session_account(node, id, &under.name).await.map_err(internal)?;
         }
-        Ok((String::new(), result))
+        Ok(Begun { id: String::new(), cursor, result })
     }
 
     pub(crate) async fn send_prompt(
@@ -167,12 +187,13 @@ impl Hub {
         client: &str,
         node: &str,
         id: &str,
+        by: &Attempt,
         out: Outgoing,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Prompt", node, id, json!({})).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
-        let result = self.ask(node, id, action).await;
+        let result = self.ask_by(by, node, id, action, COMMAND_TIMEOUT).await;
         if let Some(note) = note.filter(|_| !result.as_ref().is_ok_and(|r| r.ok)) {
             self.db.forget_sent(note).await.map_err(internal)?;
         }
@@ -265,8 +286,8 @@ impl Hub {
         self.ask(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
     }
 
-    /// Moves a session to another account (ADR-0086): one that runs from its next API request, one that ended
-    /// from its next resume.
+    /// Moves a session to another account (ADR-0086), an empty name for the machine's own login: one that runs from
+    /// its next API request, one that ended from its next resume.
     pub(crate) async fn move_session(
         &self,
         client: &str,
@@ -274,15 +295,11 @@ impl Hub {
         id: &str,
         account: &str,
     ) -> Result<CommandResult, Status> {
-        if account.is_empty() {
-            return Err(Status::invalid_argument("name one of the hub's accounts to move the session to"));
-        }
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else {
             return Err(Status::not_found("no such session on this node"));
         };
         self.may_session(client, "SwitchAccount", node, id, account_context(account)).await?;
-        let under = self.under(Some(account.into()), String::new(), "", String::new()).await?;
-        self.account(&under)?;
+        self.account(&Under { name: account.into(), model: String::new(), why: "picked" })?;
         let done = |note| Ok(CommandResult { ok: true, note, ..Default::default() });
         if session.account == account {
             return done(format!("already under {account}"));
@@ -290,6 +307,13 @@ impl Hub {
         if session.ended_ms.is_some() {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;
             return done(format!("it resumes under {account}"));
+        }
+        if account.is_empty() {
+            let why = Why::Unsupported(Unsupported { what: "account".into() });
+            return Err(fail(
+                "a session that runs cannot be moved to its machine's own login: end it and resume it so",
+                why,
+            ));
         }
         // The node refuses one under the machine's own login ([[EXP-20261214-rkr4j5]]).
         let action = Action::SwitchAccount(SwitchAccount { account: account.into() });
@@ -345,29 +369,34 @@ impl Hub {
         Ok(v1::SessionAboutResponse { events, bytes, transcript_lines, first_ms, last_ms, lineage })
     }
 
-    /// Sets and removes labels; all it has after. Everyone watching sees them at once.
-    pub(crate) async fn label_session(
+    /// Sets and removes labels on sessions, each of a node, on all of them or on none: all that each has after.
+    /// Everyone watching sees them at once.
+    pub(crate) async fn label_sessions(
         &self,
         client: &str,
-        node: &str,
-        id: &str,
+        sessions: &[(String, String)],
         set: &HashMap<String, String>,
         remove: &[String],
-    ) -> Result<HashMap<String, String>, Status> {
+    ) -> Result<Vec<HashMap<String, String>>, Status> {
         check_labels(set)?;
-        self.may_session(client, "SetLabels", node, id, json!({})).await?;
-        let labels = match self.db.set_labels(node, id, set, remove).await {
+        for (node, id) in sessions {
+            self.may_session(client, "SetLabels", node, id, json!({})).await?;
+        }
+        let ids: Vec<&str> = sessions.iter().map(|(_, id)| id.as_str()).collect();
+        let labels = match self.db.set_labels(&ids, set, remove).await {
             Ok(Some(labels)) => labels,
-            Ok(None) => return Err(Status::not_found("no such session on this node")),
+            Ok(None) => return Err(Status::not_found("no such session")),
             Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => {
                 return Err(Status::invalid_argument(e.to_string()));
             }
             Err(e) => return Err(internal(e)),
         };
-        if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
-            let session = Session { node_id: node.into(), ..session };
-            let _ = self.authz.set_session(node, &session);
-            self.show(node, session);
+        for (node, id) in sessions {
+            if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
+                let session = Session { node_id: node.clone(), ..session };
+                let _ = self.authz.set_session(node, &session);
+                self.show(node, session);
+            }
         }
         Ok(labels)
     }

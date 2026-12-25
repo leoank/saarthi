@@ -600,11 +600,18 @@ the last write wins, except over a box typed in within two seconds.
 ## 9. Clients and the shared core
 
 All clients use the control service (`control.proto`, 50 calls) with their own token.
-What takes its place, `saarthi.control.v2`, is served beside it (ADR-0103): so far `Hub`, `Nodes`, `Accounts`,
-`Stats`, `Labels`, `Notifications` and `Admin`. What the hub does for a client is in `control/`, a file a
+What takes its place, `saarthi.control.v2`, is served beside it (ADR-0103), but for `Sessions`' events, waiting and
+questions of an app's, and `Watch`. What the hub does for a client is in `control/`, a file a
 concern; `v1.rs` and `v2/` put what they are asked to those functions and answer in their own words, and the
 admin page's handlers call the same. A failure is a status with a `Failure` in its details, which says to a
 program what its message says to a person.
+
+A start, a resume and a prompt that a client asked for under an id of its own (`request_id`) are done once
+(`control/once.rs`): the call goes on when its client hangs up or the 18 s are over that it is waited for, and
+asked again within the day by the same id it is waited for again, or answered as it was (`asked`). After a restart
+of the hub its node is asked by the same command, which knows whether it has done it. In v2 a session is one record
+with its state (idle, busy, waiting for a person, ended), how its last turn ended, its model, and what this
+caller may do with it now, which the policies, the harness and the state are asked for together.
 `ListNodes`, `ListSessions` and `ListPending` give the state and `Watch` its changes; a
 client that falls behind is told to list again. `StreamSession` sends a session's events, as nodes sent
 their facts, after a seq, or its last lines and older pages, then live; and first where they begin. It has

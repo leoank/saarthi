@@ -22,7 +22,7 @@ use tonic::Status;
 use crate::record::Stored;
 
 /// How long a client waits for a node to act on a command.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The same for a fork or a resume, whose node may have the whole conversation to fetch first
 /// (422 MB is the largest seen). The node gives that up after three minutes (`FETCH_WAIT` in its
@@ -205,14 +205,26 @@ impl Live {
         action: command::Action,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
+        self.command_by(uuid::Uuid::new_v4().simple().to_string(), false, node_id, session_id, action, timeout).await
+    }
+
+    /// The same by an id of the caller's; `again` when the node may have been asked by it before.
+    pub async fn command_by(
+        &self,
+        id: String,
+        again: bool,
+        node_id: &str,
+        session_id: &str,
+        action: command::Action,
+        timeout: Duration,
+    ) -> Result<CommandResult, Status> {
         let tx = match self.nodes.lock().await.get(node_id) {
             Some(n) => n.tx.clone(),
             None => return Err(away("the node is not connected")),
         };
-        let id = uuid::Uuid::new_v4().simple().to_string();
         let (done, result) = oneshot::channel();
         self.waiting.lock().await.insert(id.clone(), done);
-        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action), again: false };
+        let cmd = Command { id: id.clone(), session_id: session_id.to_string(), action: Some(action), again };
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(away("the node went away")),

@@ -35,7 +35,8 @@ use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v1::control_service_server::ControlServiceServer;
 use saarthi_proto::control::v2::{
     accounts_server::AccountsServer, admin_server::AdminServer, hub_server::HubServer, labels_server::LabelsServer,
-    nodes_server::NodesServer, notifications_server::NotificationsServer, stats_server::StatsServer,
+    nodes_server::NodesServer, notifications_server::NotificationsServer, requests_server::RequestsServer,
+    sessions_server::SessionsServer, stats_server::StatsServer,
 };
 use saarthi_proto::node::v2::node_service_server::NodeServiceServer;
 use tokio::net::TcpListener;
@@ -61,6 +62,8 @@ fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activ
         .add_service(ControlServiceServer::new(hub.clone()))
         .add_service(HubServer::new(hub.clone()))
         .add_service(NodesServer::new(hub.clone()))
+        .add_service(SessionsServer::new(hub.clone()).max_decoding_message_size(MESSAGE_MOST))
+        .add_service(RequestsServer::new(hub.clone()))
         .add_service(AccountsServer::new(hub.clone()))
         .add_service(StatsServer::new(hub.clone()))
         .add_service(LabelsServer::new(hub.clone()))

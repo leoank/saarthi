@@ -56,6 +56,10 @@ impl Harness for Claude {
         "claude-code"
     }
 
+    fn shown(&self, tool: &str, input: &serde_json::Value) -> crate::fact::Tool {
+        facts::shown(tool, input)
+    }
+
     fn caps(&self, origin: Origin) -> Caps {
         let names = |l: &[&str]| l.iter().map(|m| m.to_string()).collect::<Vec<_>>();
         let all = Caps {

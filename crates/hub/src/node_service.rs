@@ -55,6 +55,8 @@ pub struct Hub {
     /// The key accounts added from the admin page are sealed under
     /// (`--secrets-key-file`, ADR-0082); without it the page takes none.
     pub secrets_key: Option<Arc<crate::people::SecretsKey>>,
+    /// What clients asked for under ids of their own and is being done.
+    pub(crate) once: Arc<crate::control::Once>,
 }
 
 #[tonic::async_trait]

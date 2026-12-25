@@ -39,6 +39,23 @@ fn status(code: Code, message: String, failure: Failure) -> Status {
     Status::with_details(code, message, details.encode_to_vec().into())
 }
 
+/// A status as bytes, to be kept; [`unpack`] makes it again.
+pub fn pack(status: &Status) -> Vec<u8> {
+    match status.details() {
+        [] => Details { code: status.code() as i32, message: status.message().into(), details: vec![] }.encode_to_vec(),
+        details => details.to_vec(),
+    }
+}
+
+pub fn unpack(bytes: &[u8]) -> Status {
+    let details = Details::decode(bytes).unwrap_or_default();
+    let (code, message) = (Code::from(details.code), details.message.clone());
+    match details.details.is_empty() {
+        true => Status::new(code, message),
+        false => Status::with_details(code, message, details.encode_to_vec().into()),
+    }
+}
+
 /// What a status says of why; `None` when it has nothing to add to its code.
 pub fn why(status: &Status) -> Option<Why> {
     let details = Details::decode(status.details()).ok()?.details;
@@ -62,6 +79,14 @@ mod tests {
             let sent = fail("it has ended", why_.clone()).into_http::<()>();
             let got = Status::from_header_map(sent.headers()).unwrap();
             assert_eq!((got.code(), got.message(), why(&got)), (code, "it has ended", Some(why_)));
+        }
+    }
+
+    #[test]
+    fn a_status_is_kept_as_it_was() {
+        for was in [fail("it may have been done", Why::Unsure(Unsure {})), Status::not_found("no such session")] {
+            let is = unpack(&pack(&was));
+            assert_eq!((is.code(), is.message(), why(&is)), (was.code(), was.message(), why(&was)));
         }
     }
 

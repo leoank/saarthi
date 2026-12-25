@@ -26,6 +26,10 @@ pub trait Harness: Send + Sync + 'static {
     /// What a client may offer for a session, by how it was started: one harness does more for a
     /// session the node drives than for one it only watches.
     fn caps(&self, origin: Origin) -> Caps;
+    /// A call held for a person as an item shows it.
+    fn shown(&self, tool: &str, input: &Value) -> fact::Tool {
+        fact::Tool { name: tool.into(), input: input.to_string(), ..Default::default() }
+    }
 
     /// Whether it takes this model and effort, each empty for none: both may be typed at a terminal, so
     /// nothing else passes.

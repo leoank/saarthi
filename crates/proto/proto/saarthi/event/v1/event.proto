@@ -73,6 +73,7 @@ message Session {
   // The agents at work in it (ADR-0104): with its turn over, it goes on when they are done. A node
   // says their ids and the hub the rest.
   repeated saarthi.event.v2.Agent agents = 27;
+  bool at_dialog = 28;           // a dialog waits for the person at its terminal; busy all the same
 }
 
 // A shell Claude Code runs in the background for a session (`run_in_background`), as its

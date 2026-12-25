@@ -304,10 +304,7 @@ fn items(kind: &str, uuid: &str, v: &Value, st: &mut ParseState) -> Vec<Item> {
                         out.sent(&b["id"], Sender::Parent, &to, false, &text(&b["input"]["message"]))
                     }
                     Some("tool_use") => {
-                        let (name, input, detail) = tool_use(b);
-                        let kind = kind_of(b["name"].as_str().unwrap_or_default());
-                        let questions = if kind == ToolKind::Ask { hooks::questions(&b["input"]) } else { Vec::new() };
-                        out.tool(&b["id"], Tool { kind, name, input, detail, questions, ..Default::default() });
+                        out.tool(&b["id"], shown(b["name"].as_str().unwrap_or("tool"), &b["input"]));
                     }
                     _ => {}
                 }
@@ -502,11 +499,17 @@ fn strip_ansi(s: &str) -> String {
     out
 }
 
-fn tool_use(block: &Value) -> (String, String, Option<String>) {
-    let full = block["name"].as_str().unwrap_or("tool");
+/// A call as a person is shown it, before it has run.
+pub fn shown(full: &str, input: &Value) -> Tool {
+    let kind = kind_of(full);
+    let questions = if kind == ToolKind::Ask { hooks::questions(input) } else { Vec::new() };
+    let (name, input, detail) = tool_use(full, input);
+    Tool { kind, name, input, detail, questions, ..Default::default() }
+}
+
+fn tool_use(full: &str, input: &Value) -> (String, String, Option<String>) {
     // MCP tools are `mcp__<server>__<tool>`; the tool's own name is enough.
     let name = full.rsplit("__").next().unwrap_or(full).to_string();
-    let input = &block["input"];
     let s = |k: &str| input[k].as_str().map(str::to_string);
     let (headline, detail) = match full {
         // A command of several lines (a heredoc, a script) is shown whole: it is often the
