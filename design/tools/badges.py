@@ -1,5 +1,5 @@
 """What stands on a seal, by the class of the thing it names. Every class has the same square seal with three strokes over it;
-the object alone says which it is: an animal for a machine (seals.py), a human figure for a person, a device for a client, a
+the object alone says which it is: an animal for a machine (seals.py), a human figure for a person, a thing that carries word for a client, a
 punched coin for an account, palm leaves for a notebook. Drawn from points and numbers in a stone's four tones, and a person
 in the page's own ink: nothing in a figure says who somebody is. A small one, under 28 px, has no strokes and no fine tone and
 takes the whole tile."""
@@ -131,32 +131,140 @@ def person(pose, small=False):
     return fitted(things + f'<path d="{outline(near)}" fill="{INK}"/>', whole.bounds, small)
 
 
-# ---- clients: the device. What a client is, somebody has to say; until then it is a plug, something that connects.
-DEVICES = ("phone", "terminal", "web", "app", "unsaid")
-
-
-def device(kind, small=False):
-    w = 5 if small else 2.6
-    line = lambda d, k=1.0, fill="none": f'<path d="{d}" fill="{fill}" stroke="{E}" stroke-width="{f(w * k)}" stroke-linecap="round" stroke-linejoin="round"/>'
-    rect = lambda x, y, a, h, r=2, fill=M: f'<rect x="{x}" y="{y}" width="{a}" height="{h}" rx="{r}" fill="{fill}" stroke="{E}" stroke-width="{f(w)}"/>'
-    screen = lambda x, y, a, h: f'<rect x="{x}" y="{y}" width="{a}" height="{h}" fill="{G}"/>'
-    if kind == "phone":
-        o, size = rect(2, 2, 34, 60, 6) + screen(7.5, 9, 23, 40) + line("M16 55.5H22"), (0, 0, 38, 64)
-    elif kind == "terminal":
-        o = rect(2, 2, 68, 44, 3) + screen(7.5, 7.5, 57, 33) + line("M15 16L24 24L15 32M32 32H44", 1.15) + line("M36 47V56M22 57H50")
-        size = (0, 0, 72, 59)
-    elif kind == "web":
-        o = rect(2, 2, 68, 56, 3) + screen(7.5, 18, 57, 34.5)
-        o += "" if small else "".join(f'<circle cx="{x}" cy="10" r="2.4" fill="{E}"/>' for x in (10, 18, 26))
-        o += line("M15 27H57M15 35H48M15 43H53" if not small else "M16 29H56M16 41H46", 0.8)
-        size = (0, 0, 72, 60)
-    elif kind == "app":
-        o = rect(2, 2, 24, 24) + rect(34, 2, 24, 24) + rect(2, 34, 24, 24) + line("M46 30.5L61.5 46L46 61.5L30.5 46Z", 1, M)
-        size = (0, 0, 64, 64)
-    else:
-        o = line("M20 4V18M40 4V18", 1.7) + line("M10 19H50V32Q50 46 36 46H24Q10 46 10 32Z", 1, M) + line("M30 47V54Q30 62 40 62H54")
-        size = (6, 0, 58, 65)
-    return fitted(o, size, small)
+# ---- clients: the page calls them messengers, and these are what one carries word with, or travels with. Drawn as the animals
+# are, by seals.figure. The boat and the jar were machines' until machines had animals alone.
+THINGS = {
+    "boat": dict(
+        box=(2, 2, 96, 68),
+        most=0.48,
+        back=[[(50, 4, 1), (80, 9), (84, 28), (78, 42), (50, 42, 1)]],
+        body=[
+            (2, 36, 1),
+            (12, 44),
+            (28, 49),
+            (50, 50),
+            (72, 49),
+            (88, 43),
+            (98, 33, 1),
+            (94, 54),
+            (82, 66),
+            (66, 69),
+            (34, 69),
+            (18, 66),
+            (7, 54),
+        ],
+        cut=[([(8, 50), (28, 57), (50, 58), (72, 57), (92, 49)], 1.6)],
+        strokes=[
+            ([(48, 2), (48, 50)], 2.6),
+            ([(48, 8), (28, 24), (16, 44)], 1.3),
+            ([(56, 12), (74, 15)], 1.1),
+            ([(56, 20), (77, 22)], 1.1),
+            ([(56, 28), (76, 30)], 1.1),
+        ],
+        eye=None,
+        tone=lambda x, y: (x - 10) / 80 * 0.8,
+    ),
+    "cart": dict(
+        box=(-4, 3, 98, 76),
+        most=0.46,
+        back=[],
+        body=[(9, 48, 1), (11, 28), (20, 13), (36, 6), (52, 4), (68, 6), (82, 14), (90, 28), (92, 48, 1)],
+        cut=[([(31, 9), (27, 28), (27, 46)], 1.6), ([(71, 8), (76, 28), (76, 46)], 1.6), ([(51, 6), (51, 34)], 1.4)],
+        strokes=[
+            ([(-3, 62), (10, 48), (93, 48)], 3),
+            ([(51, 41), (64, 46), (70, 59), (64, 72), (51, 77), (38, 72), (32, 59), (38, 46), (51, 41)], 3.4),
+            ([(51, 42), (51, 76)], 2),
+            ([(34, 59), (68, 59)], 2),
+            ([(39, 47), (63, 71)], 2),
+            ([(63, 47), (39, 71)], 2),
+        ],
+        eye=None,
+        tone=lambda x, y: (x - 10) / 80 * 0.85,
+    ),
+    "drum": dict(
+        box=(4, -6, 92, 72),
+        most=0.44,
+        back=[[(18, 20), (9, 27), (6, 39), (9, 51), (18, 58)], [(82, 20), (91, 27), (94, 39), (91, 51), (82, 58)]],
+        body=[(16, 20, 1), (33, 14), (50, 12), (67, 14), (84, 20, 1), (87, 39), (84, 58, 1), (67, 64), (50, 66), (33, 64), (16, 58, 1), (13, 39)],
+        cut=[([(20, 22, 1), (32, 62, 1), (44, 15, 1), (56, 63, 1), (68, 17, 1), (80, 56, 1)], 1.7)],
+        strokes=[([(17, 20), (30, 3), (50, -4), (70, 3), (83, 20)], 2.6)],
+        eye=None,
+        tone=lambda x, y: (y - 14) / 50 * 0.9,
+    ),
+    "jar": dict(
+        box=(12, 3, 76, 68),
+        most=0.44,
+        back=[],
+        body=[
+            (35, 4, 1),
+            (65, 4, 1),
+            (67, 9),
+            (60, 14),
+            (61, 20),
+            (76, 27),
+            (87, 42),
+            (82, 58),
+            (68, 68),
+            (60, 71, 1),
+            (40, 71, 1),
+            (32, 68),
+            (18, 58),
+            (13, 42),
+            (24, 27),
+            (39, 20),
+            (40, 14),
+            (33, 9),
+        ],
+        cut=[
+            ([(18, 33), (50, 38), (82, 33)], 1.6),
+            ([(14, 46), (50, 52), (86, 46)], 1.6),
+            ([(20, 39), (26, 45), (32, 41), (38, 47), (44, 42), (50, 49), (56, 42), (62, 47), (68, 41), (74, 45), (80, 39)], 1.3),
+        ],
+        strokes=[],
+        eye=None,
+        tone=lambda x, y: (x - 34) / 50 * 0.85,
+    ),
+    "flag": dict(
+        box=(14, 0, 82, 78),
+        most=0.49,
+        back=[],
+        body=[(22, 7, 1), (38, 4), (56, 9), (74, 12), (94, 7, 1), (89, 26), (94, 46, 1), (74, 51), (56, 48), (38, 43), (22, 46, 1)],
+        cut=[([(24, 18), (40, 15), (56, 20), (74, 23), (89, 19)], 1.6), ([(24, 35), (40, 32), (56, 37), (74, 40), (89, 36)], 1.6)],
+        strokes=[([(20, 1), (20, 77)], 4)],
+        eye=None,
+        tone=lambda x, y: (x - 26) / 66 * 0.85,
+    ),
+    "letter": dict(
+        box=(8, 10, 84, 54),
+        most=0.48,
+        back=[],
+        body=[(12, 12), (88, 12), (91, 15), (91, 59), (88, 62), (12, 62), (9, 59), (9, 15)],
+        cut=[([(10, 14), (50, 42), (90, 14)], 2.2), ([(10, 60), (36, 34)], 1.6), ([(90, 60), (64, 34)], 1.6)],
+        strokes=[([(50, 40), (50, 41)], 15)],
+        eye=None,
+        tone=lambda x, y: (x - 10) / 80 * 0.85,
+    ),
+    "satchel": dict(
+        box=(10, -6, 80, 80),
+        most=0.45,
+        back=[],
+        body=[(14, 32), (19, 25), (81, 25), (86, 32), (88, 62), (81, 72), (19, 72), (12, 62)],
+        cut=[([(15, 34), (27, 48), (42, 55), (58, 55), (73, 48), (85, 34)], 2)],
+        strokes=[([(20, 27), (28, 6), (50, -4), (72, 6), (80, 27)], 3.4), ([(50, 50), (50, 60)], 5)],
+        eye=None,
+        tone=lambda x, y: (y - 40) / 34 * 0.9,
+    ),
+    "lantern": dict(
+        box=(20, -4, 60, 82),
+        most=0.46,
+        back=[[(24, 26, 1), (36, 13), (64, 13), (76, 26, 1)], [(28, 66, 1), (24, 77, 1), (76, 77, 1), (72, 66, 1)]],
+        body=[(28, 26, 1), (72, 26, 1), (76, 46), (72, 66, 1), (28, 66, 1), (24, 46)],
+        cut=[([(37, 27), (35, 46), (37, 65)], 1.6), ([(63, 27), (65, 46), (63, 65)], 1.6)],
+        strokes=[([(38, 13), (41, 1), (50, -3), (59, 1), (62, 13)], 2.8), ([(50, 34), (55, 46), (50, 57), (45, 46), (50, 34)], 2.8)],
+        eye=None,
+        tone=lambda x, y: (x - 52) / 26 * 0.8,
+    ),
+}  # fmt: skip
 
 
 # ---- accounts: a coin cut from a strip and punched, as the oldest coins of the country are
@@ -196,7 +304,7 @@ def leaves(small=False):
 OBJECTS = {
     "machine": {n: lambda small, n=n: animal(n, small) for n in seals.FIG},
     "person": {n: lambda small, n=n: person(n, small) for n in POSES},
-    "client": {n: lambda small, n=n: device(n, small) for n in DEVICES},
+    "client": {n: lambda small, n=n: animal(THINGS[n], small) for n in THINGS},
     "account": {n: lambda small, n=n: coin(n, small) for n in MARKS},
     "notebook": {"leaves": leaves},
 }
@@ -204,3 +312,35 @@ OBJECTS = {
 
 def animal(name, small=False):
     return seals.figure(name, 20 if small else 40, (G, D, M, E))
+
+
+def run():
+    """How much of its tile each object takes, in shares of the pixels, for both sizes. A client's is held to what the animals
+    take: its first ones, devices, were half as much again and looked it."""
+    import numpy as np
+    import web
+    from browser import Browser
+    from chrome import OUT
+    from PIL import Image
+
+    red = "".join(f"--stone-{t}:#f00;" for t in ("shade", "figure", "edge")) + "--stone-ground:#0f0;--badge-ink:#f00;--tone:0"
+    every = [(kind, name) for kind, names in OBJECTS.items() for name in names]
+    share = {}
+    with Browser() as b:
+        for tail in ("", "-s"):
+            drawn = "".join(f'<svg width="256" height="256" viewBox="0 0 64 64" style="position:absolute;left:{i % 6 * 256}px;top:{i // 6 * 256}px"><use href="#{k}-{n}{tail}"/></svg>' for i, (k, n) in enumerate(every))
+            at = OUT / "objects.html"
+            at.write_text(f"<!doctype html><style>:root{{{red}}}body{{margin:0}}</style>{web.sprite()}{drawn}")
+            b.view(1536, 256 * math.ceil(len(every) / 6), 1)
+            b.open(f"file://{at}")
+            ink = np.asarray(Image.open(b.shot(OUT / "objects.png")).convert("RGB")).min(2) < 200
+            for i, (kind, _) in enumerate(every):
+                y, x = i // 6 * 256, i % 6 * 256
+                share.setdefault((tail, kind), []).append(float(ink[y : y + 256, x : x + 256].mean()))
+    wrong = 0
+    for (tail, kind), of in share.items():
+        low, high = min(share[tail, "machine"]), max(share[tail, "machine"])
+        bad = kind == "client" and (min(of) < low or max(of) > high)
+        wrong += bad
+        print(f"{'FAIL' if bad else 'ok  '} {kind:9} {'small' if tail else 'large'}  {sum(of) / len(of):5.1%} of the tile, {min(of):.1%} to {max(of):.1%}")
+    return wrong

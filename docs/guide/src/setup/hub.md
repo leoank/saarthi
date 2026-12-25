@@ -340,7 +340,7 @@ a bookmark or the back button returns to it.
 - **clients** and **machines** (the hub's nodes): one row per name. A client's says its last call (its
   method, such as `Watch` or `Prompt`, and when), its calls per hour over the last week as a line, each
   hour with its count on hover, and the calls open now (mostly streams: a phone watching). Open its row to
-  say what it is, a phone, a terminal, a web page or an app: the hub cannot tell, and draws its badge by it. A machine's
+  say what it is, a phone, a terminal, a web page or an app, which the hub cannot tell. A machine's
   has its badge, its version, and its processor, memory and disk over the last hour. Open a row for the
   rest: whose it is, where the last call came from (the machine and its tailnet when it came over one of
   the hub's tailnets, otherwise the IP address), the sessions it launched, and its token, to rotate or
@@ -353,9 +353,10 @@ every page or at the open one alone; and the passkeys that sign you in. How the 
 browser.
 
 Everything with a name has a badge: a square with three strokes and an object that says what it is. An
-animal is a machine, a figure a person, a coin an account, and a client is the thing you said it is, or a
-plug. Which animal, which strokes and which colour come from the name. They are kept in the browser too, so
-a machine's can differ from the phone's when the two first saw your machines in another order.
+animal is a machine, a figure a person, a coin an account, and a client one of the things that carry word:
+a boat, a cart, a drum, a letter. Which object, which strokes and which colour come from the name. They are
+kept in the browser too, so a machine's can differ from the phone's when the two first saw your machines in
+another order.
 
 The overview, the clients, machines and people, and the refusals update every half minute.
 

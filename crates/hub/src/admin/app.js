@@ -459,13 +459,13 @@ function week(counts, firstHourMs, top = Math.max(1, ...counts)) {
 
 // Everything has a seal by its name (design/tools/seals.py, `from_name`): the name's SHA-256 picks object, stone and strokes,
 // and what one before it has goes to the next free one. What stands on it says the kind: an animal is a machine, a figure a
-// person, a coin an account; a client is what it is said to be. The order is the hub's, and a seal once given is kept in this
+// person, a coin an account, and what carries word a client. The order is the hub's, and a seal once given is kept in this
 // browser, so that a new name never changes another's.
 const OBJECTS = {
   machine: ["bull", "elephant", "antelope", "fish", "crane", "gharial", "hare", "rhinoceros"],
   person: ["waves", "runs", "leaps", "rests", "throws", "tumbles", "kite", "climbs"],
   account: ["sun", "hills", "river", "tank", "well", "pools", "field", "flower"],
-  client: ["unsaid"],
+  client: ["boat", "cart", "drum", "jar", "flag", "letter", "satchel", "lantern"],
 };
 const DEVICES = { phone: "a phone", terminal: "a terminal", web: "a web page", app: "an app" };
 const STONES = ["ash", "clay", "lilac", "moss", "plum", "sand", "sea", "slate"];
@@ -513,11 +513,10 @@ async function giveBadges() {
 // Under 28 px the strokes go and the object takes the tile. What has no badge yet, a machine never connected, is an empty tile.
 function badge(kind, name, size = 40, off = false) {
   const s = Object.hasOwn(badges[kind], name) ? badges[kind][name] : null;
-  const token = kind === "client" && all.tokens.find((t) => t.kind === kind && t.name === name && !t.revoked_ms);
   const small = size < 28;
   return draw("svg", { class: `badge${small ? " small" : ""}${s ? " stone-" + s.stone : ""}${off || !s ? " off" : ""}`, width: size, height: size, viewBox: "0 0 64 64", ...(small ? { role: "img", "aria-label": kind } : { "aria-hidden": "true" }) },
     draw("rect", { class: "tile", x: 1, y: 1, width: 62, height: 62, rx: small ? 4 : 2.5 }),
-    ...(s ? [draw("use", { href: `#${kind}-${(token && token.device) || s.object}${small ? "-s" : ""}` })] : []),
+    ...(s ? [draw("use", { href: `#${kind}-${s.object}${small ? "-s" : ""}` })] : []),
     ...(s && !small ? s.strokes.map((k, i) => draw("use", { href: `#stroke-${k}`, x: 9 + i * 9.5, y: 7, width: 6, height: 8 })) : []));
 }
 const badgeCell = (...of) => td({ class: "of-badge" }, badge(...of));

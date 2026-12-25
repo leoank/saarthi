@@ -374,14 +374,15 @@ def from_name(name, taken=()):
 
 
 def figure(fg, size, tones, off=False):
-    """A figure in its place on a tile of 64, drawn for a seal of `size`, in the four tones of a stone."""
+    """A figure, one of FIG by its name or one like them, in its place on a tile of 64, drawn for a seal of `size`, in the four
+    tones of a stone. `most` is the largest scale of one that would fill more of the tile than the animals do."""
     g, d, m, e = tones
-    F = FIG[fg]
+    F = FIG[fg] if isinstance(fg, str) else fg
     big = size >= 28
     q = uid("s")
     bx, by, bw, bh = F["box"]
     ax, ay, aw, ah = (8, 20, 48, 38) if big else (4, 5, 56, 54)
-    k = min(aw / bw, ah / bh)
+    k = min(aw / bw, ah / bh, F.get("most", 9) * (1 if big else 1.2))
     tx = ax + (aw - bw * k) / 2 - bx * k
     ty = ay + ah - (by + bh) * k if big else ay + (ah - bh * k) / 2 - by * k
     ew = (1.0 if size >= 96 else 1.3 if big else 2.2) / k

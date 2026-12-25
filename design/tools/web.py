@@ -127,8 +127,9 @@ def sprite():
         for name, make in objects.items():
             for small, tail in ((False, ""), (True, "-s")):
                 drawn = make(small)
-                if kind == "machine" and not small:
-                    drawn = lighter(drawn, seals.FIG[name]["body"]).replace("<g clip-path", '<g class="tone" stroke-linecap="round" clip-path')
+                figure = {**seals.FIG, **badges.THINGS}.get(name)
+                if figure and not small:
+                    drawn = lighter(drawn, figure["body"]).replace("<g clip-path", '<g class="tone" stroke-linecap="round" clip-path')
                 drawn = re.sub(r"\bs\d+\b", f"clip-{name}", drawn)
                 out += f'<symbol id="{kind}-{name}{tail}" viewBox="0 0 64 64">{drawn}</symbol>'
     for i, d in enumerate(seals.STROKE):
