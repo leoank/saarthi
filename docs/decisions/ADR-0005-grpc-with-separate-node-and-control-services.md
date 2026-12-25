@@ -1,6 +1,6 @@
 # ADR-0005: gRPC and protobuf on the wire, with separate node and control services
 
-Status: accepted
+Status: accepted; amended by ADR-0103
 Date: 2026-10-16
 
 ## Context

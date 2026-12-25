@@ -24,7 +24,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0002](ADR-0002-phase-1-intervention.md) | Phase 1 intervention is allow or deny, answering questions, interrupting and prompting | accepted |
 | [ADR-0003](ADR-0003-node-daemons-and-one-hub.md) | One daemon per node keeps an outbound link to one hub on the tailnet; clients talk only to the hub | accepted; amended by ADR-0080 |
 | [ADR-0004](ADR-0004-tailnet-and-pre-shared-tokens.md) | Tailnet only with pre-shared tokens, moving to embedded tsnet on many tailnets | accepted |
-| [ADR-0005](ADR-0005-grpc-with-separate-node-and-control-services.md) | gRPC and protobuf on the wire, with separate node and control services | accepted |
+| [ADR-0005](ADR-0005-grpc-with-separate-node-and-control-services.md) | gRPC and protobuf on the wire, with separate node and control services | accepted; amended by ADR-0103 |
 | [ADR-0006](ADR-0006-sqlite-in-the-hub.md) | SQLite in WAL mode inside the hub keeps the full event stream, with Postgres later | accepted |
 | [ADR-0007](ADR-0007-health-as-a-time-series.md) | Node health is a time series sampled every 30 seconds | accepted; amended by ADR-0101 |
 | [ADR-0008](ADR-0008-push-through-ntfy.md) | Push notifications go through a self-hosted ntfy | accepted |
@@ -40,7 +40,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0018](ADR-0018-credentials-as-leased-slots.md) | Agent credentials are grants the hub leases to nodes as slots | superseded by ADR-0039 |
 | [ADR-0019](ADR-0019-event-seq-from-the-clock.md) | A node numbers its events from the time in microseconds | accepted; amended by ADR-0101 |
 | [ADR-0020](ADR-0020-dedup-transcript-lines-by-id.md) | The hub stores a transcript line once per session by its uuid | accepted; amended by ADR-0090, ADR-0101 |
-| [ADR-0021](ADR-0021-client-tokens-and-rc2s2-ctl.md) | Clients authenticate with their own token file, and `rc2s2 ctl` stands in for the phone | accepted; superseded in part by ADR-0081; amended by ADR-0082 |
+| [ADR-0021](ADR-0021-client-tokens-and-rc2s2-ctl.md) | Clients authenticate with their own token file, and `rc2s2 ctl` stands in for the phone | accepted; superseded in part by ADR-0081; amended by ADR-0082, ADR-0103 |
 | [ADR-0022](ADR-0022-held-prompts-reported-from-permission-mode.md) | A prompt to a session that bypasses permissions is reported as held, from the session's permission mode | accepted |
 | [ADR-0023](ADR-0023-wrapper-socket-and-terminal-replies.md) | Wrappers reach the daemon over a per-user unix socket, and terminal replies are not keystrokes | accepted; amended by ADR-0034 |
 | [ADR-0024](ADR-0024-android-toolchain-through-the-project-flake.md) | The Android toolchain comes from the project flake, in a shell of its own | accepted |
@@ -58,7 +58,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0036](ADR-0036-history-and-resume-in-place.md) | Session history on one screen, and finished sessions resumed in place | accepted; amended by ADR-0059 |
 | [ADR-0037](ADR-0037-spawned-sessions-carry-the-node-hooks-and-a-permission-mode.md) | Spawned sessions carry the node's hooks, and a spawn picks a permission mode | accepted |
 | [ADR-0038](ADR-0038-sandboxed-spawns-on-seatbelt-with-a-long-lived-token.md) | Sandboxed spawns on seatbelt, under launch profiles from the node's config, with a long-lived token | accepted |
-| [ADR-0039](ADR-0039-sessions-run-under-named-setup-tokens-the-hub-holds.md) | Sessions run under named `claude setup-token` tokens the hub holds, not leased slots | accepted; amended by ADR-0051, ADR-0079 and ADR-0082 |
+| [ADR-0039](ADR-0039-sessions-run-under-named-setup-tokens-the-hub-holds.md) | Sessions run under named `claude setup-token` tokens the hub holds, not leased slots | accepted; amended by ADR-0051, ADR-0079, ADR-0082 and ADR-0103 |
 | [ADR-0040](ADR-0040-the-project-is-renamed-saarthi.md) | The project is renamed saarthi, "Guiding agents to victory", all the way down | accepted |
 | [ADR-0041](ADR-0041-the-nix-modules-live-here-as-their-source-of-truth.md) | The hub and node Nix modules live in this repo as their source of truth | accepted |
 | [ADR-0042](ADR-0042-a-token-s-usage-comes-from-the-sessions-under-it.md) | A Claude token's usage comes from the sessions that run under it | accepted; amended by ADR-0043 and ADR-0051 |
@@ -122,6 +122,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0100](ADR-0100-one-harness-trait-with-its-parts-behind-options.md) | A harness is one trait in a crate with no IO, what it may lack behind options, and a session is controlled in one of three ways by how it came to be | proposed |
 | [ADR-0101](ADR-0101-events-v2-facts-and-records.md) | A node sends facts, each an upsert, with the harness's own lines beside them as records; `seq` numbers arrivals; a turn's end follows every item of its own thread | proposed |
 | [ADR-0102](ADR-0102-one-design-for-phone-terminal-and-hub.md) | One design for the phone, the terminal and the hub, chosen by the owner in seven rounds: four themes, a colour for each meaning, one signature; `docs/design` describes it and tools measure its limits | proposed |
+| [ADR-0103](ADR-0103-control-v2.md) | Control v2: a session by its one id, one way to fail with a typed reason, one filter, a watch that begins with all there is, what each caller may do, starts made once, and a node that can answer it while the hub is away | proposed |
 
 Each record:
 
