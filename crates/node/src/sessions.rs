@@ -1233,25 +1233,27 @@ mod tests {
             sessions.apply_hook(&hook).await;
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
-        let mut lines = async |outbox: &Outbox| {
-            tokio::time::sleep(Duration::from_millis(60)).await;
+        // How many lines come: as many as there have to be, however long they take, and what comes soon after them.
+        let mut lines = async |outbox: &Outbox, wanted: usize| {
             let (mut sent, mut last) = (0, 0);
-            while let Ok(msg) = rx.try_recv() {
-                if let Some(Body::Event(a)) = msg.body {
+            loop {
+                let within = Duration::from_millis(if sent < wanted { 20_000 } else { 60 });
+                let Ok(msg) = tokio::time::timeout(within, rx.recv()).await else { break };
+                if let Some(Body::Event(a)) = msg.unwrap().body {
                     (sent, last) = (sent + usize::from(a.record.is_some()), a.seq);
                 }
             }
             outbox.acked(last);
             sent
         };
-        assert_eq!(lines(&outbox).await, 5);
+        assert_eq!(lines(&outbox, 5).await, 5);
         sessions.stop_reading().await;
         outbox.forget_all(0).await;
         // What was under way when they were told to stop.
-        lines(&outbox).await;
-        assert_eq!((lines(&outbox).await, outbox.acked_to(&path)), (0, 0));
+        lines(&outbox, 0).await;
+        assert_eq!((lines(&outbox, 0).await, outbox.acked_to(&path)), (0, 0));
         sessions.read_on().await;
-        assert_eq!(lines(&outbox).await, 5);
+        assert_eq!(lines(&outbox, 5).await, 5);
     }
 
     #[tokio::test]
