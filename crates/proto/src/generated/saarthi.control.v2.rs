@@ -5700,6 +5700,12 @@ pub struct Profile {
     pub description: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub sandboxed: bool,
+    /// what a sandbox reaches of it: `open`, `none` or `allowlist`; empty without a sandbox, or from a node that does not say
+    #[prost(string, tag = "4")]
+    pub network: ::prost::alloc::string::String,
+    /// a sandbox reaches the Nix daemon, which fetches from any host: with less than an open network a way around that
+    #[prost(bool, tag = "5")]
+    pub nix: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Harness {

@@ -15,6 +15,7 @@ use saarthi_node::containment::Profiles;
 use saarthi_node::spawner::Contained;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
+use saarthi_proto::control::v2::{self, nodes_client::NodesClient};
 use saarthi_proto::event::v1::{Launch, Session};
 use tonic::transport::Channel;
 
@@ -26,6 +27,9 @@ const PROFILES: &str = r#"
 backend = "host"
 description = "As the node's user, under a name"
 "#;
+
+/// One that is only listed, with no network but by the Nix daemon.
+const QUIET: &str = "[profiles.quiet]\nstate_dir = \"/quiet\"\nnetwork = \"none\"\nnix = true\nbackend =";
 
 /// Logs every input line and answers each `user` line with a `result`; exits on EOF.
 const FAKE: &str = r#"#!/bin/sh
@@ -88,6 +92,8 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
+    let profiles = format!("{PROFILES}{QUIET} \"{backend}\"\n");
     let _node = start_spawning_node(
         &addr,
         "t-node",
@@ -95,17 +101,25 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
         HOLD,
         &fake.to_string_lossy(),
         std::slice::from_ref(&root),
-        Contained { profiles: Profiles::parse(PROFILES, dir.path()).unwrap(), ..Default::default() },
+        Contained { profiles: Profiles::parse(&profiles, dir.path()).unwrap(), ..Default::default() },
     )
     .await;
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let node = connected(&mut c).await;
     let root = root.canonicalize().unwrap();
     assert_eq!(node.spawn_roots, vec![root.to_string_lossy().into_owned()]);
-    assert_eq!(node.profiles.len(), 1);
+    assert_eq!(node.profiles.len(), 2);
     assert_eq!(node.profiles[0].name, "plain");
     assert_eq!(node.profiles[0].description, "As the node's user, under a name");
     assert!(!node.profiles[0].sandboxed);
+    // To both versions of the API alike.
+    let v2 = tonic::transport::Endpoint::from_shared(format!("http://{addr}")).unwrap().connect_lazy();
+    let v2 = NodesClient::new(v2).list(req(v2::ListNodesRequest {})).await.unwrap().into_inner();
+    let has = |network: &str, nix| (network.to_string(), nix);
+    let all: Vec<_> = v2.nodes[0].profiles.iter().map(|p| has(&p.network, p.nix)).collect();
+    assert_eq!(all, [has("", false), has("none", true)]);
+    let all: Vec<_> = node.profiles.iter().map(|p| has(&p.network, p.nix)).collect();
+    assert_eq!(all, [has("", false), has("none", true)]);
 
     let cwd = root.join("repo").to_string_lossy().into_owned();
     let spawn = SpawnRequest {

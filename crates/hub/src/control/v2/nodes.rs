@@ -39,6 +39,8 @@ impl Hub {
             name: p.name,
             description: p.description,
             sandboxed: p.sandboxed,
+            network: p.network,
+            nix: p.nix,
         };
         Node {
             connected,

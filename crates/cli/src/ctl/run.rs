@@ -10,7 +10,7 @@ use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolutio
 
 use super::args::{Admin, Ctl, since_ms};
 use super::config::read_secret;
-use super::print::{account_line, print_policies, refusal_line, report, rule_line, stats_table};
+use super::print::{account_line, print_policies, profile_word, refusal_line, report, rule_line, stats_table};
 
 pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
@@ -30,7 +30,7 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 let profiles = if n.profiles.is_empty() {
                     String::new()
                 } else {
-                    let names: Vec<_> = n.profiles.iter().map(|p| p.name.as_str()).collect();
+                    let names: Vec<_> = n.profiles.iter().map(profile_word).collect();
                     format!("  profiles: {}", names.join(", "))
                 };
                 let account = if n.default_claude_token.is_empty() {

@@ -45,6 +45,10 @@ $ saarthi ctl pending           # permission requests and questions waiting
 $ saarthi ctl watch             # print every change until Ctrl-C
 ```
 
+`nodes` lists a node's [launch profiles](../setup/sandboxes.md) too, and says of one whose sandbox has less than the whole
+network what it has: `offline (no network)`, or `(no network, but what the Nix daemon fetches)`. A profile that the
+node refuses is not listed.
+
 ## Deciding
 
 ```console
