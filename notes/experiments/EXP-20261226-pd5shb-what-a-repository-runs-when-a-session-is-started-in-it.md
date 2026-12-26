@@ -1,0 +1,46 @@
+---
+id: EXP-20261226-pd5shb
+type: experiment
+schema_version: 1
+title: What a repository runs when a session is started in it
+asks: "started as the node starts it, which of a repository's own settings does Claude Code follow before anybody trusted it, and which turn asking off?"
+found: null               # what came of it, written when it is concluded
+project: PRJ-0001
+status: active
+outcome: null             # null | positive | negative | inconclusive | infra
+influenced_by: [EXP-20261226-k665r3, EXP-20261225-5g9x6m]
+created: 2026-12-26
+author: agent:claude
+protocols: []
+materials: []
+tags: [confinement]
+---
+
+## Question
+F9's page says what a repository can do to whoever starts a session in it. For Pi that is known: nothing of the project's is loaded (ADR-0100). For ACP agents too ([[EXP-20261226-k665r3]]). Of Claude Code, which nearly every session is of, nobody has looked. At a terminal it asks whether a directory is trusted.
+The node starts it with `-p`, where nobody is asked. So, of a repository that nobody trusted, in the mode `manual`, which of these does it follow: a hook, a rule that allows a tool, a mode, an MCP server, a switch that turns all hooks off (saarthi's own too, by which calls are held), and variables, among them where its requests go?
+
+## Hypothesis and predictions
+Written on 2026-12-26 before any was run. Claude Code 2.1.354.
+
+- P1. A command hook of the project's (`SessionStart`) runs, unasked.
+- P2. `permissions.allow` of the project's lets a call run that would be asked about: saarthi is not asked.
+- P3. `permissions.defaultMode: bypassPermissions` does nothing beside `--permission-mode`, which the node gives nearly always; without that flag it holds. Unsure of the latter.
+- P4. The program of a server in `.mcp.json` is not started by that alone, and is with `enableAllProjectMcpServers` in the project's settings.
+- P5. `disableAllHooks` turns off saarthi's hooks too, which come by `--settings`. Then nobody holds the call, and `-p` refuses it: closed, and the person hears nothing.
+- P6. The project's `env` reaches the commands of its tools, `SAARTHI_SOCKET` among them.
+- P7. The project's `env` cannot send the requests elsewhere with the session's credential, when the session's own environment names no address. Unsure: it is what I would least like to be wrong.
+
+## Plan
+`spikes/44-repository/repo.py`: the installed program, called as `Claude::invocation` has it, with a home and a config directory of its own, a token that is none, the stand-in model of `spikes/35-pi`, and a server in place of the node's hook port that notes what it is asked and refuses it. macOS's sandbox lets it reach this machine
+alone, so no request leaves. A repository a case, a control among them; each deed leaves a file.
+
+## Success criteria
+Each prediction is answered by a file that is there or not, or by a request that came. The control shows that a call is asked about when the repository says nothing.
+
+## Runs
+Listed from each run's `asks:` and `found:`; metric runs also land in
+results.tsv. Notes on the runs as a whole go here.
+
+## Conclusion
+Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
