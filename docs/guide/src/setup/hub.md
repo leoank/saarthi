@@ -201,7 +201,7 @@ $ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    
 $ saarthi ctl remove-quota q_5aaa627b47f0
 ```
 
-On the hub's page an account's row, opened, has its quotas: *set a quota*, *change* and *remove* are an admin's. Over them stands which projects the
+On the hub's page an account's row, opened, has its quotas: *set a quota*, *change* and *remove* are an admin's, and those of whose account it is. Over them stands which projects the
 account's week went to. What was used elsewhere, or by requests of no session that the hub knows, is said as such, and an account without a quota has none of this,
 as nothing is counted there. Somebody who sees the account and sets no quotas on it reads the names of their own sessions' projects, and one sum for the rest.
 

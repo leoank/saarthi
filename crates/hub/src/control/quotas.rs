@@ -170,7 +170,10 @@ impl Hub {
     pub(crate) async fn remove_quota(&self, client: &Who, id: &str) -> Result<(), Status> {
         let none = || Status::not_found(format!("no quota {id}"));
         let q = self.quotas.get(id).await.map_err(internal)?.ok_or_else(none)?;
-        self.sees_account(client, &q.account).map_err(|_| none())?;
+        // One that it is not told of is not there for it.
+        if !self.quotas_for(client).await?.iter().any(|(s, _)| s.quota.id == id) {
+            return Err(none());
+        }
         self.may_set_quotas(client, &q.account)?;
         tracing::info!(%client, quota = %id, account = %q.account, "quota removed");
         if self.quotas.remove(id).await.map_err(internal)? { Ok(()) } else { Err(none()) }

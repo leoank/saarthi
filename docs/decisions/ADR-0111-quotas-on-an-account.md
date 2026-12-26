@@ -80,7 +80,7 @@ The third line is from ten and nine projects in one account's record. How the sh
 
 **7. When the hub cannot tell.** An answer under a quota whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account's page says how many there were in the last 32 days. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
 
-**8. Who may.** `ManageQuotas` on an account is the admin's; a policy can give it to others. Whoever may see the account sees its quotas and what is left. An app sees those that count itself.
+**8. Who may.** `ManageQuotas` on an account is the admin's and its owner's (ADR-0113); a policy can give it to others. Whoever may see the account sees its quotas and what is left, and of one that is only shared with them those that hold them. An app sees those that count itself.
 
 **9. Old and new side by side.** Nothing is needed of a node: one of 0.30 names the session already and passes the 402 on as it is. It is not told that a request waits, as it would take that for a broken answer. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The two migrations only add tables. A hub of 0.30.0 does not start on a record that has them; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version > 1` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the four new tables gone first, and the quotas set anew. The guide has the steps.
 
