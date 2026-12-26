@@ -89,6 +89,11 @@ pub(crate) fn runs_in(s: &Session) -> &str {
     saarthi_harness::named(&s.harness).map_or(&s.permission_mode, |h| h.start_of(&s.permission_mode))
 }
 
+/// Whether a session is in a mode in which it changes nothing.
+pub(crate) fn only_plans(s: &Session) -> bool {
+    saarthi_harness::named(&s.harness).is_some_and(|h| h.only_plans(&s.permission_mode))
+}
+
 /// The mode a session goes on in: one it was started in that nothing switches to, or that its bounds would be none
 /// without. Any other is the person's own again.
 pub(crate) fn kept_mode(harness: &str, mode: &str) -> String {

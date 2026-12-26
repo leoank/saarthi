@@ -184,13 +184,13 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**account**: `accounts`. A window is the account's own, as last heard at `windows_ms`.
+**account**: `accounts`. A window is the account's own, as last heard at `windows_ms`. `shared_with` is told to its owner and an admin.
 
 ```json
 {
   "name": "work", "provider": "anthropic", "kind": "oauth_token", "person": "me", "expires_ms": 1826064000000,
   "default_model": "opus", "windows": [{"name": "five_hour", "used_percent": 8.0, "resets_ms": 1798280000000}],
-  "windows_ms": 1798270899120
+  "windows_ms": 1798270899120, "shared_with": ["ana"]
 }
 ```
 
@@ -203,12 +203,12 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**quota**: `quotas`. It is of the sessions with the `label` and `value`, of those without the label when `value` is `null`, or of those that the `client` started. `most` and `used` are percent of the account's window for `five_hours` and `seven_days`, and tokens else.
+**quota**: `quotas`. It is of the sessions with the `label` and `value`, of those without the label when `value` is `null`, of those that the `client` started, or of all that are for the `person`. `yours` is the part of `used` that was your own sessions'. `most` and `used` are percent of the account's window for `five_hours` and `seven_days`, and tokens else.
 
 ```json
 {
-  "id": "q_1f", "account": "work", "label": "project", "value": "app", "client": null, "period": "seven_days",
-  "most": 30.0, "used": 12.5, "zone": null, "only_warns": false, "until_ms": 1798800000000, "set_by": "client:ctl",
+  "id": "q_1f", "account": "work", "label": "project", "value": "app", "client": null, "person": null, "period": "seven_days",
+  "most": 30.0, "used": 12.5, "yours": 12.5, "zone": null, "only_warns": false, "until_ms": 1798800000000, "set_by": "client:ctl",
   "set_ms": 1798270843781, "words": "project app has used 12.5% of work's week"
 }
 ```

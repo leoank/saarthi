@@ -196,9 +196,18 @@ pub enum Ctl {
     /// (ADR-0079): an alias such as `opus` or a model id, or `clear` for Claude Code's own.
     #[command(alias = "token-model")]
     AccountModel { name: String, model: String },
+    /// Let another person's sessions run under an account (ADR-0113), or with `--end` no more, from their next request on. Its
+    /// owner's, and an admin's.
+    Share {
+        account: String,
+        person: String,
+        #[arg(long)]
+        end: bool,
+    },
     /// The quotas on the hub's accounts (ADR-0111): whose, how much of what, and how much of it is used.
     Quotas,
-    /// Give a project, a label, a client, or the sessions without a label so much of an account and no more. An admin's.
+    /// Give a person, a project, a label, a client, or the sessions without a label so much of an account and no more. An
+    /// admin's, and the account's owner's.
     SetQuota {
         account: String,
         #[command(flatten)]
@@ -366,6 +375,9 @@ pub struct Whom {
     /// Those that this client started.
     #[arg(long)]
     client: Option<String>,
+    /// Those that are for this person, whatever of theirs started each.
+    #[arg(long)]
+    person: Option<String>,
 }
 
 impl Whom {
@@ -375,6 +387,7 @@ impl Whom {
             Self { project: Some(p), .. } => label("project".into(), Some(p)),
             Self { label: Some((key, value)), .. } => label(key, Some(value)),
             Self { without: Some(key), .. } => label(key, None),
+            Self { person: Some(name), .. } => quota::Whom::Person(name),
             Self { client, .. } => quota::Whom::Client(client.unwrap_or_default()),
         }
     }

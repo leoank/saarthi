@@ -1,6 +1,6 @@
 # ADR-0110: An app and a session are callers of their own, each held to no more than whom it acts for
 
-Status: proposed
+Status: proposed; amended by ADR-0113
 Date: 2026-12-25
 Amends: ADR-0080, ADR-0081, ADR-0082, ADR-0094, ADR-0103
 
@@ -53,15 +53,16 @@ at the same time are refused, the second one, so that an app started twice hears
 | | To itself | To those below it | To others |
 |---|---|---|---|
 | read: events, `Wait`, `List` | yes | yes | no |
-| label | yes | yes | no |
-| prompt, interrupt, kill, stop a task, unqueue | no | yes | no |
-| resume, fork | fork | yes, on the account it has | no |
+| label, but by none that a quota goes by | yes | yes | no |
+| interrupt, kill, stop a task, unqueue | no | yes | no |
+| prompt | no | yes; one in `plan` only those in `plan` | no |
+| resume, fork | fork | as a prompt, on the account it has | no |
 | **answer a request** | **no** | **no** | no |
 | change the mode, the model, the account; delete | no | no | no |
 
 It starts another **as it is itself**: on its own machine, in its own profile, its own mode and its own account, and with its own `Bounds`. It may add a prompt and forbid tools, and not allow tools or lend anything. At most 8 below the same first session live at once, 3 deep.
 
-The reason is one: **a session must not get by another's hand what it is refused itself.** A child in a looser mode, or outside the box, or whose held call its parent allows, would each be a way round the person. So a request of a child is a person's to answer, and shows on the phone as any other, with the session that asked for the child.
+The reason is one: **a session must not get by another's hand what it is refused itself.** A child in a looser mode, or outside the box, or whose held call its parent allows, would each be a way round the person. And so would a child that the person let do more, once its parent is held to `plan`: such a parent gives work to those in `plan` alone, and stops and reads the others as before. The harness says which mode changes nothing (`Harness::only_plans`). So a request of a child is a person's to answer, and shows on the phone as any other, with the session that asked for the child.
 
 Its machine it sees by name, and no other. No account, policy, person or invite is within its reach.
 
@@ -119,6 +120,7 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - An app and a session have control v2 alone, and not what a person types and has not sent; what they send does not empty that box.
 - `Resolve`, `Ask`, `SetModel`, `SetPermissionMode` and `DeleteSession` are no actions of a session's in the schema, so that no policy gives them.
 - The eight are counted at a resume too: else eight ended ones could be gone on with beside eight new.
+- What a parent in `plan` may not is the policy `session-plans` (the coordinator, 2026-12-26). Any other mode is not compared: no harness says which of two is the stricter.
 - A session that goes on with one below it does so in the mode which that had, and not in the person's own as a person would.
 - Lists are decided row by row, as a member's are, and not narrowed by the query first (7): that is for 5.6 of the plan.
 

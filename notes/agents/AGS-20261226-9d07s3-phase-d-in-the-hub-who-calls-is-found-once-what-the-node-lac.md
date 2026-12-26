@@ -47,3 +47,8 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 - Eight that live was to be counted at a start. Counted there alone, eight that had ended could be gone on with beside eight new ones; so it is counted at a resume as well, with those on their way.
 - What a running session calls `default` a start calls `manual`, and refuses the other word. A session that started another in its own mode would have been refused by its machine.
 - The hub takes the header by which a machine calls for a session, and nothing sends it before D5.
+- After the coordinator's review: a session in `plan` gives work to those in `plan` alone, and no session changes a label that a quota goes by.
+- Sharing an account ([[ADR-0113]]), before D5. `UseAccount` was asked of the machine alone; it is asked of the person whom the session is for as well, at each request and again after a wait at a quota. A refusal there was a 403 and is the 402 now that ends a turn after one request.
+- A quota of a person's needs whom each session is for, and a machine could have left it by naming no session: such a request is the machine's owner's now.
+- What a revoked client had launched fell to the owner of its machine at the next start of the hub, as only clients that are there were read. On her own machine nobody would have noticed.
+- The policy on resuming named the account and held nobody: the one before it allowed everything on one's own session. No account was spent by it, as the relay asks the machine; it is a `forbid` now.

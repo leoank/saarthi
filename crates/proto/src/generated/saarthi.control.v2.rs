@@ -30,6 +30,12 @@ pub struct Account {
     /// whether this caller may
     #[prost(bool, tag = "11")]
     pub can_set: bool,
+    /// people beside its owner, as the owner and an admin are told
+    #[prost(string, repeated, tag = "12")]
+    pub shared_with: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// whether this caller may
+    #[prost(bool, tag = "13")]
+    pub can_share: bool,
 }
 /// Nested message and enum types in `Account`.
 pub mod account {
@@ -92,6 +98,16 @@ pub struct SetAccountDefaultsRequest {
     pub default_model: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShareAccountRequest {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub person: ::prost::alloc::string::String,
+    /// from their next request on, whatever they are at
+    #[prost(bool, tag = "3")]
+    pub ends: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ModelsRequest {
     /// empty: the first the caller may see
     #[prost(string, tag = "1")]
@@ -152,7 +168,10 @@ pub struct Quota {
     /// for a person: who has used up what, when and by whom that changes
     #[prost(string, tag = "14")]
     pub words: ::prost::alloc::string::String,
-    #[prost(oneof = "quota::Whom", tags = "3, 4")]
+    /// of `used`, by the caller's own sessions
+    #[prost(double, tag = "15")]
+    pub yours: f64,
+    #[prost(oneof = "quota::Whom", tags = "3, 16, 4")]
     pub whom: ::core::option::Option<quota::Whom>,
 }
 /// Nested message and enum types in `Quota`.
@@ -220,6 +239,9 @@ pub mod quota {
     pub enum Whom {
         #[prost(message, tag = "3")]
         Label(OfLabel),
+        /// the sessions that are for them, whoever launched each
+        #[prost(string, tag = "16")]
+        Person(::prost::alloc::string::String),
         /// the sessions that it launched, by its name; or an app, `app:<id>`
         #[prost(string, tag = "4")]
         Client(::prost::alloc::string::String),
@@ -273,7 +295,8 @@ pub struct UsedBy {
     /// by requests of no session that the hub knows
     #[prost(double, tag = "7")]
     pub unknown: f64,
-    /// by sessions that this caller may not see
+    /// By sessions that this caller may not see. Of an account that is only shared with the caller, the two before are in here
+    /// and are 0: one number for all that is not its own.
     #[prost(double, tag = "8")]
     pub others: f64,
 }
@@ -458,6 +481,28 @@ pub mod accounts_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Accounts", "Models"));
             self.inner.unary(req, path, codec).await
         }
+        /// Lets another person's sessions run under one, or no more (ADR-0113): its owner's to say, and an admin's.
+        pub async fn share(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ShareAccountRequest>,
+        ) -> std::result::Result<tonic::Response<super::Account>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Accounts/Share",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Accounts", "Share"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -489,6 +534,11 @@ pub mod accounts_server {
             &self,
             request: tonic::Request<super::ModelsRequest>,
         ) -> std::result::Result<tonic::Response<super::ModelsResponse>, tonic::Status>;
+        /// Lets another person's sessions run under one, or no more (ADR-0113): its owner's to say, and an admin's.
+        async fn share(
+            &self,
+            request: tonic::Request<super::ShareAccountRequest>,
+        ) -> std::result::Result<tonic::Response<super::Account>, tonic::Status>;
     }
     #[derive(Debug)]
     pub struct AccountsServer<T> {
@@ -699,6 +749,51 @@ pub mod accounts_server {
                     };
                     Box::pin(fut)
                 }
+                "/saarthi.control.v2.Accounts/Share" => {
+                    #[allow(non_camel_case_types)]
+                    struct ShareSvc<T: Accounts>(pub Arc<T>);
+                    impl<
+                        T: Accounts,
+                    > tonic::server::UnaryService<super::ShareAccountRequest>
+                    for ShareSvc<T> {
+                        type Response = super::Account;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ShareAccountRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Accounts>::share(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ShareSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
                 _ => {
                     Box::pin(async move {
                         let mut response = http::Response::new(
@@ -832,7 +927,7 @@ pub mod quotas_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        /// Those of the accounts that the caller may see.
+        /// Those of the accounts that the caller may see; of one that is only shared with them, those that hold them (ADR-0113).
         pub async fn list(
             &mut self,
             request: impl tonic::IntoRequest<super::ListQuotasRequest>,
@@ -918,7 +1013,7 @@ pub mod quotas_server {
     /// Generated trait containing gRPC methods that should be implemented for use with QuotasServer.
     #[async_trait]
     pub trait Quotas: std::marker::Send + std::marker::Sync + 'static {
-        /// Those of the accounts that the caller may see.
+        /// Those of the accounts that the caller may see; of one that is only shared with them, those that hold them (ADR-0113).
         async fn list(
             &self,
             request: tonic::Request<super::ListQuotasRequest>,

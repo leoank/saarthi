@@ -63,10 +63,14 @@ permit (
 )
 when { principal in resource.owner || principal in resource.shared_with };
 
+// One is gone on with only under an account that whoever does it may run under, or the machine's own login on their own
+// machine. `operate` on the session is not enough: it may have run under an account that they had then.
 @id("member-resume")
-permit (principal, action == Saarthi::Action::"Resume", resource is Saarthi::Session)
-when {
-  principal in resource.owner &&
+forbid (principal, action == Saarthi::Action::"Resume", resource)
+unless {
+  principal is Saarthi::App ||
+  principal is Saarthi::Session ||
+  principal in Saarthi::Role::"admin" ||
   (if context has account
    then principal in context.account.owner || principal in context.account.shared_with
    else principal in resource.node.owner)
@@ -91,6 +95,20 @@ when { principal in resource.owner || principal in resource.shared_with };
 permit (
   principal,
   action in [Saarthi::Action::"SetAccountExpiry", Saarthi::Action::"SetAccountModel"],
+  resource is Saarthi::Account
+)
+when { principal in resource.owner };
+
+// Its sessions' requests go through under it, whatever machine they run on.
+@id("member-use")
+permit (principal is Saarthi::Person, action == Saarthi::Action::"UseAccount", resource is Saarthi::Account)
+when { principal == resource.owner || resource.shared_with.contains(principal) };
+
+// Who may give it away may say to whom and how much.
+@id("member-share")
+permit (
+  principal,
+  action in [Saarthi::Action::"ShareAccount", Saarthi::Action::"ManageQuotas"],
   resource is Saarthi::Account
 )
 when { principal in resource.owner };
@@ -208,6 +226,15 @@ when {
   (if principal has account then context has account && context.account == principal.account else !(context has account)) &&
   (if context has live then context.live < 8 else true)
 };
+
+// One that only plans has nothing changed by the hand of another that it started: it gives work to such as only plan too.
+@id("session-plans")
+forbid (
+  principal is Saarthi::Session,
+  action in [Saarthi::Action::"Prompt", Saarthi::Action::"Resume"],
+  resource is Saarthi::Session
+)
+when { principal.only_plans && !resource.only_plans };
 
 // It starts another as it is itself: on its machine, in its profile, its mode and its account, and not without end.
 @id("session-spawns")

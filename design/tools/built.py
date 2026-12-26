@@ -85,7 +85,7 @@ def buttons():
     states = ("at rest", ""), ("pointed at", "on"), ("pressed", "down"), ("by the keyboard", "focus"), ("working", "works"), ("not allowed", "not")
     main = lambda t: f"<span>{t}</span>"
     rows = (
-        ("the page's one act", "prompt main", main("add a client"), "adding"),
+        ("the page's one act", "prompt main", main("invite a phone or a laptop"), "adding"),
         ("a dialog's act", "prompt does", "make the token", "making"),
         ("a dialog's other", "prompt", "cancel", None),
         ("a question's yes", "prompt sure end", "revoke", "revoking"),

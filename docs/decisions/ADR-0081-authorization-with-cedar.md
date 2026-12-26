@@ -1,6 +1,6 @@
 # ADR-0081: Authorization with Cedar
 
-Status: accepted; amended by ADR-0110, ADR-0111
+Status: accepted; amended by ADR-0110, ADR-0111, ADR-0113
 Date: 2026-11-27
 Supersedes: ADR-0021 in part, its client token that may do anything
 

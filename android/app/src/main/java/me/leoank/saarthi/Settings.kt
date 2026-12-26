@@ -122,13 +122,13 @@ private fun General(model: HubModel, tryDemo: () -> Unit, goal: String?, reached
     Section(Pane.Hubs, if (conn.hubs.isEmpty()) "" else "${conn.hubs.size}")
     for (h in conn.hubs) HubLines(model, h) { editing = h }
     if (conn.hubs.isEmpty()) Lines(foot = 11.dp) {
-        // A link comes from `saarthi ctl pair`; its code is read by the phone's camera.
-        Line(Modifier.step(29.dp)) { Words("None yet. On a machine with saarthi, saarthi ctl pair shows a code for this phone's camera, or a link to copy.", color = p.textSoft, lines = 5) }
+        // An invite's code is read by the phone's camera, as is one of `saarthi ctl pair`.
+        Line(Modifier.step(29.dp)) { Words("None yet. The hub's page, or saarthi invite client on a machine that is in, shows a code for this phone's camera, or a link to copy.", color = p.textSoft, lines = 5) }
     }
     Acts(Modifier.padding(top = 4.dp)) {
         Ask("add a hub") { adding = true }
         Ask("paste its link") {
-            if (!conn.pairFrom(clipboard.getText()?.text.orEmpty())) conn.say("No pairing link is copied: saarthi ctl pair --link shows one")
+            clipboard.getText()?.text.orEmpty().let { if (!conn.joinFrom(it) && !conn.pairFrom(it)) conn.say("No invite is copied. The hub's page makes one, and saarthi invite client") }
         }
         if (conn.hubs.isEmpty()) Ask("look at the demo", onClick = tryDemo)
     }

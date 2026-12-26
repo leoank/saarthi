@@ -23,8 +23,10 @@ import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.HubState
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInfo
+import uniffi.saarthi_core.JoinException
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.QuotaInfo
+import uniffi.saarthi_core.joinLink
 import uniffi.saarthi_core.quotaAmount
 import uniffi.saarthi_core.quotaWho
 import uniffi.saarthi_core.PendingInfo
@@ -139,6 +141,29 @@ class Connection(val app: Application, val scope: CoroutineScope) {
             tailnetKey = uri.getQueryParameter("tailnet_key").orEmpty(),
         )
         return true
+    }
+
+    /** An invite that the person is asked about. */
+    var joining by mutableStateOf<Joining?>(null)
+        private set
+
+    /** Reads an invite's link (ADR-0109) into [joining]; false when it is none, and what is wrong with one is said. */
+    fun joinFrom(link: String): Boolean {
+        if (!link.trim().startsWith("saarthi://join")) return false
+        val it = try { joinLink(link) } catch (e: JoinException) { say(e.message.orEmpty().replaceFirstChar { it.uppercase() }); return true }
+        leaveJoining()
+        joining = Joining(link.trim(), it, app, scope, kept = { store.asked }, keep = { a -> store.asked = a }) { h ->
+            joining = null
+            saveHub(h)
+            if (activeId != h.id) activate(h.id)
+            say("Joined ${h.title}")
+        }
+        return true
+    }
+
+    fun leaveJoining() {
+        joining?.leave()
+        joining = null
     }
 
     /** The demo (phase PHS-20261117-f22kxe item 13): a recorded session to look around in,

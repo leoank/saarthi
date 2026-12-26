@@ -2,6 +2,7 @@
 //! answer. Of an account with a quota every answer is counted, whoever's it is, as the relay passes it on; of any other
 //! none is read.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +18,7 @@ use crate::accounts::Windows;
 use crate::db::Db;
 use crate::live::{Live, News};
 use crate::node_service::now_ms;
-use crate::spent::{Reader, Usage, Window};
+use crate::spent::{Heard, Reader, Usage, Window};
 
 const FIVE_HOURS_S: i64 = 5 * 3600;
 const SEVEN_DAYS_S: i64 = 7 * 24 * 3600;
@@ -43,6 +44,9 @@ const WAITS_MOST: Duration = Duration::from_secs(570);
 const SETTLES: Duration = Duration::from_secs(30);
 const SETTLED_MS: i64 = 24 * 3600 * 1000;
 
+/// In `spent.told`, of an answer that the relay heard: a window in its headers is less than it was, and is to be taken so.
+const FELL: i64 = 2;
+
 /// How long what was used is of any quota's: a month, and a day.
 const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 
@@ -50,6 +54,8 @@ const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 pub enum Whom {
     /// The sessions with this label; without a value those that have none of its key.
     Label(String, Option<String>),
+    /// Those that are for a person.
+    Person(String),
     /// Those that a client launched, or an app, `app:<id>`, and what those started in turn.
     Client(String),
 }
@@ -59,12 +65,15 @@ pub enum Whom {
 pub struct Spender {
     pub labels: HashMap<String, String>,
     pub launched_by: String,
+    /// Whom it is for.
+    pub person: String,
 }
 
 impl Whom {
     pub fn counts(&self, s: &Spender) -> bool {
         match self {
             Self::Label(key, value) => s.labels.get(key) == value.as_ref(),
+            Self::Person(name) => s.person == *name,
             Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
     }
@@ -155,6 +164,7 @@ impl Stand {
             Whom::Label(key, Some(value)) => (format!("the {key} {value} has"), "its"),
             Whom::Label(key, None) => (format!("sessions without a {key} have"), "their"),
             Whom::Client(name) => (format!("{name} has"), "its"),
+            Whom::Person(name) => (format!("{name} has"), "their"),
         };
         let how = match period {
             Period::FiveHour => format!("{most}% of the account {account} for these five hours"),
@@ -321,7 +331,11 @@ impl Counted {
         self.clock_ms
     }
 
-    fn says(&mut self, w: &Windows) {
+    /// An answer to a request that was sent then says so of the windows. Comes back with what is taken for true of it, and
+    /// whether one of them is less than it was.
+    fn says(&mut self, mut w: Windows, sent_ms: i64) -> (Windows, bool) {
+        let at_ms = self.tick();
+        let mut fell = false;
         for (i, (pct, resets_s, length_s)) in [
             (w.five_hour_pct, w.five_hour_resets_s, FIVE_HOURS_S),
             (w.seven_day_pct, w.seven_day_resets_s, SEVEN_DAYS_S),
@@ -329,9 +343,38 @@ impl Counted {
         .into_iter()
         .enumerate()
         {
-            if let Some(pct) = pct {
-                self.windows[i].says(pct, resets_s, length_s);
+            let Some(pct) = pct else { continue };
+            match self.windows[i].says(pct, resets_s, length_s, sent_ms, at_ms) {
+                Heard::Is => {}
+                Heard::Fell if i == 0 => (fell, w.five_hour_pct) = (true, Some(self.windows[i].pct)),
+                Heard::Fell => (fell, w.seven_day_pct) = (true, Some(self.windows[i].pct)),
+                Heard::No if i == 0 => (w.five_hour_pct, w.five_hour_resets_s) = (None, None),
+                Heard::No => (w.seven_day_pct, w.seven_day_resets_s) = (None, None),
             }
+        }
+        if fell {
+            // There is room again.
+            self.freed.notify_waiters();
+        }
+        (w, fell)
+    }
+
+    /// The same of a row of the record, on which there is only what was taken for true.
+    fn said(&mut self, w: &Windows, fell: bool, at_ms: i64) {
+        for (i, (pct, resets_s, length_s)) in [
+            (w.five_hour_pct, w.five_hour_resets_s, FIVE_HOURS_S),
+            (w.seven_day_pct, w.seven_day_resets_s, SEVEN_DAYS_S),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(pct) = pct else { continue };
+            if fell && pct < self.windows[i].pct {
+                self.windows[i].falls_to(pct, at_ms);
+            }
+            // What is less and not marked, as a transcript may tell it, was overtaken.
+            let sent_ms = self.windows[i].heard_ms;
+            self.windows[i].says(pct, resets_s, length_s, sent_ms, at_ms);
         }
     }
 
@@ -349,9 +392,13 @@ impl Counted {
         (before, self.let_in.get(session).copied().unwrap_or(0), n)
     }
 
-    fn stand(&self, q: &Quota, all: &HashMap<String, Spender>, at_ms: i64) -> Result<Stand> {
-        let nobody = Spender::default();
-        let its = |session: &str| q.whom.counts(all.get(session).unwrap_or(&nobody));
+    fn stand(&self, q: &Quota, all: &Spenders, at_ms: i64) -> Result<Stand> {
+        self.stand_of(q, all, at_ms, |s| q.whom.counts(s))
+    }
+
+    /// The same of those sessions alone that `counts` says.
+    fn stand_of(&self, q: &Quota, all: &Spenders, at_ms: i64, counts: impl Fn(&Spender) -> bool) -> Result<Stand> {
+        let its = |session: &str| counts(&all.of(session));
         let (used, until_ms) = match q.period.window() {
             Some(i) => {
                 let w = &self.windows[i];
@@ -373,16 +420,8 @@ impl Counted {
     }
 
     /// Whether an answer of `session` has room that may take up to `tokens` fresh ones. `ticket` is of one that waits.
-    fn room(
-        &self,
-        session: &str,
-        tokens: f64,
-        all: &HashMap<String, Spender>,
-        ticket: Option<u64>,
-        at_ms: i64,
-    ) -> Result<Room> {
-        let nobody = Spender::default();
-        let (mut wait, me) = (None, all.get(session).unwrap_or(&nobody));
+    fn room(&self, session: &str, tokens: f64, all: &Spenders, ticket: Option<u64>, at_ms: i64) -> Result<Room> {
+        let (mut wait, me) = (None, &*all.of(session));
         let mine = self.turn(session, ticket);
         for q in self.quotas.iter().filter(|q| !q.warns && q.whom.counts(me)) {
             let stand = self.stand(q, all, at_ms)?;
@@ -392,7 +431,7 @@ impl Counted {
             let others: Vec<&UnderWay> = self
                 .under_way
                 .values()
-                .filter(|u| u.heard.elapsed() < LAPSES && q.whom.counts(all.get(&u.session).unwrap_or(&nobody)))
+                .filter(|u| u.heard.elapsed() < LAPSES && q.whom.counts(&all.of(&u.session)))
                 .collect();
             let held = match q.period.window() {
                 Some(i) => (others.len() + 1) as f64 * POINTS_HELD[i],
@@ -409,9 +448,36 @@ impl Counted {
     }
 }
 
+/// By what a request is counted that names no session that the hub knows: `node:box`, for the owner of that machine.
+pub fn of_a_machine(node: &str) -> String {
+    format!("node:{node}")
+}
+
+/// Whom something is for, by its session's id and who launched it.
+pub type Whose = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
+
+/// Whose each session is.
+struct Spenders {
+    all: HashMap<String, Spender>,
+    whose: Whose,
+}
+
+impl Spenders {
+    fn of(&self, session: &str) -> Cow<'_, Spender> {
+        match self.all.get(session) {
+            Some(s) => Cow::Borrowed(s),
+            None if session.starts_with("node:") => {
+                Cow::Owned(Spender { person: (self.whose)("", session), ..Default::default() })
+            }
+            None => Cow::Owned(Spender::default()),
+        }
+    }
+}
+
 /// The accounts that have a quota, and what went through each.
 pub struct Quotas {
     db: Db,
+    whose: Whose,
     counted: Mutex<HashMap<String, Counted>>,
     /// Held while the quotas are changed, from what is read for it to what is in force.
     changing: tokio::sync::Mutex<()>,
@@ -458,9 +524,10 @@ impl Drop for Ticket<'_> {
 
 impl Quotas {
     /// Those of the record, with all that was used.
-    pub async fn load(db: Db, live: Arc<Live>) -> Result<Arc<Self>> {
+    pub async fn load(db: Db, live: Arc<Live>, whose: Whose) -> Result<Arc<Self>> {
         let this = Self {
             db,
+            whose,
             counted: Default::default(),
             changing: Default::default(),
             tickets: Default::default(),
@@ -582,14 +649,61 @@ impl Quotas {
         out
     }
 
+    /// The labels, by their keys, that some quota goes by.
+    pub fn labels(&self) -> std::collections::BTreeSet<String> {
+        let all = self.counted.lock().expect("not poisoned");
+        let of = |q: &Quota| if let Whom::Label(key, _) = &q.whom { Some(key.clone()) } else { None };
+        all.values().flat_map(|c| &c.quotas).filter_map(of).collect()
+    }
+
     /// Whether the answers of an account are counted.
     pub fn counts(&self, account: &str) -> bool {
         self.counted.lock().expect("not poisoned").contains_key(account)
     }
 
+    async fn spenders(&self) -> Result<Spenders> {
+        let mut all = self.db.spenders().await?;
+        for (id, s) in &mut all {
+            s.person = (self.whose)(id, &s.launched_by);
+        }
+        Ok(Spenders { all, whose: self.whose.clone() })
+    }
+
+    /// How every quota stands, how much of it was used by the sessions that are `mine`, and whether it holds any of them.
+    pub async fn stand_for(&self, at_ms: i64, mine: impl Fn(&Spender) -> bool) -> Result<Vec<(Stand, f64, bool)>> {
+        let all = self.spenders().await?;
+        let counted = self.counted.lock().expect("not poisoned");
+        let mut out = Vec::new();
+        for c in counted.values() {
+            for q in &c.quotas {
+                let yours = c.stand_of(q, &all, at_ms, |s| q.whom.counts(s) && mine(s))?.used;
+                out.push((c.stand(q, &all, at_ms)?, yours, all.all.values().any(|s| q.whom.counts(s) && mine(s))));
+            }
+        }
+        out.sort_by(|(a, ..), (b, ..)| (&a.quota.account, &a.quota.id).cmp(&(&b.quota.account, &b.quota.id)));
+        Ok(out)
+    }
+
+    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id.
+    pub async fn held(&self, account: &str) -> Result<HashMap<String, Vec<String>>> {
+        let all = self.spenders().await?;
+        let counted = self.counted.lock().expect("not poisoned");
+        let quotas = counted.get(account).map(|c| c.quotas.as_slice()).unwrap_or_default();
+        let held = |q: &Quota| {
+            let apps = |s: &Spender| Some(s.launched_by.clone()).filter(|by| by.starts_with("app:"));
+            let its = all.all.values().filter(|s| q.whom.counts(s));
+            let mut people: Vec<_> = its.flat_map(|s| [Some(s.person.clone()), apps(s)]).flatten().collect();
+            // Its first request may have named no session.
+            people.extend(if let Whom::Person(name) = &q.whom { Some(name.clone()) } else { None });
+            let people = people.into_iter();
+            people.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+        };
+        Ok(quotas.iter().map(|q| (q.id.clone(), held(q))).collect())
+    }
+
     /// How every quota stands.
     pub async fn stand(&self, at_ms: i64) -> Result<Vec<Stand>> {
-        let all = self.db.spenders().await?;
+        let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let mut out = Vec::new();
         for c in counted.values() {
@@ -623,7 +737,7 @@ impl Quotas {
 
     /// Whose the windows of the accounts with a quota were, of those that are not over and that the account has spoken of.
     pub async fn windows(&self, at_ms: i64) -> Result<Vec<WindowUse>> {
-        let all = self.db.spenders().await?;
+        let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let mut out = Vec::new();
         for (account, c) in counted.iter() {
@@ -636,7 +750,7 @@ impl Quotas {
                     period,
                     used: w.pct,
                     until_ms: w.resets_s.map(|s| s * 1000),
-                    sessions: w.points.iter().map(|(s, p)| (s.clone(), all.get(s).cloned(), *p)).collect(),
+                    sessions: w.points.iter().map(|(s, p)| (s.clone(), all.all.get(s).cloned(), *p)).collect(),
                     elsewhere: w.elsewhere,
                 });
             }
@@ -675,7 +789,7 @@ impl Quotas {
             let told = freed.notified();
             tokio::pin!(told);
             told.as_mut().enable();
-            let all = self.db.spenders().await?;
+            let all = self.spenders().await?;
             let waited_for = {
                 let mut counted = self.counted.lock().expect("not poisoned");
                 let Some(c) = counted.get_mut(ask.account) else { return Ok(Ok(None)) };
@@ -687,6 +801,7 @@ impl Quotas {
                         let way = UnderWay { session, said: 0.0, may_come: tokens, heard: Instant::now() };
                         c.under_way.insert(id, way);
                         c.let_in.insert(ask.session.into(), id + 1);
+                        let sent_ms = c.tick();
                         drop(counted);
                         if let Some(ticket) = &mut ticket {
                             ticket.served = true;
@@ -697,6 +812,7 @@ impl Quotas {
                             session: ask.session.into(),
                             id,
                             most: ask.most,
+                            sent_ms,
                             row: Spent { id: (uuid::Uuid::new_v4().as_u128() >> 65) as i64, ..Default::default() },
                             reader: None,
                             costs: false,
@@ -707,7 +823,7 @@ impl Quotas {
                         if ticket.is_none() {
                             use sha2::Digest;
                             let asked: [u8; 32] = sha2::Sha256::digest(ask.body).into();
-                            let me = all.get(ask.session).cloned().unwrap_or_default();
+                            let me = all.of(ask.session);
                             let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
                             let of = of.collect();
                             c.left.retain(|l| l.at.elapsed() < PLACE_KEPT);
@@ -756,6 +872,8 @@ struct Spent {
     began_ms: i64,
     ended_ms: Option<i64>,
     windows: Option<Windows>,
+    /// One of them is less than it was.
+    fell: bool,
     usage: Usage,
     unread: bool,
     whole: bool,
@@ -769,6 +887,7 @@ pub struct Passing {
     session: String,
     id: u64,
     most: u64,
+    sent_ms: i64,
     row: Spent,
     reader: Option<Reader>,
     /// The API took the request, so it costs something.
@@ -786,19 +905,25 @@ impl Passing {
         let (kind, encoding) = (of("content-type"), of("content-encoding"));
         self.row.request_id = of("request-id");
         (self.costs, self.reader) = (took, Some(Reader::new(&kind, &encoding)));
-        self.row.windows = windows.clone();
-        self.row.began_ms = self
-            .with(|c| {
-                if let Some(w) = &windows {
-                    c.says(w);
-                }
-                if let Some(u) = c.under_way.get_mut(&self.id) {
-                    u.heard = Instant::now();
-                }
-                c.tick()
-            })
-            .unwrap_or_else(now_ms);
-        if windows.is_some() {
+        let has_windows = windows.is_some();
+        let (id, sent_ms) = (self.id, self.sent_ms);
+        let heard = self.with(|c| {
+            let said = windows.map(|w| c.says(w, sent_ms));
+            if let Some(u) = c.under_way.get_mut(&id) {
+                u.heard = Instant::now();
+            }
+            (said, c.tick())
+        });
+        if let Some((said, at_ms)) = heard {
+            self.row.began_ms = at_ms;
+            (self.row.windows, self.row.fell) = said.map_or((None, false), |(w, fell)| (Some(w), fell));
+        } else {
+            self.row.began_ms = now_ms();
+        }
+        if self.row.fell {
+            tracing::info!(account = %self.account, "the provider gave some of the account's window back");
+        }
+        if has_windows {
             self.write().await;
         }
     }
@@ -925,9 +1050,12 @@ impl Db {
                 Ok(Quota {
                     id: r.get("id"),
                     account: r.get("account"),
-                    whom: match label.is_empty() {
-                        true => Whom::Client(r.get("client")),
-                        false => Whom::Label(label, r.get("value")),
+                    whom: match (label.is_empty(), r.get::<&str, _>("client")) {
+                        (false, _) => Whom::Label(label, r.get("value")),
+                        (true, client) => match client.strip_prefix("person:") {
+                            Some(person) => Whom::Person(person.into()),
+                            None => Whom::Client(client.into()),
+                        },
                     },
                     period: Period::parse(&period).ok_or_else(|| anyhow::anyhow!("a quota's period is {period:?}"))?,
                     most: r.get("most"),
@@ -942,8 +1070,9 @@ impl Db {
 
     async fn set_quota(&self, q: &Quota) -> Result<()> {
         let (label, value, client) = match &q.whom {
-            Whom::Label(key, value) => (key.as_str(), value.as_deref(), ""),
-            Whom::Client(name) => ("", None, name.as_str()),
+            Whom::Label(key, value) => (key.as_str(), value.as_deref(), String::new()),
+            Whom::Client(name) => ("", None, name.clone()),
+            Whom::Person(name) => ("", None, format!("person:{name}")),
         };
         sqlx::query(
             "INSERT OR REPLACE INTO quotas (id, account, label, value, client, period, most, zone, warns, set_by, set_ms)
@@ -970,6 +1099,16 @@ impl Db {
         Ok(())
     }
 
+    /// Notes for whom a session of a machine's is that the hub has not heard of: for its owner, until it is known.
+    pub(crate) async fn note_unknown(&self, session: &str, node: &str) -> Result<()> {
+        sqlx::query("INSERT OR IGNORE INTO spenders (session_id, labels, launched_by) VALUES (?1, '{}', ?2)")
+            .bind(session)
+            .bind(of_a_machine(node))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Whose each session is, with those that a start is on its way to and those that were deleted.
     async fn spenders(&self) -> Result<HashMap<String, Spender>> {
         let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -981,7 +1120,14 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         let of = |(id, labels, launched_by): (String, String, String)| {
-            (id, Spender { labels: serde_json::from_str(&labels).unwrap_or_default(), launched_by })
+            (
+                id,
+                Spender {
+                    labels: serde_json::from_str(&labels).unwrap_or_default(),
+                    launched_by,
+                    ..Default::default()
+                },
+            )
         };
         Ok(rows.into_iter().map(of).collect())
     }
@@ -992,8 +1138,8 @@ impl Db {
         let w = s.windows.clone().unwrap_or_default();
         sqlx::query(
             "INSERT INTO spent (id, account, session_id, model, began_ms, ended_ms, input, output, cache_read, cache_write,
-                 cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s, told)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT (id) DO UPDATE SET model = excluded.model, ended_ms = excluded.ended_ms, input = excluded.input,
                  output = excluded.output, cache_read = excluded.cache_read, cache_write = excluded.cache_write,
                  cache_write_1h = excluded.cache_write_1h, unread = excluded.unread, whole = excluded.whole
@@ -1017,6 +1163,8 @@ impl Db {
         .bind(w.five_hour_resets_s)
         .bind(w.seven_day_pct)
         .bind(w.seven_day_resets_s)
+        // Of the relay's own rows the column has no other use: there a window fell.
+        .bind(if s.fell { FELL } else { 0 })
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -1084,13 +1232,14 @@ impl Db {
             let r = &rows[i];
             c.clock_ms = at;
             if !ended {
-                c.says(&Windows {
+                let w = Windows {
                     time_ms: at,
                     five_hour_pct: r.get("five_hour_pct"),
                     five_hour_resets_s: r.get("five_hour_resets_s"),
                     seven_day_pct: r.get("seven_day_pct"),
                     seven_day_resets_s: r.get("seven_day_resets_s"),
-                });
+                };
+                c.said(&w, r.get::<i64, _>("told") == FELL, at);
                 continue;
             }
             c.unread += r.get::<u32, _>("unread");
@@ -1158,7 +1307,7 @@ mod tests {
     use saarthi_proto::event::v1::Session;
 
     async fn load(db: Db) -> Result<Arc<Quotas>> {
-        Quotas::load(db, Live::new()).await
+        Quotas::load(db, Live::new(), Arc::new(|_, _| "owner".into())).await
     }
 
     async fn db(dir: &tempfile::TempDir) -> Db {
@@ -1248,7 +1397,11 @@ mod tests {
 
     #[test]
     fn who_is_counted() {
-        let s = Spender { labels: [("project".into(), "a".into())].into(), launched_by: "client:phone".into() };
+        let s = Spender {
+            labels: [("project".into(), "a".into())].into(),
+            launched_by: "client:phone".into(),
+            person: "ana".into(),
+        };
         assert!(project("a").counts(&s) && !project("b").counts(&s));
         let without = Whom::Label("project".into(), None);
         assert!(!without.counts(&s) && without.counts(&Spender::default()));
@@ -1384,7 +1537,31 @@ mod tests {
         for (is, wanted) in is.iter().zip([6.0, 2.0, 1.0]) {
             assert!((is - wanted).abs() < 1e-9, "{is} for {wanted}");
         }
+        let q = load(db.clone()).await.unwrap();
+        assert_eq!(all(&q).await, is);
+        // Two rows that say less and are not marked are no fall.
+        for i in 0..2 {
+            let row = Spent { id: 900 + i, began_ms: now_ms() + i, windows: says(1.0), ..Default::default() };
+            db.write_spent("work", "", &row).await.unwrap();
+        }
         assert_eq!(all(&load(db.clone()).await.unwrap()).await, is);
+        // The provider gives back two thirds. One answer is not believed; the second is, by who asks after it too.
+        answer(enter(&q, "").await.unwrap(), 0, 0, says(3.0)).await;
+        assert_eq!(all(&q).await, is);
+        let late = enter(&q, "").await.unwrap();
+        answer(enter(&q, "").await.unwrap(), 0, 0, says(3.25)).await;
+        let is = all(&q).await;
+        for (is, wanted) in is.iter().zip([1.5, 0.5, 0.25]) {
+            assert!((is - wanted).abs() < 1e-9, "{is} for {wanted}");
+        }
+        // What was sent before the fall says nothing of now, also when it is read off the record.
+        answer(late, 0, 0, says(13.0)).await;
+        assert_eq!(all(&q).await, is);
+        let q = load(db.clone()).await.unwrap();
+        assert_eq!(all(&q).await, is);
+        let [week] = &q.windows(now_ms()).await.unwrap()[..] else { panic!() };
+        let parts = week.sessions.iter().map(|(_, _, p)| p).sum::<f64>() + week.elsewhere;
+        assert!((week.used - 3.25).abs() < 1e-9 && (parts - week.used).abs() < 1e-9, "{week:?}");
         let over =
             Session { id: "a1".into(), harness: "h".into(), started_ms: 1, ended_ms: Some(2), ..Default::default() };
         db.store_session(&node, &over).await.unwrap();

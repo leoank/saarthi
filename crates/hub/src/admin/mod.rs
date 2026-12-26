@@ -541,7 +541,10 @@ async fn people(State(a): S, Extension(who): Extension<Who>) -> Answer {
     for t in &mut tokens {
         (t.created_by, t.revoked_by) = (told(std::mem::take(&mut t.created_by)), t.revoked_by.take().map(told));
     }
+    let shared: HashMap<String, Vec<String>> =
+        a.hub.accounts_for(&who).await?.into_iter().map(|a| (a.name, a.shared_with)).collect();
     for x in &mut accounts {
+        x["shared_with"] = json!(x["name"].as_str().and_then(|name| shared.get(name)));
         for by in ["created_by", "revoked_by"] {
             if let Some(text) = x[by].as_str().map(str::to_string) {
                 x[by] = told(text).into();
@@ -762,7 +765,18 @@ async fn invite(State(a): S, Extension(who): Extension<Who>, Json(i): Json<NewIn
         .hub
         .make_invite(&who, Wanted { kind, person, name, device, replace, for_ms, tailnet, address, grant })
         .await?;
-    ok(json!({"id": made.id, "link": made.link, "expires_ms": made.expires_ms}))
+    // An app's link goes to a program, and nobody's camera.
+    let qr = if kind == For::App { Value::Null } else { qr(&made.link)? };
+    ok(json!({"id": made.id, "link": made.link, "expires_ms": made.expires_ms, "now_ms": now_ms(), "qr": qr}))
+}
+
+/// A text as a QR code, for the page to draw: how many squares a side has, and the dark ones as a path.
+fn qr(text: &str) -> Result<Value, ApiError> {
+    let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).map_err(ApiError::internal)?;
+    let side = code.width();
+    let dark = code.to_colors().into_iter().enumerate().filter(|(_, c)| *c == qrcode::Color::Dark);
+    let path: String = dark.map(|(i, _)| format!("M{} {}h1v1h-1z", i % side, i / side)).collect();
+    Ok(json!({"side": side, "path": path}))
 }
 
 async fn invites(State(a): S, Extension(who): Extension<Who>) -> Answer {
@@ -804,6 +818,24 @@ struct NewAccount {
 async fn add_account(State(a): S, Extension(who): Extension<Who>, Json(body): Json<NewAccount>) -> Answer {
     a.hub.authz.check(&who, "ManageTokens", Res::Hub, json!({}))?;
     crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &who.principal().to_string()).await?;
+    ok(json!({}))
+}
+
+#[derive(serde::Deserialize)]
+struct Share {
+    person: String,
+    #[serde(default)]
+    ends: bool,
+}
+
+/// Lets another person's sessions run under an account, or no more.
+async fn share_account(
+    State(a): S,
+    Extension(who): Extension<Who>,
+    UrlPath(name): UrlPath<String>,
+    Json(s): Json<Share>,
+) -> Answer {
+    a.hub.share_account(&who, &name, &s.person, s.ends).await?;
     ok(json!({}))
 }
 
@@ -1017,9 +1049,9 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     };
     let mut accounts: HashMap<String, Value> = a.hub.accounts_of(&who).await?.into_iter().map(account).collect();
     for (name, account) in &mut accounts {
-        account["may_set_quotas"] = a.hub.may_set_quotas(&who, name).is_ok().into();
+        account["may_set_quotas"] = a.hub.sets_quotas(&who, name).into();
     }
-    let quotas: Vec<Value> = a.hub.quotas_for(&who).await?.iter().map(quota).collect();
+    let quotas: Vec<Value> = a.hub.quotas_for(&who).await?.iter().map(|(s, yours)| quota(s, *yours)).collect();
     let project = |p: used_by::Project| json!({"name": p.name, "used": p.used});
     let window = |w: UsedBy| {
         json!({
@@ -1031,7 +1063,7 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let windows: Vec<Value> = a.hub.windows_for(&who).await?.into_iter().map(window).collect();
     // Of the accounts whose quotas this person sees.
     let mut unread: HashMap<String, u32> = a.hub.quotas.unread().into_iter().collect();
-    unread.retain(|name, _| quotas.iter().any(|q| q["account"] == **name));
+    unread.retain(|name, _| a.hub.authz.knows_all(&who, name) && quotas.iter().any(|q| q["account"] == **name));
     let running = a.hub.running(&who).await?;
     ok(json!({
         "now_ms": now_ms(), "accounts": accounts, "running": running, "quotas": quotas, "windows": windows, "unread": unread,
@@ -1039,14 +1071,15 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
 }
 
 /// A quota and how it stands, for the page.
-fn quota(s: &Stand) -> Value {
+fn quota(s: &Stand, yours: f64) -> Value {
     let q = &s.quota;
-    let (label, value, client) = match &q.whom {
-        Whom::Label(key, value) => (key.as_str(), value.as_deref(), ""),
-        Whom::Client(name) => ("", None, name.as_str()),
+    let (label, value, client, person) = match &q.whom {
+        Whom::Label(key, value) => (key.as_str(), value.as_deref(), "", ""),
+        Whom::Client(name) => ("", None, name.as_str(), ""),
+        Whom::Person(name) => ("", None, "", name.as_str()),
     };
     json!({
-        "id": q.id, "account": q.account, "label": label, "value": value, "client": client, "period": q.period.name(),
+        "id": q.id, "account": q.account, "label": label, "value": value, "client": client, "person": person, "yours": yours, "period": q.period.name(),
         "most": q.most, "zone": q.zone, "warns": q.warns, "used": s.used, "until_ms": s.until_ms,
     })
 }
@@ -1056,12 +1089,14 @@ struct NewQuota {
     #[serde(default)]
     id: String,
     account: String,
-    /// A label, and its value or none for the sessions without one; or a client.
+    /// A label, and its value or none for the sessions without one; or a client; or a person.
     #[serde(default)]
     label: String,
     value: Option<String>,
     #[serde(default)]
     client: String,
+    #[serde(default)]
+    person: String,
     period: String,
     most: f64,
     #[serde(default)]
@@ -1075,7 +1110,11 @@ async fn set_quota(State(a): S, Extension(who): Extension<Who>, Json(q): Json<Ne
     let set = crate::quotas::Quota {
         id: q.id,
         account: q.account,
-        whom: if q.label.is_empty() { Whom::Client(q.client) } else { Whom::Label(q.label, q.value) },
+        whom: match (q.label.is_empty(), q.person.is_empty()) {
+            (false, _) => Whom::Label(q.label, q.value),
+            (true, false) => Whom::Person(q.person),
+            (true, true) => Whom::Client(q.client),
+        },
         period: Period::parse(&q.period).ok_or_else(|| bad("a quota has a period"))?,
         most: q.most,
         zone: if q.zone.is_empty() { "UTC".into() } else { q.zone },
@@ -1083,7 +1122,9 @@ async fn set_quota(State(a): S, Extension(who): Extension<Who>, Json(q): Json<Ne
         set_by: String::new(),
         set_ms: 0,
     };
-    ok(quota(&a.hub.set_quota(&who, set).await?))
+    let id = a.hub.set_quota(&who, set).await?.quota.id;
+    let now = a.hub.quotas_for(&who).await?.into_iter().find(|(s, _)| s.quota.id == id);
+    ok(now.map_or(Value::Null, |(s, yours)| quota(&s, yours)))
 }
 
 async fn remove_quota(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
@@ -1149,6 +1190,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/apps", get(apps))
         .route("/api/apps/{id}/grant", axum::routing::put(set_grant))
         .route("/api/accounts", post(add_account))
+        .route("/api/accounts/{name}/share", post(share_account))
         .route("/api/accounts/{name}/revoke", post(revoke_account))
         .route("/api/quotas", post(set_quota))
         .route("/api/quotas/{id}", delete(remove_quota))

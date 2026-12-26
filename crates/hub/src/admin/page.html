@@ -82,7 +82,7 @@
     <section data-view="people" hidden>
       <div class="head" data-word="सभा"><h1>people</h1></div>
       <p class="lead">Who may sign in here, with their role, what they hold and what their sessions used.</p>
-      <button type="button" id="onboard-open" class="btn prompt main" data-may="people"><span>onboard a person</span><small>a name and a role</small></button>
+      <button type="button" id="onboard-open" class="btn prompt main" data-may="people"><span>invite a person</span><small>a name and a role</small></button>
       <div class="toolbar">
         <input type="search" id="people-filter" placeholder="filter by name" autocomplete="off" aria-label="Filter people">
         <label class="toggle"><input type="checkbox" id="people-gone"> show offboarded</label>
@@ -98,7 +98,8 @@
     <section data-view="clients" hidden>
       <div class="head" data-word="दूत"><h1>clients</h1></div>
       <p class="lead">Phones, <code>ctl</code> and apps: each acts as its person.</p>
-      <button type="button" id="client-open" class="btn prompt main" data-may="clients"><span>add a client</span><small>its name and kind</small></button>
+      <button type="button" id="client-open" class="btn prompt main" data-may="clients"><span>invite a phone or a laptop</span><small>by a link that is good once</small></button>
+      <div class="invites" id="clients-invites" hidden></div>
       <div class="toolbar">
         <input type="search" id="clients-filter" placeholder="filter by name or person" autocomplete="off" aria-label="Filter clients">
         <label class="toggle"><input type="checkbox" id="clients-revoked"> show revoked</label>
@@ -107,13 +108,15 @@
         <thead><tr><th class="of-badge"></th><th>name</th><th data-audit>last call</th><th data-audit class="opt">calls, 7 days</th><th data-audit class="num opt"></th><th data-audit class="num">open</th><th class="of-more"></th></tr></thead>
         <tbody id="clients-rows"></tbody>
       </table><p class="empty" id="clients-empty" hidden></p>
+      <p class="hint">Whoever joins makes their own secret, and the hub keeps only its hash. A program that takes a token instead: <button type="button" id="client-token" class="btn prompt row" data-may="clients">make a token</button></p>
       <p class="hint">A token is shown once; the hub keeps only its hash. A line of the token file can be revoked here, which holds while the line stays, and only editing the file replaces it. Open counts calls still being answered, mostly streams.</p>
     </section>
 
     <section data-view="nodes" hidden>
       <div class="head" data-word="यंत्र"><h1>machines</h1></div>
       <p class="lead">Machines and apps that run sessions for their person.</p>
-      <button type="button" id="node-open" class="btn prompt main" data-may="tokens"><span>add a machine</span><small>a name, and whose it is</small></button>
+      <button type="button" id="node-open" class="btn prompt main" data-may="clients"><span>invite a machine</span><small>by a link that is good once</small></button>
+      <div class="invites" id="nodes-invites" hidden></div>
       <div class="toolbar">
         <input type="search" id="nodes-filter" placeholder="filter by name or person" autocomplete="off" aria-label="Filter machines">
         <label class="toggle"><input type="checkbox" id="nodes-revoked"> show revoked</label>
@@ -122,6 +125,7 @@
         <thead><tr><th class="of-badge"></th><th>name</th><th data-audit class="opt">version</th><th data-audit class="load">cpu</th><th data-audit class="load">memory</th><th data-audit class="load">disk</th><th data-audit class="num">last seen</th><th class="of-more"></th></tr></thead>
         <tbody id="nodes-rows"></tbody>
       </table><p class="empty" id="nodes-empty" hidden></p>
+      <p class="hint">An app's own node, or one that is set up by a token file: <button type="button" id="node-token" class="btn prompt row" data-may="tokens">make a token</button></p>
       <p class="hint">The load is the last hour's. A node's token may name the app it is embedded in. Revoking a token ends its link at once.</p>
     </section>
 
@@ -150,7 +154,7 @@
           <p class="hint">Set here or with <code>ctl set-policy</code>.</p>
           <ul id="stored-list" class="choices"></ul>
           <p id="no-stored" class="empty" hidden>No stored policies: the bootstrap set alone decides.</p>
-          <div class="choices"><button type="button" id="bootstrap-show"><strong>bootstrap set</strong><span id="bootstrap-what"></span></button></div>
+          <div class="choices"><button type="button" id="always-show"><strong>what always holds</strong><span>nobody can change it</span></button><button type="button" id="bootstrap-show"><strong>bootstrap set</strong><span id="bootstrap-what"></span></button></div>
         </div>
 
         <div>
@@ -158,7 +162,10 @@
             <div class="head"><h2>bootstrap set</h2><button type="button" id="bootstrap-hide" class="btn prompt row">close</button></div>
             <p class="hint">Changed only in its file. <span id="bootstrap-source"></span></p>
             <pre id="bootstrap-text"></pre>
-            <p class="hint">Beside these holds the hub's own rule, whatever they say.</p>
+          </div>
+          <div id="always-card" hidden>
+            <div class="head"><h2>what always holds</h2><button type="button" id="always-hide" class="btn prompt row">close</button></div>
+            <p class="hint">Before all others. A machine's client does no admin work: no people, no credentials, no policies, no invites. No other rule here can allow it.</p>
             <pre id="always-text"></pre>
           </div>
 
@@ -244,7 +251,7 @@
 <!-- Dialogs -->
 <dialog id="dlg-onboard">
   <form>
-    <div class="head"><h2>onboard a person</h2></div>
+    <div class="head"><h2>invite a person</h2></div>
     <label class="field"><span>name</span><input name="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="letters, digits, - and _"></label>
     <fieldset class="field"><legend>role</legend>
       <label class="choice"><input type="radio" name="role" value="member" checked><span><strong>member</strong><span>their own clients and sessions, on their nodes and those shared with them</span></span></label>
@@ -252,7 +259,7 @@
       <label class="choice"><input type="radio" name="role" value="admin"><span><strong>admin</strong><span>anything, including people, tokens and policies</span></span></label>
     </fieldset>
     <p class="hint">You get a one-time link that registers their first passkey.</p>
-    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">onboard</button></div>
+    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">make the link</button></div>
   </form>
 </dialog>
 
@@ -299,6 +306,8 @@
     <div class="actions-row"><button type="button" id="quota-remove" class="btn prompt end">remove</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="quota-does">set it</button></div>
   </form>
 </dialog>
+
+<dialog id="dlg-invite"></dialog>
 
 <dialog id="dlg-secret">
   <div class="head"><h2 id="secret-title"></h2></div>

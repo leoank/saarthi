@@ -1,6 +1,6 @@
 # ADR-0111: A quota gives a project, a label or a client so much of an account, counted by the relay as each answer passes
 
-Status: proposed
+Status: proposed; amended by ADR-0113
 Date: 2026-12-26
 Amends: ADR-0051, ADR-0081, ADR-0092, ADR-0103
 
@@ -40,7 +40,7 @@ An account with an API key has no window, so a percent on it is refused when it 
 - A fork is a session of its own: under its parent's labels, launched by who forked it. What it reads of its parent is not counted again.
 - A resume stays the session of who launched it, whoever goes on with it.
 - An account switched midway: each answer counts on the account that served it. What was used of the first stays used, and coming back finds it so.
-- Labels count as they are now, as in the statistics. **So whoever may change a session's label may take it out of a quota.** A deleted session keeps, for the count, the labels it had last.
+- Labels count as they are now, as in the statistics. **So whoever may change a session's label may take it out of a quota**, but for a session itself (ADR-0110): that changes no label by which some quota goes, on itself or below it, and what it starts has its own of those. By a quota that is set later, a session counts for the label that it has then. A deleted session keeps, for the count, the labels it had last.
 - A request of no known session (a program at a terminal, before its first hook) counts under *without*, and for no client. A usage probe looks the same to the hub and is held with them; the windows are then as an answer last said.
 
 **3. The relay counts**, and only for an account that has a quota. Answers of any other account pass unread, as ADR-0092 has it.
@@ -48,6 +48,7 @@ An account with an API key has no window, so a percent on it is refused when it 
 - Each answer is a row in `spent`: account, session, tokens, and the readings of its headers. The row is there once the input is known, before claude is told of it, and whole before the piece goes on that says the end. So a hub that is killed has lost nothing that claude was told.
 - **The first quota of an account begins from what the transcripts and the readings have told** of the 32 days before. That is copied into `spent` and marked as `told`. It lacks claude's own requests and sessions that were deleted. When the last quota goes, the counting ends; a later one takes the gap from the transcripts again.
 - **Tokens** are added up; **points** are worked out of the rows in their order, by one function, at the hub's start and then answer by answer. A rise goes to the sessions whose answers ended since the last one, by their worth; one with nothing of ours beside it to *elsewhere*.
+- **A window that falls.** Mostly less than before is an answer that was overtaken by another. When its request was sent after the higher number had been heard it cannot be that, whatever moment of the request the headers speak of: the provider lowered the window, as when it gives everybody their limits back. What no experiment says is whether all of the provider's machines tell the same, so one such answer is not believed alone; a second one is, sent after the first was heard and lower than what is counted too, and the higher of the two is taken. All shares fall by the same part, *elsewhere* and *unknown* with them, as nobody says whose use was given back, and whoever waited for room is looked at again. An answer whose request was sent before the fall says nothing any more. The record keeps of each answer only what was taken for true, and marks the one at which a window fell, so a hub that is started again counts the same; the first of the two is forgotten then. The gap between two quotas of an account, which the readings fill, knows no fall.
 - Only what is sent to `/v1/messages` costs. Counting tokens is free, and never refused.
 - An answer that was broken off counts its input as said and its output by its length.
 
@@ -80,7 +81,7 @@ The third line is from ten and nine projects in one account's record. How the sh
 
 **7. When the hub cannot tell.** An answer under a quota whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account's page says how many there were in the last 32 days. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
 
-**8. Who may.** `ManageQuotas` on an account is the admin's; a policy can give it to others. Whoever may see the account sees its quotas and what is left. An app sees those that count itself.
+**8. Who may.** `ManageQuotas` on an account is the admin's and its owner's (ADR-0113); a policy can give it to others. Whoever may see the account sees its quotas and what is left, and of one that is only shared with them those that hold them. An app sees those that count itself.
 
 **9. Old and new side by side.** Nothing is needed of a node: one of 0.30 names the session already and passes the 402 on as it is. It is not told that a request waits, as it would take that for a broken answer. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The two migrations only add tables. A hub of 0.30.0 does not start on a record that has them; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version > 1` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the four new tables gone first, and the quotas set anew. The guide has the steps.
 

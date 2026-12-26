@@ -109,11 +109,15 @@ impl Hub {
             notifier = notifier.quiet(hold_alerts, long_turn);
         }
         let live = Live::new();
+        let whose = {
+            let authz = authz.clone();
+            Arc::new(move |session: &str, by: &str| authz.person_for(session, by))
+        };
         Ok(Self {
             notifier: Arc::new(notifier),
             activity: crate::activity::Activity::new(db.clone()),
             secrets_key: cfg.secrets_key.map(Arc::new),
-            quotas: crate::quotas::Quotas::load(db.clone(), live.clone()).await?,
+            quotas: crate::quotas::Quotas::load(db.clone(), live.clone(), whose).await?,
             db,
             node_tokens: Arc::new(node_tokens),
             client_tokens: Arc::new(client_tokens),

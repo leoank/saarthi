@@ -57,6 +57,8 @@ pub struct Account {
     pub default_model: String,
     /// Its quota as last heard, if ever.
     pub windows: Option<Windows>,
+    /// People beside its owner.
+    pub shared_with: Vec<String>,
 }
 
 /// An account's rate-limit windows as one `rate_limit_event` reported them (ADR-0042).
@@ -143,16 +145,14 @@ impl Accounts {
                 continue;
             };
             match key.open(&name, &nonce, &sealed) {
-                Ok(token) => {
-                    self.insert(&name, &token);
-                    authz.set_account_of(&name, &r.get::<String, _>("person"))?;
-                }
+                Ok(token) => self.insert(&name, &token),
                 Err(e) => {
                     tracing::error!(%name, error = %format!("{e:#}"), "an account added on the admin page is left out")
                 }
             }
         }
-        db.sync_accounts(&self.fingerprints(), now_ms()).await
+        db.sync_accounts(&self.fingerprints(), now_ms()).await?;
+        tell(db, authz, "").await
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
@@ -213,6 +213,56 @@ pub fn windows(said: &v2::Windows, time_ms: i64) -> Option<Windows> {
     (out.five_hour_pct.is_some() || out.seven_day_pct.is_some()).then_some(out)
 }
 
+/// Tells the policies whose an account is, or each, and with whom it is shared.
+pub(crate) async fn tell(db: &Db, authz: &Authz, name: &str) -> Result<()> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT name, person, (SELECT json_group_array(person) FROM shares WHERE account = name) FROM accounts WHERE ?1 IN ('', name)",
+    )
+    .bind(name)
+    .fetch_all(&db.pool)
+    .await?;
+    for (name, person, with) in rows {
+        let person = if person.is_empty() { OWNER.into() } else { person };
+        authz.set_account_of(&name, &person, &serde_json::from_str::<Vec<String>>(&with)?)?;
+    }
+    Ok(())
+}
+
+/// Shares an account with a person, or no more: it holds from their next request.
+pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &str) -> Result<(), Status> {
+    let _changing = hub.changing.lock().await;
+    if ends {
+        let done = sqlx::query("DELETE FROM shares WHERE account = ?1 AND person = ?2")
+            .bind(name)
+            .bind(person)
+            .execute(&hub.db.pool)
+            .await
+            .map_err(internal)?;
+        if done.rows_affected() == 0 {
+            return Err(Status::not_found(format!("{name} is not shared with {person}")));
+        }
+    } else {
+        if hub.authz.owner_of(&format!("account:{name}")) == person {
+            return Err(Status::invalid_argument(format!("{name} is {person}'s own")));
+        }
+        if !active_person(&hub.db, person).await? {
+            return Err(Status::not_found(format!("no person {person}")));
+        }
+        sqlx::query("INSERT OR IGNORE INTO shares (account, person, since_ms, by) VALUES (?1, ?2, ?3, ?4)")
+            .bind(name)
+            .bind(person)
+            .bind(now_ms())
+            .bind(by)
+            .execute(&hub.db.pool)
+            .await
+            .map_err(internal)?;
+    }
+    tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
+    hub.live.tell(crate::live::News::Rights);
+    tracing::info!(account = %name, %person, %ends, %by, "sharing changed");
+    Ok(())
+}
+
 fn account(r: &SqliteRow) -> Account {
     let first_seen_ms: i64 = r.get("first_seen_ms");
     let set: Option<i64> = r.get("expires_ms");
@@ -233,6 +283,7 @@ fn account(r: &SqliteRow) -> Account {
             seven_day_pct: r.get("seven_day_pct"),
             seven_day_resets_s: r.get("seven_day_resets_s"),
         }),
+        shared_with: Vec::new(),
     }
 }
 
@@ -262,8 +313,10 @@ impl Db {
         Ok(())
     }
 
-    /// The file has an account by the name of one that was added on the admin page: it is nobody's of there any more.
+    /// The file has an account by the name of one that was added on the admin page: it is nobody's of there any more, and
+    /// shared with nobody.
     async fn is_the_files(&self, name: &str) -> Result<()> {
+        sqlx::query("DELETE FROM shares WHERE account = ?1").bind(name).execute(&self.pool).await?;
         sqlx::query(
             "UPDATE accounts SET person = '', nonce = NULL, sealed = NULL, added_ms = NULL, added_by = NULL,
                revoked_ms = NULL, revoked_by = NULL WHERE name = ?1",
@@ -280,7 +333,9 @@ impl Db {
         for name in names {
             let row =
                 sqlx::query("SELECT * FROM accounts WHERE name = ?1").bind(name).fetch_optional(&self.pool).await?;
-            out.extend(row.as_ref().map(account));
+            let with = sqlx::query_scalar("SELECT person FROM shares WHERE account = ?1 ORDER BY person");
+            let shared_with = with.bind(name).fetch_all(&self.pool).await?;
+            out.extend(row.as_ref().map(|r| Account { shared_with, ..account(r) }));
         }
         Ok(out)
     }
@@ -423,7 +478,7 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
     .await
     .map_err(internal)?;
     hub.accounts.insert(name, token);
-    hub.authz.set_account_of(name, person).map_err(internal)?;
+    tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
     tracing::info!(%name, %person, %by, "account added");
     Ok(())
 }
@@ -442,7 +497,9 @@ pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         .execute(&hub.db.pool)
         .await
         .map_err(internal)?;
+    sqlx::query("DELETE FROM shares WHERE account = ?1").bind(name).execute(&hub.db.pool).await.map_err(internal)?;
     hub.accounts.remove(name);
+    tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
     tracing::info!(%name, %by, "account revoked");
     Ok(())
 }

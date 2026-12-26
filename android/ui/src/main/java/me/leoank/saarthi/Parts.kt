@@ -28,13 +28,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -277,9 +281,13 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = paint
     val s = shapes()
     val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // One that grows while it comes up would stop where the smaller one ended, its buttons below the screen.
+    var tall by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tall) { if (tall > 0 && state.targetValue == SheetValue.Expanded) state.show() }
     ModalBottomSheet(
         onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = state,
         shape = RectangleShape,
         containerColor = p.shade,
         contentColor = p.text,
@@ -291,6 +299,7 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .onSizeChanged { tall = it.height }
                 .drawWithCache {
                     val n = leaves(size.width.toDp())
                     onDrawWithContent {

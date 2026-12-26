@@ -328,8 +328,9 @@ async function signIn() {
 // me: /api/me; all: /api/people (people, tokens, Claude accounts, what may be changed);
 // seen: /api/activity; refusals; pol: /api/policies. Fetched together, drawn by view.
 let me = null, all = null, seen = null, refusals = [], pol = null;
+// invites: /api/invites, null for somebody who may make none.
 // stands: /api/now, the accounts' windows and what runs; used: /api/used, what was used in thirty days, null until it is there.
-let stands = null, used = null;
+let stands = null, used = null, invites = null;
 let editing = null; // the stored policy open in the editor, by id
 
 // The views and who sees them.
@@ -343,6 +344,7 @@ const VIEWS = {
   refusals: (m) => m.audit,
   settings: () => true,
 };
+const mayInvite = (may) => may.tokens || may.own_clients;
 const allowed = (v) => me && VIEWS[v] && VIEWS[v](me.may);
 
 function signedIn(is) {
@@ -365,8 +367,9 @@ async function load() {
     return;
   }
   const may = me.may;
-  [all, stands, seen, refusals, pol] = await Promise.all([
+  [all, invites, stands, seen, refusals, pol] = await Promise.all([
     call("GET", "/api/people"),
+    mayInvite(may) ? call("GET", "/api/invites") : null,
     call("GET", "/api/now"),
     may.audit ? call("GET", "/api/activity") : null,
     may.audit ? call("GET", "/api/refusals").then((r) => r.refusals) : [],
@@ -388,6 +391,7 @@ async function countUsed() {
 async function refresh() {
   if (!me) return;
   stands = await call("GET", "/api/now");
+  if (mayInvite(me.may)) invites = await call("GET", "/api/invites");
   if (me.may.audit) [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
   if (used && Date.now() - used.now_ms > 600000) return countUsed();
   await giveBadges();
@@ -417,6 +421,8 @@ function render() {
   people();
   callers("client");
   callers("node");
+  invited("clients", "client");
+  invited("nodes", "machine");
   claude();
   if (pol) policies();
   refusalList();
@@ -802,9 +808,11 @@ function people() {
 // One row per name: its live token (from /api/people, as far as this person may see) and
 // its activity (with ViewAudit). A name whose tokens are all revoked has no activity.
 function rowsOf(kind) {
-  const by = new Map();
-  for (const a of seen ? (kind === "client" ? seen.clients : seen.nodes) : []) by.set(a.name, { name: a.name, person: a.person, act: a, token: null });
-  for (const t of all.tokens.filter((t) => t.kind === kind && !t.revoked_ms)) {
+  const by = new Map(), live = all.tokens.filter((t) => t.kind === kind && !t.revoked_ms);
+  // What a machine calls by stands with the machine, and one that waits for its first use beside the one there is.
+  const machines = new Set(kind === "client" ? live.filter((t) => t.machine).map((t) => t.name) : []);
+  for (const a of seen ? (kind === "client" ? seen.clients : seen.nodes) : []) if (!machines.has(a.name)) by.set(a.name, { name: a.name, person: a.person, act: a, token: null });
+  for (const t of live.filter((t) => !machines.has(t.name)).sort((a, b) => b.waits - a.waits)) {
     const r = by.get(t.name) || { name: t.name, person: t.person, act: null, token: null };
     r.token = t;
     r.person = t.person;
@@ -814,21 +822,24 @@ function rowsOf(kind) {
 }
 
 function mayChange(t) {
-  return t.kind === "node" ? all.may.tokens : all.may.tokens || (all.may.own_clients && t.person === me.person);
+  return t.kind === "node" ? all.may.tokens : mayRevoke(t);
 }
+const mayRevoke = (t) => all.may.tokens || (all.may.own_clients && t.person === me.person);
 
 function tokenSaid(t, now) {
   if (!t) return "–";
   if (t.revoked_ms) return said(`revoked ${ago(t.revoked_ms, now)}`, "", t.revoked_by || "");
   if (t.bootstrap) return said("from the file", "", "a line of the token file");
+  if (t.invite) return said(`by an invite, ${ago(t.created_ms, now)}`, "", `${when(t.created_ms)}${t.created_by ? " by " + short(t.created_by) : ""}`);
   return said(`added ${ago(t.created_ms, now)}`, "", `${when(t.created_ms)}${t.created_by ? " by " + short(t.created_by) : ""}`);
 }
 
 function tokenActions(t) {
   const acts = doing();
-  if (!t || t.revoked_ms || !mayChange(t)) return acts;
+  if (!t || t.revoked_ms || !mayRevoke(t)) return acts;
   const what = `${t.kind === "node" ? "machine" : "client"} ${t.name}`;
-  if (!t.bootstrap) {
+  if (t.kind === "node" && t.invite) acts.append(button("invite it anew", "", () => invite("machine", { name: t.name, person: t.person, replace: true })));
+  if (!t.bootstrap && !t.invite && mayChange(t)) {
     const rotate = button("rotate the token", "", () => askHere(acts, `Rotate the token of ${t.name}? The one it holds stops working now.`, "rotate", "rotating", "keep it", async () => {
       const r = await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/rotate`, {});
       await load();
@@ -837,12 +848,49 @@ function tokenActions(t) {
     acts.append(rotate);
   }
   const file = t.bootstrap ? " It stays revoked while its line is in the token file; only editing the file replaces it." : "";
-  acts.append(ending("revoke", `Revoke ${t.name}? Its token stops working now, and what it has open closes.${file}`, "revoking", "keep it", async () => {
-    await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
+  const its = t.kind === "node" ? waysOf(t) : [t];
+  acts.append(ending(t.kind === "node" && its.length > 1 ? "revoke the machine" : "revoke", `Revoke ${t.name}? It can no longer reach the hub, at once. Its sessions go on where they run, and their history stays.${file}`, "revoking", "keep it", async () => {
+    await revoke(its, acts);
     await load();
     toast(`${what} is revoked.`);
   }));
   return acts;
+}
+
+// Revokes credentials, and then asks in their place about what these had invited and is still good: a laptop that was
+// stolen may have let others in.
+async function revoke(tokens, place) {
+  const left = new Set();
+  for (const t of tokens) (await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {})).left.forEach((id) => left.add(id));
+  tokens.forEach((t) => left.delete(t.id));
+  if (!left.size) return;
+  const names = [...new Set([...left].map((id) => (all.tokens.find((t) => t.id === id) || {}).name || "one that you do not see"))];
+  const [keep, those] = names.length === 1 ? ["keep it", "revoke it"] : ["keep them", "revoke all"];
+  const both = await new Promise((say) => {
+    const no = button(keep, keep, () => say(false), "prompt");
+    place.replaceChildren(el("div", { class: "asks", role: "group" },
+      el("span", {}, el("strong", { class: "block" }, `${tokens[0].name} is revoked.`), `It had invited ${plural(names.length, "other", "others")}, still with a way in: `, el("strong", {}, names.join(", ")), ". Revoke what it invited too, and whatever that invited?"),
+      no, button(those, those, () => say(true), "prompt sure end")));
+    no.focus({ preventScroll: true });
+  });
+  if (both) for (const id of left) await call("POST", `/api/tokens/${encodeURIComponent(id)}/revoke?invited=true`, {}).catch((e) => { if (e.status !== 404) throw e; });
+}
+
+// What gets a machine in: its node, `saarthi` there, and a new identity that waits for its first use.
+const waysOf = (t) => all.tokens.filter((x) => x.name === t.name && !x.revoked_ms && !x.waits && (x.id === t.id || x.machine));
+function waysIn(t, now) {
+  const waits = all.tokens.filter((x) => t && x.name === t.name && !x.revoked_ms && x.waits);
+  if (!t || (waysOf(t).length < 2 && !waits.length)) return null;
+  const line = (t, what, more) => el("div", { class: "way" }, el("strong", {}, what), el("span", {}, tokenSaid(t, now), more ? `, ${more}` : ""), mayRevoke(t) ? ending("revoke", `Revoke it? It can no longer reach the hub, at once.`, "revoking", "keep it", async () => {
+    await revoke([t], el("div"));
+    await load();
+  }) : el("span"));
+  const rest = waysOf(t).filter((x) => x.kind !== "node");
+  return el("div", { class: "ways-in" }, el("p", { class: "dim" }, "ways in"), line(t, "its node"), ...rest.map((x) => line(x, "saarthi there", "no admin work")),
+    waits.length ? el("div", { class: "way" }, el("strong", {}, "a new identity"), el("span", {}, "waits for its first use; until then the others go on"), mayRevoke(t) ? button("withdraw", "withdrawing", async () => {
+      await revoke(waits, el("div"));
+      await load();
+    }) : el("span")) : null);
 }
 
 // What a client is, as somebody said; who may change its token may say it here.
@@ -897,6 +945,7 @@ function callers(kind) {
           fact("token", tokenSaid(r.token, now)),
           node ? null : fact("answered, 30 days", used ? plural(used.answered[r.name] || 0, "request") : "\u00a0"),
           node || !me.may.audit ? null : fact("refused, 30 days", refusedOf(`Saarthi::Client::"${r.name}"`))),
+        node ? waysIn(r.token, now) : null,
         ...useOf(kind, r.name, node ? ["account", "project", "person"] : ["project", "node", "account"]),
         tokenActions(r.token)));
   }
@@ -984,6 +1033,240 @@ function openToken(kind) {
       : "The client acts as this person. Its token is shown once, for ctl or the app.";
 }
 
+// ---- Invites (ADR-0109): a link that is good once. Whoever joins makes their own secret, so none is ever on this page ----
+
+const LONG = { 10: "10 minutes", 60: "an hour", 1440: "a day" };
+let inviting = null; // the open form: what it asks for, `made` of it, and what became of that
+
+// Opens the form. A device's code stands there at once; a machine's name has to be known first.
+function invite(kind, of = {}) {
+  inviting = { kind, person: me.person, name: "", minutes: 10, tailnet: false, replace: false, address: "", why: "", made: null, state: "open", ...of };
+  $("dlg-invite").showModal();
+  if (kind === "client" && invites.address) return makeCode();
+  drawInvite();
+}
+
+// Makes the code of what the form asks for, and withdraws the one before it: two that are good at once are one too many.
+async function makeCode() {
+  const now = inviting;
+  if (now.making) return void (now.again = true);
+  now.making = true;
+  now.why = "";
+  drawInvite();
+  let made = null;
+  try {
+    do {
+      now.again = false;
+      const { kind, person, name, minutes, tailnet, replace, address } = now;
+      if (made) await withdraw(made.id);
+      made = await call("POST", "/api/invites", { kind, person, name, minutes, tailnet, replace, address });
+    } while (now.again && inviting === now);
+  } catch (e) {
+    now.why = e.message;
+  }
+  now.making = false;
+  if (now.made) await withdraw(now.made.id);
+  now.made = made;
+  // Closed in the meantime.
+  if (inviting !== now) return void (made && withdraw(made.id));
+  if (made) {
+    now.state = "open";
+    now.ahead = made.now_ms - Date.now(); // the hub's clock counts
+    now.long = made.expires_ms - made.now_ms;
+  }
+  drawInvite();
+}
+const withdraw = (id) => call("POST", `/api/invites/${encodeURIComponent(id)}/withdraw`, {}).catch(() => {});
+const isOpen = (i) => i && i.made && i.state === "open";
+
+// Every second while a code is there: how long it is still good; and every other one whether somebody took it.
+async function tickInvite() {
+  const now = inviting;
+  const left = now.made.expires_ms - Date.now() - now.ahead;
+  showLeft(left);
+  if (left <= 0) {
+    now.state = "over";
+    return drawInvite();
+  }
+  now.tick = !now.tick;
+  if (now.tick || now.asking) return;
+  now.asking = true;
+  const got = await call("GET", "/api/invites").catch(() => null);
+  now.asking = false;
+  const it = got && got.invites.find((i) => i.id === (now.made || {}).id);
+  if (inviting !== now || !it || it.state === "open") return;
+  now.state = it.state;
+  now.taken = it;
+  if (it.state === "taken") await load(); // with the seal and the credentials of who came
+  drawInvite();
+}
+function showLeft(left) {
+  const s = Math.max(0, Math.ceil(left / 1000)), late = s < 60;
+  const text = s < 60 ? `${s} s` : s < 600 ? `${Math.floor(s / 60)} min ${s % 60} s` : s < 5400 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  $("invite-left").textContent = text;
+  $("invite-run").style.width = `${Math.min(100, (100 * left) / inviting.long)}%`;
+  $("invite-run").parentElement.classList.toggle("late", late);
+  $("invite-left").parentElement.classList.toggle("late", late);
+}
+
+function drawInvite() {
+  const now = inviting, at = document.activeElement && document.activeElement.name;
+  if (!now) return;
+  const d = $("dlg-invite"), machine = now.kind === "machine";
+  const set = (key, redo) => (e) => {
+    now[key] = e.target.type === "checkbox" ? e.target.checked : key === "minutes" ? Number(e.target.value) : e.target.value.trim();
+    if (redo) makeCode();
+  };
+  const plate = (...of) => el("div", { class: "plate none" }, ...of);
+  const foot = (...of) => el("div", { class: "actions-row" }, ...of);
+  const done = (word = "done") => button(word, word, () => d.close(), "prompt does");
+  const again = (word) => button(word, word, () => {
+    Object.assign(now, { made: null, state: "open", taken: null });
+    return makeCode();
+  }, "prompt");
+  const pick = (key, of, redo) => {
+    const s = el("select", { name: key }, ...Object.entries(of).map(([v, text]) => el("option", { value: v, selected: String(now[key]) === v }, text)));
+    s.onchange = set(key, redo);
+    return s;
+  };
+  const type = (key, more, redo) => {
+    const i = el("input", { name: key, autocomplete: "off", value: now[key], ...more });
+    i.onchange = set(key, redo);
+    if (!redo) i.oninput = set(key);
+    return i;
+  };
+  const people = Object.fromEntries(all.people.filter((p) => !p.offboarded_ms).map((p) => [p.name, p.name]));
+  const line = (word, of) => el("label", {}, el("span", {}, word), of);
+  // For whom, how long, and with which key: in lines, as they are changed seldom.
+  const settings = (redo) => el("div", { class: "set" },
+    all.may.tokens ? line("for", pick("person", people, redo)) : null,
+    machine ? null : line("name", type("name", { placeholder: "whoever joins says it", pattern: "[A-Za-z0-9_\\-]*" }, redo)),
+    line("how long", pick("minutes", LONG, redo)),
+    invites.tailnet && all.may.tokens ? line("tailnet's key", el("span", { class: "switch" }, now.tailnet ? "in the link" : "not in the link", Object.assign(el("input", { type: "checkbox", name: "tailnet", checked: now.tailnet }), { onchange: set("tailnet", redo) }))) : null);
+  const key = now.tailnet ? el("p", { class: "dim" }, "For whoever is on no network that has the hub. This key goes on after the invite is over.") : null;
+  const words = now.why.replace("there is a node", "there is a machine");
+  const why = now.why ? el("p", { class: "wrong", role: "alert" }, `${words[0].toUpperCase()}${words.slice(1)}.`) : null;
+  const kinds = el("div", { class: "kinds", role: "radiogroup", "aria-label": "whom to invite" }, ...[["client", "a phone, a laptop"], ["machine", "a machine"], ...(me.may.people ? [["person", "a person"]] : [])].map(([k, word]) =>
+    Object.assign(el("button", { type: "button", role: "radio", "aria-checked": String(k === now.kind) }, word), { onclick: () => {
+      if (k === now.kind) return;
+      d.close();
+      if (k === "person") open("dlg-onboard");
+      else invite(k);
+    } })));
+  const where = invites.address ? null : el("label", { class: "field" }, el("span", {}, "where is this hub reached?"), type("address", { placeholder: "http://hub:7700", inputmode: "url" }), el("p", { class: "dim" }, `The hub does not know its own address: as that ${machine ? "machine" : "device"} reaches it.`));
+
+  let left, right, end, title = "invite", tabs = kinds;
+  if (now.state === "taken") {
+    const it = now.taken, its = all.tokens.filter((t) => it.credentials.includes(t.id));
+    left = plate(badge(machine ? "machine" : "client", it.taken_as, 96), el("strong", {}, it.taken_as));
+    right = [
+      el("p", { class: "got" }, "taken, just now"),
+      el("dl", {}, fact("as", it.taken_as), fact("whose", it.person), fact("from", it.taken_from || "–")),
+      el("p", {}, "The link is worth nothing now."),
+      el("p", {}, "Not the one you meant? Revoke it: it can no longer reach the hub, at once."),
+    ];
+    end = foot(its.length ? button(`revoke ${it.taken_as}`, "revoking", async () => {
+      for (const t of its) await call("POST", `/api/tokens/${encodeURIComponent(t.id)}/revoke`, {});
+      d.close();
+      toast(`${it.taken_as} is revoked.`);
+    }, "end") : null, el("span", { class: "spacer" }), machine ? null : again("another"), done());
+    tabs = null;
+  } else if (now.state !== "open") {
+    left = plate(el("strong", {}, now.state === "over" ? "it ran out" : "withdrawn"), el("span", {}, "nobody took it"));
+    right = [el("p", {}, "This link lets nobody in any more.")];
+    end = foot(el("span", { class: "spacer" }), again("another, the same"), done());
+    tabs = null;
+  } else if (now.made) {
+    const { side, path } = now.made.qr;
+    const link = el("code", {}, now.made.link);
+    const copy = button("copy", "copied", () => navigator.clipboard.writeText(now.made.link).then(() => new Promise((r) => setTimeout(r, 1200)), () => {
+      getSelection().selectAllChildren(link);
+      throw new Error("Copy the marked link.");
+    }), "prompt row");
+    left = el("div", { class: "plate" }, draw("svg", { class: "qr", role: "img", "aria-label": "the link as a QR code", viewBox: `-4 -4 ${side + 8} ${side + 8}`, "shape-rendering": "crispEdges" }, draw("path", { d: path })));
+    right = [
+      el("div", { class: "clock" }, el("span", {}, "good for"), el("b", { id: "invite-left" })),
+      el("div", { class: "run" }, el("i", { id: "invite-run" })),
+      el("div", { class: "secret" }, link, copy),
+      machine ? el("p", {}, "On that machine: ", el("code", {}, "saarthi join"), ", and paste the link when it asks. As an argument, everybody on that machine could read it.")
+        : el("p", {}, "Scan it with the phone's camera: the app there has to be 0.31 or newer. On a computer: ", el("code", {}, "saarthi join"), ", and paste the link."),
+      el("p", { class: "dim" }, "Whoever has this link first is in. It is shown this once."),
+      machine ? null : settings(true), machine ? key : key || el("p", { class: "dim" }, "A change makes a new code, and this one ends."), why,
+    ];
+    title = machine ? `invite the machine ${now.name}` : "invite";
+    if (machine) tabs = null;
+    end = foot(button("leave it open", "one moment", () => {
+      now.keep = true;
+      d.close();
+    }, "prompt"), el("span", { class: "spacer" }), el("span", { class: "dim" }, "closed, it is withdrawn"), done("close"));
+  } else {
+    const waits = now.making, first = machine ? "its name first" : "its address first";
+    left = plate(waits ? el("span", { class: "making", "aria-hidden": "true" }) : null, el("strong", {}, waits ? "making the code" : now.why && !machine ? "no code" : first), el("span", {}, waits ? "one moment" : "then the code stands here"));
+    const taken = now.why.includes("already");
+    right = machine ? [
+      el("p", {}, "It runs sessions. ", el("code", {}, "saarthi"), ` there acts for ${now.person}, but does no admin work.`),
+      el("label", { class: "field" }, el("span", {}, "the machine's name"), type("name", { placeholder: "box", required: true, pattern: "[A-Za-z0-9_\\-]+" }), why),
+      taken || now.replace ? el("div", { class: "place" }, el("label", { class: "toggle" }, Object.assign(el("input", { type: "checkbox", name: "replace", checked: now.replace }), { onchange: set("replace") }), ` in place of the ${now.name} there is`),
+        el("p", { class: "dim" }, "Its sessions and history stay. Its old credentials end when the new ones are first used.")) : null,
+      where, settings(false), key,
+    ] : [el("p", {}, "It may do what its person may."), where, settings(false), key, why];
+    end = foot(el("span", { class: "spacer" }), button("cancel", "cancel", () => d.close(), "prompt"), button("make the code", "one moment", () => {
+      if (machine && !now.name) throw new Error("Name the machine first.");
+      return makeCode();
+    }, "prompt does"));
+  }
+  d.replaceChildren(...[el("div", { class: "head" }, el("h2", {}, title)), tabs, el("div", { class: "beside" }, left, el("div", {}, ...right.filter(Boolean))), end].filter(Boolean));
+  if (isOpen(now)) showLeft(now.made.expires_ms - Date.now() - now.ahead);
+  const back = at && d.querySelector(`[name="${at}"]`);
+  (back || d.querySelector("input:not([type=checkbox])") || d.querySelector(".does")).focus({ preventScroll: true });
+}
+
+function wireInvites() {
+  setInterval(() => isOpen(inviting) && act(tickInvite), 1000);
+  $("dlg-invite").addEventListener("close", () => {
+    const now = inviting;
+    inviting = null;
+    act(async () => {
+      if (isOpen(now) && !now.keep) await withdraw(now.made.id);
+      await load();
+    });
+  });
+  // The page that goes away takes its code with it.
+  addEventListener("pagehide", () => {
+    if (isOpen(inviting)) fetch(`/api/invites/${encodeURIComponent(inviting.made.id)}/withdraw`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", keepalive: true });
+  });
+}
+
+// The invites under the act that makes them: the open ones, and those that were used or are over behind one line. Nothing
+// where there never was one.
+function invited(view, kind) {
+  const box = $(`${view}-invites`), its = invites ? invites.invites.filter((i) => i.kind === kind) : [], now = invites ? invites.now_ms : 0;
+  const open_ = its.filter((i) => i.state === "open"), past = its.filter((i) => i.state !== "open"), id = `past ${view}`;
+  box.hidden = !its.length;
+  if (!its.length) return;
+  const thing = kind === "machine" ? "a machine" : "a device";
+  const by = (i) => (i.by === "hub:socket" ? "on the hub's own machine" : i.by === `Saarthi::Person::"${me.person}"` ? "by you, on this page" : i.by.startsWith("Saarthi::Person") ? `by ${short(i.by).replace("Person ", "")}, on this page` : `by ${short(i.by).replace("Client ", "client:")}`);
+  const row = (cls, sign, name, more, what, sub, time, end) => el("div", { class: `invite ${cls}` }, sign, el("strong", {}, name, more ? el("small", {}, more) : null), el("span", {}, what, sub ? el("small", {}, sub) : null), el("span", { class: "time" }, time), end || el("span"));
+  const lines = open_.map((i) => {
+    const ring = el("i", { class: "ring", "aria-hidden": "true" }), left = i.expires_ms - now;
+    ring.style.setProperty("--part", `${Math.min(100, (100 * left) / (i.expires_ms - i.created_ms))}%`);
+    return row("", ring, i.name || thing, `for ${i.person}`, i.name ? (i.replaces ? "in place of the one there is" : thing) : "its name is for whoever joins", by(i), left < 60000 ? "under a minute left" : `${until(i.expires_ms, now)} left`,
+      button("withdraw", "withdrawing", async () => {
+        await call("POST", `/api/invites/${encodeURIComponent(i.id)}/withdraw`, {});
+        await load();
+      }));
+  });
+  const over = past.map((i) => i.state === "taken"
+    ? row("past", el("i", { class: "sign ok" }), i.taken_as, null, `taken as ${thing} of ${i.person}'s, from ${i.taken_from || "an address not known"}`, null, ago(i.taken_ms, now))
+    : row("past gone", el("i", { class: "sign" }), i.name || thing, null, `${i.state === "withdrawn" ? "withdrawn" : "ran out"}, nobody took it`, null, ago(i.created_ms, now)));
+  const more = past.length ? el("button", { type: "button", class: "past-line", "aria-expanded": String(opened.has(id)) }, `${past.length} that ${past.length === 1 ? "was used, or is" : "were used, or are"} over`) : null;
+  if (more) more.onclick = () => {
+    if (!opened.delete(id)) opened.add(id);
+    glide(box, () => invited(view, kind));
+  };
+  box.replaceChildren(...[el("div", { class: "head" }, el("h2", {}, "invites"), el("span", {}, `${open_.length} open`)), ...lines, more, ...(opened.has(id) ? over : [])].filter(Boolean));
+}
+
 // ---- Claude accounts ----
 
 // How a window stands: what is used of it, when it begins anew, and where it will be then if it goes on as it has. Before a
@@ -1068,7 +1351,7 @@ const ofWindow = (q) => q.period === "seven_day" || q.period === "five_hour";
 const anew = (ms) => (ms ? `anew ${new Date(ms).toLocaleString("en-GB", ms - Date.now() < 6 * DAY ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "")}` : "");
 // So much of what it measures; a part of a percent is left out, as the account says none.
 const much = (q, n) => (ofWindow(q) ? `${Math.floor(n)}%` : n ? amount(n) : "0");
-const whom = (q) => (q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
+const whom = (q) => (q.person ? [q.person, "person"] : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
 
 // How it stands: in a word and its colour.
 function stateOf(q) {
@@ -1093,7 +1376,8 @@ function quotaLine(q, may) {
     el("span", { class: "whom", title: who }, who, what ? el("small", {}, what) : null), quotaBar(q),
     el("span", { class: "much" }, el("b", {}, much(q, q.used)), `, may use ${much(q, q.most)}`),
     el("span", { class: `state ${kind}` }, kind === "bad" ? el("i", {}) : null, word || "\u00a0"),
-    may ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
+    // The form knows no person yet.
+    may && !q.person ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
 }
 
 // The week in the order of who used most of it. What is no project's is named as what it is, and stands at the end.
@@ -1252,7 +1536,7 @@ function editPolicy(s, focus = true) {
   $("policy-delete").hidden = !(s && edit);
   for (const b of f.querySelectorAll("#policy-check, #policy-save")) b.hidden = !edit;
   $("try").elements.draft.disabled = !edit;
-  $("bootstrap-card").hidden = true;
+  $("bootstrap-card").hidden = $("always-card").hidden = true;
   for (const b of document.querySelectorAll("#stored-list button")) {
     if (s && b.querySelector("strong").textContent === s.id) b.setAttribute("aria-current", "true");
     else b.removeAttribute("aria-current");
@@ -1355,6 +1639,11 @@ function wirePolicies() {
     $("bootstrap-card").hidden = false;
     $("bootstrap-card").scrollIntoView({ block: "nearest" });
   };
+  $("always-show").onclick = () => {
+    $("always-card").hidden = false;
+    $("always-card").scrollIntoView({ block: "nearest" });
+  };
+  $("always-hide").onclick = () => ($("always-card").hidden = true);
   $("bootstrap-hide").onclick = () => ($("bootstrap-card").hidden = true);
 }
 
@@ -1415,8 +1704,11 @@ function wire() {
     await load();
     showOnce(`${d.name} is onboarded`, "Send them this one-time link to register a passkey:", r.link, `It works once, until ${when(r.expires_ms)}.`);
   });
-  $("client-open").onclick = () => openToken("client");
-  $("node-open").onclick = () => openToken("node");
+  $("client-open").onclick = () => invite("client");
+  $("node-open").onclick = () => invite("machine");
+  $("client-token").onclick = () => openToken("client");
+  $("node-token").onclick = () => openToken("node");
+  wireInvites();
   dialogForm("dlg-token", async (d) => {
     delete d[d.kind === "node" ? "device" : "app"];
     const r = await call("POST", "/api/tokens", d);

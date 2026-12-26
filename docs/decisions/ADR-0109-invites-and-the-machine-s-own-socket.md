@@ -47,7 +47,7 @@ Both calls are the only ones of `control.v2` that take no credential.
 fleet is deployed is not locked out. The page shows it as waiting until then.
 
 **5. The tailnet's key is in a link only when asked for** (`--tailnet`), from the one file that the hub is given to hand out (`--invite-authkey-file`). The code dies in ten minutes and **this key does not**: it has to be one whose tag lets its holder reach the hub's port and nothing else. The page says so
-beside the box. Without it whoever joins is on a network that has the hub already.
+beside the box. Without it whoever joins is on a network that has the hub already. The app joins no tailnet of a link's by itself: any page can open a link, and with a stranger's the phone would stand on the stranger's network. It says so and waits for a touch.
 
 **6. The first credential comes from the hub's own machine.** The hub listens on `hub.sock` beside its database: mode 0600, the peer's uid the hub's own or root's. **It carries one call, `Admin.Invite`**, for any kind.
 `sudo -u saarthi-hub saarthi-hub invite client --person ank` prints the link; `invite person ank` gives the first passkey at once. A hub with neither token file starts, with nobody in it but its owner. It is also the way back in for an owner who has lost everything. What it makes is recorded as

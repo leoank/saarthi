@@ -44,7 +44,7 @@ pub struct Notifier {
     long_turn: std::time::Duration,
     /// The clients' held streams (ADR-0075): every message, and how many streams each
     /// client holds.
-    live: tokio::sync::broadcast::Sender<std::sync::Arc<String>>,
+    live: tokio::sync::broadcast::Sender<std::sync::Arc<Push>>,
     holding: std::sync::Mutex<std::collections::HashMap<String, usize>>,
     /// Who hears of a session; without it, everyone.
     authz: Option<std::sync::Arc<Authz>>,
@@ -54,7 +54,7 @@ pub struct Notifier {
 pub struct Held {
     notifier: std::sync::Arc<Notifier>,
     client: String,
-    pub messages: tokio::sync::broadcast::Receiver<std::sync::Arc<String>>,
+    pub messages: tokio::sync::broadcast::Receiver<std::sync::Arc<Push>>,
 }
 
 impl Drop for Held {
@@ -67,6 +67,12 @@ impl Drop for Held {
             }
         }
     }
+}
+
+/// A push as it goes out, and whom the quota holds that it is about.
+pub struct Push {
+    pub body: String,
+    pub holds: Vec<String>,
 }
 
 /// One notification: ntfy's title, body and priority (1 to 5), and what the app receives.
@@ -103,8 +109,8 @@ impl Notifier {
     }
 
     /// Whether `client` (or with `None` the owner, for the ntfy topic) hears this message.
-    pub fn hears(&self, client: Option<&str>, push: &Value) -> bool {
-        hears(self.authz.as_deref(), client, push)
+    pub fn hears(&self, client: Option<&str>, push: &Value, holds: &[String]) -> bool {
+        hears(self.authz.as_deref(), client, push, holds)
     }
 
     /// Holds the notifications stream for `client` until the returned hold is dropped.
@@ -199,11 +205,11 @@ impl Notifier {
         }
     }
 
-    /// A quota that is nearly used up, and one that is, each once in its period.
-    pub async fn quota(&self, s: &crate::quotas::Stand) {
+    /// A quota that is nearly used up, and one that is, each once in its period. `holds` are the people and apps that it holds.
+    pub async fn quota(&self, s: &crate::quotas::Stand, holds: Vec<String>) {
         let Some((key, m)) = for_quota(s) else { return };
         match self.db.claim_usage_alert(&key, "", now_ms()).await {
-            Ok(true) => self.send(m),
+            Ok(true) => self.send_to(m, holds),
             Ok(false) => {}
             Err(e) => tracing::warn!(error = %e, "recording a quota's alert failed"),
         }
@@ -215,12 +221,16 @@ impl Notifier {
     }
 
     fn send(&self, m: Message) {
+        self.send_to(m, Vec::new());
+    }
+
+    fn send_to(&self, m: Message, holds: Vec<String>) {
         if m.push["kind"].as_str().is_some_and(|k| self.off.iter().any(|o| o == k)) {
             return;
         }
         let body = m.push.to_string();
-        let _ = self.live.send(std::sync::Arc::new(body.clone()));
-        let topic = self.topic_url.clone().filter(|_| self.hears(None, &m.push));
+        let _ = self.live.send(std::sync::Arc::new(Push { body: body.clone(), holds: holds.clone() }));
+        let topic = self.topic_url.clone().filter(|_| self.hears(None, &m.push, &holds));
         let (client, outward) = (self.client.clone(), self.outward.clone());
         let (db, authz) = (self.db.clone(), self.authz.clone());
         // A client holding the stream has it there; its endpoints would only repeat it.
@@ -240,8 +250,9 @@ impl Notifier {
                 }
             }
             let endpoints = db.push_endpoints_by_client().await.unwrap_or_default();
-            let endpoints =
-                endpoints.into_iter().filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
+            let endpoints = endpoints
+                .into_iter()
+                .filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push, &holds));
             for (endpoint, to) in endpoints {
                 let admins = authz.as_ref().is_none_or(|a| a.is_admin(&to));
                 // An address in numbers is never looked up, so [`outward`] does not see it; and who was an admin as it was
@@ -301,8 +312,8 @@ fn is_here(ip: std::net::IpAddr) -> bool {
     }
 }
 
-fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
-    authz.is_none_or(|authz| authz.notifies(client, push))
+fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value, holds: &[String]) -> bool {
+    authz.is_none_or(|authz| authz.notifies_of(client, push, holds))
 }
 
 /// All of a call that a person is to allow, in its harness's words where that is not known here.
@@ -447,7 +458,7 @@ pub fn for_usage(node: &str, node_id: &str, metrics: &[Metric], now_s: i64) -> V
             let key = format!("{window}:{}:{rule}", (resets as i64 + 30) / 60);
             let push = json!({
                 "kind": "usage", "node_id": node_id, "node": node, "window": window,
-                "key": key, "title": title, "body": body,
+                "key": key, "title": title, "body": body, "used_up": pct >= 100.0,
             });
             out.push((key, Message { title, body, priority, push }));
         }
@@ -566,7 +577,7 @@ mod tests {
         }
         let notifier = Notifier::new(None, db, Vec::new()).heard_by(std::sync::Arc::new(authz));
         let push = json!({"kind": "usage", "node_id": "n1"});
-        assert!(notifier.hears(Some("anas"), &push), "it is about her machine");
+        assert!(notifier.hears(Some("anas"), &push, &[]), "it is about her machine");
         notifier.send(Message { title: "t".into(), body: "b".into(), priority: 3, push });
         let within = |l: tokio::net::TcpListener, ms| async move {
             tokio::time::timeout(std::time::Duration::from_millis(ms), l.accept()).await.is_ok()

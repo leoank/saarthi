@@ -107,7 +107,7 @@ impl Lived {
 
     fn read(&mut self, now: i64) {
         while let Ok(m) = self.held.messages.try_recv() {
-            self.told.push((now, m.contains("turn failed")));
+            self.told.push((now, m.body.contains("turn failed")));
         }
     }
 

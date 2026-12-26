@@ -495,6 +495,13 @@ impl Hub {
         check_labels(set)?;
         for (node, id) in sessions {
             self.may_session(client, "SetLabels", node, id, json!({})).await?;
+            let has = self.db.session(node, id).await.map_err(internal)?.unwrap_or_default().labels;
+            for (key, value) in set {
+                self.may_label(client, key, has.get(key), Some(value))?;
+            }
+            for key in remove {
+                self.may_label(client, key, has.get(key), None)?;
+            }
         }
         let ids: Vec<&str> = sessions.iter().map(|(_, id)| id.as_str()).collect();
         let labels = match self.db.set_labels(&ids, set, remove).await {
