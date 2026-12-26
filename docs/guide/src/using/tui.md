@@ -78,7 +78,7 @@ next, then all again. The list stays while the hub answers, and keys work meanwh
   holding the machine awake). `w` switches keep-awake, `a` picks the account the machine
   starts sessions under, Enter fetches its health again.
 - **Accounts**: each Claude account's 5-hour and 7-day usage as bars with when each resets, when its token
-  expires and its default model. `e` sets the day its token expires (`clear` goes back to a
+  expires and its default model, and under it its [quotas](../setup/hub.md#quotas), each with a bar that is full when it is used up. `e` sets the day its token expires (`clear` goes back to a
   year after the hub first saw it), `m` the model its sessions start on.
 - **Stats**: usage and time over the last 30 days, a line per project (the sessions'
   `project` label): sessions, turns, the time they took, the median and 90th-percentile
@@ -270,6 +270,7 @@ at once.
 | | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model its account can use) and its thinking effort (←→: those the model takes, of low, medium, high, xhigh, max) |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
+| | Ctrl-R | after a turn that was refused at a [quota](../setup/hub.md#quotas): ↑↓ how it goes on, ←→ to how much the quota is raised, Enter |
 | | Ctrl-G | the project it is of (see *Projects*) |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |

@@ -42,6 +42,8 @@ pub struct Screen {
     /// the hub holds its hook: shown in the box, and answered from here for a session under
     /// `saarthi run` by typing into Claude Code's dialog (item 27).
     pub open_question: Option<Vec<Question>>,
+    /// What the person asked for in its last turn, if that was stopped.
+    pub prompt: Option<String>,
     /// In a request's box: 0 allow (or answer), 1 deny.
     pub choice: usize,
     /// How far what is to be allowed was read. The drawing keeps it.
@@ -288,6 +290,8 @@ impl State {
             }
             // Another of the hub's accounts, from its next API request (ADR-0086).
             Key::Ctrl('t') => return self.account_mode(node, session),
+            // After a turn that was refused at a quota (ADR-0111).
+            Key::Ctrl('r') => return (self.go_on(), None),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
             Key::Ctrl('a') if sc.agents.is_empty() => {
                 self.say("Claude started no agents in it", false);

@@ -22,10 +22,12 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use super::state::{Mode, Row, State, Tab};
 use super::theme::{self as t, Ink};
 use agents::agents;
+pub use agents::{stands, waits_now};
 use history::history;
 use machines::{accounts, machines};
 use overlay::overlay;
 use saarthi_core::format::until;
+use saarthi_core::quotas::quota_of_session;
 use stats::stats;
 
 /// Draws the dashboard, or the session `open` full screen; `previewed` is the conversation of
@@ -74,7 +76,21 @@ fn page(
         let waiting: Vec<_> = s.waiting().iter().filter(|p| p.session_id == sc.session).collect();
         let unfiled = s.unfiled(&sc.node, &sc.session);
         let machine = s.live.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
-        super::session::draw(f, f.area(), sc, &s.boxed(), s.mode(), o, session, &machine, &waiting, unfiled, now_ms);
+        let quota = session.and_then(|sess| quota_of_session(&s.live.quotas, sess));
+        super::session::draw(
+            f,
+            f.area(),
+            sc,
+            &s.boxed(),
+            s.mode(),
+            o,
+            session,
+            &machine,
+            &waiting,
+            unfiled,
+            quota.as_ref(),
+            now_ms,
+        );
         // What just happened stands on the keys' line for a moment.
         if let Some(line) = status_line(s, now_ms) {
             let area = f.area();
@@ -278,6 +294,7 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
         Mode::Account { .. } => {
             vec![("↑↓", "pick"), ("⏎", "move it there, from its next request"), ("esc", "leave it")]
         }
+        Mode::GoOn(_) => vec![("↑↓", "pick"), ("←→", "to how much"), ("⏎", "do it"), ("esc", "leave it")],
         Mode::Tasks { .. } if s.sheet_focus => {
             vec![("↑↓", "scroll"), ("←", "the list"), ("y", "copy the command"), ("V", "select"), ("esc", "back")]
         }

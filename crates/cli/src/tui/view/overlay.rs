@@ -103,6 +103,11 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::ACCOUNTS), "run under", lines, 60, h);
         }
+        Mode::GoOn(g) => {
+            let lines = choices(g.ways.iter().map(|w| g.says(w)), g.at, inside(f, 60));
+            let h = lines.len() as u16 + 1;
+            popup(f, s, None, "it goes on", lines, 60, h);
+        }
         Mode::Resume { node, session, account, prompt } => {
             let choices = s.resume_choices();
             let name = choices.get(*account).map(|c| c.0.clone()).unwrap_or_default();

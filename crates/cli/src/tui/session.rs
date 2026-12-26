@@ -16,12 +16,13 @@ use saarthi_core::draft::Draft;
 use saarthi_core::format::{ago, amount, dollars, elapsed, short_path};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
+use saarthi_core::quotas::{QuotaInfo, QuotaState, quota_short, quota_state};
 use saarthi_core::rows::{Row, RowKind};
-use saarthi_core::vocabulary::{self, SessionState, session_state, state_sign, verb};
+use saarthi_core::vocabulary::{self, SessionState, state_sign, verb};
 use saarthi_core::{Agent, AgentState, AskedKind, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::state::{Asked, Mode, Question, Screen};
+use super::state::{Asked, Mode, Question, Screen, refused};
 use super::theme::{self as t, Ink};
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
@@ -1079,6 +1080,7 @@ pub fn draw(
     machine: &str,
     waiting: &[&PendingInfo],
     unfiled: bool,
+    quota: Option<&QuotaInfo>,
     now_ms: i64,
 ) {
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
@@ -1158,7 +1160,7 @@ pub fn draw(
         let of = session.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or("its session".into());
         left.push(Span::styled(format!("  agent of {of}"), t::dim()));
     } else if let Some(s) = session {
-        let state = session_state(s, waiting.len() as u32);
+        let state = super::view::stands(s, waiting.len(), now_ms);
         let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
         left.push(Span::styled(format!(" {sign} "), t::state(state)));
         let place = short_path(&s.cwd);
@@ -1184,6 +1186,11 @@ pub fn draw(
         && !s.claude_token.is_empty()
     {
         facts.push((4, format!("account {}", s.claude_token), t::dim()));
+    }
+    if own && let Some(q) = quota {
+        let line = quota_short(q);
+        let ink = if quota_state(q) == QuotaState::Spent { t::bad() } else { t::asks() };
+        facts.push((0, format!("{} {}", line.who, line.says), ink));
     }
     if let Some((label, effort)) = &sc.model {
         facts.push((3, if effort.is_empty() { label.clone() } else { format!("{label} {effort}") }, t::dim()));
@@ -1260,7 +1267,25 @@ pub fn draw(
                 None => format!("  {took}"),
             }
         });
-        tail.push(at_work_line(now_ms, progress.unwrap_or_default()));
+        let progress = progress.unwrap_or_default();
+        match session.and_then(|s| super::view::waits_now(s, now_ms)) {
+            Some(_) => {
+                let said = "Waits for its turn: others are answered first. It goes on by itself.";
+                tail.push(Line::from(vec![
+                    Span::styled(format!("{} ", state_sign(SessionState::Waits)), t::soft()),
+                    Span::styled(said, t::soft()),
+                    Span::styled(progress, t::dim()),
+                ]));
+            }
+            None => tail.push(at_work_line(now_ms, progress)),
+        }
+    }
+    if own && waiting.is_empty() && o.sending().is_empty() && session.is_some_and(|s| refused(s).is_some()) {
+        tail.push(Line::from(""));
+        tail.push(Line::from(vec![
+            Span::styled("ctrl-r", t::strong()),
+            Span::styled(" how it can go on: with more, as it is, or with another account", t::soft()),
+        ]));
     }
     let tail: Vec<Line<'static>> = tail.into_iter().map(|l| placed(l, width, Span::raw("  "))).collect();
 

@@ -9,6 +9,7 @@ mod answer;
 mod drafts;
 mod filter;
 mod form;
+mod go_on;
 mod history;
 mod input;
 mod machines;
@@ -36,6 +37,8 @@ use answer::{answer, answered};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
 pub use form::{FORM_FIELDS, NewForm, form_account};
+use go_on::GoOn;
+pub use go_on::refused;
 pub use history::History;
 pub use input::Purpose;
 use input::input;
@@ -119,6 +122,8 @@ pub enum Mode {
         session: String,
         at: usize,
     },
+    /// How the open session goes on after a turn refused at a quota (ADR-0111).
+    GoOn(GoOn),
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume {
@@ -502,6 +507,7 @@ impl State {
             Mode::Agents { at } => self.team_key(at, key),
             Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
+            Mode::GoOn(g) => self.go_on_key(g, key),
             Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),
             Mode::Filter { field, history, pick: Some(pick) } => self.pick_key(field, history, pick, key),
             Mode::Filter { field, history, pick: None } => self.filter_key(field, history, key),
