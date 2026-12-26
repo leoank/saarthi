@@ -39,6 +39,20 @@ async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
                 all => println!("{} is shared with {all}", now.name),
             }
         }
+        Ctl::Admin(Admin::Onboard { person, role }) => {
+            let ask = v2::OnboardRequest { name: person.clone(), role: role.clone() };
+            hub.ask(ask, |c, r| async move { c.admin().onboard(r).await }).await?;
+            eprintln!("{person} is a {role} here now. The link is for their passkey, good once and for a day:");
+            let kind = Some(v2::invite_request::Kind::Person(person.clone()));
+            let ask = v2::InviteRequest { kind, ..Default::default() };
+            let link = hub.ask(ask, |c, r| async move { c.admin().invite(r).await }).await?.link;
+            println!("{link}");
+        }
+        Ctl::Admin(Admin::Offboard { person, .. }) => {
+            let ask = v2::OffboardRequest { name: person.clone() };
+            hub.ask(ask, |c, r| async move { c.admin().offboard(r).await }).await?;
+            println!("{person} is offboarded");
+        }
         Ctl::RemoveQuota { id } => {
             hub.ask(v2::RemoveQuotaRequest { id }, |c, r| async move { c.quotas().remove(r).await }).await?;
             println!("ok");
@@ -61,7 +75,9 @@ pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
         return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
     }
-    if matches!(cmd, Ctl::Quotas | Ctl::Share { .. } | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
+    if matches!(cmd, Ctl::Quotas | Ctl::Share { .. } | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. })
+        || matches!(cmd, Ctl::Admin(Admin::Onboard { .. } | Admin::Offboard { .. }))
+    {
         return quotas(saarthi_client::Hub::over(route.channel().await?, token), cmd).await;
     }
     let mut c = route.client(&token).await?;
@@ -442,7 +458,12 @@ pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<
                 .into_inner();
             report(r)?;
         }
-        Ctl::Pair { .. } | Ctl::Quotas | Ctl::Share { .. } | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. } => {
+        Ctl::Admin(Admin::Onboard { .. } | Admin::Offboard { .. })
+        | Ctl::Pair { .. }
+        | Ctl::Quotas
+        | Ctl::Share { .. }
+        | Ctl::SetQuota { .. }
+        | Ctl::RemoveQuota { .. } => {
             unreachable!("pairing is handled before connecting")
         }
         Ctl::Service { node, service, path, headers } => {

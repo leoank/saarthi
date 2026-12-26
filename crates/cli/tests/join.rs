@@ -10,7 +10,9 @@ use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
 use common::HubProc;
-use saarthi_client::v2::{Credential, CredentialsRequest, RedeemRequest, hub_client::HubClient};
+use saarthi_client::v2::{
+    Credential, CredentialsRequest, InviteRequest, RedeemRequest, hub_client::HubClient, invite_request,
+};
 use saarthi_node::identity::{FILE, Identity, JOINING, secret, write_private};
 use sha2::{Digest, Sha256};
 
@@ -388,4 +390,29 @@ async fn a_machine_with_a_node_needs_no_configuration() {
     );
     node.stop().await;
     other.stop().await;
+}
+
+/// Whoever is onboarded can be invited, and whoever is offboarded no more. Without a word more than their name nobody is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_is_onboarded_and_offboarded_from_the_command_line() {
+    let rig = Rig::start();
+    std::fs::write(rig.home.join("owners"), "t-client\n").unwrap();
+    let owners = rig.home.join("owners");
+    let admin = |args: &[&str]| {
+        let to = ["ctl", "--direct", "--hub", &rig.addr, "--token-file", owners.to_str().unwrap(), "admin"];
+        rig.run(&[&to[..], args].concat())
+    };
+    assert!(said(&admin(&["onboard", "ana"])).contains("ana is a member here now"));
+    rig.invite(&["client", "--person", "ana", "--name", "anas"]);
+    fails(admin(&["offboard", "ana"]), "--yes");
+    let out = admin(&["offboard", "ana", "--yes"]);
+    assert!(out.status.success(), "{}", said(&out));
+    let ask = InviteRequest {
+        kind: Some(invite_request::Kind::Client(invite_request::Device { person: "ana".into(), ..Default::default() })),
+        address: rig.addr.clone(),
+        ..Default::default()
+    };
+    let e = rig.owner().ask(ask, |c, r| async move { c.admin().invite(r).await }).await.map(drop).unwrap_err();
+    assert!(e.to_string().contains("ana"), "{e}");
+    rig.hub.unwrap().stop();
 }

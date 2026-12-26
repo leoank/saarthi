@@ -11,6 +11,20 @@ pub enum Admin {
     /// Print a one-time link that registers a passkey for a person on the admin page:
     /// single-use, for 24 hours. Open it in the browser that should hold the passkey.
     Enrol { person: String },
+    /// Let a person use the hub (ADR-0082), and print the link for their first passkey. One who left is back.
+    Onboard {
+        person: String,
+        /// `member`, `monitor` or `admin`.
+        #[arg(long, default_value = "member")]
+        role: String,
+    },
+    /// End all that a person has here: passkeys, clients, machines, apps and accounts. Their sessions stay in history.
+    Offboard {
+        person: String,
+        /// As it ends what they have open at once.
+        #[arg(long, required = true)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]

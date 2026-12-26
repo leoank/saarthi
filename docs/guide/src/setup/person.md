@@ -6,7 +6,7 @@ whole way, for `ana`. You need 0.31 on the hub, the hub's [admin page](hub.md#th
 
 ## 1. Invite her
 
-On the page, *people*, *invite a person*: `ana`, *member*. Send her the link. It works once, for a day, and registers a passkey. The page is hers too then: her
+On the page, *people*, *invite a person*: `ana`, *member*; or `saarthi ctl admin onboard ana`. Send her the link. It works once, for a day, and registers a passkey; the page it opens says as whom, and at which hub. The page is hers too then: her
 machines and clients, the accounts she may use and how full they are.
 
 ## 2. Her laptop
@@ -60,7 +60,7 @@ She invites it on the page, *clients*, *invite a phone or a laptop*, and points 
 ## When she goes
 
 - **The account alone**: `saarthi ctl share work ana --end`. Her next request under it is refused, whatever it is at.
-- **Altogether**: the page, *people*, her row, *offboard*. Her passkeys, clients, machines and apps stop at once, and what was shared with her or was hers. What ran on her laptop is over on your
+- **Altogether**: the page, *people*, her row, *offboard*; or `saarthi ctl admin offboard ana --yes`. Her passkeys, clients, machines and apps stop at once, and what was shared with her or was hers. What ran on her laptop is over on your
   record. There it may run on, under its own login: `saarthi` on it says *the hub knows this machine no more*, and it is hers.
 - Her machines are no more among yours that are away: `saarthi ls nodes --all` has them, and on the page *show revoked*.
 - Her sessions stay in your history. The name stays hers: `ana` onboarded again has all of it, so give another person another name.
