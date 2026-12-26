@@ -229,11 +229,11 @@ pub fn quota_left(q: &QuotaInfo) -> String {
 }
 
 /// To what it is offered to be raised, the least first: of a window by 5, 10 and 20 points and to all of it; of tokens by a
-/// quarter, a half and as many again. Each is more than what is used.
+/// quarter, a half and as many again. Each leaves room beside what is used: two points at least, as readings are whole.
 #[uniffi::export]
 pub fn quota_raises(q: &QuotaInfo) -> Vec<f64> {
     if q.of_a_window() {
-        let from = (q.most.max(q.used) / 5.0).floor() * 5.0;
+        let from = ((q.most.max(q.used) + 2.0) / 5.0).floor() * 5.0;
         let steps = [5.0, 10.0, 20.0].map(|n| from + n);
         return steps.into_iter().filter(|n| *n < 100.0).chain([100.0]).filter(|n| *n > q.most).collect();
     }
@@ -368,6 +368,7 @@ mod tests {
     fn a_quota_is_raised_to_more_than_it_is_and_than_was_used() {
         assert_eq!(quota_raises(&of("demo", 30.2, 30.0)), [35.0, 40.0, 50.0, 100.0]);
         assert_eq!(quota_raises(&of("demo", 37.0, 30.0)), [40.0, 45.0, 55.0, 100.0]);
+        assert_eq!(quota_raises(&of("demo", 19.9, 15.0)), [25.0, 30.0, 40.0, 100.0], "20 would be used up at once");
         assert_eq!(quota_raises(&of("demo", 90.0, 90.0)), [95.0, 100.0]);
         assert_eq!(quota_raises(&of("demo", 2.0, 2.0)), [5.0, 10.0, 20.0, 100.0]);
         let tokens = QuotaInfo { period: QuotaPeriod::Month, ..of("demo", 2_100_000.0, 2_000_000.0) };
