@@ -96,3 +96,7 @@ required-features = ["daemon"]
 [[test]]
 name = "boxes_sweep"
 required-features = ["daemon"]
+
+[[test]]
+name = "held"
+required-features = ["daemon"]
