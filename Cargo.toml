@@ -4,7 +4,7 @@ members = ["crates/proto", "crates/harness", "crates/client", "crates/tailnet", 
 
 [workspace.package]
 # The one place the version is written; `cargo xtask bump <version>` changes it.
-version = "0.30.0-dev"
+version = "0.30.0"
 edition = "2024"
 
 # Smaller dev builds: line numbers (for backtraces) but no full debug info in our own
