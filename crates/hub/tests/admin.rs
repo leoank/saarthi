@@ -588,6 +588,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     );
     let (_, hers) = ana.get("/api/now").await;
     let (_, all) = owner.get("/api/now").await;
+    assert_eq!(hers["linked"], json!([]), "none of hers, though others' may be");
     assert_eq!(
         (names(&hers["accounts"]), hers["running"]["node"].clone()),
         (vec!["team".into()], json!({"ana-mac": 1}))

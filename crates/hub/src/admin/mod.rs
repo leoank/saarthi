@@ -1075,8 +1075,14 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let mut unread: HashMap<String, u32> = a.hub.quotas.unread().into_iter().collect();
     unread.retain(|name, _| a.hub.authz.knows_all(&who, name) && quotas.iter().any(|q| q["account"] == **name));
     let running = a.hub.running(&who).await?;
+    let mut linked = Vec::new();
+    for node in a.hub.nodes_for(&who).await? {
+        if a.hub.live.offers(&node.id).await.is_some() {
+            linked.push(node.name);
+        }
+    }
     ok(json!({
-        "now_ms": now_ms(), "accounts": accounts, "running": running, "quotas": quotas, "windows": windows, "unread": unread,
+        "now_ms": now_ms(), "accounts": accounts, "running": running, "linked": linked, "quotas": quotas, "windows": windows, "unread": unread,
     }))
 }
 
@@ -1229,13 +1235,13 @@ pub fn router(admin: Arc<Admin>) -> Router {
                 )
             }),
         )
+        .route("/api/enrol/whom", post(enrol_whom))
         .route("/api/enrol/start", post(enrol_start))
         .route("/api/enrol/finish", post(enrol_finish))
         .route("/api/signin/start", post(signin_start))
         .route("/api/signin/finish", post(signin_finish))
         .route("/api/signout", post(signout))
         .merge(inside)
-        .route("/api/enrol/whom", post(enrol_whom))
         .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
         .with_state(admin)
 }

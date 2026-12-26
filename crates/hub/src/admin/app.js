@@ -781,8 +781,9 @@ function people() {
         const no = el("button", { type: "button", class: "btn end", disabled: true }, "offboard");
         acts.append(no, el("span", { class: "dim" }, p.owner ? "the owner cannot be offboarded" : "you cannot offboard yourself"));
       } else {
-        const held = c ? ` They hold ${plural(c.clients, "client")} and ${plural(c.nodes, "machine")}.` : "";
-        acts.append(ending("offboard", `Offboard ${p.name}? Their tokens, passkeys, sign-ins and Claude accounts stop now.${held}`, "offboarding", "keep them", async () => {
+        const apps = all.tokens.filter((t) => t.kind === "app" && t.person === p.name && !t.revoked_ms).length, runs_ = runs("person", p.name);
+        const held = c ? ` They hold ${plural(c.clients, "client")}, ${plural(c.nodes, "machine")} and ${plural(apps, "app")}. ${runs_ ? `${plural(runs_, "session")} of theirs ${runs_ === 1 ? "runs" : "run"} now: on their own machines they run on, and here they are over.` : "No session of theirs runs."}` : "";
+        acts.append(ending("offboard", `Offboard ${p.name}? Their tokens, passkeys, sign-ins, apps and Claude accounts stop now.${held}`, "offboarding", "keep them", async () => {
           await call("POST", `${path}/offboard`, {});
           await load();
           toast(`${p.name} is offboarded.`);
@@ -916,11 +917,11 @@ function callers(kind) {
     if (!matches(q, r.name, r.person, r.token && r.token.app, r.act && r.act.app)) continue;
     const a = r.act, id = `${kind} ${r.name}`;
     const app = (a && a.app) || (r.token && r.token.app);
-    const off = node && a && !a.connected;
+    const off = node && !(a ? a.connected : stands.linked.includes(r.name));
     const calls = a ? a.calls.reduce((x, y) => x + y, 0) : 0;
     const tr = el("tr", { class: off ? "off" : "" });
     tr.append(node ? badgeCell("machine", r.name, 56, off) : badgeCell("client", r.name));
-    tr.append(nameCell(r.name, personOf(r.person, off ? ", off" : "")));
+    tr.append(nameCell(r.name, personOf(r.person, off ? ", off" : node && !seen ? ", connected" : "")));
     if (seen && node) {
       tr.append(td({ class: "opt dim" }, (a && a.version) || ""), ...["cpu", "mem", "disk"].map((k) => td({ class: "load" }, ...loadOf(a && !off ? a.load[k] : [], k))));
       const run = runs("node", r.name);
@@ -1759,7 +1760,6 @@ function start() {
   const code = location.pathname === "/enrol" ? location.hash.slice(1) : "";
   if (code) {
     gate("enrol");
-    $("enrol-go").onclick = () => act(async () => {
     $("enrol-go").disabled = true;
     act(async () => {
       const to = await call("POST", "/api/enrol/whom", { code }).catch((e) => {
@@ -1769,6 +1769,7 @@ function start() {
       $("enrol-whom").replaceChildren("As ", el("strong", {}, to.person), ", at the hub ", el("strong", {}, to.hub), `, ${location.host}.`);
       $("enrol-go").disabled = false;
     });
+    $("enrol-go").onclick = () => act(async () => {
       await register(code);
       // The code is spent: keep it out of the address bar and history.
       history.replaceState(null, "", "/");
