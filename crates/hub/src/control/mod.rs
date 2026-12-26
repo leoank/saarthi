@@ -35,6 +35,7 @@ use tonic::{Request, Status};
 
 use crate::authz::Res;
 use crate::db::Filter;
+use crate::line::nor_that;
 use crate::live::News;
 use crate::node_service::Hub;
 use crate::who::Who;
@@ -141,7 +142,9 @@ impl Hub {
         if !self.authz.knows_session(node, id) {
             return Err(Status::not_found("no such session on this node"));
         }
-        self.authz.check(client, action, Res::Session { node, id }, context)
+        let may = self.authz.check(client, action, Res::Session { node, id }, context);
+        // One that it may not go on with is told so where they are counted.
+        may.map_err(|e| if matches!(client, Who::Session { .. }) && action != "Resume" { nor_that(e) } else { e })
     }
 
     /// Comes with the refusal once `client` may no more what it began something by: `action` on a session of a node, or

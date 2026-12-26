@@ -1096,7 +1096,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
         let r = SendRequest { session: id.into(), text: text.into(), ..Default::default() };
         h.asks(by, async |c| c.sessions().send(r).await).await.map(drop)
     };
-    denied(send(&a, &a_id, "to itself").await);
+    let said = denied(send(&a, &a_id, "to itself").await);
+    assert!(said.contains("steers those alone"), "{said}");
     denied(h.asks(&a, async |c| c.sessions().kill(KillRequest { session: a_id.clone() }).await).await.map(drop));
     let labels = |id: &str| SetLabelsRequest {
         sessions: vec![id.into()],
@@ -1157,7 +1158,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     let e_id = start(&d, h.there("deep")).await.unwrap();
     h.over(&e_id).await;
     let e = as_session(&h.addr, &h.node, &e_id).await;
-    denied(start(&e, h.there("too deep")).await.map(drop));
+    let said = denied(start(&e, h.there("too deep")).await.map(drop));
+    assert!(said.contains("this one would be 4 deep") && said.contains("leave those out"), "{said}");
     // And eight that live, whoever of them starts them, and however many at once.
     let live = listed(&a).await.len() - 1;
     let mut many = tokio::task::JoinSet::new();
@@ -1167,6 +1169,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     }
     assert_eq!(many.join_all().await.into_iter().filter(|ok| *ok).count(), 8 - live);
     assert_eq!(listed(&a).await.len(), 9);
+    let said = denied(start(&a, h.there("one more")).await.map(drop));
+    assert!(said.contains("8 live now, and this one would be 1 deep") && said.contains("saarthi kill"), "{said}");
     // One that ended makes room, for a new one or for itself.
     h.asks(&a, async |c| c.sessions().kill(KillRequest { session: e_id.clone() }).await).await.unwrap();
     common::until(&h.ana.session(&e_id), |s| s.state() == State::Ended).await;
