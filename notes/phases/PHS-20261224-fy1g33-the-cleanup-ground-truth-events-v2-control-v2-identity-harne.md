@@ -128,6 +128,9 @@ plan's.
   Agreed by the owner on 2026-12-25, with two measures to choose from for each quota: percent of the account's window, and
   fresh tokens. [[EXP-20261225-q7x22b]] says how the first is told,
   [[EXP-20261225-qemdsq]] how one is refused: a 402.
+  The owner's four picks, 2026-12-26: the relay reads the counts of answers, and nothing else, only of accounts
+  with a quota; a session counts for the labels it has now; what cannot be read lets it go on; near the end
+  requests take turns, and the session shows that it waits.
 
 ### D: identity
 - [x] D1. ADRs: invites and the local socket; apps and sessions as principals
@@ -185,6 +188,8 @@ plan's.
   And on 2026-12-26, to what follows from it: on Linux no sandbox is granted the whole home, only
   directories in it, and on macOS a sandbox has IPv4 alone.
 - [ ] F8. `egress/`: rules, the proxy, refusals as notices, `saarthi why`
+  On Linux without sandhi if the experiment bears it out (the owner, 2026-12-26: "I am actively working
+  on sandhi, and when I'll do a next pass on confinement, I'll think about integration with sandhi then").
 - [ ] F9. Modules, the threat model in the guide, profiles for the Linux nodes in neusis (edits only)
 
 ### G: the design system
