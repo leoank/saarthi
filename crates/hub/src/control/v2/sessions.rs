@@ -21,6 +21,7 @@ use crate::control::requests::by_launcher;
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
 use crate::db::{Asker, Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// How long a call may take that is not said to wait: under the 20 s that a client is promised.
 const ANSWERS_IN: Duration = Duration::from_secs(18);
@@ -74,7 +75,7 @@ fn labels(all: HashMap<String, String>) -> HashMap<String, Label> {
 impl Hub {
     /// What `client` would not be refused now of a session: the policies allow it, its harness can, and it is in a
     /// state for it.
-    fn can(&self, client: &str, k: &Known, caps: &Caps, state: State, asked: Option<Asker>) -> Vec<i32> {
+    fn can(&self, client: &Who, k: &Known, caps: &Caps, state: State, asked: Option<Asker>) -> Vec<i32> {
         let s = &k.session;
         let lives = state != State::Ended;
         let allows =
@@ -100,19 +101,21 @@ impl Hub {
             (Act::StopTask, lives && s.background_tasks.iter().any(|t| t.status == "running") && yes("StopTask")),
             (Act::SetLabels, yes("SetLabels")),
             (Act::Delete, !lives && yes("DeleteSession")),
-            (Act::Ask, lives && s.launched_by == format!("client:{client}") && yes("Ask")),
+            (Act::Ask, lives && s.launched_by == client.launcher() && yes("Ask")),
         ];
         acts.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect()
     }
 
     /// A session as `client` is told of it; `asked` by whom, when a request of its is open.
-    pub(super) fn session_for(&self, client: &str, k: Known, asked: Option<Asker>) -> Session {
+    pub(super) fn session_for(&self, client: &Who, k: Known, asked: Option<Asker>) -> Session {
         let state = state(&k, asked);
         let origin = wire::origin(k.session.launch());
         let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
         let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state, asked);
         let s = k.session;
+        let waits = self.quotas.waits(&s.id);
         Session {
+            waits: waits.map(|w| session::Turns { quota: w.quota, account: w.account, since_ms: w.since_ms }),
             state: state.into(),
             can,
             caps,
@@ -157,14 +160,14 @@ impl Hub {
     }
 
     /// A session by its id alone, if `client` may see it: of another it is not told that it is there.
-    pub(super) async fn found(&self, client: &str, id: &str) -> Result<Known, Status> {
+    pub(super) async fn found(&self, client: &Who, id: &str) -> Result<Known, Status> {
         let found = self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
         let found = found.filter(|k| self.sees(client, &k.session));
         found.ok_or_else(|| Status::not_found("no such session"))
     }
 
     /// One that has not ended.
-    async fn living(&self, client: &str, id: &str) -> Result<Known, Status> {
+    async fn living(&self, client: &Who, id: &str) -> Result<Known, Status> {
         let found = self.found(client, id).await?;
         match found.session.ended_ms {
             None => Ok(found),
@@ -217,7 +220,7 @@ impl Hub {
         }
     }
 
-    async fn start_new(&self, client: &str, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
+    async fn start_new(&self, client: &Who, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
         let begin = Begin {
             node: self.node_called(client, &r.node).await?,
             cwd: r.cwd,
@@ -232,7 +235,7 @@ impl Hub {
         self.begin(client, by, begin).await
     }
 
-    async fn start_from(&self, client: &str, by: &Attempt, from: From, r: StartRequest) -> Result<Begun, Status> {
+    async fn start_from(&self, client: &Who, by: &Attempt, from: From, r: StartRequest) -> Result<Begun, Status> {
         let parent = self.found(client, &from.session).await?.session;
         if !r.harness.is_empty() && r.harness != parent.harness {
             return Err(unsupported("harness", "a fork goes on in the harness of the session it is made from"));

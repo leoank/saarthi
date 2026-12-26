@@ -22,6 +22,7 @@ use crate::db::{Db, Held};
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
+use crate::who::Who;
 
 /// How much of a prompt names its turn.
 const NAMED_CHARS: usize = 60;
@@ -410,7 +411,7 @@ impl Hub {
     /// from its own copy: that lacks the hub's last lines for good, so they are not waited for.
     pub(crate) async fn fork_session(
         &self,
-        client: &str,
+        client: &Who,
         by: &Attempt,
         r: ForkRequest,
         beside: Beside,
@@ -516,7 +517,7 @@ impl Hub {
         };
         notes.extend(point.note);
 
-        let launcher = format!("client:{client}");
+        let launcher = client.launcher();
         let begun = Session {
             harness: parent.harness.clone(),
             cwd: r.cwd.clone(),

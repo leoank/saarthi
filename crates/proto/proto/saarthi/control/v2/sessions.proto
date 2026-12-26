@@ -118,12 +118,21 @@ message Session {
   repeated Act can = 28;
   // At work in it (ADR-0104). With the turn over, IDLE, it goes on when they are done.
   repeated saarthi.event.v2.Agent agents = 29;
+  // Absent unless a request of its waits for its turn at a quota (ADR-0111). It is BUSY then, and goes on by itself.
+  Turns waits = 30;
+
+  message Turns {
+    string quota = 1;           // its id
+    string account = 2;
+    int64 since_ms = 3;         // the earliest of its requests that wait
+  }
 }
 
 message LastTurn {
   saarthi.event.v2.Reason reason = 1;
   string error = 2;             // what the API said, for ERROR
   int64 ended_ms = 3;
+  saarthi.event.v2.AtQuota at_quota = 4; // which quota refused it, for ERROR
 }
 
 message Label {

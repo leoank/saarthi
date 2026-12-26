@@ -8,6 +8,7 @@ use super::internal;
 use crate::accounts::Account;
 use crate::authz::{Res, account_context};
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// A model as `--model` takes it, the node's check (`/model`): an alias or an id, empty for
 /// none.
@@ -25,19 +26,19 @@ impl Hub {
     }
 
     /// An account that `client` may see; of another it is not told that it is there.
-    pub(crate) fn sees_account(&self, client: &str, name: &str) -> Result<(), Status> {
+    pub(crate) fn sees_account(&self, client: &Who, name: &str) -> Result<(), Status> {
         self.has_account(name).and_then(|()| match self.views_account(client, name) {
             true => Ok(()),
             false => Err(no_account(name)),
         })
     }
 
-    fn views_account(&self, client: &str, name: &str) -> bool {
+    pub(crate) fn views_account(&self, client: &Who, name: &str) -> bool {
         self.authz.allows(client, "ViewAccount", Res::Account(name), json!({}))
     }
 
     /// Those a client may see.
-    pub(crate) async fn accounts_for(&self, client: &str) -> Result<Vec<Account>, Status> {
+    pub(crate) async fn accounts_for(&self, client: &Who) -> Result<Vec<Account>, Status> {
         let names: Vec<String> =
             self.accounts.names().into_iter().filter(|name| self.views_account(client, name)).collect();
         self.db.accounts(&names).await.map_err(internal)
@@ -47,7 +48,7 @@ impl Hub {
     /// sessions start on when none is picked, empty for the harness's own: what is given, all of it or none.
     pub(crate) async fn set_account(
         &self,
-        client: &str,
+        client: &Who,
         name: &str,
         expires_ms: Option<Option<i64>>,
         model: Option<&str>,
@@ -75,7 +76,7 @@ impl Hub {
 
     /// The models an account can use (ADR-0093), of the first the client may see when none is named; whose they
     /// are.
-    pub(crate) async fn models_of(&self, client: &str, name: String) -> Result<(String, Vec<Model>), Status> {
+    pub(crate) async fn models_of(&self, client: &Who, name: String) -> Result<(String, Vec<Model>), Status> {
         let name = if name.is_empty() {
             let first = self.accounts.names().into_iter().find(|name| self.views_account(client, name));
             first.ok_or_else(|| Status::not_found("the hub has no account this client may see"))?
@@ -93,7 +94,7 @@ impl Hub {
     }
 
     /// The account a node's sessions run under when none is picked; empty for its own login.
-    pub(crate) async fn set_usual_account(&self, client: &str, node: &str, name: &str) -> Result<(), Status> {
+    pub(crate) async fn set_usual_account(&self, client: &Who, node: &str, name: &str) -> Result<(), Status> {
         self.authz.check(client, "SetDefaultAccount", Res::Node(node), account_context(name))?;
         if !name.is_empty() {
             self.has_account(name)?;

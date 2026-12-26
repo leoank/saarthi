@@ -12,21 +12,22 @@ use crate::authz::Res;
 use crate::labels::from_rules;
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Period, Quota, Spender, Stand, Whom};
+use crate::who::Who;
 
 impl Hub {
     /// How the quotas stand of the accounts that a client may see.
-    pub(crate) async fn quotas_for(&self, client: &str) -> Result<Vec<Stand>, Status> {
+    pub(crate) async fn quotas_for(&self, client: &Who) -> Result<Vec<Stand>, Status> {
         let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
         all.retain(|s| self.authz.allows(client, "ViewAccount", Res::Account(&s.quota.account), json!({})));
         Ok(all)
     }
 
-    pub(crate) fn may_set_quotas(&self, client: &str, account: &str) -> Result<(), Status> {
+    pub(crate) fn may_set_quotas(&self, client: &Who, account: &str) -> Result<(), Status> {
         self.authz.check(client, "ManageQuotas", Res::Account(account), json!({}))
     }
 
     /// Sets a quota, a new one without an id, and says how it stands.
-    pub(crate) async fn set_quota(&self, client: &str, mut q: Quota) -> Result<Stand, Status> {
+    pub(crate) async fn set_quota(&self, client: &Who, mut q: Quota) -> Result<Stand, Status> {
         self.sees_account(client, &q.account)?;
         self.may_set_quotas(client, &q.account)?;
         match &q.whom {
@@ -61,7 +62,7 @@ impl Hub {
         } else {
             return Err(Status::not_found(format!("no quota {}", q.id)));
         }
-        (q.set_by, q.set_ms) = (client.into(), now_ms());
+        (q.set_by, q.set_ms) = (client.to_string(), now_ms());
         self.quotas.set(&q).await.map_err(internal)?;
         tracing::info!(%client, quota = %q.id, account = %q.account, "quota set");
         let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
@@ -69,7 +70,7 @@ impl Hub {
         all.pop().ok_or_else(|| Status::not_found(format!("no quota {}", q.id)))
     }
 
-    pub(crate) async fn remove_quota(&self, client: &str, id: &str) -> Result<(), Status> {
+    pub(crate) async fn remove_quota(&self, client: &Who, id: &str) -> Result<(), Status> {
         let none = || Status::not_found(format!("no quota {id}"));
         let q = self.quotas.get(id).await.map_err(internal)?.ok_or_else(none)?;
         self.sees_account(client, &q.account).map_err(|_| none())?;
@@ -92,12 +93,12 @@ impl Hub {
     /// Whose a session that `client` starts will be: with its own labels, and those of the rules for its directory.
     pub(crate) async fn spender(
         &self,
-        client: &str,
+        client: &Who,
         labels: &HashMap<String, String>,
         cwd: &str,
     ) -> Result<Spender, Status> {
         let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, cwd);
         all.extend(labels.clone());
-        Ok(Spender { labels: all, launched_by: format!("client:{client}") })
+        Ok(Spender { labels: all, launched_by: client.launcher() })
     }
 }

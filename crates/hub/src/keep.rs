@@ -264,6 +264,7 @@ async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
         "DELETE FROM session_accounts WHERE session_id = ?1",
         "DELETE FROM sent_prompts WHERE session_id = ?1",
         "DELETE FROM drafts WHERE session_id = ?1",
+        "DELETE FROM refused WHERE session_id = ?1",
     ] {
         sqlx::query(sql).bind(id).execute(&mut *c).await?;
     }

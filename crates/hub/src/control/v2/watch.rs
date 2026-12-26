@@ -19,6 +19,7 @@ use crate::control::{Stream_, async_stream};
 use crate::db::{Asked, Asker, Filter as Kept, Known};
 use crate::live::{News, Seen};
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// What ends a stream that is opened again from where its client is.
 pub(super) fn again(why: &str) -> Status {
@@ -53,7 +54,7 @@ impl Hub {
 /// One client that watches.
 struct Watcher {
     hub: Hub,
-    client: String,
+    client: Who,
     filter: Kept,
     /// The sessions it was told of, as it was told last.
     shown: HashMap<String, Session>,
@@ -151,7 +152,7 @@ impl Watcher {
                 self.request(p).await?;
             }
         }
-        for d in self.hub.db.drafts(&self.hub.person(&self.client)).await.map_err(internal)? {
+        for d in self.hub.db.drafts(self.client.person()).await.map_err(internal)? {
             let told = self.shown.contains_key(&d.session_id) || d.session_id.is_empty();
             if told && id.is_none_or(|id| d.session_id == id) {
                 self.say(Body::Draft(draft(d))).await?;
@@ -194,7 +195,7 @@ impl Watcher {
                 }
                 // A session's to who is told of it, a new-session form's to its person's clients.
                 Some(News1::Draft(d)) => {
-                    let own = d.session_id.is_empty() && self.hub.person(&d.by) == self.hub.person(&self.client);
+                    let own = d.session_id.is_empty() && self.hub.person(&d.by) == self.client.person();
                     match own || self.shown.contains_key(&d.session_id) {
                         true => self.say(Body::Draft(draft(d))).await,
                         false => Ok(()),
@@ -202,7 +203,7 @@ impl Watcher {
                 }
                 _ => Ok(()),
             },
-            News::Gone(id) => self.look(&id).await,
+            News::Gone(id) | News::Waits(id) => self.look(&id).await,
             News::Rights => self.all(Some(false), Vec::new()).await,
             News::Mark(mark) => {
                 self.at.send_replace(mark);

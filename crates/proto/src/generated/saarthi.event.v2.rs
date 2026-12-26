@@ -191,6 +191,9 @@ pub struct Agent {
     /// The opening of its report on what it was last asked, once it gave one.
     #[prost(string, tag = "15")]
     pub report: ::prost::alloc::string::String,
+    /// the hub's word, where it refused what the agent asked for
+    #[prost(message, optional, tag = "16")]
+    pub at_quota: ::core::option::Option<AtQuota>,
 }
 /// The agents that work now, all of them: one that is not here is done, however little was said of it.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -296,6 +299,23 @@ pub struct Ended {
     /// the turn's last record, where a fork cuts
     #[prost(string, tag = "6")]
     pub last_record: ::prost::alloc::string::String,
+    /// the hub's word, where it refused what the turn asked for
+    #[prost(message, optional, tag = "7")]
+    pub at_quota: ::core::option::Option<AtQuota>,
+}
+/// A quota that the hub refused something at (ADR-0111): who raises it can go on.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AtQuota {
+    /// its id; it may be another since, or be gone
+    #[prost(string, tag = "1")]
+    pub quota: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub account: ::prost::alloc::string::String,
+    /// when it starts anew; 0 when that is not known
+    #[prost(int64, tag = "3")]
+    pub until_ms: i64,
 }
 /// One message of a model's. It is written as several lines, each with a fact: the largest
 /// output counts, and the tool calls add up.

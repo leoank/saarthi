@@ -21,7 +21,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use saarthi_proto::event::v1::HealthSample;
@@ -34,6 +34,7 @@ use webauthn_rs::prelude::*;
 use crate::authz::Res;
 use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// How long an enrolment link stays good.
 pub const ENROL_MS: i64 = 24 * 3600 * 1000;
@@ -375,15 +376,15 @@ async fn signout(State(a): S, headers: HeaderMap) -> Answer {
     Ok(([(header::SET_COOKIE, clear)], Json(json!({}))).into_response())
 }
 
-async fn me(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
+async fn me(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    let person = who.person();
     let passkeys: Vec<Value> = a
-        .passkeys_of(&person)
+        .passkeys_of(person)
         .await?
         .into_iter()
         .map(|(id, _, _, created, used)| json!({"id": id, "created_ms": created, "last_used_ms": used}))
         .collect();
-    let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
+    let may = |action| a.hub.authz.allows(&who, action, Res::Hub, json!({}));
     ok(json!({
         "person": person,
         "passkeys": passkeys,
@@ -392,14 +393,14 @@ async fn me(State(a): S, headers: HeaderMap) -> Answer {
             "people": may("ManagePeople"),
             "tokens": may("ManageTokens"),
             "policies": may("ManagePolicies"),
-            "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({})),
+            "own_clients": a.hub.authz.allows(&who, "ManageClients", Res::Person(person), json!({})),
         },
     }))
 }
 
 /// Removes a passkey: one's own, but never the last, or anyone's with `ManagePeople`.
-async fn remove_passkey(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
+async fn remove_passkey(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
+    let person = who.person();
     let row = sqlx::query("SELECT person FROM passkeys WHERE id = ?1")
         .bind(&id)
         .fetch_optional(&a.hub.db.pool)
@@ -409,14 +410,14 @@ async fn remove_passkey(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<St
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such passkey"));
     };
     if owner == person {
-        if a.passkeys_of(&person).await?.len() < 2 {
+        if a.passkeys_of(person).await?.len() < 2 {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "this is your last passkey: add another before removing it",
             ));
         }
     } else {
-        a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+        a.hub.authz.check(&who, "ManagePeople", Res::Hub, json!({}))?;
     }
     sqlx::query("DELETE FROM passkeys WHERE id = ?1")
         .bind(&id)
@@ -434,9 +435,8 @@ struct Page {
 }
 
 /// The refusals the policies made, newest first (`ViewAudit`).
-async fn refusals(State(a): S, headers: HeaderMap, Query(page): Query<Page>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ViewAudit", Res::Hub, json!({}))?;
+async fn refusals(State(a): S, Extension(who): Extension<Who>, Query(page): Query<Page>) -> Answer {
+    a.hub.authz.check(&who, "ViewAudit", Res::Hub, json!({}))?;
     let rows = a.hub.db.refusals(page.before, 100).await.map_err(ApiError::internal)?;
     let rows: Vec<Value> = rows
         .into_iter()
@@ -445,6 +445,17 @@ async fn refusals(State(a): S, headers: HeaderMap, Query(page): Query<Page>) -> 
         })
         .collect();
     ok(json!({"refusals": rows}))
+}
+
+/// Finds who is signed in, before anything that is done for them.
+async fn signed_in(State(a): S, mut request: Request, next: Next) -> Response {
+    match a.person(request.headers()).await {
+        Ok(person) => {
+            request.extensions_mut().insert(Who::Person(person));
+            next.run(request).await
+        }
+        Err(e) => e.into_response(),
+    }
 }
 
 /// A call that changes something must come from the page itself: its `Origin` is the
@@ -503,16 +514,11 @@ const DRAWN: [(&str, &[u8]); 19] = drawn![
     "OFL-Anek.txt",
 ];
 
-/// How the page names the person acting, in the record of what they changed.
-fn by(person: &str) -> String {
-    format!("Saarthi::Person::\"{person}\"")
-}
-
 /// People and secrets (phase PHS-20261126-f3e51h item 20): everyone and every token to one
 /// who may manage people or tokens; to anyone else, themselves, their own tokens and the accounts they may see.
-async fn people(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
-    let may = |action| a.hub.authz.allows_person(&person, action, Res::Hub, json!({}));
+async fn people(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    let person = who.person();
+    let may = |action| a.hub.authz.allows(&who, action, Res::Hub, json!({}));
     let (people_, tokens_) = (may("ManagePeople"), may("ManageTokens"));
     let (mut people, mut tokens) = (crate::people::people(&a.hub).await?, crate::people::credentials(&a.hub).await?);
     let mut accounts = crate::accounts::list(&a.hub).await?;
@@ -521,7 +527,7 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
     }
     if !tokens_ {
         tokens.retain(|t| t.person == person);
-        accounts.retain(|x| x["name"].as_str().is_some_and(|name| a.hub.person_views_account(&person, name)));
+        accounts.retain(|x| x["name"].as_str().is_some_and(|name| a.hub.views_account(&who, name)));
     }
     ok(json!({
         "people": people,
@@ -531,7 +537,7 @@ async fn people(State(a): S, headers: HeaderMap) -> Answer {
         "may": {
             "people": people_,
             "tokens": tokens_,
-            "own_clients": a.hub.authz.allows_person(&person, "ManageClients", Res::Person(&person), json!({})),
+            "own_clients": a.hub.authz.allows(&who, "ManageClients", Res::Person(person), json!({})),
         },
     }))
 }
@@ -543,44 +549,42 @@ struct Onboard {
 }
 
 /// Onboards a person and makes their first enrolment link.
-async fn onboard(State(a): S, headers: HeaderMap, Json(body): Json<Onboard>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
-    crate::people::onboard(&a.hub, &body.name, &body.role, &by(&person)).await?;
-    let (link, expires_ms) = enrol(&a.hub.db, &a.origin, &body.name, &by(&person)).await.map_err(ApiError::internal)?;
+async fn onboard(State(a): S, Extension(who): Extension<Who>, Json(body): Json<Onboard>) -> Answer {
+    a.hub.authz.check(&who, "ManagePeople", Res::Hub, json!({}))?;
+    crate::people::onboard(&a.hub, &body.name, &body.role, &who.principal().to_string()).await?;
+    let (link, expires_ms) =
+        enrol(&a.hub.db, &a.origin, &body.name, &who.principal().to_string()).await.map_err(ApiError::internal)?;
     ok(json!({"link": link, "expires_ms": expires_ms}))
 }
 
 /// Another enrolment link for a person, for a further device.
-async fn person_link(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+async fn person_link(State(a): S, Extension(who): Extension<Who>, UrlPath(name): UrlPath<String>) -> Answer {
+    a.hub.authz.check(&who, "ManagePeople", Res::Hub, json!({}))?;
     let _changing = a.hub.changing.lock().await;
     if !a.hub.authz.is_person(&name) {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such person"));
     }
-    let (link, expires_ms) = enrol(&a.hub.db, &a.origin, &name, &by(&person)).await.map_err(ApiError::internal)?;
+    let (link, expires_ms) =
+        enrol(&a.hub.db, &a.origin, &name, &who.principal().to_string()).await.map_err(ApiError::internal)?;
     ok(json!({"link": link, "expires_ms": expires_ms}))
 }
 
-async fn offboard(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+async fn offboard(State(a): S, Extension(who): Extension<Who>, UrlPath(name): UrlPath<String>) -> Answer {
+    let person = who.person();
+    a.hub.authz.check(&who, "ManagePeople", Res::Hub, json!({}))?;
     if name == person {
         return Err(ApiError::new(StatusCode::CONFLICT, "you cannot offboard yourself"));
     }
-    crate::people::offboard(&a.hub, &name, &by(&person)).await?;
+    crate::people::offboard(&a.hub, &name, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
 /// Who may change a token: a person's own clients are theirs (`ManageClients` on them);
 /// anything else is `ManageTokens`.
-fn may_change_token(a: &Admin, person: &str, kind: crate::people::Kind, holder: &str) -> Result<(), ApiError> {
+fn may_change_token(a: &Admin, who: &Who, kind: crate::people::Kind, holder: &str) -> Result<(), ApiError> {
     match kind {
-        crate::people::Kind::Client => {
-            a.hub.authz.check_person(person, "ManageClients", Res::Person(holder), json!({}))?
-        }
-        crate::people::Kind::Node => a.hub.authz.check_person(person, "ManageTokens", Res::Hub, json!({}))?,
+        crate::people::Kind::Client => a.hub.authz.check(who, "ManageClients", Res::Person(holder), json!({}))?,
+        crate::people::Kind::Node => a.hub.authz.check(who, "ManageTokens", Res::Hub, json!({}))?,
     }
     Ok(())
 }
@@ -597,13 +601,20 @@ struct NewToken {
 }
 
 /// A new client or node token, shown in the answer this once.
-async fn add_token(State(a): S, headers: HeaderMap, Json(body): Json<NewToken>) -> Answer {
-    let person = a.person(&headers).await?;
+async fn add_token(State(a): S, Extension(who): Extension<Who>, Json(body): Json<NewToken>) -> Answer {
     let kind = crate::people::Kind::parse(&body.kind)
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "a token is a client's or a node's"))?;
-    may_change_token(&a, &person, kind, &body.person)?;
-    let (id, token) =
-        crate::people::add_token(&a.hub, kind, &body.name, &body.person, &body.app, &body.device, &by(&person)).await?;
+    may_change_token(&a, &who, kind, &body.person)?;
+    let (id, token) = crate::people::add_token(
+        &a.hub,
+        kind,
+        &body.name,
+        &body.person,
+        &body.app,
+        &body.device,
+        &who.principal().to_string(),
+    )
+    .await?;
     ok(json!({"id": id, "token": token}))
 }
 
@@ -613,28 +624,30 @@ struct Device {
 }
 
 /// What a client is, said later.
-async fn set_device(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>, Json(body): Json<Device>) -> Answer {
-    let person = a.person(&headers).await?;
+async fn set_device(
+    State(a): S,
+    Extension(who): Extension<Who>,
+    UrlPath(id): UrlPath<String>,
+    Json(body): Json<Device>,
+) -> Answer {
     let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
-    may_change_token(&a, &person, kind, &holder)?;
+    may_change_token(&a, &who, kind, &holder)?;
     crate::people::set_device(&a.hub, &id, &body.device).await?;
     ok(json!({}))
 }
 
-async fn revoke_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
+async fn revoke_token(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
     let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
-    may_change_token(&a, &person, kind, &holder)?;
-    crate::people::revoke_token(&a.hub, &id, &by(&person)).await?;
+    may_change_token(&a, &who, kind, &holder)?;
+    crate::people::revoke_token(&a.hub, &id, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
 /// A new token in place of one, which is revoked; shown in the answer this once.
-async fn rotate_token(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
+async fn rotate_token(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
     let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
-    may_change_token(&a, &person, kind, &holder)?;
-    let (id, token) = crate::people::rotate_token(&a.hub, &id, &by(&person)).await?;
+    may_change_token(&a, &who, kind, &holder)?;
+    let (id, token) = crate::people::rotate_token(&a.hub, &id, &who.principal().to_string()).await?;
     ok(json!({"id": id, "token": token}))
 }
 
@@ -645,26 +658,24 @@ struct NewAccount {
     person: String,
 }
 
-async fn add_account(State(a): S, headers: HeaderMap, Json(body): Json<NewAccount>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
-    crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &by(&person)).await?;
+async fn add_account(State(a): S, Extension(who): Extension<Who>, Json(body): Json<NewAccount>) -> Answer {
+    a.hub.authz.check(&who, "ManageTokens", Res::Hub, json!({}))?;
+    crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
-async fn revoke_account(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManageTokens", Res::Hub, json!({}))?;
-    crate::accounts::revoke(&a.hub, &name, &by(&person)).await?;
+async fn revoke_account(State(a): S, Extension(who): Extension<Who>, UrlPath(name): UrlPath<String>) -> Answer {
+    a.hub.authz.check(&who, "ManageTokens", Res::Hub, json!({}))?;
+    crate::accounts::revoke(&a.hub, &name, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
 /// Who may see the policies: one who may manage them, or read the audit.
-fn may_view_policies(a: &Admin, person: &str) -> Result<bool, ApiError> {
-    let may = |action| a.hub.authz.allows_person(person, action, Res::Hub, json!({}));
+fn may_view_policies(a: &Admin, who: &Who) -> Result<bool, ApiError> {
+    let may = |action| a.hub.authz.allows(who, action, Res::Hub, json!({}));
     let edit = may("ManagePolicies");
     if !edit && !may("ViewAudit") {
-        a.hub.authz.check_person(person, "ManagePolicies", Res::Hub, json!({}))?;
+        a.hub.authz.check(who, "ManagePolicies", Res::Hub, json!({}))?;
     }
     Ok(edit)
 }
@@ -672,9 +683,9 @@ fn may_view_policies(a: &Admin, person: &str) -> Result<bool, ApiError> {
 /// The policies (phase PHS-20261126-f3e51h item 21): the bootstrap set and where it is read
 /// from, the stored ones with who set them, and what the page offers for trying a request
 /// (the schema's actions, and the entities the hub knows, by type).
-async fn policies(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
-    let edit = may_view_policies(&a, &person)?;
+async fn policies(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    let person = who.person();
+    let edit = may_view_policies(&a, &who)?;
     let (bootstrap, source) = a.hub.authz.bootstrap();
     let stored: Vec<Value> = a
         .hub
@@ -704,9 +715,8 @@ struct Draft {
 }
 
 /// Whether the stored policies with the draft fit the schema, as saving would check.
-async fn check_policy(State(a): S, headers: HeaderMap, Json(d): Json<Draft>) -> Answer {
-    let person = a.person(&headers).await?;
-    may_view_policies(&a, &person)?;
+async fn check_policy(State(a): S, Extension(who): Extension<Who>, Json(d): Json<Draft>) -> Answer {
+    may_view_policies(&a, &who)?;
     match a.hub.authz.fit(&a.hub.stored_with(&d.id, d.text.as_deref())) {
         Ok(()) => ok(json!({"fits": true})),
         Err(e) => ok(json!({"fits": false, "error": format!("{e:#}")})),
@@ -742,9 +752,8 @@ fn trial_json(t: &crate::authz::Trial) -> Value {
 
 /// What a request comes to under the policies in force and, with a draft, under the draft:
 /// allowed or not and which policies decided it. Nothing is saved.
-async fn try_policy(State(a): S, headers: HeaderMap, Json(r): Json<TryRequest>) -> Answer {
-    let person = a.person(&headers).await?;
-    may_view_policies(&a, &person)?;
+async fn try_policy(State(a): S, Extension(who): Extension<Who>, Json(r): Json<TryRequest>) -> Answer {
+    may_view_policies(&a, &who)?;
     let context = r.context.unwrap_or_else(|| json!({}));
     let (principal, resource) = ((&*r.principal.kind, &*r.principal.id), (&*r.resource.kind, &*r.resource.id));
     let change = r.draft.as_ref().map(|d| (&*d.id, d.text.as_deref()));
@@ -760,20 +769,18 @@ struct PolicyText {
 
 async fn save_policy(
     State(a): S,
-    headers: HeaderMap,
+    Extension(who): Extension<Who>,
     UrlPath(id): UrlPath<String>,
     Json(p): Json<PolicyText>,
 ) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManagePolicies", Res::Hub, json!({}))?;
-    a.hub.store_policy(&id, &p.text, &by(&person)).await?;
+    a.hub.authz.check(&who, "ManagePolicies", Res::Hub, json!({}))?;
+    a.hub.store_policy(&id, &p.text, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
-async fn delete_policy(State(a): S, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ManagePolicies", Res::Hub, json!({}))?;
-    a.hub.remove_policy(&id, &by(&person)).await?;
+async fn delete_policy(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
+    a.hub.authz.check(&who, "ManagePolicies", Res::Hub, json!({}))?;
+    a.hub.remove_policy(&id, &who.principal().to_string()).await?;
     ok(json!({}))
 }
 
@@ -798,9 +805,8 @@ fn load(samples: &[HealthSample]) -> Value {
 /// node its last hour's load, where the person may read its health. `known` are the machines in the
 /// order `ListNodes` has them, which their seals go by.
 /// Reading it is `ViewAudit`, as the refusals are.
-async fn activity(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
-    a.hub.authz.check_person(&person, "ViewAudit", Res::Hub, json!({}))?;
+async fn activity(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    a.hub.authz.check(&who, "ViewAudit", Res::Hub, json!({}))?;
     let now = now_ms();
     let used = a.hub.used(now).await?;
     let row = |c: &crate::control::Caller| {
@@ -813,7 +819,7 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
     let mut order = Vec::new();
     for r in a.hub.db.nodes().await.map_err(ApiError::internal)? {
         let node = a.hub.node_view(r).await;
-        let samples = match a.hub.authz.allows_person(&person, "GetHealth", Res::Node(&node.id), json!({})) {
+        let samples = match a.hub.authz.allows(&who, "GetHealth", Res::Node(&node.id), json!({})) {
             true => a.hub.db.health_since(&node.id, now - 3_600_000).await.map_err(ApiError::internal)?,
             false => Vec::new(),
         };
@@ -851,8 +857,7 @@ async fn activity(State(a): S, headers: HeaderMap) -> Answer {
 
 /// How it stands now, asked for again every half minute: the windows of the accounts a person may see, and the sessions
 /// that run.
-async fn now(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
+async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let account = |(x, usual): (crate::accounts::Account, Vec<String>)| {
         let windows = x.windows.map(|w| {
             json!({
@@ -866,25 +871,23 @@ async fn now(State(a): S, headers: HeaderMap) -> Answer {
         });
         (x.name, of)
     };
-    let accounts: HashMap<String, Value> = a.hub.accounts_of(&person).await?.into_iter().map(account).collect();
-    ok(json!({"now_ms": now_ms(), "accounts": accounts, "running": a.hub.running(&person).await?}))
+    let accounts: HashMap<String, Value> = a.hub.accounts_of(&who).await?.into_iter().map(account).collect();
+    ok(json!({"now_ms": now_ms(), "accounts": accounts, "running": a.hub.running(&who).await?}))
 }
 
 /// What was used in the last thirty days, as far as the person may see the sessions, by account, person, machine and
 /// client: asked for once the page stands, and seldom again.
-async fn used(State(a): S, headers: HeaderMap) -> Answer {
-    let person = a.person(&headers).await?;
+async fn used(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let now = now_ms();
-    let mut all = a.hub.answered(&person, now - crate::stats::DAYS as i64 * 86_400_000).await?;
+    let mut all = a.hub.answered(&who, now - crate::stats::DAYS as i64 * 86_400_000).await?;
     all["now_ms"] = json!(now);
-    all["used"] = json!(a.hub.uses_for(&person, now).await?);
+    all["used"] = json!(a.hub.uses_for(&who, now).await?);
     ok(all)
 }
 
 /// A machine's last day, when its row opens.
-async fn machine_day(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
-    let person = a.person(&headers).await?;
-    ok(a.hub.day_of(&person, &name, now_ms()).await?)
+async fn machine_day(State(a): S, Extension(who): Extension<Who>, UrlPath(name): UrlPath<String>) -> Answer {
+    ok(a.hub.day_of(&who, &name, now_ms()).await?)
 }
 
 pub fn router(admin: Arc<Admin>) -> Router {
@@ -903,6 +906,29 @@ pub fn router(admin: Arc<Admin>) -> Router {
         };
         router = router.route(&format!("/{name}"), get(move || async move { asset(kind, body) }));
     }
+    // Whoever adds a call adds it here: before each of these it is found who is signed in, and nobody else comes to it.
+    let inside = Router::new()
+        .route("/api/me", get(me))
+        .route("/api/passkeys/{id}", delete(remove_passkey))
+        .route("/api/refusals", get(refusals))
+        .route("/api/activity", get(activity))
+        .route("/api/now", get(now))
+        .route("/api/used", get(used))
+        .route("/api/nodes/{name}/day", get(machine_day))
+        .route("/api/people", get(people).post(onboard))
+        .route("/api/people/{name}/link", post(person_link))
+        .route("/api/people/{name}/offboard", post(offboard))
+        .route("/api/tokens", post(add_token))
+        .route("/api/tokens/{id}/device", axum::routing::put(set_device))
+        .route("/api/tokens/{id}/revoke", post(revoke_token))
+        .route("/api/tokens/{id}/rotate", post(rotate_token))
+        .route("/api/accounts", post(add_account))
+        .route("/api/accounts/{name}/revoke", post(revoke_account))
+        .route("/api/policies", get(policies))
+        .route("/api/policies/check", post(check_policy))
+        .route("/api/policies/try", post(try_policy))
+        .route("/api/policies/{id}", axum::routing::put(save_policy).delete(delete_policy))
+        .route_layer(middleware::from_fn_with_state(admin.clone(), signed_in));
     router
         .route("/", get(page))
         .route("/enrol", get(page))
@@ -927,26 +953,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/signin/start", post(signin_start))
         .route("/api/signin/finish", post(signin_finish))
         .route("/api/signout", post(signout))
-        .route("/api/me", get(me))
-        .route("/api/passkeys/{id}", delete(remove_passkey))
-        .route("/api/refusals", get(refusals))
-        .route("/api/activity", get(activity))
-        .route("/api/now", get(now))
-        .route("/api/used", get(used))
-        .route("/api/nodes/{name}/day", get(machine_day))
-        .route("/api/people", get(people).post(onboard))
-        .route("/api/people/{name}/link", post(person_link))
-        .route("/api/people/{name}/offboard", post(offboard))
-        .route("/api/tokens", post(add_token))
-        .route("/api/tokens/{id}/device", axum::routing::put(set_device))
-        .route("/api/tokens/{id}/revoke", post(revoke_token))
-        .route("/api/tokens/{id}/rotate", post(rotate_token))
-        .route("/api/accounts", post(add_account))
-        .route("/api/accounts/{name}/revoke", post(revoke_account))
-        .route("/api/policies", get(policies))
-        .route("/api/policies/check", post(check_policy))
-        .route("/api/policies/try", post(try_policy))
-        .route("/api/policies/{id}", axum::routing::put(save_policy).delete(delete_policy))
+        .merge(inside)
         .layer(middleware::from_fn_with_state(admin.clone(), same_origin))
         .with_state(admin)
 }

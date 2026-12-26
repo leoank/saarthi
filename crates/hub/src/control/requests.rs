@@ -14,6 +14,7 @@ use super::internal;
 use crate::authz::Res;
 use crate::db::Asked;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 pub(crate) type Decision = resolution::Decision;
 
@@ -31,7 +32,7 @@ pub(crate) fn by_launcher(closed: RequestClosed) -> RequestClosed {
 
 impl Hub {
     /// The open requests of the sessions a client may see, each with its node. One left out is no refusal.
-    pub(crate) async fn open_requests(&self, client: &str) -> Result<Vec<(String, PendingRequest)>, Status> {
+    pub(crate) async fn open_requests(&self, client: &Who) -> Result<Vec<(String, PendingRequest)>, Status> {
         let mut open = self.db.open_pendings().await.map_err(internal)?;
         for (node, request) in &open {
             let _ = self.know_session(node, &request.session_id).await;
@@ -43,14 +44,14 @@ impl Hub {
     }
 
     /// Whether a client may decide a session's requests.
-    pub(crate) fn may_resolve(&self, client: &str, node: &str, session: &str) -> bool {
+    pub(crate) fn may_resolve(&self, client: &Who, node: &str, session: &str) -> bool {
         self.authz.allows(client, "Resolve", Res::Session { node, id: session }, json!({}))
     }
 
     /// Decides a request; what a client decided is written down once its node took it.
     pub(crate) async fn resolve_request(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         decision: Option<Decision>,
@@ -85,7 +86,7 @@ impl Hub {
             }
         }
         if result.ok {
-            self.db.record_resolution(id, client, how).await.map_err(internal)?;
+            self.db.record_resolution(id, &client.to_string(), how).await.map_err(internal)?;
         }
         Ok(result)
     }
@@ -95,7 +96,7 @@ impl Hub {
     /// as resolving the session's requests is.
     pub(crate) async fn answer_open_question(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         answers: Option<Answers>,
@@ -107,12 +108,12 @@ impl Hub {
     /// Asks a node to decide something, which says who did as it closes it.
     async fn decided_by(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         session: &str,
         action: Action,
     ) -> Result<CommandResult, Status> {
-        let result = self.away(node, self.live.decide(node, session, action, client).await).await?;
+        let result = self.away(node, self.live.decide(node, session, action, &client.to_string()).await).await?;
         self.by_its_name(node, result).await
     }
 }

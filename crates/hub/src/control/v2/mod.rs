@@ -18,6 +18,7 @@ use tonic::Status;
 use super::{check_labels, internal};
 use crate::db;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// The machine's own login or token, as an account, where the hub's record has an empty name.
 const LOCAL: &str = crate::accounts::LOCAL;
@@ -50,7 +51,7 @@ fn done(result: Result<CommandResult, Status>) -> Result<CommandResult, Status> 
 impl Hub {
     /// A node by its id or its name, among those that `client` may see: of another it is not told that it is there.
     /// A client whose credential came with no node's has none of its own.
-    async fn node_called(&self, client: &str, node: &str) -> Result<String, Status> {
+    async fn node_called(&self, client: &Who, node: &str) -> Result<String, Status> {
         if node.is_empty() {
             return Err(Status::invalid_argument("name a machine: this client has none of its own"));
         }
@@ -60,7 +61,7 @@ impl Hub {
     }
 
     /// An account that a request picks, if `client` may see it: another is not there for it.
-    fn account_picked(&self, client: &str, account: String) -> Result<Option<String>, Status> {
+    fn account_picked(&self, client: &Who, account: String) -> Result<Option<String>, Status> {
         let picked = picked(account);
         if let Some(name) = picked.as_ref().filter(|name| !name.is_empty()) {
             self.sees_account(client, name)?;
@@ -69,7 +70,7 @@ impl Hub {
     }
 
     /// A filter as the record has its words. What the hub cannot judge is refused and never passed over.
-    async fn filter_of(&self, client: &str, f: Option<Filter>) -> Result<db::Filter, Status> {
+    async fn filter_of(&self, client: &Who, f: Option<Filter>) -> Result<db::Filter, Status> {
         let f = f.unwrap_or_default();
         if !f.remote.is_empty() {
             return Err(unsupported("filter.remote", "this hub does not know which repository a session is in"));
@@ -84,7 +85,7 @@ impl Hub {
         check_labels(&f.without.iter().map(|k| (k.clone(), String::new())).collect())?;
         Ok(db::Filter {
             node: if f.node.is_empty() { f.node } else { self.node_called(client, &f.node).await? },
-            launched_by: if f.launched_by == "me" { format!("client:{client}") } else { f.launched_by },
+            launched_by: if f.launched_by == "me" { client.launcher() } else { f.launched_by },
             labels: f.labels,
             without: f.without,
             cwd: f.cwd,

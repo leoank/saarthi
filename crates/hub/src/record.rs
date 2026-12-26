@@ -21,6 +21,7 @@ use crate::agents;
 use crate::db::Db;
 use crate::finished::{self, Work};
 use crate::node_service::now_ms;
+use crate::quotas::refused_at;
 
 /// How much of a first prompt and of a reply a list shows.
 const PROMPT_CHARS: usize = 300;
@@ -929,7 +930,12 @@ impl<'a> Batch<'a> {
                     true
                 }
                 Some(Body::Usage(_) | Body::Agent(_) | Body::AtWork(_)) => true,
-                Some(Body::Turn(t)) => self.turn(s, t, &event, &mut stored).await?,
+                Some(Body::Turn(t)) => {
+                    if let Some(end) = &mut t.ended {
+                        end.at_quota = refused_at(self.c, &s.id, &end.error).await?;
+                    }
+                    self.turn(s, t, &event, &mut stored).await?
+                }
                 Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
                 Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
                 Some(Body::Closed(c)) => self.closed(c, event.time_ms).await?,
@@ -1154,7 +1160,12 @@ impl<'a> Batch<'a> {
                 }
                 Body::State(state) => s.runs_on(state.model.as_ref(), state.effort.as_ref()),
                 Body::Turn(Turn { ended: Some(end), .. }) => {
-                    let ended = LastTurn { reason: end.reason, error: end.error.clone(), ended_ms: e.time_ms };
+                    let ended = LastTurn {
+                        reason: end.reason,
+                        error: end.error.clone(),
+                        ended_ms: e.time_ms,
+                        at_quota: end.at_quota.clone(),
+                    };
                     s.last_turn = Some(ended);
                 }
                 _ => {}

@@ -1,0 +1,25 @@
+---
+id: AGS-20261226-9d07s3
+type: agent_session
+schema_version: 1
+title: "Phase D in the hub: who calls is found once, what the node lacks for its socket, and invites"
+model: claude-opus-5-6
+harness: claude-code
+session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
+host: rogue
+started: 2026-12-26T08:33+00:00
+active: null              # last activity; `yajna log` moves it
+finished: null
+created_entities: []
+edited_entities: []
+outcome: pending          # done | failed | aborted | pending
+created: 2026-12-26
+author: agent:claude
+---
+
+## Task
+From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D2 to D8 in" of `docs/cleanup-plan.md`): who calls is found once, in a layer; what the node lacks for its socket ([[EXP-20261225-fwr5vj]]); invites without their screens. Before it three small things of the quotas: `Session.waits`, `at_quota`, and two sentences that read a share of the quota as a share of the window.
+
+## What happened
+- Step 1. A layer before every call of either control service finds a `Who` from the credential, another in the admin page from its cookie, and `Authz` asks a `Who` for everybody whom the call is made for, today the caller alone. The two ways that the hub had to ask of a client and of a person are one.
+- A caller that the hub does not know is now refused by the layer and no more by each call. So an unknown caller who asks for a call that does not exist is told *unknown client token*, where it was told *unimplemented*.

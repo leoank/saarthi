@@ -19,8 +19,8 @@ impl hub_server::Hub for Hub {
             oldest: OLDEST,
             hub_away: false,
             you: Some(You {
-                person: self.person(&client),
-                launcher: format!("client:{client}"),
+                person: client.person().into(),
+                launcher: client.launcher(),
                 node: String::new(),
                 tailnet: tailnet.unwrap_or_default(),
             }),

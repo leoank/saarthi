@@ -95,7 +95,7 @@ impl Lived {
             let s = Session { id: id.into(), harness: "h".into(), started_ms: 1, ..Default::default() };
             db.store_session(&node, &s).await.unwrap();
         }
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = Quotas::load(db.clone(), saarthi_hub::live::Live::new()).await.unwrap();
         let record = sqlx::SqlitePool::connect(&dir.join("hub.db").to_string_lossy()).await.unwrap();
         let mut this =
             Self { record, db, q, truth: Default::default(), labels: SESSIONS.into(), limits: Default::default() };
@@ -192,7 +192,7 @@ async fn story(seed: u64) -> (u32, u32) {
         let at = format!("SEED={seed}, round {round}");
         lived.holds(&at).await;
         if ends < 2 {
-            lived.q = Quotas::load(lived.db.clone()).await.unwrap();
+            lived.q = Quotas::load(lived.db.clone(), saarthi_hub::live::Live::new()).await.unwrap();
             lived.holds(&format!("{at}, by the next hub")).await;
         }
         match dice.roll(8) {

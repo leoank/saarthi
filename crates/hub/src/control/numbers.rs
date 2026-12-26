@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use saarthi_proto::event::v1::Session;
 use serde_json::{Value, json};
 use sqlx::Row;
 use tonic::Status;
@@ -11,32 +10,21 @@ use tonic::Status;
 use super::internal;
 use crate::accounts::Account;
 use crate::authz::Res;
-use crate::db::{Filter, NodeRow};
+use crate::db::Filter;
 use crate::node_service::Hub;
 use crate::stats::{DAYS, Scope};
+use crate::who::Who;
 
 const DAY_MS: i64 = 86_400_000;
 /// How long a step of a machine's day is: its samples come every half minute.
 const STEP_MS: i64 = 15 * 60_000;
 
 impl Hub {
-    /// Whether the person sees the session, as [`Hub::sees`] says it of a client.
-    fn person_sees(&self, person: &str, s: &Session) -> bool {
-        if !self.authz.knows_session(&s.node_id, &s.id) {
-            let _ = self.authz.set_session(&s.node_id, s);
-        }
-        self.authz.allows_person(person, "ViewSession", Res::Session { node: &s.node_id, id: &s.id }, json!({}))
-    }
-
-    pub(crate) fn person_views_account(&self, person: &str, name: &str) -> bool {
-        self.authz.allows_person(person, "ViewAccount", Res::Account(name), json!({}))
-    }
-
     /// The accounts a person may see, each with the machines they may see whose sessions run under it when none is picked.
-    pub(crate) async fn accounts_of(&self, person: &str) -> Result<Vec<(Account, Vec<String>)>, Status> {
+    pub(crate) async fn accounts_of(&self, who: &Who) -> Result<Vec<(Account, Vec<String>)>, Status> {
         let names: Vec<String> =
-            self.accounts.names().into_iter().filter(|name| self.person_views_account(person, name)).collect();
-        let nodes = self.nodes_of(person).await?;
+            self.accounts.names().into_iter().filter(|name| self.views_account(who, name)).collect();
+        let nodes = self.nodes_for(who).await?;
         let usual = |a: Account| {
             let on = nodes.iter().filter(|n| n.default_account == a.name).map(|n| n.name.clone()).collect();
             (a, on)
@@ -44,19 +32,13 @@ impl Hub {
         Ok(self.db.accounts(&names).await.map_err(internal)?.into_iter().map(usual).collect())
     }
 
-    async fn nodes_of(&self, person: &str) -> Result<Vec<NodeRow>, Status> {
-        let mut nodes = self.db.nodes().await.map_err(internal)?;
-        nodes.retain(|n| self.authz.allows_person(person, "ViewNode", Res::Node(&n.id), json!({})));
-        Ok(nodes)
-    }
-
     /// How many sessions run now, by machine, person, account and client.
-    pub(crate) async fn running(&self, person: &str) -> Result<BTreeMap<&'static str, BTreeMap<String, u32>>, Status> {
+    pub(crate) async fn running(&self, who: &Who) -> Result<BTreeMap<&'static str, BTreeMap<String, u32>>, Status> {
         let names: HashMap<String, String> =
             self.db.nodes().await.map_err(internal)?.into_iter().map(|n| (n.id, n.name)).collect();
         let live = Filter { ended: Some(false), ..Default::default() };
         let mut out: BTreeMap<&'static str, BTreeMap<String, u32>> = BTreeMap::new();
-        for s in self.db.sessions(&live).await.map_err(internal)?.iter().filter(|s| self.person_sees(person, s)) {
+        for s in self.db.sessions(&live).await.map_err(internal)?.iter().filter(|s| self.sees(who, s)) {
             let node = names.get(&s.node_id).cloned().unwrap_or_default();
             let account = if s.account.is_empty() { crate::stats::OWN_LOGIN.into() } else { s.account.clone() };
             let client = s.launched_by.strip_prefix("client:").unwrap_or_default().to_string();
@@ -72,12 +54,12 @@ impl Hub {
     /// What was used in the last days of the sessions a person may see. As dear as the statistics of as many days.
     pub(crate) async fn uses_for(
         &self,
-        person: &str,
+        who: &Who,
         now: i64,
     ) -> Result<BTreeMap<&'static str, BTreeMap<String, crate::stats::Use>>, Status> {
         let scope = Scope { since_ms: now - DAYS as i64 * DAY_MS, until_ms: i64::MAX, ..Default::default() };
         let mut rows = self.db.stats_rows(&scope).await.map_err(internal)?;
-        rows.sessions.retain(|s| self.person_sees(person, s));
+        rows.sessions.retain(|s| self.sees(who, s));
         let authz = self.authz.clone();
         // Some tens of thousands of answers are added up: not where the nodes are served.
         tokio::task::spawn_blocking(move || crate::stats::uses(&rows, now, |s| authz.whose(s)))
@@ -87,8 +69,8 @@ impl Hub {
 
     /// How many requests each client answered since a time, and how many calls of whom the policies refused, with the last:
     /// the first of a person's own clients, but of all, as the second, to who may read the audit.
-    pub(crate) async fn answered(&self, person: &str, since_ms: i64) -> Result<Value, Status> {
-        let audit = self.authz.allows_person(person, "ViewAudit", Res::Hub, json!({}));
+    pub(crate) async fn answered(&self, who: &Who, since_ms: i64) -> Result<Value, Status> {
+        let audit = self.authz.allows(who, "ViewAudit", Res::Hub, json!({}));
         let rows: Vec<(String, i64)> =
             sqlx::query_as("SELECT by, count(*) FROM requests WHERE closed_ms >= ?1 AND by <> '' GROUP BY by")
                 .bind(since_ms)
@@ -98,7 +80,7 @@ impl Hub {
         let answered: BTreeMap<String, i64> = rows
             .into_iter()
             .map(|(by, n)| (by.strip_prefix("client:").unwrap_or(&by).to_string(), n))
-            .filter(|(c, _)| audit || self.client_tokens.person_of(c).as_deref() == Some(person))
+            .filter(|(c, _)| audit || self.client_tokens.person_of(c).as_deref() == Some(who.person()))
             .collect();
         let mut refused = BTreeMap::new();
         if audit {
@@ -115,10 +97,10 @@ impl Hub {
     }
 
     /// A machine's last day in steps, each the mean of its samples or none, and all of its last sample.
-    pub(crate) async fn day_of(&self, person: &str, name: &str, now: i64) -> Result<Value, Status> {
-        let nodes = self.nodes_of(person).await?;
+    pub(crate) async fn day_of(&self, who: &Who, name: &str, now: i64) -> Result<Value, Status> {
+        let nodes = self.nodes_for(who).await?;
         let node = nodes.into_iter().find(|n| n.name == name).ok_or_else(|| Status::not_found("no such machine"))?;
-        self.authz.check_person(person, "GetHealth", Res::Node(&node.id), json!({}))?;
+        self.authz.check(who, "GetHealth", Res::Node(&node.id), json!({}))?;
         let since = now - DAY_MS;
         let steps = (DAY_MS / STEP_MS) as usize;
         let error = |e: sqlx::Error| internal(e.into());

@@ -18,9 +18,10 @@ use crate::authz::Res;
 use crate::node_service::Hub;
 use crate::quotas::{Period, Stand, Whom};
 use crate::stats::{GroupBy as By, Scope};
+use crate::who::Who;
 
 impl Hub {
-    fn account_for(&self, client: &str, a: crate::accounts::Account) -> Account {
+    fn account_for(&self, client: &Who, a: crate::accounts::Account) -> Account {
         let may = |action| self.authz.allows(client, action, Res::Account(&a.name), json!({}));
         let window = |name: &str, used_pct: Option<f64>, resets_s| {
             used_pct.is_some().then(|| Window { name: name.into(), used_pct, resets_s })

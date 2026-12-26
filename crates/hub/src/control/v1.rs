@@ -22,6 +22,7 @@ use crate::authz::Res;
 use crate::db::Filter;
 use crate::live::News;
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// A draft names a session by both its ids, or the new-session form by neither; one id
 /// alone would skip the session's check (pre-review T8).
@@ -128,7 +129,7 @@ fn size(m: &TerminalIn) -> Option<v2::Size> {
 
 impl Hub {
     /// The accounts `client` may see, by name with their dates and usage.
-    async fn token_list(&self, client: &str) -> Result<Response<ListClaudeTokensResponse>, Status> {
+    async fn token_list(&self, client: &Who) -> Result<Response<ListClaudeTokensResponse>, Status> {
         let tokens = self.accounts_for(client).await?.into_iter().map(|a| {
             let w = a.windows.unwrap_or_default();
             ClaudeToken {
@@ -172,7 +173,7 @@ impl ControlService for Hub {
         for row in self.nodes_for(&client).await? {
             nodes.push(self.node_view(row).await);
         }
-        Ok(Response::new(ListNodesResponse { nodes, tailnet, you: format!("client:{client}") }))
+        Ok(Response::new(ListNodesResponse { nodes, tailnet, you: client.launcher() }))
     }
 
     async fn list_sessions(
@@ -219,7 +220,7 @@ impl ControlService for Hub {
                 let update = match news {
                     Ok(News::Is(update)) => Ok(*update),
                     // Which v1 has no word for.
-                    Ok(News::Gone(_) | News::Rights | News::Mark(_)) => continue,
+                    Ok(News::Gone(_) | News::Waits(_) | News::Rights | News::Mark(_)) => continue,
                     Err(e) => Err(e),
                 };
                 match update {
@@ -233,9 +234,7 @@ impl ControlService for Hub {
                     }
                     // A session's draft to those who see it; a new-session form's to its person's clients.
                     Ok(Update { body: Some(update::Body::Draft(d)) })
-                        if (d.node_id.is_empty()
-                            && d.session_id.is_empty()
-                            && person_of(&d.by) != person_of(&client))
+                        if (d.node_id.is_empty() && d.session_id.is_empty() && person_of(&d.by) != client.person())
                             || (!d.session_id.is_empty() && !sees(&d.node_id, &d.session_id)) => {}
                     Ok(u) => {
                         if tx.send(Ok(u)).await.is_err() {
@@ -797,7 +796,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        self.store_policy(&r.id, &r.text, &client).await?;
+        self.store_policy(&r.id, &r.text, &client.to_string()).await?;
         self.policy_list().await
     }
 
@@ -808,7 +807,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         self.authz.check(&client, "ManagePolicies", Res::Hub, json!({}))?;
         let r = request.into_inner();
-        self.remove_policy(&r.id, &client).await?;
+        self.remove_policy(&r.id, &client.to_string()).await?;
         self.policy_list().await
     }
 }
