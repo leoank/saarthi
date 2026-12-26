@@ -16,7 +16,7 @@ commit: e0985b47c4f46eef5f0001d2f7ce2ce87b998aff
 host: rogue
 outputs:
   - path: notes/runs/RUN-20261226-pgbnmr/cases.jsonl
-    sha256: 16fd3f6058aad3e7e942c33b0edc6363fcefb3650ea59cbcb874b3b48064501b
+    sha256: 65b7f4f598b9e5b38afedf8d8d4f9c8dac8dbd5220d6b5246cb2a3907581cda3
 ---
 
 ## Notes
