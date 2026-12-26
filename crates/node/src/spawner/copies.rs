@@ -118,7 +118,7 @@ impl Spawner {
         }
         // Nor is what it writes last to be missed.
         self.gone(id).await?;
-        let harness = self.sessions.harness_called(harness)?;
+        let harness = self.sessions.harness_wanted(harness).await?;
         // One that was started in a sandbox here goes on in it, where it was started, whatever it left behind.
         let boxed = self.contained.profiles.all().find_map(|p| Some((p.clone(), p.own(id)?.began()?)));
         let (dir, profile) = match boxed {
@@ -221,7 +221,7 @@ impl Spawner {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
-        let harness = self.sessions.harness_called(&f.harness)?;
+        let harness = self.sessions.harness_wanted(&f.harness).await?;
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         let profile = self.contained.profiles.get(&f.profile)?.cloned();
         let dir = self.allowed(&f.cwd, f.create)?;

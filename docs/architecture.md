@@ -230,7 +230,7 @@ the node sends its events again.
 ## 4. The harness
 
 `crates/harness` is the one place that knows Claude Code's words (ADR-0100). Each session is of the harness named for it when it started
-(`Session.harness`), of those its node registers: `claude-code`, and `pi` where there is one.
+(`Session.harness`), of those its node offers: `claude-code`, and `pi` where there is one. It says so as it registers, and by `Harnesses` on the link that there is when one is found after that.
 
 ### Events
 
@@ -407,8 +407,9 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
 
 ### Pi
 
-`crates/harness/src/pi` (ADR-0100, amended; [[EXP-20261225-eza01j]]). At its start the machine's node asks the login shell for `pi --version` and for `PI_CODING_AGENT_DIR`; with 1.11 or later it offers it, and looks in its directory for sessions of ours that it did not
-hear the end of. An embedded node offers none.
+`crates/harness/src/pi` (ADR-0100, amended; [[EXP-20261225-eza01j]]). The machine's node asks the login shell for `pi --version` and for `PI_CODING_AGENT_DIR` beside all else that it does at its start (`Sessions::ask_all`), as that takes seconds on a machine that is busy or has just started, and a login shell may hang.
+With 1.11 or later it offers Pi, however late the answer comes, and looks in its directory for sessions of ours that it did not hear the end of. Until the answer those files are left as they are, and what is held for their sessions with them (`Outbox::have_looked`, `unseen`):
+they are known for Pi's by the directory that it had the last time (`pi-directory` in the state directory). Where there is none it is asked for again by each start that wants it (`harness_wanted`). Such a start waits five seconds for the answer and is `Away` then; the asking goes on. An embedded node offers none.
 
 - **The stream** (`stream.rs`): `pi --mode rpc`, a command a line, each answered by its id. A turn is over at `agent_settled` and at nothing before. A prompt is a `prompt` that steers when a turn runs; an interrupt is `clear_queue` and then `abort`.
 - **The gate** (`gate.js`): an extension that the node writes for each start, with what the session is given in its first line. It asks through a dialog of Pi's (`extension_ui_request`), and runs the call on an answer that begins with this start's word alone. A prompt goes out once it has said that word. Pi
