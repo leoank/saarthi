@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""A stand-in for Claude Code, headless (`-p`, stream-json) and at a terminal. It keeps a transcript as Claude Code does, tells
+the node by the hooks that it is given, asks for permission when it is told to `ask`, takes twenty seconds when it is told to be
+`slow`, and before each answer asks the API, by the socket in its environment when there is one. It starts nothing."""
+import datetime, http.client, json, os, re, socket, subprocess, sys, threading, time, uuid
+
+A = sys.argv[1:]
+if "--version" in A:
+    print("2.1.300 (Claude Code)"); sys.exit()
+opt = lambda *names: next((A[i + 1] for i, a in enumerate(A[:-1]) if a in names), None)
+HOME = os.path.expanduser("~")
+CONFIG = os.environ.get("CLAUDE_CONFIG_DIR", f"{HOME}/.claude")
+CWD, SID = os.getcwd(), opt("--session-id", "--resume") or str(uuid.uuid4())
+HEADLESS = "-p" in A
+FILE = f"{CONFIG}/projects/{re.sub('[^A-Za-z0-9]', '-', CWD)}/{SID}.jsonl"
+os.makedirs(os.path.dirname(FILE), exist_ok=True)
+now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+class Unix(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("x", timeout=timeout); self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX); self.sock.settimeout(self.timeout); self.sock.connect(self.path)
+
+
+def last():
+    try:
+        return json.loads(open(FILE).read().splitlines()[-1])["uuid"]
+    except (OSError, IndexError):
+        return None
+
+
+def line(kind, **more):
+    u = str(uuid.uuid4())
+    e = {"type": kind, "uuid": u, "parentUuid": last(), "sessionId": SID, "cwd": CWD, "timestamp": now(), "isSidechain": False, **more}
+    with open(FILE, "a") as f:
+        f.write(json.dumps(e) + "\n")
+    return u
+
+
+def hook(name, **more):
+    """Its answer; None when nobody took it, as when the node is gone."""
+    body = json.dumps({"hook_event_name": name, "session_id": SID, "cwd": CWD, "transcript_path": FILE, **more})
+    head = {"Content-Type": "application/json"}
+    try:
+        if "SAARTHI_HOOK_SOCK" in os.environ:
+            c = Unix(os.environ["SAARTHI_HOOK_SOCK"], 600)
+        else:
+            said = (opt("--settings") or "") + open(f"{CONFIG}/settings.json").read()
+            c = http.client.HTTPConnection(re.search(r"http://([^/\"]+)/hook", said)[1], timeout=600)
+        c.request("POST", "/hook", body, head)
+        return json.loads(c.getresponse().read() or "{}")
+    except (OSError, http.client.HTTPException, ValueError, TypeError):
+        return None
+
+
+def api():
+    """What the API says, or an error's words."""
+    # A profile's own token goes to Anthropic itself, and no flag says otherwise: that one is not asked.
+    path = None if "NO_API" in os.environ else os.environ.get("ANTHROPIC_UNIX_SOCKET")
+    for left in range(40, -1, -1):
+        if not path:
+            return None
+        try:
+            c = Unix(path, 600)
+            c.request("POST", "/v1/messages?beta=true", json.dumps({"max_tokens": 1000}), {"Host": "api.anthropic.com", "Authorization": "Bearer dummy", "Content-Type": "application/json"})
+            r = c.getresponse(); body = r.read().decode()
+            if r.status == 200:
+                return None
+            if r.status < 500 or not left:
+                return f"API Error: {r.status} {body[:300]}"
+        except OSError as e:
+            if not left:
+                return f"API Error: {e}"
+        time.sleep(.5)
+
+
+def status(s):
+    if not HEADLESS:
+        e = {"pid": os.getpid(), "sessionId": SID, "cwd": CWD, "startedAt": BEGAN, "status": s}
+        with open(f"{CONFIG}/sessions/{os.getpid()}.json", "w") as f:
+            json.dump(e, f)
+
+
+def turn(text, key=None):
+    p = str(uuid.uuid4())
+    status("busy")
+    line("user", promptId=p, message={"role": "user", "content": text})
+    hook("UserPromptSubmit", prompt=text, prompt_id=p)
+    if "slow" in text:
+        time.sleep(20)
+    if text.startswith("ask"):
+        how = "the hook"
+        said = hook("PermissionRequest", tool_name="Bash", tool_input={"command": f"make {text}"}, prompt_id=p)
+        way = ((said or {}).get("hookSpecificOutput") or {}).get("decision", {}).get("behavior")
+        if way is None and not HEADLESS:
+            status("waiting"); print("\r\n dialog: allow? \r\n", flush=True); how = "its own dialog"
+            way = "allow" if key() else "deny"
+            status("busy")
+        text += f" ({way} by {how})" if way else " (nobody decided)"
+    wrong = api()
+    reply = wrong or f"did: {text}"
+    more = {"isApiErrorMessage": True, "error": "unknown"} if wrong else {}
+    line("assistant", requestId=str(uuid.uuid4()), message={"id": f"msg_{uuid.uuid4().hex}", "model": "claude-opus-5-6", "role": "assistant", "stop_reason": "end_turn",
+         "content": [{"type": "text", "text": reply}], "usage": {"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": 7}}, **more)
+    line("system", subtype="turn_duration", durationMs=5)
+    hook("Stop", prompt_id=p, last_assistant_message=reply)
+    status("idle")
+    return reply, bool(wrong)
+
+
+BEGAN = int(time.time() * 1000)
+with open(f"{CONFIG}/started", "a") as f:
+    f.write(json.dumps({"id": SID, "args": A, "env": dict(os.environ)}) + "\n")
+if HEADLESS:
+    for raw in sys.stdin:
+        e = json.loads(raw)
+        if e.get("type") == "user":
+            c = e["message"]["content"]
+            reply, wrong = turn(c if isinstance(c, str) else "".join(b.get("text", "") for b in c))
+            print(json.dumps({"type": "result", "subtype": "success", "is_error": wrong, "result": reply}), flush=True)
+        elif e.get("type") == "control_request":
+            print(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": e["request_id"], "response": {}}}), flush=True)
+    hook("SessionEnd")
+else:
+    import tty
+    os.makedirs(f"{CONFIG}/sessions", exist_ok=True)
+    tty.setraw(0)
+    hook("SessionStart", source="startup"); status("idle")
+
+    def key():
+        return os.read(0, 64) not in (b"\x1b", b"")
+
+    typed = b""
+    try:
+        while True:
+            print("\r\n> ", end="", flush=True)
+            while not re.search(rb"[\r\n]", typed):
+                got = os.read(0, 4096)
+                if not got or got == b"\x04":
+                    raise EOFError
+                typed += got
+            text = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z~]|[\x00-\x1f]", b"", typed).decode(); typed = b""
+            if text:
+                print("\r\n" + turn(text, key)[0], flush=True)
+    except (EOFError, OSError):
+        pass
+    finally:
+        os.remove(f"{CONFIG}/sessions/{os.getpid()}.json"); hook("SessionEnd")
