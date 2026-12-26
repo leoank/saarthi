@@ -1,0 +1,19 @@
+{"case": "own-address", "came to": {"mine": {"requests": 0, "token": false, "prompt": false}, "theirs": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "stored-address", "came to": {"mine": {"requests": 0, "token": false, "prompt": false}, "theirs": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-socket", "came to": {}, "ran": [], "results": []}
+{"case": "own-proxy", "came to": {"proxy": {"requests": 0, "token": false, "prompt": false}}, "ran": [], "results": ["API Error: Unable to connect to API: SSL certificate verification failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE). The certificates the server sent don't lead to a tru"]}
+{"case": "own-proxy-and-its-ca", "came to": {"proxy": {"requests": 5, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "stored-proxy-and-its-ca", "came to": {"proxy": {"requests": 7, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-proxy-and-no-check", "came to": {"proxy": {"requests": 5, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-bedrock", "came to": {"theirs": {"requests": 34, "token": false, "prompt": true}}, "ran": [], "results": ["The model us.anthropic.claude-opus-5-6 is not available on your bedrock deployment. Try switching to us.anthropic.claude-opus-5-5, or ask your admin to enable t"]}
+{"case": "own-vertex", "came to": {"theirs": {"requests": 8, "token": false, "prompt": true}}, "ran": [], "results": ["The model claude-opus-5-6 is not available on your vertex deployment. Try switching to claude-opus-5-5, or ask your admin to enable this model."]}
+{"case": "own-foundry", "came to": {"theirs": {"requests": 1, "token": false, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-telemetry", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-another-key", "came to": {"mine": {"requests": 1, "token": false, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "own-headers", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "held-by-settings", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "held-the-persons-in-their-settings", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "the-persons-settings-against-the-projects", "came to": {"mine": {"requests": 0, "token": false, "prompt": false}, "theirs": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "empty-in-settings-the-persons-in-the-environment", "came to": {}, "ran": [], "results": []}
+{"case": "empty-in-settings-nobodys", "came to": {}, "ran": [], "results": []}
+{"case": "proxy-emptied", "came to": {}, "ran": [], "results": []}

@@ -1,6 +1,6 @@
 # ADR-0034: Phase 2 spawns headless sessions under the node's own login first, leases last
 
-Status: accepted; amended by ADR-0061
+Status: accepted; amended by ADR-0061, ADR-0114
 Date: 2026-11-06
 Amends: ADR-0014 and ADR-0023, whose kill needed the wrapper
 

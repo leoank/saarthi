@@ -1,6 +1,6 @@
 # ADR-0037: Spawned sessions carry the node's hooks, and a spawn picks a permission mode
 
-Status: accepted
+Status: accepted; amended by ADR-0114
 Date: 2026-11-06
 
 ## Context

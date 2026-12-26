@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What holds a repository's settings back, and what that costs
 asks: "what stops a repository's settings in a headless session, what does each way cost, and can the credential be kept whatever is chosen?"
-found: null               # what came of it, written when it is concluded
+found: "only not loading the project's settings stops its programs and its hooks that answer for the person; CLAUDE.md can be read all the same; and by --settings our hooks and the way of an own login are kept whatever is chosen (draft)"
 project: PRJ-0001
-status: active
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: [EXP-20261226-pd5shb]
 created: 2026-12-26
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -81,4 +82,20 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft, on [[RUN-20261226-pttmt9]] and [[RUN-20261226-qk65k5]]. Claude Code 2.1.354, macOS, a model that stands in, no login. Claude Code's own page *What runs before you trust a folder* says the same where it says anything.
+
+1. **`--setting-sources user` stops all of it**, and with `--add-dir <project>` and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` the root's `CLAUDE.md` with its imports, `.claude/CLAUDE.md` and `.claude/rules` are read and nothing is run (H1, but for the skills: they are lost). Lost: `CLAUDE.md` above and below, `CLAUDE.local.md`, skills, commands, agents, hooks, servers, variables, rules.
+   Handed over as text an `@import` is not followed (H2).
+2. **Trust** is `hasTrustDialogAccepted` of the real path in `.claude.json`: the folder, its repository's root, and the main repository of a worktree. **H3 was wrong on two**: a parent does not count, and a worktree's repository does. A `.git` file that names a trusted repository was not believed (H17 wrong, for the better). Once trusted, a new hook runs unasked, and a new server is asked about at a terminal (H4 in part).
+3. **At a terminal it asks** and nothing had run, under `saarthi run` too (H5).
+4. **`env` in `--settings` goes before the project's**, also when that changes meanwhile (H6, H7), in a file as well (H22), which is read once (H23 wrong, for the better). An empty value is the usual address, and empty is no proxy (H15). A proxy with a certificate of its own took the credential; Bedrock, Vertex and Foundry took the conversation and not that; telemetry of a project's was not followed (H8 but for that, H16).
+   **Under an account of the hub's the conversation stayed on our socket against all of it** (H9 wrong, for the better); side requests went through a project's proxy, with the dummy.
+5. **In seatbelt** a hook and a server run, read no key in the home, write nothing outside the working directory (H11).
+6. `disableAllHooks: false` in `--settings` keeps our hooks, also when the project's comes meanwhile (H10, H14). A list of hook addresses shut ours out, and with ours on it did not.
+7. **A project's `PreToolUse` hook that says *allow* passes the person** (H13); its `PermissionRequest` hook does not go before a refusal of ours. **No hook of ours mends that**: *ask* goes before *allow*, and with `-p` an *ask* is refused at once, whoever allowed the call (H18 wrong, H19 and H20 in what follows from them).
+8. Pi reads nothing of a project's settings: `--no-approve`, and `neither_the_project_nor_the_session_turns_the_holding_off` in `crates/hub/tests/pi.rs`, which I read again and did not run anew for this (H12). **0.30.1 does as main did.**
+
+`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` passes over every address and provider of a project's, and the person's own in their settings too (H21).
+
+What it means is ADR-0114: 4 and 6 are built; 1 is the only answer to 7, and the owner's to choose.
+Not tried: a login in the keychain; Linux with the real program; whether ours is waited for when their `PermissionRequest` hook allows first.
