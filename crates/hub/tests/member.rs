@@ -819,8 +819,10 @@ async fn an_app_is_held_to_its_grant_and_to_its_owner() {
     assert_eq!(e.code(), tonic::Code::PermissionDenied);
     let e = c.sessions().get_draft(GetDraftRequest::default()).await.map(drop).unwrap_err();
     assert_eq!(e.code(), tonic::Code::PermissionDenied);
-    // Nor by what was there before there were apps.
+    // Its invite says what it was given.
     let id = launcher.strip_prefix("app:").unwrap().to_string();
+    let all = h.ana.ask(InvitesRequest {}, |c, r| async move { c.admin().invites(r).await }).await.unwrap().invites;
+    assert!(all.iter().any(|i| i.taken_as == id && i.grant.as_ref().is_some_and(|g| g.nodes == ["anabox"])));
     // Nobody changes its grant, or sees it, but she and an admin.
     let grant = |accounts: &[&str]| match app_of("ana", "notes", "anabox", accounts) {
         invite_request::Kind::App(a) => SetGrantRequest { id: id.clone(), grant: a.grant },

@@ -265,6 +265,17 @@ impl Layer {
 }
 
 impl Layer {
+    /// Why somebody comes no further.
+    fn unknown<B>(&self, request: &http::Request<B>) -> tonic::Status {
+        let auth = request.headers().get("authorization").and_then(|a| a.to_str().ok()).unwrap_or_default();
+        match self.0.app_tokens.holder(auth) {
+            Some(_) => tonic::Status::permission_denied(
+                "an app calls saarthi.control.v2, and no older one: `saarthi`, but not `saarthi ctl`",
+            ),
+            None => unknown_client(),
+        }
+    }
+
     /// The machine and the session that it says it calls for. That is a machine's to say, and nobody else's: of whoever
     /// brings another credential it is not read.
     fn of_a_session<B>(&self, request: &http::Request<B>) -> Option<(Holder, String)> {
@@ -343,7 +354,7 @@ where
                     let mut inner = inner;
                     inner.call(request)
                 }),
-                false => Box::pin(std::future::ready(Ok(unknown_client().into_http()))),
+                false => Box::pin(std::future::ready(Ok(self.layer.unknown(&request).into_http()))),
             };
         };
         let kind = if who.is_some() { Kind::Client } else { Kind::Node };

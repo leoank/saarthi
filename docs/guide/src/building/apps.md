@@ -299,11 +299,11 @@ for s in hub.sessions(job).await? {
 }
 ```
 
-From a shell, `saarthi ctl` does the same:
+From a shell, `saarthi start` and `saarthi ls` do the same. `saarthi ctl` speaks an older interface, which is not for apps.
 
 ```console
-$ saarthi ctl spawn ghost001 /srv/reports/1234 "go" --create --label job=1234
-$ saarthi ctl sessions --all --by app:reports.3f9c21ab --label job=1234
+$ saarthi start ci /srv/reports/1234 "go" --create --label job=1234
+$ saarthi ls --all --by me --label job=1234
 ```
 
 ## Running sessions where the app runs
