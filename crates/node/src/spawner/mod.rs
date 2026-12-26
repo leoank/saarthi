@@ -1101,6 +1101,7 @@ echo closed >> LOG
         std::fs::create_dir_all(root.join("repo")).unwrap();
         let log = dir.path().join("log");
         let fake = dir.path().join("claude");
+        crate::fate::listen();
         let script = FAKE.replace("LOG", &format!("'{}'", log.display()));
         write_program(&fake, script);
         let (outbox, rx) = Outbox::new(256);
@@ -1127,7 +1128,42 @@ echo closed >> LOG
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("{text:?} never reached {}", log.display());
+        panic!("{text:?} never reached {}{}", log.display(), crate::fate::fate_by(log));
+    }
+
+    /// Whoever waits in vain is told of the sessions of its test what there is to know.
+    #[tokio::test]
+    async fn what_became_of_a_session_is_told() {
+        let f = fixture();
+        let refused = f._dir.path().join("refused");
+        write_program(&refused, "#!/bin/sh\necho 'claude: Text file busy' >&2\nexit 126\n");
+        let refused = Spawner::new(
+            refused.to_string_lossy().into_owned(),
+            PathBuf::from("/bin/sh"),
+            std::slice::from_ref(&f.root),
+            None,
+            Contained::default(),
+            f.sessions.clone(),
+            None,
+        );
+        assert!(crate::fate::fate_by(&f.log).contains("no session was started"));
+        let dir = f.root.join("repo").to_string_lossy().into_owned();
+        let (runs, gone) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+        f.spawner.spawn("", &runs, &dir, "hello", "", false, "", "", None, &Default::default()).await.unwrap();
+        log_has(&f.log, "hello").await;
+        let fate = crate::fate::fate_by(&f.log);
+        assert!(fate.contains(&runs) && fate.contains("still runs") && fate.contains("hello"), "{fate}");
+        refused.spawn("", &gone, &dir, "hello", "", false, "", "", None, &Default::default()).await.unwrap();
+        let mut fate = String::new();
+        for _ in 0..500 {
+            fate = crate::fate::fate_by(&f.log);
+            if fate.contains("spawned session exited") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let of_it = &fate[fate.find(&format!("session {gone}")).unwrap()..];
+        assert!(of_it.contains("is gone") && of_it.contains("claude: Text file busy"), "{fate}");
     }
 
     async fn status_of(sessions: &Sessions, id: &str) -> (SessionStatus, bool) {

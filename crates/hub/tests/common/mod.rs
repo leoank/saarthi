@@ -3,6 +3,8 @@
 
 pub mod apart;
 
+#[path = "../../../node/tests/common/fate.rs"]
+pub mod fate;
 #[path = "../../../node/tests/common/program.rs"]
 mod program;
 
@@ -190,6 +192,10 @@ async fn start_node_full(
     contained: saarthi_node::spawner::Contained,
     services: Arc<saarthi_node::services::Services>,
 ) -> NodeProc {
+    // What its sessions say last is there for a test that waits for one in vain.
+    if !roots.is_empty() {
+        fate::listen();
+    }
     let (outbox, rx) = Outbox::new(1024);
     // What the tests' own hooks and lines are of goes by the same name at the hub.
     let own = "s1 s2 s3 a b ghost earlier titled s-wrapped s-term mine theirs spawned lost kept";
@@ -447,6 +453,7 @@ pub fn free() -> String {
 /// The node of a [`folder`], for the hub at `addr`.
 pub async fn node_of(dir: &std::path::Path, addr: &str) -> saarthi_node::node::Node {
     use saarthi_node::node::{Hub, Node, Options, Tuning};
+    fate::listen();
     let opts = Options {
         hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
         claude: dir.join("claude").to_string_lossy().into_owned(),
@@ -534,7 +541,8 @@ pub async fn until(
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("it never came to it: {last:?}");
+    let sessions = last.as_ref().map(|s| fate::fate(std::path::Path::new(&s.cwd)));
+    panic!("it never came to it: {last:?}{}", sessions.unwrap_or_default());
 }
 
 /// Waits until the hub has a node, on a machine that may be busy with others.

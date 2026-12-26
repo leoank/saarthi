@@ -105,7 +105,7 @@ async fn nth_start(log: &std::path::Path, n: usize) -> Start {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("start {n} never reached the fake claude");
+    panic!("start {n} never reached the fake claude{}", common::fate::fate_by(log));
 }
 
 /// What is not the API's `/v1/`, some of it by what whoever sends it on makes of the path.

@@ -47,7 +47,7 @@ async fn log_has(log: &std::path::Path, text: &str) -> String {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("{text:?} never reached the fake claude");
+    panic!("{text:?} never reached the fake claude{}", common::fate::fate_by(log));
 }
 
 #[tokio::test(flavor = "multi_thread")]

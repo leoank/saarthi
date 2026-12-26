@@ -127,7 +127,8 @@ impl Fleet {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("the hub never had {lines} lines of {id}: {:?}", self.about(node, id).await);
+        let about = self.about(node, id).await;
+        panic!("the hub never had {lines} lines of {id}: {about:?}{}", common::fate::fate(&self.dir));
     }
 
     async fn fork(&self, r: ForkRequest) -> CommandResponse {

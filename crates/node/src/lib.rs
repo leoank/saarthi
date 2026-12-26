@@ -14,6 +14,9 @@ pub mod dialog;
 pub mod disk;
 pub mod egress;
 pub mod exec;
+#[cfg(test)]
+#[path = "../tests/common/fate.rs"]
+mod fate;
 pub mod fork;
 pub mod health;
 pub mod heard;
