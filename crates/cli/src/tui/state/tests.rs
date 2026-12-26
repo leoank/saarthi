@@ -1,8 +1,11 @@
+use std::time::Instant;
+
 use saarthi_core::lists::pending_line;
 use saarthi_core::{BackgroundTask, Caps, ClaudeTokenInfo, HistoryItem, HistoryPage, NodeInfo, PendingInfo};
 
 use super::history::Listed;
 use super::input::parse_labels;
+use super::screen::SETTLES;
 use super::*;
 
 fn node(id: &str, connected: bool) -> NodeInfo {
@@ -1046,19 +1049,45 @@ fn what_was_not_in_view_is_not_allowed_from_the_session_either() {
     let allow = Some(Action::Allow { node: "a".into(), pending: "p1".into() });
     let read = |s: &State| s.screen.as_ref().unwrap().asked.borrow().clone();
     let asked = Asked { id: "p1".into(), page: 10, ..Default::default() };
+    // What the drawing does with four pages of ten lines.
+    let draw = |s: &State| {
+        let mut asked = s.screen.as_ref().unwrap().asked.borrow_mut();
+        (asked.top, asked.drawn) = (asked.top.min(27), true);
+        if asked.top == 27 {
+            asked.seen.get_or_insert_with(Instant::now);
+        }
+    };
     // Nothing of it was drawn yet, or another was.
     assert_eq!(s.key(Key::Enter), None);
     s.screen.as_ref().unwrap().asked.replace(asked.clone());
-    for key in [Key::Enter, Key::Char('1'), Key::Char('y'), Key::PageDown] {
-        assert_eq!(s.key(key), None);
+    // Keys that come at once go on by one page, whichever they are, and none before it is drawn.
+    let yes = [Key::Enter, Key::Char('1'), Key::Char('y'), Key::PageDown];
+    for _ in 0..3 {
+        yes.iter().for_each(|key| assert_eq!(s.key(*key), None));
     }
-    assert_eq!(read(&s).top, 36);
+    assert_eq!(read(&s).top, 0);
+    for page in 1..=2 {
+        draw(&s);
+        yes.iter().for_each(|key| assert_eq!(s.key(*key), None));
+        assert_eq!((read(&s).top, read(&s).seen), (page * 9, None));
+    }
     s.key(Key::PageUp);
+    assert_eq!(read(&s).top, 9);
+    // A key held down, drawn after each press, stops at the end and allows nothing, however long.
+    let began = Instant::now();
+    while began.elapsed() < SETTLES * 2 {
+        draw(&s);
+        assert_eq!(s.key(Key::Enter), None);
+        std::thread::sleep(SETTLES / 20);
+    }
     assert_eq!(read(&s).top, 27);
     // To deny waits for nothing.
     s.key(Key::Char('2'));
     assert!(matches!(s.mode(), Mode::Input { purpose: Purpose::Deny { .. }, .. }));
     s.key(Key::Esc);
-    s.screen.as_ref().unwrap().asked.replace(Asked { seen: true, ..asked });
+    let end = |ago| Asked { drawn: true, seen: Instant::now().checked_sub(ago), ..asked.clone() };
+    s.screen.as_ref().unwrap().asked.replace(end(SETTLES / 2));
+    assert_eq!(s.key(Key::Enter), None, "its end came into view just now");
+    s.screen.as_ref().unwrap().asked.replace(end(SETTLES));
     assert_eq!(s.key(Key::Enter), allow);
 }

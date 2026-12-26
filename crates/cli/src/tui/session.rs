@@ -4,6 +4,8 @@
 //! from the core's view; text is wrapped here, so each row's height is known and the window scrolls by lines, through a
 //! row taller than itself too.
 
+use std::time::Instant;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -860,13 +862,17 @@ fn read_to_allow(sc: &Screen, id: &str, lines: Vec<Line<'static>>, width: usize,
     }
     let (all, room) = (lines.len(), room.max(3));
     if all <= room {
-        (read.top, read.page, read.seen) = (0, room, true);
+        (read.top, read.page, read.drawn) = (0, room, true);
+        read.seen.get_or_insert_with(Instant::now);
         return lines;
     }
     read.page = room - 1;
     read.top = read.top.min(all - read.page);
     let under = all - read.top - read.page;
-    read.seen |= under == 0;
+    read.drawn = true;
+    if under == 0 {
+        read.seen.get_or_insert_with(Instant::now);
+    }
     let mut out: Vec<Line<'static>> = lines.into_iter().skip(read.top).take(read.page).collect();
     let said = match under {
         0 => "that is all of it · pgup goes back".to_string(),
@@ -922,7 +928,7 @@ fn input_box(
     }
     if let Some(p) = waiting.first() {
         let mut lines = read_to_allow(sc, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6));
-        let seen = sc.asked.borrow().seen;
+        let seen = sc.asked.borrow().seen.is_some();
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
@@ -1428,19 +1434,19 @@ mod tests {
         let draw = |room| text(&read_to_allow(&sc, &p.id, asked_to_allow(&p, 40), 40, room));
         let first = draw(11);
         assert_eq!((first.len(), first[10].as_str()), (11, "21 more lines · pgdn goes on"));
-        assert!(!sc.asked.borrow().seen);
+        assert!(sc.asked.borrow().seen.is_none());
         sc.asked.borrow_mut().top = 9;
         assert_eq!(draw(11)[1], "10 echo 10");
         sc.asked.borrow_mut().top = 99;
         let last = draw(11);
         assert_eq!((last[9].as_str(), last[10].as_str()), ("30 echo 30", "that is all of it · pgup goes back"));
-        assert!(sc.asked.borrow().seen, "and it stays so when one goes back");
+        assert!(sc.asked.borrow().seen.is_some(), "and it stays so when one goes back");
         sc.asked.borrow_mut().top = 0;
         draw(11);
-        assert!(sc.asked.borrow().seen);
+        assert!(sc.asked.borrow().seen.is_some());
         // Another is another.
         read_to_allow(&sc, "q", asked_to_allow(&p, 40), 40, 11);
-        assert!(!sc.asked.borrow().seen);
+        assert!(sc.asked.borrow().seen.is_none());
     }
 
     #[test]
