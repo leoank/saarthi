@@ -1,10 +1,11 @@
 //! The Agents tab: its list, what waits for the person, and the preview beside it.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use saarthi_core::{NodeInfo, PendingInfo, SessionInfo};
 
-use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, at_work, filter::with_field, input::Purpose};
+use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, at_work, filter::with_field, input::Purpose, screen::SETTLES};
 
 /// A line of the agents list: a section's heading, a request waiting for the person, or a
 /// live session.
@@ -207,10 +208,24 @@ impl State {
         Some((Mode::Normal, None))
     }
 
+    /// The request that `a` and `d` would decide: the one under the cursor, or the first of the session that is.
+    pub(super) fn request_here(&self) -> Option<String> {
+        match self.rows().get(self.row)? {
+            Row::Waiting(_, id) => Some(id.clone()),
+            Row::Session(_, s) => self.waiting().iter().find(|p| p.session_id == *s).map(|p| p.id.clone()),
+            Row::Section(..) => None,
+        }
+    }
+
     /// A request under the cursor: Enter opens its session, where the box asks it (or asks
     /// it here when its session is not listed); `a` allows or answers it, `d` denies it.
     pub(super) fn request_key(&mut self, id: String, key: Key) -> (Mode, Option<Action>) {
         self.waiting = self.waiting().iter().position(|p| p.id == id).unwrap_or(0);
+        // What has just moved under the cursor is not what the key was meant for.
+        if matches!(key, Key::Char('a' | 'd')) && self.slipped.is_some_and(|at| at.elapsed() < SETTLES) {
+            self.slipped = Some(Instant::now());
+            return (Mode::Normal, None);
+        }
         match key {
             Key::Enter => match self.selected_session() {
                 Some((node, session)) if self.live.sessions.contains_key(&session) => {

@@ -71,6 +71,11 @@ fn state() -> State {
     s
 }
 
+/// The person moves the cursor there.
+fn goes_to(s: &mut State, row: usize) {
+    (s.row, s.slipped) = (row, None);
+}
+
 /// A draft of a session on `a`, or with none of the new-session form.
 fn typed(session: &str, text: &str, updated_ms: i64) -> saarthi_core::DraftInfo {
     let node_id = if session.is_empty() { String::new() } else { "a".into() };
@@ -704,7 +709,7 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
     let q = r#"{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]},
                              {"question":"Also?","multiSelect":true,"options":[{"label":"X"},{"label":"Y"},{"label":"Z"}]}]}"#;
     s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
-    s.row = 1;
+    goes_to(&mut s, 1);
     // Its row had not all of it, or none was drawn yet: it is read first.
     let opened = Some(Action::Open { node: "a".into(), session: "s1".into() });
     assert_eq!(s.key(Key::Char('a')), opened);
@@ -722,7 +727,7 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
     let mut question = pending("p2", q);
     question.created_ms = 0;
     s.apply(Change::PendingOpened { pending: question });
-    s.row = 1;
+    goes_to(&mut s, 1);
     assert_eq!(s.key(Key::Char('a')), None, "a question is answered, not allowed");
     assert!(matches!(s.mode(), Mode::Answer { .. }));
     s.key(Key::Down);
@@ -1033,7 +1038,7 @@ fn an_answer_or_a_denial_that_was_not_taken_stands_where_it_was_given() {
 
     s.screen = None;
     s.apply(Change::PendingOpened { pending: pending("p2", r#"{"command":"ls"}"#) });
-    s.row = 1;
+    goes_to(&mut s, 1);
     s.key(Key::Char('d'));
     s.paste("not that");
     let sent = s.key(Key::Enter).unwrap();
@@ -1090,4 +1095,35 @@ fn what_was_not_in_view_is_not_allowed_from_the_session_either() {
     assert_eq!(s.key(Key::Enter), None, "its end came into view just now");
     s.screen.as_ref().unwrap().asked.replace(end(SETTLES));
     assert_eq!(s.key(Key::Enter), allow);
+}
+
+#[test]
+fn a_request_that_moves_under_the_cursor_is_not_answered_by_a_key_meant_for_another() {
+    let mut s = state();
+    let ask = |id: &str, created_ms| PendingInfo { created_ms, ..pending(id, r#"{"command":"ls"}"#) };
+    let allow = |id: &str| Some(Action::Allow { node: "a".into(), pending: id.into() });
+    s.shown_whole.replace(["old", "mine", "more"].map(String::from).into());
+    s.apply(Change::PendingOpened { pending: ask("mine", 5) });
+    s.row = 1;
+    std::thread::sleep(SETTLES);
+    // One that waited longer comes in above it, where the cursor is.
+    s.apply(Change::PendingOpened { pending: ask("old", 1) });
+    assert_eq!(s.key(Key::Char('a')), None);
+    assert_eq!((s.key(Key::Char('d')), s.mode()), (None, &Mode::Normal));
+    // Each key too early begins the moment anew.
+    std::thread::sleep(SETTLES / 2);
+    assert_eq!(s.key(Key::Char('a')), None);
+    std::thread::sleep(SETTLES / 2);
+    assert_eq!(s.key(Key::Char('a')), None);
+    std::thread::sleep(SETTLES);
+    assert_eq!(s.key(Key::Char('a')), allow("old"));
+    // It is answered and goes: the next is where it was.
+    s.apply(Change::PendingClosed { pending_id: "old".into() });
+    assert_eq!(s.key(Key::Char('a')), None);
+    // Whoever goes there does not wait, and what changes nothing under the cursor changes nothing.
+    s.apply(Change::PendingOpened { pending: ask("more", 9) });
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Char('a')), allow("more"));
+    s.apply(Change::Node { node: node("c", true) });
+    assert_eq!(s.key(Key::Char('a')), allow("more"));
 }

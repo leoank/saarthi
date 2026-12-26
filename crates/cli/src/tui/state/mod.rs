@@ -23,6 +23,7 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 /// One question of an AskUserQuestion, as the core reads it (phase item 6).
 pub use saarthi_core::Question;
@@ -235,6 +236,8 @@ pub struct State {
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
     /// or moves the output only while the person still waits for it; one fetch at a time.
     pub output_asked: Option<(String, String, String)>,
+    /// When the request under the cursor became another with nobody moving the cursor, or a key came too early after that.
+    slipped: Option<Instant>,
     /// The requests of which the last drawing has all in their row.
     pub shown_whole: RefCell<HashSet<String>>,
     /// Background shells' commands shown whole rather than folded (`e`, item 11).
@@ -293,8 +296,12 @@ impl State {
             Change::Away { why } | Change::Over { why } => self.say(why.clone(), true),
             _ => {}
         }
+        let was = self.request_here();
         self.live.apply(change);
         self.clamp();
+        if self.request_here().is_some_and(|now| Some(now) != was) {
+            self.slipped = Some(Instant::now());
+        }
     }
 
     /// The last outcome while it is fresh: six seconds, an error twelve; then the keys show
@@ -328,7 +335,11 @@ impl State {
 
     /// A key in the current mode; Some when the event loop has work to do.
     pub fn key(&mut self, key: Key) -> Option<Action> {
-        self.typed_by(|state| state.key_inner(key))
+        let was = (self.tab, self.row);
+        let action = self.typed_by(|state| state.key_inner(key));
+        // Who went there themself knows what is under the cursor.
+        self.slipped.take_if(|_| was != (self.tab, self.row));
+        action
     }
 
     fn typed_by(&mut self, keys: impl FnOnce(&mut Self) -> Option<Action>) -> Option<Action> {
