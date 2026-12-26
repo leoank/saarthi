@@ -452,8 +452,8 @@ one, and of no other, the relay reads a copy of each answer: it undoes its gzip,
 writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
 last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
 after the other, each with what may still come of those under way; one that has room only without them waits for one to
-end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in its
-conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
+end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in
+`Session.waits`, read off the tickets as it is asked for (`Quotas::waits`, `News::Waits`), after five seconds in its conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
 the wrapper, and that puts it before the words of the titles that claude sets. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
 (`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
@@ -544,6 +544,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `readings` | What each account's windows said over time: a row for each whole percent and each new window |
 | `quotas` | Who may use how much of an account in what period, set by whom (ADR-0111) |
 | `spent` | An answer a row, of accounts that have a quota alone: its tokens as the relay read them and what its headers said of the windows, or, marked `told`, what the transcripts and readings had of the time before the first quota. What a quota has used is worked out of it alone, so a restart changes nothing |
+| `refused` | The words that the hub refused a session with at a quota, and which quota that was: a turn or an agent that fails with them says it (`at_quota`), also when the hub began anew in between |
 | `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |

@@ -218,6 +218,7 @@ impl Row {
             steps: steps as u32,
             tokens: tokens as u64,
             silent: false,
+            at_quota: None,
             // Not one from before it was woken.
             report: if self.report_ms >= self.woke_ms { self.report } else { String::new() },
         }
@@ -444,7 +445,9 @@ impl Kept {
         for (row, silent_ms) in rows {
             let spent: (i64, i64) = sqlx::query_as(SPENT).bind(&id).bind(&row.id).fetch_one(&mut *c).await?;
             let silent = silent_ms > 0 && silent_ms <= now_ms;
-            out.push(Standing { agent: Agent { silent, ..row.agent(&self.around, spent) }, silent_ms });
+            let mut agent = Agent { silent, ..row.agent(&self.around, spent) };
+            agent.at_quota = crate::quotas::refused_at(c, &id, &agent.error).await?;
+            out.push(Standing { agent, silent_ms });
         }
         Ok(out)
     }

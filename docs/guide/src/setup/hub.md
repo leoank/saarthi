@@ -155,7 +155,7 @@ $ saarthi ctl set-quota work --project demo --percent 30              # of the a
 $ saarthi ctl set-quota work --client reports --tokens 2m --per month
 $ saarthi ctl set-quota work --without project --percent 10 --per five-hours --only-warn
 $ saarthi ctl quotas
-q_5aaa627b47f0  work  project=demo  30% of the week  12% used  until 2027-01-04 05:30
+q_5aaa627b47f0  work  project=demo  used 12% of the week, may use 30%  until 2027-01-04 05:30
 $ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    # change it
 $ saarthi ctl remove-quota q_5aaa627b47f0
 ```
@@ -491,11 +491,11 @@ the hub had not acknowledged; the app reconnects by itself.
 **From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas). With the hub stopped, as the user it runs as:
 
 ```console
-$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version = 2'
+$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
 
 Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
 
 ```console
-$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders;'
+$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'
 ```

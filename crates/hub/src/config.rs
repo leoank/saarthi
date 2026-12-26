@@ -101,18 +101,19 @@ impl Hub {
         if let Some((hold_alerts, long_turn)) = cfg.quiet {
             notifier = notifier.quiet(hold_alerts, long_turn);
         }
+        let live = Live::new();
         Ok(Self {
             notifier: Arc::new(notifier),
             activity: crate::activity::Activity::new(db.clone()),
             secrets_key: cfg.secrets_key.map(Arc::new),
-            quotas: crate::quotas::Quotas::load(db.clone()).await?,
+            quotas: crate::quotas::Quotas::load(db.clone(), live.clone()).await?,
             db,
             node_tokens: Arc::new(node_tokens),
             client_tokens: Arc::new(client_tokens),
             authz,
             accounts: Arc::new(accounts),
             claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),
-            live: Live::new(),
+            live,
             changing: Default::default(),
             once: Default::default(),
             admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),

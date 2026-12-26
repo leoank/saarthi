@@ -14,9 +14,11 @@ use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::notifications_client::NotificationsClient;
 use saarthi_proto::control::v2::quotas_client::QuotasClient;
 use saarthi_proto::control::v2::sessions_client::SessionsClient;
+use saarthi_proto::control::v2::watch_client::WatchClient;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1;
 use saarthi_proto::event::v2::fact::Body;
+use saarthi_proto::event::v2::{Agent, AgentState, AtQuota, Ended, Fact, Item, Reason, Role, Turn};
 use saarthi_proto::failure::why;
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
@@ -222,7 +224,10 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
             break one;
         }
     };
-    assert!(format!("{push:?}").contains("the project a: 85% of a quota used"), "{push:?}");
+    assert!(
+        format!("{push:?}").contains("the project a has used 85 of work's fresh tokens this month, may use 100"),
+        "{push:?}"
+    );
 
     rig.restart();
     assert_eq!(rig.used(&q.id).await, 85.0);
@@ -253,6 +258,59 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
     rig.asked.lock().unwrap().clear();
     relayed(&rig.addr, "work", "s_a", 1, 0).await;
     assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip, deflate, br, zstd");
+    rig.hub.take().unwrap().stop();
+}
+
+/// Claude hands back the words of a refusal alone. The end of the turn, and an agent, that failed with them say at which
+/// quota it was, though the hub began anew before its node could say so; what failed of something else does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_and_an_agent_that_were_refused_say_at_which_quota() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_a2", "a")]).await;
+    let q = rig.set("a", 1.0).await;
+    relayed(&rig.addr, "work", "s_a", 10, 0).await;
+    let (status, _, body) = relayed(&rig.addr, "work", "s_a", 1, 0).await;
+    assert_eq!(status, 402);
+    let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let error = format!("API Error: 402 {}", error["error"]["message"].as_str().unwrap());
+
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
+    let agent = Agent { id: "a1".into(), state: AgentState::Limit.into(), since_ms: 5, ..Default::default() };
+    let says = async |session: &str, error: &str| {
+        let ended = Ended { reason: Reason::Error.into(), error: error.into(), ..Default::default() };
+        let turn = Body::Turn(Turn { id: "t".into(), ended: Some(ended) });
+        let its = Item { id: "i".into(), role: Role::Assistant.into(), parent: "a1".into(), ..Default::default() };
+        let facts = [Body::Item(its), Body::Agent(Agent { error: error.into(), ..agent.clone() }), turn];
+        db.said(&node, session, 5, facts.map(|b| Fact { body: Some(b) }).into()).await.unwrap()
+    };
+    says("s_a", &error).await;
+    says("s_a2", "API Error: 402 of the provider's own").await;
+    db.close().await;
+    rig.begin();
+
+    let mut c = SessionsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    let mut said = async |session: &str| {
+        let r = GetRequest { session: session.into() };
+        let s = c.get(req(r)).await.unwrap().into_inner().session.unwrap();
+        let ends = EventsRequest { session: session.into(), follow: true, ..Default::default() };
+        let mut events = c.events(req(ends)).await.unwrap().into_inner();
+        let mut all = vec![s.last_turn.unwrap().at_quota];
+        while let Ok(Some(Ok(e))) = tokio::time::timeout(Duration::from_millis(500), events.next()).await {
+            all.extend(e.facts.into_iter().filter_map(|f| match f.body {
+                Some(Body::Turn(t)) => Some(t.ended.unwrap().at_quota),
+                Some(Body::Agent(a)) => Some(a.at_quota),
+                _ => None,
+            }));
+        }
+        all
+    };
+    let at = said("s_a").await;
+    let until_ms = at[0].as_ref().unwrap().until_ms;
+    assert!(until_ms > saarthi_hub::node_service::now_ms(), "{at:?}");
+    assert_eq!(at, vec![Some(AtQuota { quota: q.id, account: "work".into(), until_ms }); 3]);
+    assert_eq!(said("s_a2").await, vec![None; 3], "a refusal of another's");
     rig.hub.take().unwrap().stop();
 }
 
@@ -314,6 +372,66 @@ async fn a_session_shows_that_it_waits() {
     }
     let words = "Waits for its turn: the project a has nearly used its 135 fresh tokens of the account work for this month, and other answers under it are being written.";
     assert_eq!(notices, [words]);
+    rig.hub.take().unwrap().stop();
+}
+
+/// Whoever watches is told that a session waits, for which quota and since when, and that it does no more: once it had
+/// its turn, once its caller hung up, and after a restart of the hub.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_watches_sees_which_session_waits() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_a2", "a")]).await;
+    let q = rig.set("a", 135.0).await;
+    let asks = |addr: &str, session: &'static str, most, wait| {
+        let addr = addr.to_string();
+        tokio::spawn(async move { relayed(&addr, "work", session, most, wait).await.0 })
+    };
+    let watch = async |addr: &str| {
+        let mut c = WatchClient::connect(format!("http://{addr}")).await.unwrap();
+        let filter = Filter { session: "s_a2".into(), life: Life::Both.into(), ..Default::default() };
+        c.watch(req(WatchRequest { filter: Some(filter), ..Default::default() })).await.unwrap().into_inner()
+    };
+    async fn waits(news: &mut tonic::Streaming<Update>) -> Option<session::Turns> {
+        let next = async {
+            loop {
+                if let Some(update::Body::Session(s)) = news.message().await.unwrap().unwrap().body {
+                    return s.waits;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), next).await.unwrap()
+    }
+    let mut news = watch(&rig.addr).await;
+    assert_eq!(waits(&mut news).await, None);
+
+    let began = saarthi_hub::node_service::now_ms();
+    let slow = asks(&rig.addr, "s_a", 100, 4000);
+    while rig.asked.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let hasty = asks(&rig.addr, "s_a2", 60, 0);
+    let first = waits(&mut news).await.unwrap();
+    assert_eq!((&first.quota, first.account.as_str()), (&q.id, "work"));
+    assert!((began..=saarthi_hub::node_service::now_ms()).contains(&first.since_ms), "{first:?}");
+    hasty.abort();
+    assert_eq!(waits(&mut news).await, None, "its caller hung up");
+    // The same request again goes on in its place, and has waited since it asked first.
+    let again = asks(&rig.addr, "s_a2", 60, 0);
+    assert_eq!(waits(&mut news).await.unwrap(), first);
+    let mut late = watch(&rig.addr).await;
+    assert_eq!(waits(&mut late).await.unwrap(), first, "who comes later sees it too");
+    assert_eq!(waits(&mut news).await, None, "it has its turn");
+    assert_eq!((slow.await.unwrap(), again.await.unwrap()), (200, 200));
+
+    rig.set_as(&q.id, q.whom.unwrap(), 240.0).await;
+    asks(&rig.addr, "s_a", 100, 4000);
+    while rig.asked.lock().unwrap().len() < 3 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    asks(&rig.addr, "s_a2", 60, 0);
+    assert!(waits(&mut news).await.is_some());
+    rig.restart();
+    assert_eq!(waits(&mut watch(&rig.addr).await).await, None, "the hub began anew");
     rig.hub.take().unwrap().stop();
 }
 

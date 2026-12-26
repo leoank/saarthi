@@ -206,6 +206,7 @@ pub fn turn(t: &Turn, last: &str) -> v2::Turn {
             duration_ms: e.duration_ms,
             maybe_early: e.maybe_early,
             last_record: last.into(),
+            at_quota: None,
         }
     });
     v2::Turn { id: t.id.clone(), ended }

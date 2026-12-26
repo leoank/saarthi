@@ -219,7 +219,7 @@ impl ControlService for Hub {
                 let update = match news {
                     Ok(News::Is(update)) => Ok(*update),
                     // Which v1 has no word for.
-                    Ok(News::Gone(_) | News::Rights | News::Mark(_)) => continue,
+                    Ok(News::Gone(_) | News::Waits(_) | News::Rights | News::Mark(_)) => continue,
                     Err(e) => Err(e),
                 };
                 match update {

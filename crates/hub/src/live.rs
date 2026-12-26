@@ -71,6 +71,8 @@ pub enum News {
     Is(Box<Update>),
     /// A session is no more.
     Gone(String),
+    /// A session waits for its turn at a quota (ADR-0111), or does no more.
+    Waits(String),
     /// The policies are others: who may see and do what is to be asked anew.
     Rights,
     /// A mark that each watcher says it has come to ([`Live::heard`]).
@@ -380,9 +382,9 @@ impl Live {
                 _ => {}
             },
             News::Gone(id) => drop(seen.remove(id)),
-            News::Rights | News::Mark(_) => {}
+            News::Waits(_) | News::Rights | News::Mark(_) => {}
         }
-        if !matches!(news, News::Rights | News::Mark(_)) {
+        if !matches!(news, News::Waits(_) | News::Rights | News::Mark(_)) {
             seen.remove("");
         }
         drop(seen);

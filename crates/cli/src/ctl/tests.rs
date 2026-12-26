@@ -162,8 +162,8 @@ fn a_quota_is_set_and_read_as_people_write_it() {
         used: 12.34,
         ..Default::default()
     };
-    assert_eq!(quota_line(&q), "q_1  work  project=demo  30% of the week  12.3% used");
+    assert_eq!(quota_line(&q), "q_1  work  project=demo  used 12.3% of the week, may use 30%");
     let whom = Some(label("project", None));
     let q = Quota { whom, period: quota::Period::Day.into(), most: 2.5e6, used: 1234.0, only_warns: true, ..q };
-    assert_eq!(quota_line(&q), "q_1  work  without project  2.5m tokens a day  1.2k used  only warns");
+    assert_eq!(quota_line(&q), "q_1  work  without project  used 1.2k tokens today, may use 2.5m  only warns");
 }
