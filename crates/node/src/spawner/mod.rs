@@ -297,7 +297,7 @@ impl Spawner {
         };
         let cwd = dir.to_string_lossy();
         let servers = given.servers();
-        let private = match servers.is_empty() {
+        let private = match servers.is_empty() && bearer.is_none() {
             true => None,
             false => Some(Private::at(self.private_file(id, "mcp")?)),
         };

@@ -151,16 +151,10 @@ impl Harness for Claude {
             servers.insert(name.clone(), server);
         }
         let mut private = None;
-        if !servers.is_empty() {
-            let config = json!({"mcpServers": servers}).to_string();
-            args.push("--mcp-config".into());
-            match l.private.filter(|_| !l.servers.is_empty()) {
-                Some(file) => {
-                    args.push(file.to_string_lossy().into_owned());
-                    private = Some(config);
-                }
-                None => args.push(config),
-            }
+        // In a file: every user of a machine can read arguments, and this has the word by which the session asks.
+        if let Some(file) = l.private.filter(|_| !servers.is_empty()) {
+            args.extend(["--mcp-config".into(), file.to_string_lossy().into_owned()]);
+            private = Some(json!({"mcpServers": servers}).to_string());
         }
         allowed.extend_from_slice(l.allowed);
         // Each takes all that follows up to the next flag.
@@ -323,6 +317,7 @@ mod tests {
             model: "haiku",
             settings: Some("{}"),
             ask: Some(ask),
+            private: Some(Path::new("/run/x/mcp")),
             proxied: true,
             suggest: true,
             ..Default::default()
@@ -335,10 +330,11 @@ mod tests {
         assert!(
             args.contains("--prompt-suggestions --mcp-config") && args.contains("--allowedTools mcp__saarthi__ask")
         );
-        assert!(args.contains("Bearer b") && args.contains("call the mcp__saarthi__ask tool instead"), "{args}");
+        assert!(!args.contains("Bearer") && args.contains("call the mcp__saarthi__ask tool instead"), "{args}");
+        assert!(all.private.unwrap().contains("Bearer b"));
         assert!(all.env.contains(&("MCP_TOOL_TIMEOUT".into(), "1000".into())), "{:?}", all.env);
         assert!(all.env.contains(&("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION".into(), "1".into())));
-        // What it is held to and lent. A secret is in no argument, the node's own neither once there is a file.
+        // What it is held to and lent. A secret is in no argument.
         let one = |k: &str, v: &str| [(k.to_string(), v.to_string())].into();
         let program = Server::Program { command: "notes".into(), args: vec!["-q".into()], env: one("KEY", "s3cret") };
         let servers = [

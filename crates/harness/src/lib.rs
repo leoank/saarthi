@@ -189,8 +189,8 @@ pub struct Launch<'a> {
     /// Tools that run without asking, each as the harness writes such a rule, and tools that never do.
     pub allowed: &'a [String],
     pub disallowed: &'a [String],
-    /// MCP servers beside the person's, and the file that they are written to for the harness to read: they may
-    /// hold secrets, which the arguments of a process show to everybody on the machine.
+    /// MCP servers beside the person's, and the file that they and the question tool are written to for the harness to read:
+    /// they may hold secrets, which the arguments of a process show to everybody on the machine.
     pub servers: &'a [(String, Server)],
     pub private: Option<&'a Path>,
     pub suggest: bool,
