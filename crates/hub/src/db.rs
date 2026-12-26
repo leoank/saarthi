@@ -59,6 +59,9 @@ impl Db {
             .journal_mode(SqliteJournalMode::Wal)
             .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
+            // Where SQLite ends a transaction by itself, as on a full disk, the connection still counts it as open and
+            // begins no other: a new one is made in its place.
+            .before_acquire(|c, _| Box::pin(async move { Ok(!sqlx::Connection::is_in_transaction(c)) }))
             .connect_with(options)
             .await
             .with_context(|| format!("opening {}", path.display()))?;

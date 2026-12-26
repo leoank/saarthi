@@ -43,6 +43,10 @@ enum Task {
     SetAside {
         /// The hub's database.
         db: PathBuf,
+        /// Tries to store it again, with the hub stopped, as after an upgrade that can: it comes at the end of its
+        /// sessions.
+        #[arg(long)]
+        again: bool,
     },
     /// Deletes in a hub's database the sessions that were deleted in another of the same hub, with the hub stopped:
     /// one that knew more, before a backup was put back or the record moved a second time. Their nodes would
@@ -165,8 +169,13 @@ async fn main() -> Result<()> {
             print!("{report}");
             return Ok(());
         }
-        Some(Task::SetAside { db }) => {
-            for a in Db::open(&there(db)?).await?.set_aside().await? {
+        Some(Task::SetAside { db, again }) => {
+            let db = Db::open(&there(db)?).await?;
+            if again {
+                let (taken, left) = db.take_in_again().await?;
+                println!("{taken} stored now, {left} not yet");
+            }
+            for a in db.set_aside().await? {
                 println!("{}  {}  {}  {} bytes  {}", a.time_ms, a.node, a.session, a.bytes, a.why);
             }
             return Ok(());

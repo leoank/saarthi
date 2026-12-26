@@ -288,8 +288,11 @@ took and in which mode, which go on the call's item.
   document is in its line whole. What is larger the node leaves out: a notice in the conversation says so,
   and the line stays in the transcript on its machine. What the hub cannot store it sets aside whole
   (`set_aside`, listed by `saarthi-hub set-aside`), says so once in its log and in the conversation, and
-  goes on; a report beside the events it logs and passes over. Only the hub's own trouble, a full disk or
-  a busy database, breaks the link, and the node sends it again.
+  goes on; a report beside the events it logs and passes over. So it does only where it is known that what was sent is at fault
+  (`is_its_own_fault`: a constraint, a size, something that cannot be read, a panic of the hub's code). Every other error, a full disk
+  or one that nobody thought of, breaks the link: what came before the event is stored, and the event and all after it wait at the node, for ever if
+  need be, as what is acknowledged is gone. `set-aside --again` takes in what an older hub could not. A connection on which SQLite
+  ended a transaction by itself, as it does on a full disk, is not used again (`before_acquire`).
 - **Everything but events goes ahead of them** on the link: a command's answer, a session's
   state, a request.
 - **Commands run beside the link** (`commands.rs`), those of one session one at a time and in

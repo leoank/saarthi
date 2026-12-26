@@ -69,7 +69,8 @@ statistics of it. It can be stopped and run again. The app and `saarthi tui` loa
 anew when you next open it; nothing is to be done on the machines.
 
 What the hub could not store at all it sets aside, and says so in its log and in the conversation:
-`saarthi-hub set-aside hub.db` lists it.
+`saarthi-hub set-aside hub.db` lists it, and with `--again`, the hub stopped, tries to store it once more, as after an
+upgrade that can.
 
 ## The connection
 

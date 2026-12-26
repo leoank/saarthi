@@ -53,19 +53,26 @@ pub struct SetAside {
     pub bytes: i64,
 }
 
-/// Whether an error is the hub's own trouble, which will pass or a person has to end, and not that of what
-/// was to be stored: a database that is busy, full, damaged, not to be read or written, or closed.
-pub(crate) fn own_trouble(e: &anyhow::Error) -> bool {
+/// Whether it is known of an error that what was to be stored brought it, and would bring it every time. Any other is
+/// the hub's own trouble, which passes or is ended by a person or by a release: a disk that is full or fails, a
+/// database that is busy or damaged, a connection that is not to be had or is in no state to be used, and what
+/// nobody thought of. For that nothing is given up.
+pub(crate) fn is_its_own_fault(e: &anyhow::Error) -> bool {
+    use sqlx::Error::*;
+    // The hub's code gave up on it.
+    if let Some(broke) = e.downcast_ref::<tokio::task::JoinError>() {
+        return broke.is_panic();
+    }
     match e.downcast_ref::<sqlx::Error>() {
-        // SQLite's own numbers: BUSY, LOCKED, NOMEM, READONLY, IOERR, CORRUPT, FULL, CANTOPEN, NOTADB.
-        Some(sqlx::Error::Database(d)) => {
+        // SQLite's own numbers: TOOBIG, CONSTRAINT, MISMATCH, RANGE. ERROR is anything, JSON that is none among it.
+        Some(Database(d)) => {
             let code = d.code().and_then(|c| c.parse::<u32>().ok()).unwrap_or(0);
-            matches!(code & 0xff, 5 | 6 | 7 | 8 | 10 | 11 | 13 | 14 | 26)
+            matches!(code & 0xff, 18 | 19 | 20 | 25) || d.message().contains("JSON")
         }
-        Some(sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed) => {
-            true
-        }
-        _ => false,
+        Some(Encode(_) | Decode(_) | ColumnDecode { .. } | RowNotFound) => true,
+        Some(_) => false,
+        // No error of the database's: something that cannot be read, or written down.
+        None => e.downcast_ref::<std::io::Error>().is_none(),
     }
 }
 
@@ -236,29 +243,28 @@ impl Db {
     }
 
     /// Takes what a node sent, and gives back what is new and the link's number up to which all of it is the
-    /// hub's now. An event that cannot be stored is set aside: it would be sent again on every link, and
-    /// nothing after it would ever come. Only the hub's own trouble, such as a full disk, is waited out.
+    /// hub's now. An event that by its own fault cannot be stored is set aside: it would be sent again on every link, and
+    /// nothing after it would ever come. For any other reason it waits at its node, and all that follows it.
     pub(crate) async fn take_in(&self, node_id: &str, arrivals: Vec<Arrival>) -> Result<(Vec<Stored>, u64)> {
         let mut upto = arrivals.last().map_or(0, |a| a.link_seq);
-        let first = match self.try_ingest(node_id, arrivals.clone()).await {
-            Ok(stored) => return Ok((stored, upto)),
-            Err(e) => e,
-        };
-        if own_trouble(&first) {
-            return Err(first);
+        if let Ok(stored) = self.try_ingest(node_id, arrivals.clone()).await {
+            return Ok((stored, upto));
         }
-        // One of them it is.
+        // Which of them it is, and why; those before it are stored.
         let mut out = Vec::new();
         for a in arrivals {
             let done = match self.try_ingest(node_id, vec![a.clone()]).await {
-                Err(e) if !own_trouble(&e) => self.set_one_aside(node_id, &a, &e).await,
+                Err(e) if is_its_own_fault(&e) => self.set_one_aside(node_id, &a, &e).await,
                 done => done,
             };
             match done {
                 Ok(stored) => out.extend(stored),
-                Err(e) if out.is_empty() => return Err(e),
-                // What is stored is told of; the rest is sent again.
                 Err(e) => {
+                    let e = e.context(format!("an event of {} waits, with all after it", a.event.session));
+                    if out.is_empty() {
+                        return Err(e);
+                    }
+                    // What is stored is told of; the rest is sent again.
                     tracing::warn!(error = %format!("{e:#}"), "events of a node wait to be stored");
                     return Ok((out, upto));
                 }
@@ -305,6 +311,28 @@ impl Db {
             .said(node_id, session, a.event.time_ms, vec![Fact { body: Some(Body::Item(notice)) }])
             .await
             .unwrap_or_default())
+    }
+
+    /// Tries again to store what was set aside, oldest first: how much of it went in, at the end of its sessions, and
+    /// how much is left.
+    pub async fn take_in_again(&self) -> Result<(usize, usize)> {
+        let all: Vec<(i64, String, Vec<u8>)> =
+            sqlx::query_as("SELECT id, node_id, body FROM set_aside ORDER BY id").fetch_all(&self.pool).await?;
+        let (mut taken, mut left) = (0, 0);
+        for (id, node_id, body) in all {
+            let whole = NodeArrival::decode(body.as_slice())?;
+            // Under no number of the link's: that is past it.
+            let again = Arrival { link_seq: 0, event: whole.event.unwrap_or_default(), record: whole.record };
+            match self.try_ingest(&node_id, vec![again]).await {
+                Ok(_) => {
+                    sqlx::query("DELETE FROM set_aside WHERE id = ?1").bind(id).execute(&self.pool).await?;
+                    taken += 1;
+                }
+                Err(e) if is_its_own_fault(&e) => left += 1,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((taken, left))
     }
 
     /// What could not be stored, oldest first.
@@ -1465,6 +1493,102 @@ mod tests {
         assert_eq!(kept, [(false, 2, 18, 4), (true, 1, 9, 5)]);
         let row = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
         assert!(row.iter().all(|r| r.2 == b.spent), "{row:?}");
+    }
+
+    /// What a node sends until it is acknowledged, as its link breaks and is made again; how often it was sent.
+    async fn sent_until_taken(db: &Db, node: &str, all: &[Arrival]) -> usize {
+        for n in 1..40 {
+            let had = db.register_node("n", "0", 1).await.map_or(0, |(_, had)| had);
+            let left: Vec<Arrival> = all.iter().filter(|a| a.link_seq > had).cloned().collect();
+            if left.is_empty() {
+                return n;
+            }
+            let _ = db.take_in(node, left).await;
+        }
+        panic!("never taken")
+    }
+
+    fn long_lines(from: u64, many: u64) -> Vec<Arrival> {
+        let one = |n: u64| {
+            let record = Record { kind: RecordKind::Line.into(), id: format!("l{n}"), body: vec![b'x'; 20_000] };
+            Arrival { record: Some(record), ..arrival(n, vec![]) }
+        };
+        (from..from + many).map(one).collect()
+    }
+
+    /// The disk is full, as SQLite says when it may take no more pages: what comes is no event's fault. Nothing is set
+    /// aside or acknowledged, and with room again all of it is stored, by the hub as it runs.
+    #[tokio::test]
+    async fn a_full_disk_costs_no_event_and_the_hub_goes_on_once_there_is_room() {
+        let (_dir, db, node) = hub().await;
+        db.take_in(&node, long_lines(1, 5)).await.unwrap();
+        // Each connection has a limit of its own.
+        let limit = async |pages: i64| {
+            let mut all = Vec::new();
+            while let Some(c) = db.pool.try_acquire() {
+                all.push(c);
+            }
+            while all.len() < 10 {
+                all.push(db.pool.acquire().await.unwrap());
+            }
+            for c in &mut all {
+                let sql = format!("PRAGMA max_page_count = {pages}");
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut **c).await.unwrap();
+            }
+        };
+        let used: i64 = sqlx::query_scalar("PRAGMA page_count").fetch_one(&db.pool).await.unwrap();
+        let all = long_lines(6, 100);
+        for _ in 0..3 {
+            limit(used + 60).await;
+            for _ in 0..8 {
+                let _ = db.take_in(&node, all.clone()).await;
+            }
+            assert_eq!(db.set_aside().await.unwrap().len(), 0, "set aside for want of room");
+        }
+        limit(1 << 30).await;
+        sent_until_taken(&db, &node, &all).await;
+        assert_eq!(db.set_aside().await.unwrap().len(), 0);
+        let lines: i64 = sqlx::query_scalar("SELECT count(*) FROM records").fetch_one(&db.pool).await.unwrap();
+        assert_eq!(lines, 105);
+    }
+
+    /// An error of which it is not known that an event brings it is the hub's own: what came before the event is stored, and
+    /// the event waits, with all that follows it, for a hub that can.
+    #[tokio::test]
+    async fn an_event_that_fails_for_a_reason_nobody_knows_waits_and_is_not_acknowledged() {
+        let (_dir, db, node) = hub().await;
+        let turned = arrival(3, vec![turn("t", None)]);
+        let all = [long_lines(1, 2), vec![turned], long_lines(4, 2)].concat();
+        sqlx::raw_sql("ALTER TABLE turns RENAME TO elsewhere").execute(&db.pool).await.unwrap();
+        for _ in 0..3 {
+            let _ = db.take_in(&node, all.clone()).await;
+        }
+        assert_eq!((db.register_node("n", "0", 1).await.unwrap().1, db.set_aside().await.unwrap().len()), (2, 0));
+        sqlx::raw_sql("ALTER TABLE elsewhere RENAME TO turns").execute(&db.pool).await.unwrap();
+        sent_until_taken(&db, &node, &all).await;
+        assert_eq!(db.set_aside().await.unwrap().len(), 0);
+    }
+
+    /// What was set aside is stored by a hub that can, once, and what still cannot be stays where it is.
+    #[tokio::test]
+    async fn what_was_set_aside_is_taken_in_again() {
+        let (_dir, db, node) = hub().await;
+        let refuse = |name: &str| {
+            format!(
+                "CREATE TRIGGER no_{name} BEFORE INSERT ON records WHEN new.name = '{name}'
+                 BEGIN SELECT RAISE(ABORT, 'refused for a test'); END"
+            )
+        };
+        for name in ["l2", "l3"] {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(refuse(name))).execute(&db.pool).await.unwrap();
+        }
+        db.take_in(&node, long_lines(1, 4)).await.unwrap();
+        assert_eq!(db.set_aside().await.unwrap().len(), 2);
+        sqlx::raw_sql("DROP TRIGGER no_l2").execute(&db.pool).await.unwrap();
+        assert_eq!(db.take_in_again().await.unwrap(), (1, 1));
+        assert_eq!(db.take_in_again().await.unwrap(), (0, 1));
+        assert!(db.has_line("s", "l2").await.unwrap() && !db.has_line("s", "l3").await.unwrap());
+        assert_eq!(db.set_aside().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

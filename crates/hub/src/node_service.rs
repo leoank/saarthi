@@ -29,7 +29,7 @@ use crate::db::Db;
 
 use crate::live::{Live, Offers, Serving, ToNode};
 use crate::notify::Notifier;
-use crate::record::{Arrival, Stored, own_trouble};
+use crate::record::{Arrival, Stored, is_its_own_fault};
 use crate::tokens::Tokens;
 
 /// The hub's state, shared by the node and the control service.
@@ -530,11 +530,11 @@ async fn store(
     Ok(())
 }
 
-/// What could not be done with one message of a node's, unless it is the hub's own trouble: said, and
-/// passed over, as the node would send the same again.
+/// What could not be done with one message of a node's, by its own fault: said, and passed over, as the node would send
+/// the same again.
 fn passed_over<T>(done: Result<T>, what: &str, of: &str) -> Result<Option<T>> {
     match done {
-        Err(e) if !own_trouble(&e) => {
+        Err(e) if is_its_own_fault(&e) => {
             tracing::error!(%of, error = %format!("{e:#}"), "{what} could not be taken and is passed over");
             Ok(None)
         }

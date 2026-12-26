@@ -78,7 +78,8 @@ set one.
 
 The hub met an event it could not put in its database. It kept it, whole, and went on; the rest of the
 conversation is there. `saarthi-hub set-aside hub.db`, on the hub's machine, lists all of these with why:
-it is a fault of saarthi's to report. Nothing puts them back yet, so keep the file. *A line of the transcript is 70 MB, too large for the hub* is
+it is a fault of saarthi's to report. A release that mends it takes them in with the hub stopped: `saarthi-hub set-aside hub.db --again`
+puts each at the end of its conversation, and lists what is left. *A line of the transcript is 70 MB, too large for the hub* is
 another matter: that line is only in the transcript on the session's machine.
 
 ## A node links and drops again, and the hub's log says "database disk image is malformed"
@@ -87,6 +88,12 @@ The hub's database is damaged, as a failing disk can leave it. The hub takes not
 what they have to say, so stop the hub and put a backup of `hub.db` in its place: each node sees that the
 hub has less than it had and sends that again. A session you deleted since that backup would come back too: where the
 damaged file can still be read, `saarthi-hub delete-again damaged.db hub.db` before the start deletes it again.
+
+## A node links and drops again, and the hub's log says "an event of s_… waits"
+
+The hub cannot store what the node sends, and it is not the event's fault: the disk is full, or the end of the line says what else. Nothing is
+lost, as the node keeps it and everything after it, and tries again. Make room, and it goes on by itself, without a restart. Where the
+line names no such trouble it is a fault of saarthi's to report, and that node's conversations stand still until a release mends it.
 
 ## No notifications
 
