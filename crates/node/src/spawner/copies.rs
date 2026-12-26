@@ -476,7 +476,7 @@ impl Spawner {
         let path = self.transcript_here(cwd, id).await?;
         let records = harness.records()?;
         let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
-        let lines = std::fs::File::open(&path).map(std::io::BufReader::new).ok();
+        let lines = crate::containment::open(&path).map(std::io::BufReader::new).ok();
         let lines = lines.into_iter().flat_map(|f| std::io::BufRead::lines(f).map_while(Result::ok));
         let own = crate::fork::own_dir(records, lines, &project).unwrap_or_else(|| cwd.to_string());
         Some((path, own))

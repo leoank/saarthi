@@ -28,7 +28,7 @@ pub struct Stamp(u64, [u8; 32]);
 
 pub fn stamp(path: &Path) -> io::Result<Stamp> {
     let mut hash = Sha256::new();
-    let len = io::copy(&mut File::open(path)?, &mut hash)?;
+    let len = io::copy(&mut crate::containment::open(path)?, &mut hash)?;
     Ok(Stamp(len, hash.finalize().into()))
 }
 
@@ -66,7 +66,7 @@ pub enum Outcome {
 
 /// The lines of a file that begin between `from` and `to`, each with where.
 fn lines(file: &Path, from: u64, to: u64) -> io::Result<impl Iterator<Item = io::Result<(u64, String)>>> {
-    let mut read = File::open(file)?;
+    let mut read = crate::containment::open(file)?;
     read.seek(SeekFrom::Start(from))?;
     let (mut read, mut at, mut line) = (BufReader::new(read), from, Vec::new());
     Ok(std::iter::from_fn(move || {
@@ -203,7 +203,7 @@ fn written(
     let mut out = BufWriter::new(create(part)?);
     let mut size = 0;
     if job.behind.is_some() {
-        let mut had = File::open(job.path)?;
+        let mut had = crate::containment::open(job.path)?;
         size = io::copy(&mut had, &mut out)?;
         // One cut in the middle of a line, as by a full disk, does not take the next with it.
         let mut end = *b"\n";

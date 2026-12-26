@@ -56,6 +56,9 @@ that directory. The node knows such a session by the process it started, and doe
 profile, where it is today (`<state_dir>/claude/projects/<project>/memory`), and that directory alone of the old one is given to each session of that project, with a link to it in its own ([[EXP-20261225-n6fjn9]]).
 The old directory of a profile is still read, so its sessions stay in history; one that is resumed is moved to its own.
 
+What the node reads there it opens first, and then looks where the open file lies: a name that was looked at can be another file by then, as a link put in its place, or a name with `..` past a directory that is made only later. A file that a
+session names as the output of a shell of its is read only there too.
+
 Nor is what a session writes of itself taken for true. The directory that it was started in, and under which profile, is written beside its own, and it goes on there, whatever its transcript or a
 hook says; else it could have itself resumed with another project to write in. A transcript that does not have its session's name is nobody's.
 

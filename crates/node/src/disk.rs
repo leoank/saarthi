@@ -11,7 +11,7 @@ pub struct Disk;
 impl Files for Disk {
     fn head(&self, path: &Path, max: usize) -> Option<String> {
         let mut bytes = Vec::new();
-        std::fs::File::open(path).ok()?.take(max as u64).read_to_end(&mut bytes).ok()?;
+        crate::containment::open(path).ok()?.take(max as u64).read_to_end(&mut bytes).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 

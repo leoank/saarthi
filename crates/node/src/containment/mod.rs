@@ -35,7 +35,7 @@ use crate::egress::{Egress, rules::Rules};
 use bubblewrap::Bubblewrap;
 pub use host::Host;
 pub use kept::{Kept, Told, kept};
-pub use own::{HOOK_SOCKET, Own, may_hold};
+pub use own::{HOOK_SOCKET, Own, may_hold, of as own_of, open};
 pub use rules::{May, Rule, Start, real, rules};
 use seatbelt::Seatbelt;
 pub use sweep::AFTER as KEPT_FOR;
