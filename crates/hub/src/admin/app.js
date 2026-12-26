@@ -338,7 +338,7 @@ const VIEWS = {
   overview: (m) => m.audit,
   people: () => true, // oneself at least
   clients: (m) => m.tokens || m.own_clients || m.audit,
-  nodes: (m) => m.tokens || m.audit || (all && all.tokens.some((t) => t.kind === "node")),
+  nodes: (m) => mayInvite(m) || m.audit || (all && all.tokens.some((t) => t.kind === "node")),
   claude: (m) => m.tokens || (all && all.accounts.length > 0),
   policies: (m) => m.audit || m.policies,
   refusals: (m) => m.audit,
