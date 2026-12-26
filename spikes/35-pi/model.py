@@ -8,7 +8,7 @@ so what an agent does with the answers is the agent's own.
     do: say hello ;; tool bash {"command": "ls"} && tool read {"path": "a"} ;; slow 5 going on ;; echo
     a step may begin with `fail <status> <times> |` (so many answers of that status first), `think <text> |` or `big <tokens> |`
     (what the answer says the prompt was). `echo` says what the last tools returned; so does whatever comes after the last step."""
-import http.server, json, re, sys, threading, time
+import http.server, json, os, re, sys, threading, time
 
 args = sys.argv[1:]
 KEY = args.pop(args.index("--key") + 1) if "--key" in args else None
@@ -279,4 +279,10 @@ class S(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
 
-S(("127.0.0.1", port), H).serve_forever()
+server = S(("127.0.0.1", port), H)
+if port == 0:
+    # The system's choice, for whoever started this: a port that they had looked for could be somebody's by now.
+    with open(args[1] + ".part", "w") as f:
+        f.write(str(server.server_port))
+    os.rename(args[1] + ".part", args[1] + ".port")
+server.serve_forever()

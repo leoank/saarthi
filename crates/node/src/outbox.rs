@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2::{Event, Fact, Record};
-use saarthi_proto::node::v2::{Arrival, Begun, CommandResult, NodeMessage, node_message::Body};
+use saarthi_proto::node::v2::{Arrival, Begun, CommandResult, Harnesses, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 
 use crate::heard::{Heard, News};
@@ -70,6 +70,8 @@ struct Marks {
     anew: bool,
     /// The files written to since then, that are not among these, are yet to be looked for.
     looked_ms: i64,
+    /// The same of a harness that was not there yet when the others' were looked for.
+    unseen: BTreeMap<String, i64>,
     /// How often everything was to be sent again: see [`Outbox::reader`].
     reading: u64,
     /// What is added to a number given here before it goes on the link, for a clock that went back.
@@ -105,7 +107,8 @@ impl Marks {
             return;
         }
         let files = self.acked.iter().map(|(p, o)| (p.to_string_lossy().into_owned(), *o)).collect();
-        let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, looked_ms: self.looked_ms, files };
+        let (looked_ms, unseen) = (self.looked_ms, self.unseen.clone());
+        let kept = Kept { acked_seq: self.acked_seq, anew: self.anew, looked_ms, unseen, files };
         let tmp = file.with_extension("json.tmp");
         let write = || {
             use std::io::Write;
@@ -125,6 +128,8 @@ struct Kept {
     acked_seq: u64,
     anew: bool,
     looked_ms: i64,
+    #[serde(default)]
+    unseen: BTreeMap<String, i64>,
     files: BTreeMap<String, u64>,
 }
 
@@ -220,7 +225,7 @@ impl Outbox {
             (Some(own), None) => own,
             // A hub that has nothing at all is behind one that has some of them.
             (None, Some(files)) => {
-                Kept { acked_seq: u64::from(!files.is_empty()), anew: false, looked_ms: before, files }
+                Kept { acked_seq: u64::from(!files.is_empty()), looked_ms: before, files, ..Default::default() }
             }
             (Some(mut own), Some(theirs)) => {
                 tracing::info!("a node of 0.29 or before has run here since: every transcript is sent again");
@@ -231,6 +236,7 @@ impl Outbox {
             (None, None) => Kept { looked_ms: now_ms(), ..Default::default() },
         };
         (m.acked_seq, m.anew, m.looked_ms) = (kept.acked_seq, kept.anew, kept.looked_ms);
+        m.unseen = kept.unseen;
         m.acked = kept.files.into_iter().map(|(p, o)| (PathBuf::from(p), o)).filter(|(p, _)| p.exists()).collect();
         (m.file, m.dirty) = (Some(file), true);
         m.save();
@@ -299,13 +305,17 @@ impl Outbox {
     }
 
     /// Since when a transcript may have been written that this node never read.
-    pub fn looked(&self) -> i64 {
-        self.marks.lock().unwrap().looked_ms
+    pub fn looked(&self, harness: &str) -> i64 {
+        let m = self.marks.lock().unwrap();
+        m.unseen.get(harness).copied().unwrap_or(m.looked_ms)
     }
 
-    /// These were found, and with them all that were written up to `at` are among [`Self::files`].
-    pub fn have_looked(&self, at: i64, found: Vec<PathBuf>) {
+    /// These were found, and with them all that were written up to `at` are among [`Self::files`], but for those of the
+    /// harnesses `unseen`.
+    pub fn have_looked(&self, at: i64, found: Vec<PathBuf>, unseen: Vec<String>) {
         let mut m = self.marks.lock().unwrap();
+        let since = |h: String| (m.unseen.get(&h).copied().unwrap_or(m.looked_ms), h);
+        m.unseen = unseen.into_iter().map(since).map(|(at, h)| (h, at)).collect();
         for file in found {
             m.acked.entry(file).or_insert(0);
         }
@@ -551,6 +561,11 @@ impl Outbox {
     pub async fn health(&self, sample: HealthSample) {
         self.heard.sample(sample.clone());
         self.send(Body::Health(sample)).await;
+    }
+
+    /// Those that sessions can be of, from now on.
+    pub async fn harnesses(&self, names: Vec<String>) {
+        self.send(Body::Harnesses(Harnesses { names })).await;
     }
 
     pub async fn pending(&self, request: PendingRequest) {
