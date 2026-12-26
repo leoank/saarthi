@@ -1,6 +1,6 @@
 # ADR-0100: One harness trait, its parts behind options, and one control for each way a session came to be
 
-Status: proposed; amended by ADR-0108
+Status: proposed; amended by ADR-0108, and on 2026-12-26 for Pi (below)
 Date: 2026-12-24
 Supersedes: ADR-0010
 Amends: ADR-0099
@@ -88,7 +88,28 @@ why. An account switch is the node's proxy's and asks nothing of a harness.
 **What a harness is not asked.** An account's quota from its provider's endpoint, and its login, belong
 to the provider (section 3.3 of the plan). A usage probe is a launch with one prompt.
 
+## Amended on 2026-12-26: what Pi needed
+Pi is the second harness (`crates/harness/src/pi`, `pi --mode rpc`, 1.11 and later). Its driver, its records and its launch went behind the trait as it was, but for these. The real one
+runs against each of them in `crates/hub/tests/pi.rs` and `crates/node/tests/boxes_pi.rs`.
+
+| Was | Is | Because |
+|---|---|---|
+| `Invocation.private`, one text for the file `Launch.private` | `Invocation.files`, paths beside `Launch.beside`, and `begins`, the records as they are to begin | Pi has no permission modes: what holds its calls is an extension of ours, a file that is written anew at each start, which the session can read and not write. It goes on with a session file that it is given, and names a new one itself unless the file is there with our id in it |
+| nothing | `Launch.records`, `word`, `now` | the file is named on its command line; the extension proves by a word that no one else knows that it is the one which is loaded; the crate has no clock and no chance |
+| `open` says something first | a start waits for `Ready`, 12 s at most, and `Signal::Unfit` or the process's end refuses it, with the last lines of its stderr | **it fails closed**: no prompt goes to a Pi whose extension has not said its word, and whoever started it hears why. For an agent that shakes hands a session is there once it has |
+| one program and one configuration directory for a node | each harness has its own (`Sessions::and_harness`), and in a sandbox a folder by its name (`folder`) | two harnesses on one machine |
+| nothing | `takes_accounts` | Pi has no use for the hub's accounts until ADR-0108 is built. A start under one is refused, and told to pick `local`. ADR-0108's `takes` is to replace it |
+| tool rules are passed on as they are | `is_rule` | Pi knows a tool by its whole name alone. A rule like `bash(git *)` would allow and forbid nothing, and nobody would be told |
+| a switch of model is sent and forgotten | the node waits for the reply where a driver names one | Pi says no to a model that it does not know |
+
+**The modes are ours**: `manual` runs what reads in the session's directory and asks for all else, a tool that nobody here knows too; `acceptEdits` also writes there, but in no place with a dot before its name, as something runs what is there by itself; `bypassPermissions` asks nothing.
+A path is judged by where it leads. They cannot be switched while it runs, so `caps.modes` is empty.
+
+**Nothing else is loaded beside our extension.** Pi loads extensions of the person's, of the project's and of packages into one process, and one that is loaded after ours can change a call that was allowed. So it is started with `--no-extensions` and `--no-approve`: the project's `.pi` is not read, whatever its settings say. The
+price is that the person's own extensions are not there in a session that saarthi starts.
+
 ## Alternatives considered
+- **For Pi, an extension in `~/.pi`** that a session at a terminal has too: it would see those as well, and it would be one file among others that a session can write. Left for when somebody misses it.
 - **One flat trait with defaults**, as drafted: ACP would implement eleven methods to say it has no
   records, no hooks and no terminal, and the node would call them.
 - **The crate reads files itself**: simpler to write, but the hub links it to read records whose files
@@ -110,4 +131,6 @@ to the provider (section 3.3 of the plan). A usage probe is a launch with one pr
   it.
 - Built since, with the suite rewritten where a test named what has gone. What the node still has under
   Claude Code's name is said in `docs/architecture.md`, *Known gaps*.
-- The trait changes until a real Pi and a real ACP agent have run on it (EXP-E1, EXP-E3).
+- The trait changes until a real ACP agent has run on it (EXP-E3).
+- In a session on the host the gate is a guard rail and no wall, as Claude Code's modes are none: a command that a person allowed can do what they can. Our extension's file is written anew at each start, and is read once.
+- Pi takes a model id that it does not know at a start, and cannot restore it when the session goes on: it then takes its own default, which the session's model shows.

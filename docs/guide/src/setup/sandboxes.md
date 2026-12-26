@@ -111,6 +111,15 @@ $ claude setup-token        # in your own terminal; paste the token into a file
 $ chmod 600 ~/.config/saarthi/claude-oauth-token
 ```
 
+### Pi
+
+A session of [Pi](node.md#pi) can run under a profile like any other. What is different is its account: its requests go from the sandbox to its provider and not through the node, so **the key is in the sandbox**, where the session can read it.
+
+- Name what it is to have of your `~/.pi/agent` in `pi_files`: `pi_files = ["auth.json", "models.json"]`; or give it a key in `env`, best one that you made for this and can take back. Nothing else of that directory is in its reach.
+- With `network = "allowlist"` the provider goes on the list, as `api.openai.com:443`. With `"none"` it reaches no model.
+- `pi` has to be on the profile's `path`.
+- It has no tool to ask you a question, and asks in its messages, as Claude does there.
+
 A `host` profile runs without a sandbox: its `path` goes before the login shell's `PATH` and its `env` is added; its
 lists of paths mean nothing there, and the node says so in its log.
 
