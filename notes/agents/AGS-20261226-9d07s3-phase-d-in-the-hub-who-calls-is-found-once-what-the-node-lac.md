@@ -23,3 +23,5 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 ## What happened
 - Step 1. A layer before every call of either control service finds a `Who` from the credential, another in the admin page from its cookie, and `Authz` asks a `Who` for everybody whom the call is made for, today the caller alone. The two ways that the hub had to ask of a client and of a person are one.
 - A caller that the hub does not know is now refused by the layer and no more by each call. So an unknown caller who asks for a call that does not exist is told *unknown client token*, where it was told *unimplemented*.
+- Its chain began as a list that could have been empty, and of nobody everybody is allowed everything. The coordinator saw it; it begins with the caller now.
+- Step 2. Of the five things that [[EXP-20261225-fwr5vj]] found missing two were built with C3 (`Cursor.turn`, one id for a request at both ends). The other three are there now. Requests are said as facts at every end and not only while the hub is away: the word of an end can be lost with the link that carried it, and the hub then had it as *gone*.

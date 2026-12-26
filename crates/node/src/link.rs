@@ -52,6 +52,9 @@ const BYTES_MOST: usize = 1 << 20;
 /// notice that the old one is dead and to be back.
 const ANSWER_KEPT: Duration = Duration::from_secs(60);
 
+/// How long the hub may take to have what waited for it before it counts as here all the same.
+const CATCH_UP: Duration = Duration::from_secs(30);
+
 pub struct Config {
     pub hub: Arc<HubClient>,
     pub name: String,
@@ -105,6 +108,11 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
     parts.sessions.outbox().had_acked(log.acked);
     // What this run numbers goes above what an earlier one did, whatever the clock says.
+    for a in &unacked {
+        if let Some(event) = &a.event {
+            parts.sessions.outbox().heard().keep(event, a.record.as_ref().map(|r| r.id.as_str()));
+        }
+    }
     let of = unacked.iter().filter_map(|a| Some(a.event.as_ref()?.session.clone())).collect();
     let earlier = unacked.iter().map(|a| a.seq).max().unwrap_or(0).max(parts.sessions.outbox().acked_seq());
     // Without a number is what still waits for its session's lines to be sent again.
@@ -130,6 +138,8 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
             Ok(()) => return,
             Err(e) => {
                 parts.pending.linked(false);
+                let refused = e.downcast_ref::<tonic::Status>().map(|s| s.code() == tonic::Code::Unauthenticated);
+                parts.sessions.outbox().hub_is_away(refused == Some(true));
                 tracing::warn!(error = %format!("{e:#}"), buffered = buffer.events.len(), "hub link down")
             }
         }
@@ -467,6 +477,9 @@ async fn stream(
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
     parts.pending.linked(true);
+    // What waits now is the hub's before it answers for this machine again, or a client would miss it there.
+    let (waited, linked) = (buffer.events.back().map_or(0, |e| e.seq), Instant::now());
+    let mut here = false;
 
     // What is to go to the hub, in order: the buffer's events first, then whatever the
     // outbox brings. It is sent while the hub's acks are read: a node that resent a large
@@ -480,6 +493,10 @@ async fn stream(
     urgent.retain(|m: &NodeMessage| !matches!(m.body, Some(Body::CommandResult(_))));
     urgent.extend(buffer.answers.iter().map(|(_, msg)| msg.clone()));
     loop {
+        if !here && (buffer.events.front().is_none_or(|e| e.seq > waited) || linked.elapsed() >= CATCH_UP) {
+            here = true;
+            outbox.hub_is_here();
+        }
         tokio::select! {
             permit = tx.reserve(), if !urgent.is_empty() || !queue.is_empty() => {
                 let permit = permit.map_err(|_| anyhow!("the link closed"))?;

@@ -274,6 +274,10 @@ took and in which mode, which go on the call's item.
   among the events, which wait for a hub that is away. So one that was asked and answered at the machine meanwhile is
   on the record too, with who answered and how. The hub takes in what it lacks, and for one that it had closed as gone
   when the node came back it takes how it ended.
+- **A second reader** (`heard.rs`), for whoever answers at the machine while the hub is away: each event as it is said,
+  and of each session its last record and its latest eight turns, as a cursor names them. `Outbox::hub` says how the
+  hub stands: here, once it has what waited for it when the node linked (or 30 s after); or away, since when, and
+  whether it refuses the node.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the

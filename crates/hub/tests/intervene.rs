@@ -314,6 +314,34 @@ async fn what_was_answered_while_the_hub_was_away_is_on_its_record() {
     hub.stop();
 }
 
+/// What answers at the machine itself asks the node how its hub stands: here once it is linked, away as soon as it is
+/// not, and whether it is there and takes the node no more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_knows_how_its_hub_stands() {
+    use saarthi_node::outbox::Hub;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), LONG_HOLD).await;
+    let mut stands = node.outbox.hub();
+    let soon = Duration::from_secs(10);
+    tokio::time::timeout(soon, stands.wait_for(|h| *h == Hub::Here)).await.expect("it links").unwrap();
+    hub.stop();
+    let away = tokio::time::timeout(soon, stands.wait_for(|h| *h != Hub::Here)).await.expect("it hears of it");
+    let Hub::Away { since_ms, refused: false } = *away.unwrap() else { panic!("not refused") };
+    // The time of the first word stays through each attempt that fails.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(*stands.borrow(), Hub::Away { since_ms, refused: false });
+    let (hub, _) = HubProc::start(&db, &addr);
+    tokio::time::timeout(soon, stands.wait_for(|h| *h == Hub::Here)).await.expect("it is back").unwrap();
+
+    let other = start_node(&addr, "t-nobody", dir.path(), LONG_HOLD).await;
+    let mut stands = other.outbox.hub();
+    let refused = |h: &Hub| matches!(h, Hub::Away { refused: true, .. });
+    tokio::time::timeout(soon, stands.wait_for(refused)).await.expect("it is told").unwrap();
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_prompt_reaches_the_sessions_messaging_socket() {
     use tokio::io::AsyncReadExt;
