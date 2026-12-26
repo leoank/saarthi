@@ -36,7 +36,7 @@ $ saarthi ctl set-quota work --person ana --percent 20    # of its week
 $ saarthi ctl share work ana
 ```
 
-On her side it is there at once, but nothing uses it unasked. She makes it the usual one of her machine, or names it at each start:
+On her side it is there at once, but nothing uses it unasked: a session of hers runs on her machine's own login, and she is told so as it starts, with the account that she could pick. She makes it the usual one of her machine, or names it at each start:
 
 ```console
 $ saarthi accounts

@@ -1636,3 +1636,23 @@ async fn a_list_goes_by_whose_a_session_is() {
     assert!(whose("me").await.iter().all(|p| p == "owner") && whose("").await.len() > whose("me").await.len());
     h.stop().await;
 }
+
+/// An account that was shared is used once somebody says so. Who starts without a word of it hears that it is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn whom_an_account_is_shared_with_hears_that_it_is_not_used() {
+    let h = Hub_::start().await;
+    let start = async |account: &str| {
+        let r = StartRequest { node: "anabox".into(), account: account.into(), ..h.there("x") };
+        h.asks(&h.ana, async |c| c.sessions().start(r).await).await.unwrap().note
+    };
+    h.shares("ana", false).await;
+    assert_eq!(start("").await, "", "she has one of her own, and knows of them");
+    let gone = RevokeAccountRequest { name: "anas".into() };
+    h.asks(&h.owner, async |c| c.admin().revoke_account(gone).await).await.unwrap();
+    let note = start("").await;
+    assert!(note.contains("anabox's own login") && note.contains("owner's osprey"), "{note}");
+    assert_eq!(start("local").await, "", "she said so");
+    h.shares("ana", true).await;
+    assert_eq!(start("").await, "");
+    h.stop().await;
+}

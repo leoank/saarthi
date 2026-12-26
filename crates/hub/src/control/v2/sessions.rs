@@ -280,7 +280,32 @@ impl Hub {
             was,
             beside: Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras },
         };
-        self.begin(client, by, begin).await
+        let unpicked = begin.account.is_none().then(|| begin.node.clone());
+        let mut begun = self.begin(client, by, begin).await?;
+        if let (Some(node), Who::Client { .. }) = (unpicked, client)
+            && begun.result.ok
+            && begun.result.note.is_empty()
+        {
+            begun.result.note = self.shared_and_not_used(client, &node).await?;
+        }
+        Ok(begun)
+    }
+
+    /// What somebody hears whose session began on the machine's own login, as nothing else is usual there, while all the
+    /// accounts that they have here are shared with them: whoever shared one may think that it is used.
+    async fn shared_and_not_used(&self, client: &Who, node: &str) -> Result<String, Status> {
+        let node = self.db.node(node).await.map_err(internal)?.filter(|n| n.default_account.is_empty());
+        let (Some(node), person) = (node, client.person()) else { return Ok(String::new()) };
+        let all = self.db.accounts(&self.accounts.names()).await.map_err(internal)?;
+        let shared: Vec<_> = all.iter().filter(|a| a.shared_with.iter().any(|p| p == person)).collect();
+        if all.iter().any(|a| a.person == person) || shared.is_empty() {
+            return Ok(String::new());
+        }
+        let names = shared.iter().map(|a| format!("{}'s {}", a.person, a.name)).collect::<Vec<_>>().join(", ");
+        Ok(format!(
+            "this runs on {}'s own login. Shared with you: {names}. Pick it, or make it the machine's usual one",
+            node.name
+        ))
     }
 
     async fn start_from(&self, client: &Who, by: &Attempt, from: From, mut r: StartRequest) -> Result<Begun, Status> {
@@ -707,6 +732,7 @@ impl sessions_server::Sessions for Hub {
                     &client,
                     &session.node_id,
                     &session.harness,
+                    self.authz.whose(&session),
                     p.clone(),
                     self.db.askers().await.map_err(internal)?.remove(&p.id),
                 ))),
@@ -732,7 +758,6 @@ impl sessions_server::Sessions for Hub {
         let within = waits(r.timeout_s);
         let open = (r.open_s > 0).then(|| Duration::from_secs(r.open_s.into()));
         let (request, asked) = self.put(&client, &k, &r.request_id, &questions, within, open).await?;
-                    self.authz.whose(&session),
         let answers = match asked {
             Asked::Answered(a) => {
                 let picks = |(q, a): (String, saarthi_proto::event::v1::AnswerValue)| (q, Picks { values: a.values });
