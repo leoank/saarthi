@@ -81,7 +81,7 @@ impl From<Status> for Failure {
                 Code::NotFound => Self::NotFound { message },
                 Code::InvalidArgument => Self::Invalid { message },
                 Code::Unimplemented => Self::Outdated {
-                    message: format!("the hub is older than this program, and does not have this call: {message}"),
+                    message: "the hub is older than this program, and does not have this call: update the hub".into(),
                 },
                 code => Self::Other { message, code },
             },
