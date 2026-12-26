@@ -32,6 +32,12 @@ fn typed(text: &str) -> Vec<Line<'static>> {
     lines
 }
 
+/// Why the prompt in a sheet stands there again.
+fn not_taken(s: &State, node: &str, session: &str, width: usize) -> Vec<Line<'static>> {
+    let why = s.drafts.get(&(node.to_string(), session.to_string())).and_then(|d| d.why.as_ref());
+    why.map(|w| crate::tui::session::reason("not sent", w, width)).unwrap_or_default()
+}
+
 /// The choices of a picker, one a line.
 fn choices(names: impl Iterator<Item = String>, at: usize, width: usize) -> Vec<Line<'static>> {
     names
@@ -56,6 +62,9 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 Purpose::Labels { .. } => (None, "labels: key=value sets one, -key takes it off"),
             };
             let mut lines = typed(text);
+            if let Purpose::Prompt { node, session } = purpose {
+                lines.extend(not_taken(s, node, session, inside(f, 70)));
+            }
             if let Purpose::Labels { node, session } = purpose {
                 let have = s.labels_of(node, session);
                 let have = if have.is_empty() { "none yet".to_string() } else { format!("now: {have}") };
@@ -94,7 +103,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::ACCOUNTS), "run under", lines, 60, h);
         }
-        Mode::Resume { account, prompt, .. } => {
+        Mode::Resume { node, session, account, prompt } => {
             let choices = s.resume_choices();
             let name = choices.get(*account).map(|c| c.0.clone()).unwrap_or_default();
             let mut lines = vec![
@@ -103,6 +112,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 Line::from("prompt (none resumes it idle)").ink(t::dim()),
             ];
             lines.extend(typed(prompt));
+            lines.extend(not_taken(s, node, session, inside(f, 70)));
             let h = lines.len() as u16 + 1;
             popup(f, s, None, "resume", lines, 70, h.min(14));
         }

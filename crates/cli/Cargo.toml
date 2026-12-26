@@ -42,3 +42,5 @@ unicode-width = "0.2.2"
 [dev-dependencies]
 saarthi-harness = { path = "../harness" }
 tempfile = "3.27.0"
+tokio-stream = { version = "0.1.19", features = ["net"] }
+tonic-prost = "0.14.6"

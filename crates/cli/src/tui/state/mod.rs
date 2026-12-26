@@ -35,6 +35,7 @@ use saarthi_proto::event::v1::{PendingRequest, Session, SessionStatus};
 pub use action::Action;
 pub use agents::{Row, summary};
 use answer::answer;
+pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
 pub use form::{FORM_FIELDS, NewForm, form_account};
 pub use history::History;
@@ -258,11 +259,11 @@ pub struct State {
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
-    /// The new-session form's draft prompt as the hub keeps it for this person (item 7), what
-    /// it was last told, and when the form's prompt was last typed in here.
-    pub new_draft: String,
-    pub new_draft_saved: String,
-    pub new_draft_edited_ms: i64,
+    /// What is typed and not sent (ADR-0089), and the forms of the forks on their way.
+    pub drafts: HashMap<DraftKey, saarthi_core::draft::Draft>,
+    pub forks: HashMap<DraftKey, NewForm>,
+    /// The sheet a prompt was just sent from, until the next key.
+    sheet: Option<(DraftKey, Mode)>,
 }
 
 impl State {
@@ -299,7 +300,7 @@ impl State {
             update::Body::Node(n) => {
                 self.nodes.insert(n.id.clone(), n);
             }
-            update::Body::Draft(d) => self.apply_draft(d, now_ms()),
+            update::Body::Draft(d) => self.apply_draft(d, None),
             update::Body::Session(s) => {
                 let key = (s.node_id.clone(), s.id.clone());
                 if s.ended_ms.is_some() {
@@ -367,7 +368,13 @@ impl State {
 
     fn typed_by(&mut self, keys: impl FnOnce(&mut Self) -> Option<Action>) -> Option<Action> {
         // What is typed is remembered as typed, for the drafts the hub keeps (item 7).
-        let box_before = self.screen.as_ref().map(|sc| sc.draft.clone());
+        let boxed = self.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone()));
+        let box_before = boxed.map(|k| (self.draft(&k).text.clone(), k));
+        self.sheet = None;
+        let from = match self.mode() {
+            m @ (Mode::New(_) | Mode::Input { .. } | Mode::Resume { .. }) => m.clone(),
+            _ => Mode::Normal,
+        };
         let form_before = match self.mode() {
             Mode::New(f) if f.fork.is_none() => Some(f.prompt.clone()),
             _ => None,
@@ -381,18 +388,20 @@ impl State {
             a => a,
         };
         let now = now_ms();
-        if let (Some(before), Some(sc)) = (box_before, self.screen.as_mut())
-            && sc.draft != before
+        if let Some((before, key)) = box_before
+            && self.draft(&key).text != before
         {
-            sc.draft_edited_ms = now;
+            self.draft(&key).typed(now);
         }
         if let (Some(before), Mode::New(f)) = (form_before, self.mode())
             && f.prompt != before
         {
-            self.new_draft = f.prompt.clone();
-            self.new_draft_edited_ms = now;
+            let text = f.prompt.clone();
+            let d = self.draft(&DraftKey::default());
+            d.text = text;
+            d.typed(now);
         }
-        action
+        self.sends(action?, from)
     }
 
     /// A scroll of the keys window kept within what was last drawn; as asked before any

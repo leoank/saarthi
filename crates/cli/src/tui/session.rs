@@ -10,6 +10,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_order};
+use saarthi_core::draft::Draft;
 use saarthi_core::format::{ago, amount, dollars, elapsed, short_path};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
@@ -777,6 +778,11 @@ pub fn question_lines(
     out
 }
 
+/// Why something typed stands in its box again.
+pub fn reason(what: &str, why: &str, width: usize) -> Vec<Line<'static>> {
+    wrap_in(&[(format!("{what}: {why}"), t::bad())], width, Span::raw(""), Span::raw(""))
+}
+
 /// A choice's number, the key that picks it.
 fn number(k: usize, on: bool) -> Span<'static> {
     Span::styled(format!(" {}  ", k + 1), if on { t::asks() } else { t::soft() })
@@ -817,8 +823,10 @@ fn pane(
 }
 
 /// The pane at the bottom: the prompt being typed, or a request of the session's waiting for an answer.
+#[allow(clippy::too_many_arguments)]
 fn input_box(
     sc: &Screen,
+    draft: &Draft,
     waiting: &[&PendingRequest],
     mode: &Mode,
     suggestion: &str,
@@ -870,20 +878,29 @@ fn input_box(
         return pane(t::NEEDS_YOU, Span::raw(""), t::asks_rule(), lines, true, width);
     }
     let lead = Span::styled(format!("{} ", t::PROMPT), t::place());
-    let typed = if sc.draft.is_empty() {
+    let mut typed = if draft.text.is_empty() {
         // Claude Code's suggested next prompt, for Tab to take (EXP-20261209-krtvaq).
         let hint = match suggestion {
+            _ if draft.going().is_some() => String::new(),
             "" if ended => "it ended: a prompt resumes it here".to_string(),
             "" => "type a prompt for Claude".to_string(),
             s => format!("{s}  (tab takes it)"),
         };
         vec![Line::from(vec![lead, t::cursor(), Span::styled(t::cut(&hint, inner.saturating_sub(3)), t::dim())])]
     } else {
-        let pieces = [(sc.draft.clone(), t::text()), (t::CURSOR.to_string(), t::place())];
+        let pieces = [(draft.text.clone(), t::text()), (t::CURSOR.to_string(), t::place())];
         let lines = wrap_in(&pieces, inner, lead, Span::raw("  "));
         let skip = lines.len().saturating_sub(6);
-        lines.into_iter().skip(skip).collect()
+        lines.into_iter().skip(skip).collect::<Vec<_>>()
     };
+    if let Some(said) = draft.going() {
+        typed.insert(
+            0,
+            Line::from(Span::styled(t::cut(&format!("sending: {}", said.replace('\n', " ")), inner), t::dim())),
+        );
+    } else if let Some(why) = &draft.why {
+        typed.splice(0..0, reason("not sent", why, inner));
+    }
     pane(t::YOUR_PROMPT, Span::raw(""), t::edge(), typed, false, width)
 }
 
@@ -992,6 +1009,7 @@ pub fn draw(
     f: &mut Frame,
     area: Rect,
     sc: &Screen,
+    draft: &Draft,
     mode: &Mode,
     o: &OpenedSession,
     session: Option<&Session>,
@@ -1005,7 +1023,7 @@ pub fn draw(
     let own = sc.agent.is_none();
     let agent = sc.agents.iter().find(|a| Some(&a.id) == sc.agent.as_ref());
     let mut bottom = if own {
-        input_box(sc, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize)
+        input_box(sc, draft, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize)
     } else {
         agent_foot(agent, area.width as usize, now_ms)
     };

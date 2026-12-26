@@ -450,9 +450,22 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
 }
 
 #[test]
+fn a_prompt_that_was_not_taken_has_its_reason_over_it() {
+    let (mut s, _) = with_agents();
+    let o = saarthi_core::opened::OpenedSession::new("r".into(), "s2".into(), false, None);
+    s.paste("fix it");
+    let sent = s.key(Key::Enter).unwrap();
+    let screen = shown(&s, Some(&o), 100, 24);
+    assert!(screen.contains("sending: fix it") && !screen.contains("type a prompt"), "{screen}");
+    s.went(&sent, Err("it waits for an answer".into()));
+    let screen = shown(&s, Some(&o), 100, 24);
+    assert!(screen.contains("not sent: it waits for an answer") && screen.contains("❯ fix it"), "{screen}");
+}
+
+#[test]
 fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
     let (mut s, _) = with_agents();
-    s.screen.as_mut().unwrap().draft = "and the".into();
+    s.paste("and the");
     s.key(Key::Ctrl('a'));
     s.key(Key::Down);
     s.key(Key::Down);
@@ -488,12 +501,12 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
     assert_eq!(s.key(Key::Char('x')), None);
-    assert!(s.screen.as_ref().unwrap().draft.is_empty(), "nobody writes in it");
+    assert_eq!(s.boxed().text, "and the", "nobody writes in it");
     assert_eq!(s.key(Key::Char(']')), Some(Action::OpenAgent { id: "a4".into() }));
     assert_eq!(s.key(Key::Char('[')), None, "it is the first");
     assert_eq!(s.key(Key::Esc), Some(Action::Close));
     s.close_agent();
-    assert_eq!(s.screen.as_ref().unwrap().draft, "and the", "as it was left");
+    assert_eq!(s.boxed().text, "and the", "as it was left");
 }
 
 #[test]

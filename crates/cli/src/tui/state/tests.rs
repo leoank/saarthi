@@ -161,22 +161,24 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     // drafts (item 7): what is typed is kept on the hub once typing pauses; a change made
     // elsewhere replaces the box, but not just after typing here; ctrl-e edits in $EDITOR
     s.key(Key::Char('d'));
-    let edited = s.screen.as_ref().unwrap().draft_edited_ms;
-    assert!(edited > 0);
+    let edited = now_ms();
+    let key: DraftKey = ("a".into(), "s2".into());
     assert_eq!(s.draft_to_save(edited + 100), None, "still typing");
-    assert_eq!(s.draft_to_save(edited + 600), Some(("a".into(), "s2".into(), "d".into())));
+    assert_eq!(s.draft_to_save(edited + 600), Some((key.clone(), "d".into())));
+    assert_eq!(s.draft_to_save(edited + 5_000), None, "on its way");
+    s.draft(&key).saved(Some(5), edited);
     assert_eq!(s.draft_to_save(edited + 5_000), None, "kept already");
-    let elsewhere = |text: &str| saarthi_proto::control::v1::Draft {
+    let elsewhere = |text: &str, updated_ms| saarthi_proto::control::v1::Draft {
         node_id: "a".into(),
         session_id: "s2".into(),
         text: text.into(),
-        updated_ms: 1,
+        updated_ms,
         by: "phone".into(),
     };
-    s.apply_draft(elsewhere("from the phone"), edited + 500);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "d", "typed here just now");
-    s.apply_draft(elsewhere("from the phone"), edited + 3_000);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "from the phone");
+    s.apply_draft(elsewhere("from before", 4), None);
+    assert_eq!(s.boxed().text, "d", "an older word");
+    s.apply_draft(elsewhere("from the phone", 6), None);
+    assert_eq!(s.boxed().text, "from the phone");
     assert_eq!(s.draft_to_save(edited + 10_000), None, "what the hub has");
     assert_eq!(s.key(Key::Ctrl('e')), Some(Action::EditDraft));
     // copying takes ctrl here: letters go into the box (item 13)
@@ -184,9 +186,9 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     assert_eq!(s.key(Key::Ctrl('y')), Some(Action::CopyRow { row }));
     assert_eq!(s.key(Key::Ctrl('v')), Some(Action::SelectFrom { row }));
     s.key(Key::Ctrl('l'));
-    assert!(s.screen.as_ref().unwrap().draft.is_empty());
-    let cleared = s.screen.as_ref().unwrap().draft_edited_ms;
-    assert_eq!(s.draft_to_save(cleared + 600), Some(("a".into(), "s2".into(), String::new())));
+    assert!(s.boxed().text.is_empty());
+    assert_eq!(s.draft_to_save(now_ms() + 600), Some((key.clone(), String::new())));
+    s.draft(&key).saved(Some(7), edited);
     // ? with the box empty shows the keys (item 6); scrolls; esc closes
     assert_eq!(s.key(Key::Char('?')), None);
     assert_eq!(s.mode(), &Mode::Help { scroll: 0 });
@@ -202,11 +204,12 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     s.key(Key::Char('?'));
     assert_eq!(s.mode(), &Mode::Normal);
     s.key(Key::Backspace);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "hi\nx");
+    assert_eq!(s.boxed().text, "hi\nx");
     assert_eq!(
         s.key(Key::Enter),
         Some(Action::Prompt { node: "a".into(), session: "s2".into(), text: "hi\nx".into() })
     );
+    s.draft(&key).taken();
     assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");
     // the model, picked from a list starting at the one in use
     s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
@@ -279,7 +282,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     // Tab takes the suggested next prompt into the empty box
     s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().prompt_suggestion = "commit this".into();
     assert_eq!(s.key(Key::Tab), None);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "commit this");
+    assert_eq!(s.boxed().text, "commit this");
     s.key(Key::Esc);
     // Shift+Tab: the next mode in Claude Code's cycle, once the session's mode is known
     assert_eq!(s.key(Key::BackTab), None, "not known yet");
@@ -387,13 +390,12 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     // ctrl-l clears what is typed; esc goes back with it kept, sent to the hub at once
     s.key(Key::Char('z'));
     assert_eq!(s.key(Key::Ctrl('l')), None);
-    assert!(s.screen.as_ref().unwrap().draft.is_empty());
+    assert!(s.boxed().text.is_empty());
     s.key(Key::Char('y'));
     assert_eq!(s.key(Key::Esc), Some(Action::Close));
-    assert_eq!(s.screen.as_ref().unwrap().draft, "y");
-    let (_, _, kept) = s.draft_on_leaving().expect("not yet on the hub");
-    assert_eq!(kept, "y");
-    assert_eq!(s.draft_on_leaving(), None, "once");
+    assert_eq!(s.boxed().text, "y");
+    s.screen = None;
+    assert_eq!(s.draft_to_save(now_ms() + 600).expect("not yet on the hub").1, "y");
 }
 
 #[test]
@@ -427,17 +429,15 @@ fn stats_load_on_first_showing_and_change_grouping_and_period_and_labels_are_typ
     // the new-session form starts from this person's draft, and keeps what is typed
     s.nodes.insert("a".into(), node("a", true));
     s.apply_draft(
-        saarthi_proto::control::v1::Draft { text: "plan the release".into(), ..Default::default() },
-        now_ms(),
+        saarthi_proto::control::v1::Draft { text: "plan the release".into(), updated_ms: 1, ..Default::default() },
+        None,
     );
     s.key(Key::Char('n'));
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
     assert_eq!(f.prompt, "plan the release");
     s.key(Key::Down);
     s.key(Key::Char('!'));
-    assert_eq!(s.new_draft, "plan the release!");
-    let t = s.new_draft_edited_ms;
-    assert_eq!(s.draft_to_save(t + 600), Some((String::new(), String::new(), "plan the release!".into())));
+    assert_eq!(s.draft_to_save(now_ms() + 600), Some((DraftKey::default(), "plan the release!".into())));
     s.key(Key::Esc);
     // v hides the preview pane, and shows it again (item 5)
     assert!(!s.no_preview);
@@ -675,7 +675,7 @@ fn an_open_question_without_a_hold_is_answered_from_the_box() {
     // not under saarthi run: said, nothing typed
     assert_eq!(s.key(Key::Char('2')), None);
     assert!(s.status.as_ref().is_some_and(|(t, e)| *e && t.contains("at its terminal")), "{:?}", s.status);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "", "not typed into the box either");
+    assert_eq!(s.boxed().text, "", "not typed into the box either");
     // under saarthi run: 2 picks Banana and sends it
     s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().caps = Some(caps(Origin::Wrapped));
     assert_eq!(
@@ -840,7 +840,7 @@ fn a_project_is_asked_for_in_an_open_session_by_its_key_alone() {
     s.key(Key::Ctrl('g'));
     assert!(matches!(s.mode(), Mode::Project { .. }));
     s.key(Key::Esc);
-    assert_eq!(s.screen.as_ref().unwrap().draft, "Plan");
+    assert_eq!(s.boxed().text, "Plan");
 }
 
 #[test]
@@ -871,7 +871,10 @@ fn a_new_session_starts_under_its_folders_project_until_another_is_named() {
     let mut s = state();
     s.sessions.insert(("a".into(), "s0".into()), filed(Session { cwd: "/w".into(), ..session("a", "s0", 0) }, "atlas"));
     let started = |s: &mut State| match s.key(Key::Enter) {
-        Some(Action::Spawn { project, .. }) => project,
+        Some(Action::Spawn { project, .. }) => {
+            s.draft(&DraftKey::default()).taken();
+            project
+        }
         a => panic!("{a:?}"),
     };
     s.key(Key::Char('n'));
@@ -893,8 +896,7 @@ fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
     s.open("a", "s1", 1);
     s.key(Key::Char('>'));
     s.paste("one\r\n\ttwo\rthree\u{1b}\n");
-    assert_eq!(s.screen.as_ref().unwrap().draft, ">one\n    two\nthree");
-    assert!(s.screen.as_ref().unwrap().draft_edited_ms > 0);
+    assert_eq!(s.boxed().text, ">one\n    two\nthree");
     assert!(matches!(s.key(Key::Enter), Some(Action::Prompt { text, .. }) if text == ">one\n    two\nthree"));
 
     // In the list, where `a` allows what waits, `x` asks to end a session and `q` leaves.
@@ -914,4 +916,82 @@ fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
     (0..to_prompt).for_each(|_| drop(s.key(Key::Tab)));
     s.paste("first\nsecond");
     assert!(matches!(s.mode(), Mode::New(f) if f.prompt.ends_with("first\nsecond")), "{:?}", s.mode());
+}
+
+/// An older word of the hub's, late over a slow link, takes the place of nothing typed since, and a prompt that was
+/// sent does not come back.
+#[test]
+fn a_late_word_of_the_hub_s_takes_nothing_back() {
+    let mut s = state();
+    s.open("a", "s1", 1);
+    let word = |text: &str, updated_ms| saarthi_proto::control::v1::Draft {
+        node_id: "a".into(),
+        session_id: "s1".into(),
+        text: text.into(),
+        updated_ms,
+        by: "tui".into(),
+    };
+    let key: DraftKey = ("a".into(), "s1".into());
+    let at = now_ms();
+    s.paste("first");
+    assert!(s.draft_to_save(at + 700).is_some());
+    s.draft(&key).saved(Some(10), at);
+    s.paste(" and more");
+    s.apply_draft(word("first", 10), None);
+    assert_eq!(s.boxed().text, "first and more");
+    assert!(s.draft_to_save(at + 10_000).is_some());
+    let sent = s.key(Key::Enter).unwrap();
+    s.apply_draft(word("first and more", 20), None);
+    s.apply_draft(word("", 21), None);
+    s.went(&sent, Ok("sent".into()));
+    s.apply_draft(word("first and more", 20), None);
+    assert_eq!(s.boxed().text, "");
+    assert_eq!(s.draft_to_save(at + 30_000), None);
+}
+
+/// What the new-session form had is there again when the hub does not start it, and the next prompt from the list waits.
+#[test]
+fn a_form_or_a_sheet_that_was_not_taken_opens_again_as_it_was() {
+    let mut s = state();
+    s.key(Key::Char('n'));
+    s.paste("/deep");
+    s.key(Key::Tab);
+    s.paste("plan it");
+    let Mode::New(was) = s.mode().clone() else { panic!() };
+    let sent = s.key(Key::Enter).unwrap();
+    assert_eq!(s.mode(), &Mode::Normal);
+    s.went(&sent, Err("no such directory".into()));
+    let why = Some("no such directory".to_string());
+    assert_eq!(s.mode(), &Mode::New(NewForm { why: why.clone(), ..was.clone() }));
+
+    // With a key pressed since, the form does not come between; `n` has the text again, before what was typed since.
+    let sent = s.key(Key::Enter).unwrap();
+    s.key(Key::Char('n'));
+    s.key(Key::Tab);
+    s.paste("and the docs");
+    assert_eq!(s.key(Key::Enter), None, "one at a time");
+    s.went(&sent, Err("no such directory".into()));
+    assert!(matches!(s.mode(), Mode::New(f) if f.prompt == "plan it\nand the docs" && f.why == why), "{:?}", s.mode());
+    s.key(Key::Esc);
+
+    // A fork is of its session: its form is there again when that is forked again.
+    s.open("a", "s1", 1);
+    s.key(Key::Ctrl('f'));
+    s.key(Key::Tab);
+    s.key(Key::Tab);
+    s.paste("the other way");
+    let sent = s.key(Key::Enter).unwrap();
+    s.key(Key::Char('x'));
+    s.went(&sent, Err("the machine went away".into()));
+    assert_eq!((s.mode(), s.boxed().text.as_str()), (&Mode::Normal, "x"));
+    s.key(Key::Ctrl('f'));
+    assert!(matches!(s.mode(), Mode::New(f) if f.prompt == "the other way" && f.why.is_some()), "{:?}", s.mode());
+
+    // The sheet over the list that prompts one.
+    let mut s = state();
+    s.key(Key::Char('p'));
+    s.paste("go on");
+    let sent = s.key(Key::Enter).unwrap();
+    s.went(&sent, Err("it is gone".into()));
+    assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "go on"), "{:?}", s.mode());
 }

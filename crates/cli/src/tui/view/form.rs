@@ -72,6 +72,9 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         lines.push(t::pick(on, Line::from(spans), width as usize - 4));
     }
     lines.push(Line::from(""));
+    if let Some(why) = &form.why {
+        lines.extend(crate::tui::session::reason("not started", why, width as usize - 4));
+    }
     lines.push(
         Line::from(format!(
             "  under {}",

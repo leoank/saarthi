@@ -237,12 +237,15 @@ status line still says what was sent.
 
 ## Keys
 
+`q` waits, for half a minute at most, for a prompt or a draft that is on its way to the hub; pressed again it leaves
+at once.
+
 | Where | Key | Does |
 |---|---|---|
 | Agents | ↑↓ | move between requests and sessions |
 | | Enter | open the session (a request: its session, where the box asks it) |
 | | `a`, `d` | allow or answer, or deny, the request (on a session, its first) |
-| | `p` | send the session a prompt |
+| | `p` | send the session a prompt; one that was not taken is there again, with the reason, and so are the forms of a new session (`n`), a resume and a fork |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
 | | `P` | the project the session is of (see *Projects*) |
@@ -254,7 +257,8 @@ status line still says what was sent.
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, a pasted text goes in whole with its lines, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
 | | Ctrl-Y, Ctrl-V | copy the row under the cursor; select lines to copy from it (see *Copying*) |
-| | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless you typed in the last two seconds |
+| | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless something stands in it that the hub does not have yet |
+| | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When no answer came it may have arrived: it leaves the box by itself once the session shows it |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |

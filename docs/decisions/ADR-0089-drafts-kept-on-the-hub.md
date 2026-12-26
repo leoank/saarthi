@@ -39,14 +39,22 @@ and it last both had and the hub's time of that:
 - A prompt that was taken leaves the line for whatever screen shows it; what was written since stays. One whose answer was lost stays, and leaves
   when the session's own stream shows it, or its queue.
 
-The TUI still goes by `draft_replaces`. What stays open: until the next save a draft that came to the hub too late is seen by other
+**Changed 2026-12-25, for the TUI too** (the core's `draft.rs`; `draft_replaces` is gone). It has the same rules, one text a session for the
+box, `p` and the resume form, and one for the new-session form. Two things are its own:
+
+- A prompt leaves the box at Enter and goes beside the event loop, so the next can be typed. Not taken, it stands before what was
+  typed since, with the reason; none goes while one is on its way.
+- An answer that was lost is told by the conversation or the queue of the open session, by the prompt's time with five seconds for the
+  clocks. A start has no session to be seen in: its form says that it may have arrived.
+
+What stays open: until the next save a draft that came to the hub too late is seen by other
 clients. The hub could refuse it, if `SetDraft` said from which time of the draft the client wrote and a prompt left that time behind.
 
 ## Alternatives considered
 - A draft per client, synced only when a session opens: no live hand-over between devices.
 - One scratchpad per person, not tied to a session: the owner chose per session.
 - Merging concurrent edits: two people typing in one box at once is rare enough that the
-  last write winning, with a two-second guard for the one typing, is simpler and clear.
+  last write winning, never over what is not saved yet, is simpler and clear.
 
 ## Consequences
 - A draft written while offline on the phone stays there and reaches the hub once connected, also after the app was ended; it
