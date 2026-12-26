@@ -1795,7 +1795,6 @@ and resends from its marks).
 3. The owner moves neusis to the release (the edits prepared, the owner commits and
    rebuilds): the hub first, `migrate-v1` as a step before its start, the old database kept.
 4. Then each node. What a node does at its first start on 0.30.0:
-   - copies its state directory to `state.v1/` beside it, once, before touching anything;
    - reads its saved outbox of v1 events through the harness crate into facts and records,
      so nothing unacknowledged is dropped; keeps `transcripts-acked.json` as it is (it is by
      file);
@@ -1814,7 +1813,8 @@ and resends from its marks).
    is released.
 
 Rolling back, before step 8: pin neusis to the release before, restore the hub's kept
-database, and on each node move `state.v1/` back; the old tokens are still in place. A
+database. The nodes' state directories stay as they are: 0.29.4 goes on from what 0.30 left there
+([[RUN-20261226-009psm]], and the review of 2026-12-26), so no node makes a copy, as this plan had it. The old tokens are still in place. A
 machine that has joined loses nothing by it, since joining adds a credential and removes
 none.
 

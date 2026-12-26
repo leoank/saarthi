@@ -64,11 +64,15 @@ results.tsv. Notes on the runs as a whole go here.
 
 **Mended on the way**: the move keeps no line as JSON; an answer of the hub's goes out at once (the lists took 48 ms on Linux and take 5); the guide's page.
 
-**For the runbook** (ghost001; `/srv` is a disk of its own, 88 GB free)
-1. Before: 5 GB of memory free, and two and a half times the size of `hub.db` on its disk. `nixos-rebuild build`; automatic upgrades of that machine off; `cat hub.db > /dev/null` as the hub's user.
-2. `systemctl stop saarthi-hub`; `mkdir v1 && mv hub.db* v1/`; `migrate-v1 v1/hub.db hub.db` as the hub's user with the new system's program: two to three minutes. Then switch. Down for some five minutes with the switch.
-3. Nodes in any order after that. One that is not upgraded says so in its log, keeps what it has (up to 200,000 events) and sends it when it is.
-4. Back: stop, `mkdir v2 && mv hub.db* v2/`, `cp v1/hub.db* . && sync` (a minute and a half for 5 GB), the old hub, the old nodes. Sessions that ended on the new side are in `v2` and in their transcripts.
-5. There again: `migrate-v1` from the file the old hub was stopped on, then `delete-again v2/hub.db hub.db`.
+**For the runbook** (ghost001; `/srv` is a disk of its own, 88 GB free). *Changed on 2026-12-26 after a review by two who had not seen it: nodes do not go in any order.*
+1. *Days before*: hold the automatic update of **every** machine. Build all the systems and the app. 5 GB of memory free on ghost001, and two and a half times the size of `hub.db` on its disk. If the
+   policies file names sessions, look for old ids in it (the guide has the command). Copy `android/debug.keystore` out of the state directory of the machine that builds the app: it is the only thing in there worth it, and the directory itself is never moved or removed.
+2. *The evening*: an hour in which no session under a hub account works. Those get no answer from the hub's stop until their own machine is upgraded, as the relay of an old node is refused; sessions on a machine's own login go on. Let them come to idle. `cat hub.db > /dev/null` as the hub's user.
+3. *The hub*: `new=…` in root's shell, by the absolute path of what was built. `systemctl stop saarthi-hub`; `mkdir v1 && mv hub.db* v1/`; `$new migrate-v1 v1/hub.db hub.db` as the hub's user: two to three minutes. Then switch. Down for some five minutes with the switch.
+4. *All nodes at once*, those with sessions under accounts first; then the phone's app and the command line, since those of 0.29 open neither a conversation nor History on the new hub. A node that is not upgraded says so in its log and keeps what it has (up to 200,000 events).
+5. *Continue* to each session that shows an API error.
+6. *Back*: stop, `mkdir v2 && mv hub.db* v2/`, `cp v1/hub.db* . && sync` (a minute and a half for 5 GB), the old hub, the old nodes, whose state directories stay as they are. Until that is given up: no `theme` and no `hindi` in `ctl.toml`, which 0.29.4's command line refuses
+   every command for; and a sandboxed session resumed on 0.30 has its transcript where 0.29.4 does not look. Sessions that ended on the new side are in `v2` and in their transcripts.
+7. *There again*: `migrate-v1` from the file the old hub was stopped on, then `delete-again v2/hub.db hub.db`.
 
-**Not known from this**: accounts, tokens, passkeys and phones of the real record, whose tables were emptied before the copy could be read, so that a client's sign-in and an account's sealed token over the move rest on the tests alone; sessions that a node started itself; a node under systemd or launchd and over the tailnet; real Claude Code. The plan's step in which a node copies its state aside is not built, and was not missed.
+**Not known from this**: accounts, tokens, passkeys and phones of the real record, whose tables were emptied before the copy could be read, so that a client's sign-in and an account's sealed token over the move rest on the tests alone; sessions that a node started itself; a node under systemd or launchd and over the tailnet; real Claude Code. The plan's step in which a node copies its state aside was not built and is struck out: 0.29.4 goes on from the state that 0.30 left.
