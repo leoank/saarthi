@@ -10,6 +10,8 @@ mod events;
 mod labels;
 mod nodes;
 mod notifications;
+/// What the admin page shows of use.
+#[cfg(feature = "admin")]
 mod numbers;
 mod once;
 mod quotas;

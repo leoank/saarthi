@@ -7,7 +7,7 @@ use tonic::Status;
 use super::internal;
 use crate::accounts::Account;
 use crate::authz::{Res, account_context};
-use crate::node_service::Hub;
+use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
 
 /// A model as `--model` takes it, the node's check (`/model`): an alias or an id, empty for
@@ -21,6 +21,16 @@ fn no_account(name: &str) -> Status {
 }
 
 impl Hub {
+    /// Accounts as anybody is told of them. The windows of one with a quota are as the relay heard them, by which the
+    /// quotas are held, so that there are no two numbers for one window.
+    pub(crate) async fn accounts_now(&self, names: &[String]) -> Result<Vec<Account>, Status> {
+        let mut all = self.db.accounts(names).await.map_err(internal)?;
+        for a in &mut all {
+            a.windows = self.quotas.as_counted(&a.name, a.windows.take(), now_ms());
+        }
+        Ok(all)
+    }
+
     pub(crate) fn has_account(&self, name: &str) -> Result<(), Status> {
         self.accounts.get(name).map(|_| ()).ok_or_else(|| no_account(name))
     }

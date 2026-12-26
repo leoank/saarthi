@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod activity;
+#[cfg(feature = "admin")]
 pub mod admin;
 pub mod agents;
 pub mod apps;

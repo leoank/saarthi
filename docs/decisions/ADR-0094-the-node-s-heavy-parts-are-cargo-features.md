@@ -60,3 +60,6 @@ The app with none ran a session against a hub as before.
 - An app still needs `protoc` to build: `saarthi-proto` generates its code in `build.rs`.
   Committing the generated code would lift that.
 - The combinations beside none and all are compiled by hand, not by a check.
+
+**Amended 2026-12-26: the hub's page is a feature too.** `admin` of `saarthi-hub`, on by default, has the page, its passkeys and its TLS. Without it the hub has 66 crates fewer and no openssl, which is what a
+static build stumbles over. People, clients and machines are then invited from `saarthi` and on the hub's machine alone; an account of the page's goes on, and `Admin.AddAccount` adds one. Nothing that is released leaves it out.

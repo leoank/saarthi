@@ -57,9 +57,10 @@ impl Hub {
             self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
         }
         let Some(origin) = &self.admin_origin else {
-            return Err(Status::failed_precondition(
-                "this hub serves no admin page: start it with --admin-listen and --admin-origin",
-            ));
+            return Err(Status::failed_precondition(match cfg!(feature = "admin") {
+                true => "this hub serves no admin page: start it with --admin-listen and --admin-origin",
+                false => "this hub was built without its admin page, and a passkey is for nothing else",
+            }));
         };
         let _changing = self.changing.lock().await;
         if !self.authz.is_person(person) {
@@ -69,7 +70,7 @@ impl Hub {
             )));
         }
         let by = client.recorded();
-        let made = crate::admin::enrol(&self.db, origin, person, &by).await.map_err(internal)?;
+        let made = crate::people::enrol(&self.db, origin, person, &by).await.map_err(internal)?;
         tracing::info!(%client, %person, "admin enrolment link made");
         Ok(made)
     }

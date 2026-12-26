@@ -554,7 +554,7 @@ an entity set that follows nodes, sessions, accounts and people.
 - What goes on for long ends with the right that it was begun by: a session's events, a wait and a tunnel are
   asked for again when the policies change, and when the session's labels do, and a `Watch` looks at all it shows.
 
-**The admin page** (`admin/`) is a page and a JSON API on a listener of its own, over HTTPS, or
+**The admin page** (`admin/`, the cargo feature `admin`, on unless left out: it alone needs openssl) is a page and a JSON API on a listener of its own, over HTTPS, or
 plain on `localhost`. People sign in with passkeys, enrolled by a one-time link good for 24
 hours; a sign-in lasts 12. A call that changes something must carry the page's own origin. It
 shows people, clients, nodes, accounts, policies (with a trial of any request), refusals, and

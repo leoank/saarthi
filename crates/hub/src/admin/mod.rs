@@ -27,20 +27,18 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use saarthi_proto::control::v2::{App, Grant, Invited, UsedBy, quota, used_by};
 use saarthi_proto::event::v1::HealthSample;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 use tokio::net::TcpListener;
 use webauthn_rs::prelude::*;
 
 use crate::authz::Res;
-use crate::db::Db;
 use crate::invites::{For, Wanted};
 use crate::node_service::{Hub, now_ms};
+use crate::people::{enrol, secret};
 use crate::quotas::{Period, Stand, Whom};
+use crate::tokens::hash;
 use crate::who::Who;
 
-/// How long an enrolment link stays good.
-pub const ENROL_MS: i64 = 24 * 3600 * 1000;
 /// How long a sign-in lasts.
 const SESSION_MS: i64 = 12 * 3600 * 1000;
 /// How long the browser has to answer a registration or sign-in.
@@ -67,36 +65,6 @@ pub fn origin(text: &str) -> Result<Url> {
 /// The origin as a browser sends it in an `Origin` header and as links begin.
 fn serialised(url: &Url) -> String {
     url.origin().ascii_serialization()
-}
-
-/// A random secret, base64url, with a prefix naming its kind.
-fn secret(prefix: &str) -> String {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).expect("the OS's random source");
-    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
-}
-
-fn hash(secret: &str) -> String {
-    format!("{:x}", Sha256::digest(secret.as_bytes()))
-}
-
-/// Makes a one-time link that registers a passkey for `person` (`EnrolAdmin`), recorded as
-/// made by `by`.
-pub async fn enrol(db: &Db, origin: &str, person: &str, by: &str) -> Result<(String, i64)> {
-    let code = secret("se_");
-    let now = now_ms();
-    let expires = now + ENROL_MS;
-    sqlx::query(
-        "INSERT INTO enrolments (hash, person, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )
-    .bind(hash(&code))
-    .bind(person)
-    .bind(by)
-    .bind(now)
-    .bind(expires)
-    .execute(&db.pool)
-    .await?;
-    Ok((format!("{origin}/enrol#{code}"), expires))
 }
 
 enum Ceremony {

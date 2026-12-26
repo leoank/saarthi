@@ -4,13 +4,19 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+# A hub without its page (ADR-0082) leaves this out, and with it openssl, which the passkeys need. People, clients and machines
+# are then invited and revoked by `saarthi` and on the hub's machine alone.
+[features]
+default = ["admin"]
+admin = ["dep:axum", "dep:axum-server", "dep:qrcode", "dep:rustls", "dep:webauthn-rs", "dep:webauthn-rs-proto"]
+
 [dependencies]
 # Authorization (ADR-0081).
 cedar-policy = "4.15.0"
 anyhow = "1.0.104"
 # The admin page (ADR-0082): served over HTTPS, signed in to with passkeys.
-axum = "0.8.9"
-axum-server = { version = "0.7.3", features = ["tls-rustls-no-provider"] }
+axum = { version = "0.8.9", optional = true }
+axum-server = { version = "0.7.3", features = ["tls-rustls-no-provider"], optional = true }
 base64 = "0.22.1"
 # The tokens of accounts added on the admin page, sealed (ADR-0082).
 chacha20poly1305 = "0.10.1"
@@ -22,16 +28,16 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 tower-layer = "0.3.3"
 tower-service = "0.3.3"
 getrandom = "0.4.3"
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webauthn-rs = { version = "0.5.5", features = ["conditional-ui"] }
-webauthn-rs-proto = "0.5.5"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"], optional = true }
+webauthn-rs = { version = "0.5.5", features = ["conditional-ui"], optional = true }
+webauthn-rs-proto = { version = "0.5.5", optional = true }
 clap = { version = "4.6.7", features = ["derive"] }
 saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet" }
 flate2 = "1"
 # An invite's link on the admin page, for a phone's camera.
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.14.1", default-features = false, optional = true }
 # A quota's day begins somewhere, and the hub's machine may know no zones.
 jiff = { version = "0.2.38", default-features = false, features = ["std", "tzdb-bundle-always"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
@@ -47,6 +53,7 @@ tracing-subscriber = "0.3.23"
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [dev-dependencies]
+axum = "0.8.9"
 libc = "0.2.191"
 # The admin test's software authenticator signs with P-256.
 openssl = "0.10"
@@ -56,3 +63,11 @@ saarthi-node = { path = "../node" }
 tempfile = "3.27.0"
 tokio = { version = "1.53.3", features = ["test-util"] }
 tonic-prost = "0.14.6"
+
+[[test]]
+name = "admin"
+required-features = ["admin"]
+
+[[test]]
+name = "who_calls"
+required-features = ["admin"]

@@ -272,7 +272,8 @@ plan's.
 - [x] H5. `THIRD-PARTY-NOTICES`
   Made by a script and held by a check; saarthi itself has no licence yet, the owner's to
   choose.
-- [ ] H6. The hub's `admin` behind a feature
+- [x] H6. The hub's `admin` behind a feature
+  Moves and gates alone; without it no openssl. No build that is released leaves it out.
 - [x] H7. The guide's *Install* page
   Marked as not yet released.
 - [x] H8. `buf breaking` in CI

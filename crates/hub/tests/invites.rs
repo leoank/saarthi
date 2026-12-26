@@ -497,6 +497,7 @@ async fn a_machines_client_stays_one_over_a_way_back_and_forward() {
 
 /// A hub with neither token file has nobody in it. Its own user makes the first invite on its machine, by the program
 /// itself, and the socket for that takes nothing else.
+#[cfg(feature = "admin")] // it asks for a passkey's link too
 #[tokio::test(flavor = "multi_thread")]
 async fn the_first_credential_of_a_hub_is_made_on_its_own_machine() {
     use std::os::unix::fs::PermissionsExt;
