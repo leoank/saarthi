@@ -2,6 +2,7 @@
 //! answer. Of an account with a quota every answer is counted, whoever's it is, as the relay passes it on; of any other
 //! none is read.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -50,6 +51,8 @@ const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 pub enum Whom {
     /// The sessions with this label; without a value those that have none of its key.
     Label(String, Option<String>),
+    /// Those that are for a person.
+    Person(String),
     /// Those that a client launched, or an app, `app:<id>`, and what those started in turn.
     Client(String),
 }
@@ -59,12 +62,15 @@ pub enum Whom {
 pub struct Spender {
     pub labels: HashMap<String, String>,
     pub launched_by: String,
+    /// Whom it is for.
+    pub person: String,
 }
 
 impl Whom {
     pub fn counts(&self, s: &Spender) -> bool {
         match self {
             Self::Label(key, value) => s.labels.get(key) == value.as_ref(),
+            Self::Person(name) => s.person == *name,
             Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
     }
@@ -155,6 +161,7 @@ impl Stand {
             Whom::Label(key, Some(value)) => (format!("the {key} {value} has"), "its"),
             Whom::Label(key, None) => (format!("sessions without a {key} have"), "their"),
             Whom::Client(name) => (format!("{name} has"), "its"),
+            Whom::Person(name) => (format!("{name} has"), "their"),
         };
         let how = match period {
             Period::FiveHour => format!("{most}% of the account {account} for these five hours"),
@@ -349,9 +356,13 @@ impl Counted {
         (before, self.let_in.get(session).copied().unwrap_or(0), n)
     }
 
-    fn stand(&self, q: &Quota, all: &HashMap<String, Spender>, at_ms: i64) -> Result<Stand> {
-        let nobody = Spender::default();
-        let its = |session: &str| q.whom.counts(all.get(session).unwrap_or(&nobody));
+    fn stand(&self, q: &Quota, all: &Spenders, at_ms: i64) -> Result<Stand> {
+        self.stand_of(q, all, at_ms, |s| q.whom.counts(s))
+    }
+
+    /// The same of those sessions alone that `counts` says.
+    fn stand_of(&self, q: &Quota, all: &Spenders, at_ms: i64, counts: impl Fn(&Spender) -> bool) -> Result<Stand> {
+        let its = |session: &str| counts(&all.of(session));
         let (used, until_ms) = match q.period.window() {
             Some(i) => {
                 let w = &self.windows[i];
@@ -373,16 +384,8 @@ impl Counted {
     }
 
     /// Whether an answer of `session` has room that may take up to `tokens` fresh ones. `ticket` is of one that waits.
-    fn room(
-        &self,
-        session: &str,
-        tokens: f64,
-        all: &HashMap<String, Spender>,
-        ticket: Option<u64>,
-        at_ms: i64,
-    ) -> Result<Room> {
-        let nobody = Spender::default();
-        let (mut wait, me) = (None, all.get(session).unwrap_or(&nobody));
+    fn room(&self, session: &str, tokens: f64, all: &Spenders, ticket: Option<u64>, at_ms: i64) -> Result<Room> {
+        let (mut wait, me) = (None, &*all.of(session));
         let mine = self.turn(session, ticket);
         for q in self.quotas.iter().filter(|q| !q.warns && q.whom.counts(me)) {
             let stand = self.stand(q, all, at_ms)?;
@@ -392,7 +395,7 @@ impl Counted {
             let others: Vec<&UnderWay> = self
                 .under_way
                 .values()
-                .filter(|u| u.heard.elapsed() < LAPSES && q.whom.counts(all.get(&u.session).unwrap_or(&nobody)))
+                .filter(|u| u.heard.elapsed() < LAPSES && q.whom.counts(&all.of(&u.session)))
                 .collect();
             let held = match q.period.window() {
                 Some(i) => (others.len() + 1) as f64 * POINTS_HELD[i],
@@ -409,9 +412,36 @@ impl Counted {
     }
 }
 
+/// By what a request is counted that names no session that the hub knows: `node:box`, for the owner of that machine.
+pub fn of_a_machine(node: &str) -> String {
+    format!("node:{node}")
+}
+
+/// Whom something is for, by its session's id and who launched it.
+pub type Whose = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
+
+/// Whose each session is.
+struct Spenders {
+    all: HashMap<String, Spender>,
+    whose: Whose,
+}
+
+impl Spenders {
+    fn of(&self, session: &str) -> Cow<'_, Spender> {
+        match self.all.get(session) {
+            Some(s) => Cow::Borrowed(s),
+            None if session.starts_with("node:") => {
+                Cow::Owned(Spender { person: (self.whose)("", session), ..Default::default() })
+            }
+            None => Cow::Owned(Spender::default()),
+        }
+    }
+}
+
 /// The accounts that have a quota, and what went through each.
 pub struct Quotas {
     db: Db,
+    whose: Whose,
     counted: Mutex<HashMap<String, Counted>>,
     /// Held while the quotas are changed, from what is read for it to what is in force.
     changing: tokio::sync::Mutex<()>,
@@ -458,9 +488,10 @@ impl Drop for Ticket<'_> {
 
 impl Quotas {
     /// Those of the record, with all that was used.
-    pub async fn load(db: Db, live: Arc<Live>) -> Result<Arc<Self>> {
+    pub async fn load(db: Db, live: Arc<Live>, whose: Whose) -> Result<Arc<Self>> {
         let this = Self {
             db,
+            whose,
             counted: Default::default(),
             changing: Default::default(),
             tickets: Default::default(),
@@ -582,14 +613,61 @@ impl Quotas {
         out
     }
 
+    /// The labels, by their keys, that some quota goes by.
+    pub fn labels(&self) -> std::collections::BTreeSet<String> {
+        let all = self.counted.lock().expect("not poisoned");
+        let of = |q: &Quota| if let Whom::Label(key, _) = &q.whom { Some(key.clone()) } else { None };
+        all.values().flat_map(|c| &c.quotas).filter_map(of).collect()
+    }
+
     /// Whether the answers of an account are counted.
     pub fn counts(&self, account: &str) -> bool {
         self.counted.lock().expect("not poisoned").contains_key(account)
     }
 
+    async fn spenders(&self) -> Result<Spenders> {
+        let mut all = self.db.spenders().await?;
+        for (id, s) in &mut all {
+            s.person = (self.whose)(id, &s.launched_by);
+        }
+        Ok(Spenders { all, whose: self.whose.clone() })
+    }
+
+    /// How every quota stands, how much of it was used by the sessions that are `mine`, and whether it holds any of them.
+    pub async fn stand_for(&self, at_ms: i64, mine: impl Fn(&Spender) -> bool) -> Result<Vec<(Stand, f64, bool)>> {
+        let all = self.spenders().await?;
+        let counted = self.counted.lock().expect("not poisoned");
+        let mut out = Vec::new();
+        for c in counted.values() {
+            for q in &c.quotas {
+                let yours = c.stand_of(q, &all, at_ms, |s| q.whom.counts(s) && mine(s))?.used;
+                out.push((c.stand(q, &all, at_ms)?, yours, all.all.values().any(|s| q.whom.counts(s) && mine(s))));
+            }
+        }
+        out.sort_by(|(a, ..), (b, ..)| (&a.quota.account, &a.quota.id).cmp(&(&b.quota.account, &b.quota.id)));
+        Ok(out)
+    }
+
+    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id.
+    pub async fn held(&self, account: &str) -> Result<HashMap<String, Vec<String>>> {
+        let all = self.spenders().await?;
+        let counted = self.counted.lock().expect("not poisoned");
+        let quotas = counted.get(account).map(|c| c.quotas.as_slice()).unwrap_or_default();
+        let held = |q: &Quota| {
+            let apps = |s: &Spender| Some(s.launched_by.clone()).filter(|by| by.starts_with("app:"));
+            let its = all.all.values().filter(|s| q.whom.counts(s));
+            let mut people: Vec<_> = its.flat_map(|s| [Some(s.person.clone()), apps(s)]).flatten().collect();
+            // Its first request may have named no session.
+            people.extend(if let Whom::Person(name) = &q.whom { Some(name.clone()) } else { None });
+            let people = people.into_iter();
+            people.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+        };
+        Ok(quotas.iter().map(|q| (q.id.clone(), held(q))).collect())
+    }
+
     /// How every quota stands.
     pub async fn stand(&self, at_ms: i64) -> Result<Vec<Stand>> {
-        let all = self.db.spenders().await?;
+        let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let mut out = Vec::new();
         for c in counted.values() {
@@ -623,7 +701,7 @@ impl Quotas {
 
     /// Whose the windows of the accounts with a quota were, of those that are not over and that the account has spoken of.
     pub async fn windows(&self, at_ms: i64) -> Result<Vec<WindowUse>> {
-        let all = self.db.spenders().await?;
+        let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let mut out = Vec::new();
         for (account, c) in counted.iter() {
@@ -636,7 +714,7 @@ impl Quotas {
                     period,
                     used: w.pct,
                     until_ms: w.resets_s.map(|s| s * 1000),
-                    sessions: w.points.iter().map(|(s, p)| (s.clone(), all.get(s).cloned(), *p)).collect(),
+                    sessions: w.points.iter().map(|(s, p)| (s.clone(), all.all.get(s).cloned(), *p)).collect(),
                     elsewhere: w.elsewhere,
                 });
             }
@@ -675,7 +753,7 @@ impl Quotas {
             let told = freed.notified();
             tokio::pin!(told);
             told.as_mut().enable();
-            let all = self.db.spenders().await?;
+            let all = self.spenders().await?;
             let waited_for = {
                 let mut counted = self.counted.lock().expect("not poisoned");
                 let Some(c) = counted.get_mut(ask.account) else { return Ok(Ok(None)) };
@@ -707,7 +785,7 @@ impl Quotas {
                         if ticket.is_none() {
                             use sha2::Digest;
                             let asked: [u8; 32] = sha2::Sha256::digest(ask.body).into();
-                            let me = all.get(ask.session).cloned().unwrap_or_default();
+                            let me = all.of(ask.session);
                             let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
                             let of = of.collect();
                             c.left.retain(|l| l.at.elapsed() < PLACE_KEPT);
@@ -925,9 +1003,12 @@ impl Db {
                 Ok(Quota {
                     id: r.get("id"),
                     account: r.get("account"),
-                    whom: match label.is_empty() {
-                        true => Whom::Client(r.get("client")),
-                        false => Whom::Label(label, r.get("value")),
+                    whom: match (label.is_empty(), r.get::<&str, _>("client")) {
+                        (false, _) => Whom::Label(label, r.get("value")),
+                        (true, client) => match client.strip_prefix("person:") {
+                            Some(person) => Whom::Person(person.into()),
+                            None => Whom::Client(client.into()),
+                        },
                     },
                     period: Period::parse(&period).ok_or_else(|| anyhow::anyhow!("a quota's period is {period:?}"))?,
                     most: r.get("most"),
@@ -942,8 +1023,9 @@ impl Db {
 
     async fn set_quota(&self, q: &Quota) -> Result<()> {
         let (label, value, client) = match &q.whom {
-            Whom::Label(key, value) => (key.as_str(), value.as_deref(), ""),
-            Whom::Client(name) => ("", None, name.as_str()),
+            Whom::Label(key, value) => (key.as_str(), value.as_deref(), String::new()),
+            Whom::Client(name) => ("", None, name.clone()),
+            Whom::Person(name) => ("", None, format!("person:{name}")),
         };
         sqlx::query(
             "INSERT OR REPLACE INTO quotas (id, account, label, value, client, period, most, zone, warns, set_by, set_ms)
@@ -970,6 +1052,16 @@ impl Db {
         Ok(())
     }
 
+    /// Notes for whom a session of a machine's is that the hub has not heard of: for its owner, until it is known.
+    pub(crate) async fn note_unknown(&self, session: &str, node: &str) -> Result<()> {
+        sqlx::query("INSERT OR IGNORE INTO spenders (session_id, labels, launched_by) VALUES (?1, '{}', ?2)")
+            .bind(session)
+            .bind(of_a_machine(node))
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     /// Whose each session is, with those that a start is on its way to and those that were deleted.
     async fn spenders(&self) -> Result<HashMap<String, Spender>> {
         let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -981,7 +1073,14 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         let of = |(id, labels, launched_by): (String, String, String)| {
-            (id, Spender { labels: serde_json::from_str(&labels).unwrap_or_default(), launched_by })
+            (
+                id,
+                Spender {
+                    labels: serde_json::from_str(&labels).unwrap_or_default(),
+                    launched_by,
+                    ..Default::default()
+                },
+            )
         };
         Ok(rows.into_iter().map(of).collect())
     }
@@ -1158,7 +1257,7 @@ mod tests {
     use saarthi_proto::event::v1::Session;
 
     async fn load(db: Db) -> Result<Arc<Quotas>> {
-        Quotas::load(db, Live::new()).await
+        Quotas::load(db, Live::new(), Arc::new(|_, _| "owner".into())).await
     }
 
     async fn db(dir: &tempfile::TempDir) -> Db {
@@ -1248,7 +1347,11 @@ mod tests {
 
     #[test]
     fn who_is_counted() {
-        let s = Spender { labels: [("project".into(), "a".into())].into(), launched_by: "client:phone".into() };
+        let s = Spender {
+            labels: [("project".into(), "a".into())].into(),
+            launched_by: "client:phone".into(),
+            person: "ana".into(),
+        };
         assert!(project("a").counts(&s) && !project("b").counts(&s));
         let without = Whom::Label("project".into(), None);
         assert!(!without.counts(&s) && without.counts(&Spender::default()));

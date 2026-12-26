@@ -589,7 +589,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
         (names(&all["accounts"]).len() >= 2, all["running"]["person"].clone()),
         (true, json!({"ana": 1, "owner": 1}))
     );
-    // Quotas on an account: an admin's to set, on the page of whoever sees the account, and of nobody else.
+    // Quotas on an account: an admin's to set and its owner's, on the page of whoever sees the account, and of nobody else.
     let set = |account: &str, of: Value| {
         let mut q = json!({"account": account, "period": "month", "most": 2e6, "zone": "Asia/Kolkata", "warns": true});
         q.as_object_mut().unwrap().extend(of.as_object().unwrap().clone());
@@ -598,13 +598,13 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     let (status, quota) = owner.post("/api/quotas", set("team", json!({"label": "project", "value": "demo"}))).await;
     assert_eq!((status, quota["used"].as_f64(), quota["value"].as_str()), (StatusCode::OK, Some(0.0), Some("demo")));
     let others = names(&all["accounts"]).into_iter().find(|n| n != "team").unwrap();
-    let (status, _) = owner.post("/api/quotas", set(&others, json!({"client": "test-client"}))).await;
+    let (status, hidden) = owner.post("/api/quotas", set(&others, json!({"client": "test-client"}))).await;
     assert_eq!(status, StatusCode::OK);
     let (status, no) = owner.post("/api/quotas", set("team", json!({"client": "x", "period": "decade"}))).await;
     assert_eq!((status, no["error"].as_str()), (StatusCode::BAD_REQUEST, Some("a quota has a period")));
     let (_, now) = ana.get("/api/now").await;
     assert_eq!((now["quotas"].as_array().unwrap(), now["windows"].clone()), (&vec![quota.clone()], json!([])));
-    assert_eq!(now["accounts"]["team"]["may_set_quotas"], false);
+    assert_eq!(now["accounts"]["team"]["may_set_quotas"], true);
     let (_, now) = owner.get("/api/now").await;
     assert_eq!(
         (now["quotas"].as_array().unwrap().len(), &now["accounts"]["team"]["may_set_quotas"]),
@@ -612,9 +612,24 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     );
     let id = quota["id"].as_str().unwrap();
     let hers = set("team", json!({"id": id, "label": "project", "value": "demo", "most": 9e9}));
-    assert_eq!(ana.post("/api/quotas", hers).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.post("/api/quotas", hers).await.0, StatusCode::OK);
+    // On one that is only shared with her she sets and removes none, and hears of none but her own.
+    let share = format!("/api/accounts/{others}/share");
+    let with_ana = |ends: bool| json!({"person": "ana", "ends": ends});
+    assert_eq!(owner.post(&share, with_ana(false)).await.0, StatusCode::OK);
+    let (_, of_ana) = owner.post("/api/quotas", set(&others, json!({"person": "ana"}))).await;
+    let (_, now) = ana.get("/api/now").await;
+    let seen = now["quotas"].as_array().unwrap().iter().filter(|q| q["account"] == *others);
+    assert_eq!(seen.map(|q| q["person"].as_str().unwrap()).collect::<Vec<_>>(), ["ana"]);
+    assert_eq!(now["accounts"][&others]["may_set_quotas"], false);
+    let of = |q: &Value| format!("/api/quotas/{}", q["id"].as_str().unwrap());
+    let more = set(&others, json!({"id": of_ana["id"], "person": "ana", "most": 9e9}));
+    assert_eq!(ana.post("/api/quotas", more).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.call(reqwest::Method::DELETE, &of(&of_ana), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ana.call(reqwest::Method::DELETE, &of(&hidden), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(owner.call(reqwest::Method::DELETE, &of(&of_ana), None).await.0, StatusCode::OK);
+    assert_eq!(owner.post(&share, with_ana(true)).await.0, StatusCode::OK);
     let take = format!("/api/quotas/{id}");
-    assert_eq!(ana.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(owner.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::OK);
     assert_eq!(owner.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::NOT_FOUND);
     for (session, project) in [("s_hers", "ana-p"), ("s_his", "his-p")] {

@@ -167,9 +167,12 @@ impl Db {
         Ok(())
     }
 
-    /// The node a session is on, whatever is known of it.
-    pub async fn node_of(&self, session_id: &str) -> Result<Option<String>> {
-        let of = sqlx::query_scalar("SELECT node_id FROM sessions WHERE id = ?1");
+    /// The node that a session is on, or is about to be started on, and who launched it.
+    pub async fn launched_by(&self, session_id: &str) -> Result<Option<(String, String)>> {
+        let of = sqlx::query_as(
+            "SELECT node_id, launched_by FROM sessions WHERE id = ?1
+             UNION ALL SELECT node_id, launched_by FROM launches WHERE session_id = ?1 LIMIT 1",
+        );
         Ok(of.bind(session_id).fetch_optional(&self.pool).await?)
     }
 

@@ -56,6 +56,10 @@ pub trait Harness: Send + Sync + 'static {
     fn start_of<'a>(&self, mode: &'a str) -> &'a str {
         mode
     }
+    /// Whether a session in this mode changes nothing: it reads and plans.
+    fn only_plans(&self, _mode: &str) -> bool {
+        false
+    }
     /// Whether a variable is the harness's own, by which a session would leave its account or its place.
     fn owns(&self, _variable: &str) -> bool {
         false

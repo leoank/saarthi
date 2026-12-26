@@ -1068,7 +1068,7 @@ const ofWindow = (q) => q.period === "seven_day" || q.period === "five_hour";
 const anew = (ms) => (ms ? `anew ${new Date(ms).toLocaleString("en-GB", ms - Date.now() < 6 * DAY ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "")}` : "");
 // So much of what it measures; a part of a percent is left out, as the account says none.
 const much = (q, n) => (ofWindow(q) ? `${Math.floor(n)}%` : n ? amount(n) : "0");
-const whom = (q) => (q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
+const whom = (q) => (q.person ? [q.person, "person"] : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
 
 // How it stands: in a word and its colour.
 function stateOf(q) {
@@ -1093,7 +1093,8 @@ function quotaLine(q, may) {
     el("span", { class: "whom", title: who }, who, what ? el("small", {}, what) : null), quotaBar(q),
     el("span", { class: "much" }, el("b", {}, much(q, q.used)), `, may use ${much(q, q.most)}`),
     el("span", { class: `state ${kind}` }, kind === "bad" ? el("i", {}) : null, word || "\u00a0"),
-    may ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
+    // The form knows no person yet.
+    may && !q.person ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
 }
 
 // The week in the order of who used most of it. What is no project's is named as what it is, and stands at the end.

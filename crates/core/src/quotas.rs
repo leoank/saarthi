@@ -28,8 +28,12 @@ pub struct QuotaInfo {
     /// for a client's.
     pub label: String,
     pub value: Option<String>,
-    /// The client whose sessions it counts; empty for a label's.
+    /// The client whose sessions it counts; empty for any other's.
     pub client: String,
+    /// The person whose sessions it counts; empty for any other's.
+    pub person: String,
+    /// Of what is used, the part of this client's person.
+    pub yours: f64,
     pub period: QuotaPeriod,
     /// Percent of the account's window, or tokens.
     pub most: f64,
@@ -95,9 +99,11 @@ pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
         Period::Week => QuotaPeriod::Week,
         Period::Month => QuotaPeriod::Month,
     };
-    let (label, value, client) = match q.whom {
-        Some(quota::Whom::Label(l)) => (l.key, l.value, String::new()),
-        Some(quota::Whom::Client(name)) => (String::new(), None, name),
+    let none = String::new;
+    let (label, value, client, person) = match q.whom {
+        Some(quota::Whom::Label(l)) => (l.key, l.value, none(), none()),
+        Some(quota::Whom::Client(name)) => (none(), None, name, none()),
+        Some(quota::Whom::Person(name)) => (none(), None, none(), name),
         None => Default::default(),
     };
     QuotaInfo {
@@ -106,6 +112,8 @@ pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
         label,
         value,
         client,
+        person,
+        yours: q.yours,
         period,
         most: q.most,
         used: q.used,
@@ -119,6 +127,8 @@ pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
 impl QuotaInfo {
     fn counts(&self, labels: &HashMap<String, String>, launched_by: &str) -> bool {
         match self.label.is_empty() {
+            // Whom a session is for it does not say: one's own quota shows once one has used something of it.
+            true if !self.person.is_empty() => self.yours > 0.0,
             true => launched_by.strip_prefix("client:") == Some(&self.client),
             false => labels.get(&self.label) == self.value.as_ref(),
         }
@@ -147,6 +157,7 @@ impl QuotaInfo {
 #[uniffi::export]
 pub fn quota_who(q: &QuotaInfo) -> String {
     match &q.value {
+        _ if !q.person.is_empty() => q.person.clone(),
         _ if q.label.is_empty() => q.client.clone(),
         None => format!("no {}", q.label),
         Some(value) => value.clone(),
@@ -187,6 +198,7 @@ pub fn quota_line(q: &QuotaInfo) -> QuotaLine {
     let tokens = if q.of_a_window() { "" } else { " tokens" };
     let says = match quota_state(q) {
         QuotaState::Spent if has == "used" => format!("used all {most}{tokens} of {account}"),
+        QuotaState::Spent if !q.person.is_empty() => format!("has used their {most}{tokens} of {account}"),
         QuotaState::Spent => format!("has used its {most}{tokens} of {account}"),
         _ => format!("{has} {used}{tokens} of {account}, may use {most}"),
     };

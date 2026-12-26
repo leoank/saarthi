@@ -180,11 +180,19 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
             },
         );
     }
+    let was: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, person FROM tokens WHERE kind = ?1 AND revoked_ms IS NOT NULL ORDER BY created_ms DESC, rowid DESC")
+            .bind(kind.as_str())
+            .fetch_all(&db.pool)
+            .await?;
     let mut holders = tokens.holders();
     // What waits comes first, so that a name stands for what it waits to take the place of.
     holders.sort_by_key(|(_, h)| !h.waits);
     for (_, holder) in &holders {
         stands_for(authz, kind, holder)?;
+    }
+    for (name, person) in &was {
+        authz.once_held(kind.as_str(), name, person);
     }
     Ok(())
 }
@@ -302,6 +310,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         sqlx::query(q).bind(name).bind(now).bind(by).execute(&mut *tx).await.map_err(internal)?;
     }
     for q in [
+        "DELETE FROM shares WHERE person = ?1 OR account IN (SELECT name FROM accounts WHERE person = ?1)",
         "DELETE FROM passkeys WHERE person = ?1",
         "DELETE FROM admin_sessions WHERE person = ?1",
         "DELETE FROM enrolments WHERE person = ?1 OR used_ms IS NULL AND created_by IN (
@@ -325,6 +334,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     }
     hub.authz.retire_person(name).map_err(internal)?;
     crate::apps::tell(&hub.db, &hub.authz, "").await.map_err(internal)?;
+    crate::accounts::tell(&hub.db, &hub.authz, "").await.map_err(internal)?;
     // What acts for them holds no credential of theirs: a session calls by its machine's.
     hub.live.tell(News::Rights);
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");

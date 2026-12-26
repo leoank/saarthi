@@ -197,7 +197,13 @@ impl Hub_ {
             most: 1e6,
             ..Default::default()
         };
-        o.ask(SetQuotaRequest { quota: Some(q) }, |c, r| async move { c.quotas().set(r).await }).await.unwrap();
+        let whom = Some(quota::Whom::Person("bittern".into()));
+        let bitterns = Quota { whom, ..q.clone() };
+        for q in [q, bitterns] {
+            o.ask(SetQuotaRequest { quota: Some(q) }, |c, r| async move { c.quotas().set(r).await }).await.unwrap();
+        }
+        // Another member has it as well.
+        this.shares("bittern", false).await;
         o.ask(SetDraftRequest { session: this.theirs.clone(), text: "dunlin".into() }, |c, r| async move {
             c.sessions().set_draft(r).await
         })
@@ -209,6 +215,12 @@ impl Hub_ {
         .await
         .unwrap();
         this
+    }
+
+    /// The owner shares their account with somebody, or no more.
+    async fn shares(&self, person: &str, ends: bool) {
+        let r = ShareAccountRequest { name: "osprey".into(), person: person.into(), ends };
+        self.owner.ask(r, |c, r| async move { c.accounts().share(r).await }).await.unwrap();
     }
 
     /// The owner does more: another session, which asks for something, an invite that waits.
@@ -420,6 +432,8 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
         ..Default::default()
     };
     say!("Accounts.Set", c.accounts().set(set));
+    let (name, person) = (of.account.clone(), of.person.clone());
+    say!("Accounts.Share", c.accounts().share(ShareAccountRequest { name, person, ends: false }));
     say!("Accounts.Models", c.accounts().models(ModelsRequest { account: of.account.clone() }));
     say!("Accounts.Models any", c.accounts().models(ModelsRequest::default()));
     say!("Quotas.List", c.quotas().list(ListQuotasRequest {}));
@@ -1078,6 +1092,29 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
         common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
     }
 
+    // One that only plans reaches no further by one that does more: that it stops and reads, and gives it no work.
+    let below = start(&b, h.there("at work")).await.unwrap();
+    h.over(&below).await;
+    h.nodes[1].sessions().set_permission_mode(&harness, "plan").await;
+    common::until(&h.ana.session(&b_id), |s| s.mode == "plan").await;
+    let give = |id: &str| SendRequest { session: id.into(), text: "do it".into(), ..Default::default() };
+    denied(h.asks(&b, async |c| c.sessions().send(give(&below)).await).await.map(drop));
+    let breaks = SendRequest { when: When::Interrupt.into(), ..give(&below) };
+    denied(h.asks(&b, async |c| c.sessions().send(breaks).await).await.map(drop));
+    let can = b.session(&below).get().await.unwrap().can;
+    assert!(!can.contains(&Act::Send.into()) && can.contains(&Act::Kill.into()), "{can:?}");
+    let its = h.ana.session(&below).get().await.unwrap().harness_session;
+    h.nodes[1].sessions().set_permission_mode(&its, "plan").await;
+    common::until(&h.ana.session(&below), |s| s.mode == "plan").await;
+    h.asks(&b, async |c| c.sessions().send(give(&below)).await).await.unwrap();
+    h.over(&below).await;
+    h.nodes[1].sessions().set_permission_mode(&its, "auto").await;
+    common::until(&h.ana.session(&below), |s| s.mode == "auto").await;
+    h.asks(&b, async |c| c.sessions().kill(KillRequest { session: below.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&below), |s| s.state() == State::Ended).await;
+    let on = ResumeRequest { session: below.clone(), ..Default::default() };
+    denied(h.asks(&b, async |c| c.sessions().resume(on).await).await.map(drop));
+
     // Each has itself and what is below it, and none above or beside it.
     assert_eq!(listed(&a).await, sorted(&[&a_id, &b_id, &c_id, &d_id]));
     assert_eq!(listed(&c).await, sorted(&[&c_id, &d_id]));
@@ -1106,6 +1143,35 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     for id in [&a_id, &d_id] {
         h.asks(&a, async |c| c.sessions().set_labels(labels(id)).await).await.unwrap();
     }
+    // But none that a quota goes by: it would leave its own for another's, or for none.
+    let whom = Some(quota::Whom::Label(quota::OfLabel { key: "mine".into(), value: Some("yes".into()) }));
+    let day = quota::Period::Day.into();
+    let q = Quota { account: "anas".into(), whom, period: day, most: 1e9, ..Default::default() };
+    h.asks(&h.owner, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
+    let mine = |value: &str| HashMap::from([("mine".to_string(), value.to_string())]);
+    for id in [&a_id, &d_id] {
+        for (set, remove) in [(mine("no"), vec![]), (HashMap::new(), vec!["mine".to_string()])] {
+            // That one has none of it, so taking it off changes nothing.
+            let changes = id == &a_id || remove.is_empty();
+            let r = SetLabelsRequest { sessions: vec![id.clone()], set, remove };
+            let said = h.asks(&a, async |c| c.sessions().set_labels(r).await).await.map(drop);
+            assert_eq!(said.is_err(), changes, "{said:?}");
+            if changes {
+                assert!(denied(said).contains("the label mine"));
+            }
+        }
+    }
+    let same = SetLabelsRequest { sessions: vec![a_id.clone()], set: mine("yes"), ..Default::default() };
+    h.asks(&a, async |c| c.sessions().set_labels(same).await).await.unwrap();
+    assert!(denied(start(&a, StartRequest { labels: mine("no"), ..h.there("no") }).await.map(drop)).contains("mine"));
+    let id = start(&a, h.there("filed")).await.unwrap();
+    h.over(&id).await;
+    assert_eq!(h.ana.session(&id).get().await.unwrap().labels["mine"].value, "yes");
+    h.asks(&a, async |c| c.sessions().kill(KillRequest { session: id.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
+    let other = SetLabelsRequest { sessions: vec![a_id.clone()], set: mine("no"), ..Default::default() };
+    h.asks(&h.ana, async |c| c.sessions().set_labels(other).await).await.unwrap();
+
     // Nobody's request is its to answer, neither its own nor of one below it. What a person typed stays.
     let typed = SetDraftRequest { session: d_id.clone(), text: "half a tho".into() };
     h.asks(&h.ana, async |c| c.sessions().set_draft(typed).await).await.unwrap();
@@ -1269,5 +1335,92 @@ async fn a_session_may_no_more_than_whom_it_is_for() {
     tokio::time::timeout(Duration::from_secs(20), over).await.unwrap();
     assert!(it.nodes().await.unwrap().is_empty() && listed(&it).await.is_empty());
     assert!(h.owner.session(hers.id()).get().await.unwrap().ended_ms == 0, "it runs on");
+    h.stop().await;
+}
+
+/// Who has the owner's account shared with them sees that it is there, whose, and how full, and the quotas that hold them. Of
+/// what else is done under it they learn nothing: not by whom, not in what, not what others are given of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
+    let h = Hub_::start().await;
+    h.shares("ana", false).await;
+    let whom = Some(quota::Whom::Person("ana".into()));
+    let q =
+        Quota { account: "osprey".into(), whom, period: quota::Period::Day.into(), most: 5e6, ..Default::default() };
+    h.asks(&h.owner, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
+    // She works under it, on her own machine.
+    let r = StartRequest { node: "anabox".into(), account: "osprey".into(), ..h.there("under it") };
+    let id = h.asks(&h.ana, async |c| c.sessions().start(r).await).await.unwrap().session;
+    h.over(&id).await;
+    assert_eq!(h.ana.session(&id).get().await.unwrap().account, "osprey");
+
+    let accounts = h.asks(&h.ana, async |c| c.accounts().list(ListAccountsRequest {}).await).await.unwrap().accounts;
+    let seen: Vec<_> =
+        accounts.iter().map(|a| (&*a.name, &*a.person, a.shared_with.len(), a.can_set, a.can_share)).collect();
+    assert_eq!(seen, [("anas", "ana", 0, true, true), ("osprey", "owner", 0, false, false)]);
+    let quotas = h.asks(&h.ana, async |c| c.quotas().list(ListQuotasRequest {}).await).await.unwrap().quotas;
+    assert_eq!(quotas.iter().map(|q| q.whom.clone().unwrap()).collect::<Vec<_>>(), [quota::Whom::Person("ana".into())]);
+    // Her own account she shares and gives quotas on, and to a person that is none she cannot.
+    let own = |person: &str| ShareAccountRequest { name: "anas".into(), person: person.into(), ends: false };
+    let now = h.asks(&h.ana, async |c| c.accounts().share(own("bittern")).await).await.unwrap();
+    assert_eq!(now.shared_with, ["bittern"]);
+    assert_eq!(
+        h.asks(&h.ana, async |c| c.accounts().share(own("nobodys")).await).await.unwrap_err().code(),
+        tonic::Code::NotFound
+    );
+    let whom = Some(quota::Whom::Person("bittern".into()));
+    let q = Quota { account: "anas".into(), whom, period: quota::Period::Day.into(), most: 1e6, ..Default::default() };
+    let set = h.asks(&h.ana, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
+    h.asks(&h.ana, async |c| c.quotas().remove(RemoveQuotaRequest { id: set.id }).await).await.unwrap();
+    let its = ShareAccountRequest { name: "anas".into(), person: "bittern".into(), ends: true };
+    h.asks(&h.ana, async |c| c.accounts().share(its).await).await.unwrap();
+
+    let own = Of {
+        session: id.clone(),
+        node: "anabox".into(),
+        account: "osprey".into(),
+        client: "anas-phone".into(),
+        person: "ana".into(),
+        cwd: h.dir.join("ana/work/app").to_string_lossy().into_owned(),
+        ..nobodys()
+    };
+    // The first time it changes something of her own.
+    all(&h.ana, &own, false).await;
+    let before = all(&h.ana, &own, false).await;
+    let pushes = h.ana.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await;
+    h.begins("curlew").await;
+    let mut wrong = Vec::new();
+    // The account by its name, and what a call looks for.
+    let given = ["osprey", "curlew"];
+    for (call, said) in all(&h.ana, &own, false).await {
+        for word in THEIRS.iter().filter(|w| !given.contains(w) && said.contains(**w)) {
+            wrong.push(format!("{call}: {word:?} in {said}"));
+        }
+        let hers = ["Nodes.Health", "Nodes.Exec", "Nodes.Terminal", "Hub.Invited", "Hub.Redeem"];
+        if !hers.contains(&call.as_str()) && !call.starts_with("Admin.Invite") && still(&said) != still(&before[&call])
+        {
+            wrong.push(format!("{call} changed:\n   {}   {}", still(&before[&call]), still(&said)));
+        }
+    }
+    let said = heard(pushes).await;
+    if said.contains("kind") {
+        wrong.push(format!("pushes: {said}"));
+    }
+    assert!(wrong.is_empty(), "{} things:\n{}", wrong.len(), wrong.join("\n"));
+
+    // Shared no more it is not there for her, as for anybody else.
+    h.shares("ana", true).await;
+    let r = StartRequest { node: "anabox".into(), account: "osprey".into(), ..h.there("no") };
+    let e = h.asks(&h.ana, async |c| c.sessions().start(r).await).await.unwrap_err();
+    assert_eq!((e.code(), e.message()), (tonic::Code::NotFound, "the hub has no account named osprey"));
+    let r = ResumeRequest { session: id.clone(), ..Default::default() };
+    h.asks(&h.ana, async |c| c.sessions().kill(KillRequest { session: id.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
+    assert_eq!(
+        h.asks(&h.ana, async |c| c.sessions().resume(r).await).await.unwrap_err().code(),
+        tonic::Code::PermissionDenied
+    );
+    let accounts = h.asks(&h.ana, async |c| c.accounts().list(ListAccountsRequest {}).await).await.unwrap().accounts;
+    assert_eq!(accounts.len(), 1);
     h.stop().await;
 }

@@ -100,7 +100,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0078](ADR-0078-shells-that-persist.md) | Shells that persist | accepted |
 | [ADR-0079](ADR-0079-a-default-model-per-claude-account.md) | A default model per Claude account | accepted; amended by ADR-0108 |
 | [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted; amended by ADR-0094, ADR-0110 |
-| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted; amended by ADR-0110 |
+| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted; amended by ADR-0110, ADR-0113 |
 | [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted; amended by ADR-0109, ADR-0110 |
 | [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | accepted |
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
@@ -129,9 +129,10 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0107](ADR-0107-a-tag-makes-a-draft-release.md) | A tag makes a draft release: static programs for Linux, ad hoc signed ones for macOS, the app under the owner's key, checksums and where each file was built; the owner publishes it | proposed |
 | [ADR-0108](ADR-0108-accounts-by-provider.md) | An account is one provider's, of one kind; what a provider needs is a row of a table at the hub; a harness says which accounts it takes, and a Claude subscription's token goes to Claude Code alone; a default account is a harness's at a node | proposed |
 | [ADR-0109](ADR-0109-invites-and-the-machine-s-own-socket.md) | An invite makes every credential, and whoever joins makes the secret itself; the hub's own machine makes the first; a machine keeps its two in one file, `saarthi join`'s or `identityFile`; its node answers `control.v2` on a socket of the user's, through the hub or, while that is away, by itself | proposed |
-| [ADR-0110](ADR-0110-apps-and-sessions-as-principals.md) | An app acts within its grant and a session on itself and those it started, by a socket and with no credential; every call is asked of all whom the caller acts for; a session starts another only as it is itself, and answers no request; who holds what, and what a leak costs | proposed |
-| [ADR-0111](ADR-0111-quotas-on-an-account.md) | A quota gives a label, a project or a client so much of an account, in points of its window or in fresh tokens; the relay counts each answer as it passes, refuses the next request with a 402, and lets requests take turns near the end | proposed |
+| [ADR-0110](ADR-0110-apps-and-sessions-as-principals.md) | An app acts within its grant and a session on itself and those it started, by a socket and with no credential; every call is asked of all whom the caller acts for; a session starts another only as it is itself, and answers no request; who holds what, and what a leak costs | proposed; amended by ADR-0113 |
+| [ADR-0111](ADR-0111-quotas-on-an-account.md) | A quota gives a label, a project or a client so much of an account, in points of its window or in fresh tokens; the relay counts each answer as it passes, refuses the next request with a 402, and lets requests take turns near the end | proposed; amended by ADR-0113 |
 | [ADR-0112](ADR-0112-the-command-line-s-verbs.md) | The command line has a verb for each thing beside `ctl`, JSON whose keys do not change, and exit codes that a script can go by; `saarthi mcp` keeps to the sessions that it started | proposed |
+| [ADR-0113](ADR-0113-an-account-is-shared-with-a-person.md) | An account is shared with a person by its owner or an admin; each request is asked of the machine and of the person whom its session is for, and refused with words from the moment that it ends; they see how full it is and the quotas that hold them; a quota can be a person's, and an account's owner sets quotas on it | proposed |
 
 Each record:
 
