@@ -319,13 +319,11 @@ fun SessionScreen(
         val spawnable = model.conn.nodes.filter { it.takes(s) }
         if (spawnable.isEmpty()) forking = false
         else ForkSheet(model, s, spawnable, dismiss = { forking = false }) { c ->
-            val project = c.projectOr(s)
             val node = c.nodeId
             c.starting = true
             // The sheet and what is written in it stay until the machine has taken it.
-            model.fork(s, node, c.cwd, c.prompt.text, c.llm, c.create, c.token, { c.starting = false }) { id ->
+            model.fork(s, node, c.cwd, c.prompt.text, c.llm, c.create, c.token, c.labels(s), { c.starting = false }) { id ->
                 forking = false
-                c.belongs(id, project, node)
                 openForked(node, id)
             }
         }

@@ -253,12 +253,12 @@ at once.
 | | `v` | hide or show the preview of the session under the cursor |
 | | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; ← `h` or Esc back to the list |
 | | `t` | move the session to another of the hub's accounts, from its next request (Ctrl-T in it) |
-| a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select |
+| a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select. An answer that was not taken stands there again, and so does what you wrote to a denial |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, a pasted text goes in whole with its lines, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
 | | Ctrl-Y, Ctrl-V | copy the row under the cursor; select lines to copy from it (see *Copying*) |
 | | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless something stands in it that the hub does not have yet |
-| | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When no answer came it may have arrived: it leaves the box by itself once the session shows it |
+| | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When the link breaks on the way it is asked for again for half a minute, and goes out once. If no answer came then either, it may have arrived: it leaves the box by itself once the session shows it, and sent again as it is it still goes out once |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |

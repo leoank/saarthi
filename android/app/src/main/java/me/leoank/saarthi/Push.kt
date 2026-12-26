@@ -108,7 +108,6 @@ object Push {
             for (decision in listOf("allow", "deny")) {
                 val intent = Intent(context, ActionReceiver::class.java)
                     .setAction("me.leoank.saarthi.$decision")
-                    .putExtra("node_id", m.getString("node_id"))
                     .putExtra("pending_id", m.getString("pending_id"))
                     .putExtra("notification", id)
                 val action = PendingIntent.getBroadcast(
@@ -149,15 +148,14 @@ object Push {
     /** Allow or Deny tapped on a notification. */
     class ActionReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val nodeId = intent.getStringExtra("node_id") ?: return
             val pendingId = intent.getStringExtra("pending_id") ?: return
             val done = goAsync()
             val app = context.applicationContext
             launch {
                 try {
                     val h = hub(app)
-                    if (intent.action?.endsWith("allow") == true) h.allow(nodeId, pendingId)
-                    else h.deny(nodeId, pendingId, "Denied from the saarthi notification")
+                    if (intent.action?.endsWith("allow") == true) h.allow(pendingId)
+                    else h.deny(pendingId, "Denied from the saarthi notification")
                     app.getSystemService(NotificationManager::class.java)
                         .cancel(intent.getIntExtra("notification", 0))
                 } finally {

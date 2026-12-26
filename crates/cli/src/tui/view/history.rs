@@ -15,7 +15,7 @@ use crate::tui::theme::{self as t, Ink};
 /// Every session the hub has, newest first by day, or a search's hits (phase item 9).
 pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let h = &s.history;
-    let machine = |id: &str| s.nodes.get(id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+    let machine = |id: &str| s.live.nodes.get(id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
     // No wider than an eye goes from a title to its machine.
     let area = Rect { width: area.width.min(130), ..area };
     let [head, list_area] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
@@ -141,7 +141,7 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                 }
             }
         }
-        if h.more {
+        if !h.next.is_empty() {
             items.push(ListItem::new(vec![
                 Line::from(""),
                 Line::from(if h.loading { "   loading older…" } else { "   ↓ at the end loads older" }).ink(t::dim()),

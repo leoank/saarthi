@@ -2,8 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use saarthi_proto::control::v1::Node;
-use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session};
+use saarthi_core::{NodeInfo, PendingInfo, SessionInfo};
 
 use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, at_work, filter::with_field, input::Purpose};
 
@@ -17,22 +16,17 @@ pub enum Row {
     Session(String, String),
 }
 
-/// A request in one line, `Bash  ls -la`, as the core puts it.
-pub fn summary(p: &PendingRequest) -> String {
-    saarthi_core::lists::pending_line(&p.tool_name, &p.tool_input_json)
-}
-
 impl State {
     /// Nodes, connected first then by name.
-    pub fn sorted_nodes(&self) -> Vec<&Node> {
-        let mut nodes: Vec<&Node> = self.nodes.values().collect();
+    pub fn sorted_nodes(&self) -> Vec<&NodeInfo> {
+        let mut nodes: Vec<&NodeInfo> = self.live.nodes.values().collect();
         nodes.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.cmp(&b.name)));
         nodes
     }
 
     /// A node's live sessions, newest first.
-    pub fn sessions_of(&self, node: &str) -> Vec<&Session> {
-        let mut s: Vec<&Session> = self.sessions.values().filter(|s| s.node_id == node).collect();
+    pub fn sessions_of(&self, node: &str) -> Vec<&SessionInfo> {
+        let mut s: Vec<&SessionInfo> = self.live.sessions.values().filter(|s| s.node_id == node).collect();
         s.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
         s
     }
@@ -41,19 +35,17 @@ impl State {
     /// sessions at work, then those ready for a prompt, each newest first.
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = Vec::new();
-        let waiting: Vec<_> = self
-            .waiting()
-            .into_iter()
-            .filter(|(n, p)| self.shown(n, self.sessions.get(&(n.clone(), p.session_id.clone()))))
-            .collect();
+        let waiting: Vec<_> =
+            self.waiting().iter().filter(|p| self.shown(&p.node_id, self.live.sessions.get(&p.session_id))).collect();
         if !waiting.is_empty() {
             rows.push(Row::Section("waiting for you", waiting.len()));
-            rows.extend(waiting.iter().map(|(n, p)| Row::Waiting(n.clone(), p.id.clone())));
+            rows.extend(waiting.iter().map(|p| Row::Waiting(p.node_id.clone(), p.id.clone())));
         }
-        let mut live: Vec<&Session> = self.sessions.values().filter(|s| self.shown(&s.node_id, Some(s))).collect();
+        let mut live: Vec<&SessionInfo> =
+            self.live.sessions.values().filter(|s| self.shown(&s.node_id, Some(s))).collect();
         live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
         for (label, working) in [("working", true), ("ready", false)] {
-            let these: Vec<&&Session> = live.iter().filter(|s| at_work(s) == working).collect();
+            let these: Vec<&&SessionInfo> = live.iter().filter(|s| at_work(s) == working).collect();
             if !these.is_empty() {
                 rows.push(Row::Section(label, these.len()));
                 rows.extend(these.iter().map(|s| Row::Session(s.node_id.clone(), s.id.clone())));
@@ -64,25 +56,21 @@ impl State {
 
     /// Whether the filter keeps a session, or a request whose session this client does not
     /// know (None: kept unless the filter needs the session to say), as the app's Home does.
-    pub fn shown(&self, node: &str, s: Option<&Session>) -> bool {
+    pub fn shown(&self, node: &str, s: Option<&SessionInfo>) -> bool {
         let f = &self.filter;
         if !f.node_id.is_empty() && node != f.node_id {
             return false;
         }
         match s {
             None => f.repo.is_empty() && f.launcher.is_empty() && f.labels.is_empty(),
-            Some(s) => {
-                saarthi_core::lists::filter_matches(f, &saarthi_core::session_info(s.clone()), self.you.clone(), true)
-            }
+            Some(s) => saarthi_core::lists::filter_matches(f, s, self.you.clone(), true),
         }
     }
 
     /// Each filter field's values, with how many live sessions each would keep: `(value,
     /// label, kept)`; the first of each is "any".
     pub fn filter_choices(&self, field: usize) -> Vec<(String, String, usize)> {
-        let live: Vec<&Session> = self.sessions.values().collect();
-        let infos: Vec<saarthi_core::SessionInfo> =
-            live.iter().map(|s| saarthi_core::session_info((*s).clone())).collect();
+        let infos: Vec<&SessionInfo> = self.live.sessions.values().collect();
         let mut values: Vec<(String, String)> = vec![(String::new(), "any".into())];
         match field {
             0 => values.extend(self.sorted_nodes().iter().map(|n| (n.id.clone(), n.name.clone()))),
@@ -139,14 +127,12 @@ impl State {
     }
 
     /// Held requests, oldest first: the one waiting longest is on top.
-    pub fn waiting(&self) -> Vec<&(String, PendingRequest)> {
-        let mut w: Vec<&(String, PendingRequest)> = self.pending.iter().collect();
-        w.sort_by_key(|(_, p)| p.created_ms);
-        w
+    pub fn waiting(&self) -> &[PendingInfo] {
+        &self.live.pending
     }
 
-    pub fn waiting_for(&self, node: &str, session: &str) -> usize {
-        self.pending.iter().filter(|(n, p)| n == node && p.session_id == session).count()
+    pub fn waiting_for(&self, session: &str) -> usize {
+        self.live.pending.iter().filter(|p| p.session_id == session).count()
     }
 
     /// Keeps the cursor on a row it can be on: not a section's heading.
@@ -159,7 +145,7 @@ impl State {
                 .or_else(|| (0..self.row).rev().find(|i| !matches!(rows[*i], Row::Section(..))))
                 .unwrap_or(0);
         }
-        self.waiting = self.waiting.min(self.pending.len().saturating_sub(1));
+        self.waiting = self.waiting.min(self.live.pending.len().saturating_sub(1));
     }
 
     /// Moves the cursor a row, over sections' headings.
@@ -179,17 +165,12 @@ impl State {
     pub fn selected_session(&self) -> Option<(String, String)> {
         match self.rows().get(self.row)? {
             Row::Session(n, s) => Some((n.clone(), s.clone())),
-            Row::Waiting(n, id) => self
-                .pending
-                .iter()
-                .find(|(pn, p)| pn == n && &p.id == id)
-                .map(|(n, p)| (n.clone(), p.session_id.clone())),
+            Row::Waiting(_, id) => {
+                let p = self.live.pending.iter().find(|p| &p.id == id)?;
+                Some((p.node_id.clone(), p.session_id.clone()))
+            }
             Row::Section(..) => None,
         }
-    }
-
-    pub(super) fn selected_pending(&self) -> Option<(String, PendingRequest)> {
-        self.waiting().get(self.waiting).map(|(n, p)| (n.clone(), p.clone()))
     }
 
     /// The session the Agents tab previews, when the preview shows: its conversation is
@@ -228,11 +209,11 @@ impl State {
 
     /// A request under the cursor: Enter opens its session, where the box asks it (or asks
     /// it here when its session is not listed); `a` allows or answers it, `d` denies it.
-    pub(super) fn request_key(&mut self, node: String, id: String, key: Key) -> (Mode, Option<Action>) {
-        self.waiting = self.waiting().iter().position(|(n, p)| n == &node && p.id == id).unwrap_or(0);
+    pub(super) fn request_key(&mut self, id: String, key: Key) -> (Mode, Option<Action>) {
+        self.waiting = self.waiting().iter().position(|p| p.id == id).unwrap_or(0);
         match key {
             Key::Enter => match self.selected_session() {
-                Some((node, session)) if self.sessions.contains_key(&(node.clone(), session.clone())) => {
+                Some((node, session)) if self.live.sessions.contains_key(&session) => {
                     (Mode::Normal, Some(Action::Open { node, session }))
                 }
                 _ => self.waiting_key(Key::Enter),
@@ -260,13 +241,9 @@ impl State {
             Key::Char('L') => (self.labels_input(node, session), None),
             Key::Char('P') => (self.ask_project(vec![(node, session)]), None),
             Key::Char('a') | Key::Char('d') => {
-                let first = self
-                    .waiting()
-                    .iter()
-                    .find(|(n, p)| n == &node && p.session_id == session)
-                    .map(|(_, p)| p.id.clone());
+                let first = self.waiting().iter().find(|p| p.session_id == session).map(|p| p.id.clone());
                 match first {
-                    Some(id) => self.request_key(node, id, key),
+                    Some(id) => self.request_key(id, key),
                     None => (Mode::Normal, None),
                 }
             }
@@ -275,17 +252,27 @@ impl State {
     }
 
     pub(super) fn waiting_key(&mut self, key: Key) -> (Mode, Option<Action>) {
-        let Some((node, p)) = self.selected_pending() else {
+        let Some(p) = self.waiting().get(self.waiting).cloned() else {
             return (Mode::Normal, None);
         };
-        let question = p.kind() == PendingKind::Question;
+        // What was given and not taken.
+        let kept = self.answers.get(&p.id);
+        let again = match key {
+            Key::Char('d') => matches!(kept, Some(Mode::Input { .. })),
+            Key::Enter => matches!(kept, Some(Mode::Answer { .. })),
+            _ => false,
+        };
+        if again && let Some(mode) = self.answers.remove(&p.id) {
+            return (mode, None);
+        }
+        let (node, question) = (p.node_id, p.question);
         match key {
             Key::Char('a') if !question => (Mode::Normal, Some(Action::Allow { node, pending: p.id })),
             Key::Char('d') => {
                 (Mode::Input { purpose: Purpose::Deny { node, pending: p.id }, text: String::new() }, None)
             }
             Key::Enter if question => {
-                let questions = saarthi_core::lists::questions_of(&p.tool_input_json);
+                let questions = p.questions;
                 if questions.is_empty() {
                     self.say("the question could not be read; deny it with d", true);
                     return (Mode::Normal, None);

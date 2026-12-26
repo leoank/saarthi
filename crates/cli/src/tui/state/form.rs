@@ -1,8 +1,8 @@
 //! The form that starts a session, or forks one.
 
+use saarthi_core::NodeInfo;
 use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODES;
-use saarthi_proto::control::v1::Node;
 
 use super::{Key, Mode, State, action::Action, input::typed};
 
@@ -37,7 +37,7 @@ pub const FORM_FIELDS: usize = 7;
 
 /// The account a new session's form starts it under, for its model list: the picked
 /// token, the node's default for "node default", none for the machine's own login.
-pub fn form_account(node: &Node, accounts: &[(String, Option<String>)], at: usize) -> String {
+pub fn form_account(node: &NodeInfo, accounts: &[(String, Option<String>)], at: usize) -> String {
     match accounts.get(at) {
         Some((_, Some(name))) => name.clone(),
         Some((_, None)) => node.default_claude_token.clone(),
@@ -47,7 +47,7 @@ pub fn form_account(node: &Node, accounts: &[(String, Option<String>)], at: usiz
 
 impl State {
     /// Nodes a session can be started on.
-    pub fn spawnable(&self) -> Vec<&Node> {
+    pub fn spawnable(&self) -> Vec<&NodeInfo> {
         self.sorted_nodes().into_iter().filter(|n| n.connected && !n.spawn_roots.is_empty()).collect()
     }
 
@@ -100,7 +100,7 @@ impl State {
 
     /// Opens the fork form for a session, onto its own node when that one can start sessions.
     pub(super) fn open_fork(&mut self, node: String, session: String, cwd: String) -> Mode {
-        if !self.can(&node, &session, |c| c.fork) {
+        if !self.can(&session, |c| c.fork) {
             self.say("it cannot be forked from here", true);
             return Mode::Normal;
         }
@@ -121,19 +121,23 @@ impl State {
     /// A model picker's lines for sessions under `account` (ADR-0093): Claude Code's default,
     /// the aliases and that account's models, else any account's, else the aliases alone.
     pub fn model_choices(&self, account: &str) -> Vec<ModelChoice> {
-        let list =
-            self.models.get(account).filter(|l| !l.is_empty()).or_else(|| self.models.values().find(|l| !l.is_empty()));
+        let list = self
+            .live
+            .models
+            .get(account)
+            .filter(|l| !l.is_empty())
+            .or_else(|| self.live.models.values().find(|l| !l.is_empty()));
         saarthi_core::models::model_choices(list.cloned().unwrap_or_default())
     }
 
-    pub fn account_choices(&self, node: &Node) -> Vec<(String, Option<String>)> {
+    pub fn account_choices(&self, node: &NodeInfo) -> Vec<(String, Option<String>)> {
         let default = if node.default_claude_token.is_empty() {
             "node default (own login)".to_string()
         } else {
             format!("node default ({})", node.default_claude_token)
         };
         let mut out = vec![(default, None)];
-        out.extend(self.tokens.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
+        out.extend(self.live.accounts.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
         if !node.default_claude_token.is_empty() {
             out.push(("own login".into(), Some(String::new())));
         }

@@ -842,18 +842,14 @@ mod tests {
         let transcript = dir.path().join("s1.jsonl");
         let line = serde_json::json!({"type": "user", "uuid": "r", "timestamp": "2026-12-01T00:00:00Z", "toolUseResult": {"originalFile": null},
             "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "done"}]}});
-        let ((outbox, mut rx), (stop, stopped)) = (Outbox::new(64), watch::channel(None));
-        let ((tell, told), seen) = (mpsc::unbounded_channel(), mpsc::unbounded_channel().0);
-        let before = Body::Before { call: "t".into(), text: "as it was".into() };
-        tell.send(Told { facts: vec![before], read: Read::Later }).unwrap();
+        let ((outbox, mut rx), tasks) = (Outbox::new(64), mpsc::unbounded_channel().0);
         let state = TailState::new(Arc::new(Claude), now_ms());
-        let poll = Duration::from_millis(20);
-        let task = tokio::spawn(tail("s1".into(), transcript.clone(), outbox, poll, stopped, told, state, seen));
-        tokio::time::sleep(Duration::from_millis(60)).await;
+        let mut t = Tailer { session_id: "s1".into(), transcript: transcript.clone(), outbox, state, tasks };
+        // Told of before the line is there, as the hook is.
+        let before = Body::Before { call: "t".into(), text: "as it was".into() };
+        t.told(Told { facts: vec![before], read: Read::Later }).await;
         std::fs::write(&transcript, format!("{line}\n")).unwrap();
-        tokio::time::sleep(Duration::from_millis(60)).await;
-        stop.send(Some(1)).unwrap();
-        task.await.unwrap();
+        t.read().await;
         let mut dated = Vec::new();
         while let Ok(msg) = rx.try_recv() {
             if let Some(saarthi_proto::node::v2::node_message::Body::Event(a)) = msg.body

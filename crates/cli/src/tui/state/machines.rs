@@ -17,7 +17,8 @@ pub fn expiry_ms(text: &str) -> Option<i64> {
 impl State {
     /// A machine's default account: the hub's accounts, or its own login.
     pub fn default_choices(&self) -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = self.tokens.iter().map(|t| (t.name.clone(), t.name.clone())).collect();
+        let mut out: Vec<(String, String)> =
+            self.live.accounts.iter().map(|t| (t.name.clone(), t.name.clone())).collect();
         out.push(("its own login".into(), String::new()));
         out
     }
@@ -58,7 +59,7 @@ impl State {
                 (Mode::Normal, Some(Action::SetKeepAwake { node, on }))
             }
             Key::Char('a') => {
-                let now = self.nodes.get(&node).map(|n| n.default_claude_token.clone()).unwrap_or_default();
+                let now = self.live.nodes.get(&node).map(|n| n.default_claude_token.clone()).unwrap_or_default();
                 let at = self.default_choices().iter().position(|c| c.1 == now).unwrap_or(0);
                 (Mode::DefaultAccount { node, at }, None)
             }
@@ -67,13 +68,13 @@ impl State {
     }
 
     pub(super) fn account_key(&mut self, key: Key) -> (Mode, Option<Action>) {
-        let row = self.account_row.min(self.tokens.len().saturating_sub(1));
+        let row = self.account_row.min(self.live.accounts.len().saturating_sub(1));
         match key {
             Key::Up | Key::Char('k') => self.account_row = row.saturating_sub(1),
-            Key::Down | Key::Char('j') => self.account_row = (row + 1).min(self.tokens.len().saturating_sub(1)),
+            Key::Down | Key::Char('j') => self.account_row = (row + 1).min(self.live.accounts.len().saturating_sub(1)),
             _ => {}
         }
-        let Some(t) = self.tokens.get(row) else { return (Mode::Normal, None) };
+        let Some(t) = self.live.accounts.get(row) else { return (Mode::Normal, None) };
         match key {
             Key::Char('e') => {
                 let text = if t.expiry_set { saarthi_core::format::date(t.expires_ms) } else { String::new() };

@@ -14,13 +14,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use saarthi_client::v2::Cursor;
 use saarthi_proto::event::v2::{Event, fact::Body};
 use serde::{Deserialize, Serialize};
+use tokio::task::AbortHandle;
 
 use crate::agents::{Agent, in_order};
 use crate::conversation::{ContextUsage, Conversation, Item, ModelInUse, ModelTotals, QueuedPrompt, TurnProgress};
 use crate::rows::ConversationView;
-use crate::{CoreError, EventListener, Hub, Subscription};
+use crate::{CoreError, Hub};
 
 /// How many of the harness's lines a first open brings, and each older page.
 const TAIL: u32 = 300;
@@ -76,7 +78,7 @@ struct Inner {
     older_loading: bool,
     sending: Vec<SentPrompt>,
     delivered: Vec<String>,
-    stream: Option<Arc<Subscription>>,
+    stream: Option<Reading>,
 }
 
 impl Inner {
@@ -99,7 +101,6 @@ impl Inner {
 
 #[derive(uniffi::Object)]
 pub struct OpenedSession {
-    node_id: String,
     session_id: String,
     /// The agent whose conversation it is; empty for the session's own.
     agent: String,
@@ -114,7 +115,7 @@ struct Feed {
     listener: Arc<dyn OpenedListener>,
 }
 
-impl EventListener for Feed {
+impl Feed {
     fn on_event(&self, e: Event) {
         let mut i = self.inner.lock().unwrap();
         if let Some(begins) = e.facts.iter().find_map(|f| match &f.body {
@@ -160,9 +161,14 @@ impl EventListener for Feed {
             self.listener.on_model(model);
         }
     }
+}
 
-    fn on_error(&self, message: String) {
-        self.listener.on_error(message);
+/// A stream that is read; it ends when this is dropped.
+struct Reading(AbortHandle);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -171,7 +177,7 @@ impl OpenedSession {
     /// Opens a session with what its cache at `cache_path` holds, if anything; `open_all`
     /// as [`ConversationView::new`] takes it. Nothing streams until [`Self::start`].
     #[uniffi::constructor]
-    pub fn new(node_id: String, session_id: String, open_all: bool, cache_path: Option<String>) -> Arc<Self> {
+    pub fn new(session_id: String, open_all: bool, cache_path: Option<String>) -> Arc<Self> {
         let cache = cache_path.map(PathBuf::from);
         let view = Arc::new(ConversationView::new(open_all));
         let mut inner = Inner { older_more: true, ..Default::default() };
@@ -181,17 +187,17 @@ impl OpenedSession {
             view.push(kept.items);
             (inner.usage, inner.last_seq, inner.reading) = (kept.usage, kept.last_seq, kept.reading);
         }
-        Arc::new(Self { node_id, session_id, agent: String::new(), view, cache, inner: Arc::new(Mutex::new(inner)) })
+        Arc::new(Self { session_id, agent: String::new(), view, cache, inner: Arc::new(Mutex::new(inner)) })
     }
 
     /// Opens the conversation of an agent of a session's (ADR-0104), which is read and not written to. It is
     /// kept in no cache.
     #[uniffi::constructor]
-    pub fn of_agent(node_id: String, session_id: String, agent: String, open_all: bool) -> Arc<Self> {
+    pub fn of_agent(session_id: String, agent: String, open_all: bool) -> Arc<Self> {
         let conversation = Conversation::of_agent(&agent);
         let inner = Inner { older_more: true, conversation, ..Default::default() };
         let view = Arc::new(ConversationView::new(open_all));
-        Arc::new(Self { node_id, session_id, agent, view, cache: None, inner: Arc::new(Mutex::new(inner)) })
+        Arc::new(Self { session_id, agent, view, cache: None, inner: Arc::new(Mutex::new(inner)) })
     }
 
     /// The session's agents, those at work first and each after whoever started it; of an agent's own
@@ -227,18 +233,19 @@ impl OpenedSession {
     }
 
     /// Streams the session after the last item it holds (a first open: its last lines, and
-    /// older pages on request), until [`Self::stop`]. A stream already running is replaced.
-    pub async fn start(&self, hub: Arc<Hub>, listener: Arc<dyn OpenedListener>) -> Result<(), CoreError> {
-        let (after, reading) = {
+    /// older pages on request), until [`Self::stop`]: a link that breaks is waited for, and the stream goes on from
+    /// where it was. One already running is replaced. The listener's `on_error` says that it is over for good.
+    pub async fn start(&self, hub: Arc<Hub>, listener: Arc<dyn OpenedListener>) {
+        let at = {
             let mut i = self.inner.lock().unwrap();
             i.stream = None;
             if i.last_seq == 0 {
                 i.loading = true;
                 i.pending.clear();
             }
-            (i.last_seq, (i.last_seq > 0).then_some(i.reading))
+            Cursor { seq: i.last_seq, reading: i.reading, ..Default::default() }
         };
-        if after == 0 {
+        if at.seq == 0 {
             let (inner, listener) = (self.inner.clone(), listener.clone());
             tokio::spawn(async move {
                 let mut seen = usize::MAX;
@@ -257,10 +264,24 @@ impl OpenedSession {
                 }
             });
         }
-        let feed = Arc::new(Feed { inner: self.inner.clone(), listener });
-        let sub = hub.stream_session(&self.node_id, &self.session_id, &self.agent, after, TAIL, reading, feed).await?;
-        self.inner.lock().unwrap().stream = Some(sub);
-        Ok(())
+        let read = hub.client().session(&self.session_id).events().agent(&self.agent).last(TAIL).beginnings();
+        let mut events = if at.seq > 0 { read.after(at) } else { read }.follow();
+        // The session may be dropped while its stream waits for more.
+        let inner = Arc::downgrade(&self.inner);
+        let mut i = self.inner.lock().unwrap();
+        let stream = tokio::spawn(async move {
+            while let Some(event) = events.next().await {
+                let Some(inner) = inner.upgrade() else { return };
+                match event {
+                    Ok(event) => Feed { inner, listener: listener.clone() }.on_event(event),
+                    Err(e) => {
+                        inner.lock().unwrap().stream = None;
+                        return listener.on_error(e.to_string());
+                    }
+                }
+            }
+        });
+        i.stream = Some(Reading(stream.abort_handle()));
     }
 
     /// Stops the stream; what it holds stays.
@@ -277,7 +298,7 @@ impl OpenedSession {
     /// Fetches the page before what it holds; [`Self::apply`] then puts it at the top.
     /// Returns whether a page came.
     pub async fn load_older(&self, hub: Arc<Hub>) -> Result<bool, CoreError> {
-        let before = {
+        let at = {
             let mut i = self.inner.lock().unwrap();
             if i.older_loading || !i.older_more || i.loading {
                 return Ok(false);
@@ -286,15 +307,17 @@ impl OpenedSession {
                 return Ok(false);
             };
             i.older_loading = true;
-            before
+            Cursor { seq: before, reading: i.reading, ..Default::default() }
         };
-        let page = hub.older(&self.node_id, &self.session_id, &self.agent, before, TAIL).await;
+        let page = hub.older(&self.session_id, &self.agent, at, TAIL).await;
         let mut i = self.inner.lock().unwrap();
         i.older_loading = false;
         let page = page?;
-        i.older_before = Some(page.after + 1);
-        i.older_more = page.after > 0;
-        let mut older = page.items;
+        let after = page.first().map_or(0, |e| e.seq);
+        i.older_before = Some(after + 1);
+        i.older_more = after > 0;
+        let mut conversation = Conversation::of_agent(&self.agent);
+        let mut older: Vec<Item> = page.iter().flat_map(|e| conversation.push(e).items).collect();
         older.append(&mut i.older);
         i.older = older;
         Ok(true)
@@ -410,7 +433,7 @@ mod tests {
     }
 
     fn open(cache: Option<&str>) -> (Arc<OpenedSession>, Feed) {
-        let s = OpenedSession::new("n".into(), "s".into(), false, cache.map(String::from));
+        let s = OpenedSession::new("s".into(), false, cache.map(String::from));
         let feed = Feed { inner: s.inner.clone(), listener: Arc::new(Quiet) };
         (s, feed)
     }

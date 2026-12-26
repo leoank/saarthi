@@ -99,12 +99,8 @@ impl State {
                 self.history.items.iter().map(|h| &h.session).chain(self.history.hits.iter().map(|h| &h.session));
             listed.into_iter().find(|s| s.node_id == node && s.id == session).map(|s| s.labels.clone())
         };
-        let labels = self
-            .sessions
-            .get(&(node.to_string(), session.to_string()))
-            .map(|s| s.labels.clone())
-            .or_else(from_history)
-            .unwrap_or_default();
+        let labels =
+            self.live.sessions.get(session).map(|s| s.labels.clone()).or_else(from_history).unwrap_or_default();
         let sorted: std::collections::BTreeMap<_, _> = labels.into_iter().collect();
         sorted.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
     }

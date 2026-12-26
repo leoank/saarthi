@@ -5,9 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODE_CYCLE;
-use saarthi_core::{Agent, Question};
-use saarthi_proto::event::v1::PendingKind;
-use saarthi_proto::event::v2::Caps;
+use saarthi_core::{Agent, Caps, Question};
 
 use super::{Key, Mode, PAGE_ROWS, State, action::Action, answer::answer, input::typed};
 
@@ -59,13 +57,13 @@ pub struct Screen {
 impl State {
     /// Whether something can be done with a session from here (`Session.caps`). One that is not among the
     /// live ones is asked for all the same, and its node says.
-    pub(super) fn can(&self, node: &str, session: &str, what: impl Fn(&Caps) -> bool) -> bool {
-        let s = self.sessions.get(&(node.to_string(), session.to_string()));
-        s.is_none_or(|s| s.caps.as_ref().is_some_and(what))
+    pub(super) fn can(&self, session: &str, what: impl Fn(&Caps) -> bool) -> bool {
+        let s = self.live.sessions.get(session);
+        s.is_none_or(|s| what(&s.caps))
     }
 
     pub(super) fn interrupt(&mut self, node: String, session: String) -> Option<Action> {
-        if self.can(&node, &session, |c| c.interrupt) {
+        if self.can(&session, |c| c.interrupt) {
             return Some(Action::Interrupt { node, session });
         }
         self.say("it can only be interrupted at its terminal", true);
@@ -118,20 +116,19 @@ impl State {
             return (Mode::Normal, None);
         };
         let (node, session, own) = (sc.node.clone(), sc.session.clone(), sc.agent.is_none());
-        let asked = self
-            .waiting()
-            .into_iter()
-            .find(|(n, p)| own && n == &node && p.session_id == session)
-            .map(|(_, p)| p.id.clone());
-        let question = asked
-            .as_ref()
-            .is_some_and(|id| self.pending.iter().any(|(_, p)| &p.id == id && p.kind() == PendingKind::Question));
+        let asked = self.waiting().iter().find(|p| own && p.session_id == session);
+        let question = asked.is_some_and(|p| p.question);
+        let asked = asked.map(|p| p.id.clone());
         if let Some(id) = asked.clone()
             && question
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
+            // What was answered and not taken is looked at first.
+            if matches!(self.answers.get(&id), Some(Mode::Answer { .. })) {
+                return (self.answers.remove(&id).unwrap_or(Mode::Normal), None);
+            }
             // The question in the box, as Claude Code asks it: the key goes to its answer.
-            self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
+            self.waiting = self.waiting().iter().position(|p| p.id == id).unwrap_or(0);
             let (mode, _) = self.waiting_key(Key::Enter);
             return match mode {
                 Mode::Answer { node, pending, questions, at, cursor, picks, own } => {
@@ -148,7 +145,7 @@ impl State {
             && let Some(questions) = open
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
-            if !self.can(&node, &session, |c| c.dialogs) {
+            if !self.can(&session, |c| c.dialogs) {
                 self.say(
                     "its question waits at its terminal: only a session under saarthi run is answered from here",
                     true,
@@ -172,16 +169,12 @@ impl State {
                 _ => sc.choice.min(1),
             };
             sc.choice = 0;
-            self.waiting = self.waiting().iter().position(|(_, p)| p.id == id).unwrap_or(0);
+            self.waiting = self.waiting().iter().position(|p| p.id == id).unwrap_or(0);
             return self.waiting_key(if choice == 0 { Key::Enter } else { Key::Char('d') });
         }
-        let suggestion = self
-            .sessions
-            .get(&(node.clone(), session.clone()))
-            .map(|s| s.prompt_suggestion.clone())
-            .unwrap_or_default();
-        let live = self.sessions.contains_key(&(node.clone(), session.clone()));
-        let models = self.can(&node, &session, |c| c.models);
+        let suggestion = self.live.sessions.get(&session).map(|s| s.prompt_suggestion.clone()).unwrap_or_default();
+        let live = self.live.sessions.contains_key(&session);
+        let models = self.can(&session, |c| c.models);
         let sc = self.screen.as_mut().unwrap();
         // The prompt being typed, in the box at the bottom (as in Claude Code).
         let draft = &mut self.drafts.entry((node.clone(), session.clone())).or_default().text;
@@ -205,7 +198,7 @@ impl State {
             Key::Ctrl('o') => {
                 // the model it replies with ("Opus 5.6"), else its line's alias
                 let current = sc.model.clone();
-                let choices = self.session_choices(&node, &session);
+                let choices = self.session_choices(&session);
                 let label = current.as_ref().map(|(l, _)| l.clone()).unwrap_or_default();
                 let at = choices
                     .iter()
@@ -230,8 +223,7 @@ impl State {
             Key::Ctrl('v') => Some(Action::SelectFrom { row: sc.cursor }),
             // Onto a machine, this or another (ADR-0087).
             Key::Ctrl('f') => {
-                let cwd =
-                    self.sessions.get(&(node.clone(), session.clone())).map(|s| s.cwd.clone()).unwrap_or_default();
+                let cwd = self.live.sessions.get(&session).map(|s| s.cwd.clone()).unwrap_or_default();
                 return (self.open_fork(node, session, cwd), None);
             }
             // Another of the hub's accounts, from its next API request (ADR-0086).
@@ -244,7 +236,7 @@ impl State {
             Key::Ctrl('a') => return (Mode::Agents { at: 0 }, None),
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
-                if self.tasks(&node, &session).is_empty() {
+                if self.tasks(&session).is_empty() {
                     self.say("Claude runs no shells in the background for it", false);
                     return (Mode::Normal, None);
                 }
@@ -261,9 +253,9 @@ impl State {
             },
             // As in Claude Code: the next permission mode in its cycle.
             Key::BackTab => {
-                let s = self.sessions.get(&(node.clone(), session.clone()));
+                let s = self.live.sessions.get(&session);
                 let now = s.map(|s| s.permission_mode.clone()).unwrap_or_default();
-                let caps = s.and_then(|s| s.caps.clone()).unwrap_or_default();
+                let caps = s.map(|s| s.caps.clone()).unwrap_or_default();
                 let cycle: Vec<&str> = MODE_CYCLE.into_iter().filter(|m| caps.modes.iter().any(|c| c == m)).collect();
                 match cycle.iter().position(|m| *m == now) {
                     _ if cycle.is_empty() => {
@@ -364,8 +356,8 @@ impl State {
 
     /// The models an open session can be switched to: its account's, without Claude Code's
     /// default, which a running session cannot be sent back to.
-    pub fn session_choices(&self, node: &str, session: &str) -> Vec<ModelChoice> {
-        let account = self.sessions.get(&(node.to_string(), session.to_string())).map(|s| s.account.clone());
+    pub fn session_choices(&self, session: &str) -> Vec<ModelChoice> {
+        let account = self.live.sessions.get(session).map(|s| s.claude_token.clone());
         let mut c = self.model_choices(&account.unwrap_or_default());
         c.remove(0);
         c
@@ -380,7 +372,7 @@ impl State {
         effort: usize,
         key: Key,
     ) -> (Mode, Option<Action>) {
-        let choices = self.session_choices(&node, &session);
+        let choices = self.session_choices(&session);
         let efforts = |at: usize| choices.get(at).map_or(0, |c| c.efforts.len());
         match key {
             Key::Up | Key::Char('k') => {
@@ -409,7 +401,7 @@ impl State {
     /// The hub's accounts to move a running session to (ADR-0086), the one it runs under on
     /// the cursor; or why it cannot be moved. Ctrl-T in an open session, `t` on the Agents tab.
     pub(super) fn account_mode(&mut self, node: String, session: String) -> (Mode, Option<Action>) {
-        let now = self.sessions.get(&(node.clone(), session.clone())).map(|s| s.account.clone());
+        let now = self.live.sessions.get(&session).map(|s| s.claude_token.clone());
         match now {
             None => {
                 self.say("it has ended: resume it under another account", false);
@@ -422,12 +414,12 @@ impl State {
                 );
                 (Mode::Normal, None)
             }
-            Some(_) if self.tokens.is_empty() => {
+            Some(_) if self.live.accounts.is_empty() => {
                 self.say("the hub holds no accounts", true);
                 (Mode::Normal, None)
             }
             Some(now) => {
-                let at = self.tokens.iter().position(|t| t.name == now).unwrap_or(0);
+                let at = self.live.accounts.iter().position(|t| t.name == now).unwrap_or(0);
                 (Mode::Account { node, session, at }, None)
             }
         }
@@ -444,9 +436,9 @@ impl State {
         match key {
             Key::Up | Key::Char('k') => (Mode::Account { node, session, at: at.saturating_sub(1) }, None),
             Key::Down | Key::Char('j') => {
-                (Mode::Account { node, session, at: (at + 1).min(self.tokens.len().saturating_sub(1)) }, None)
+                (Mode::Account { node, session, at: (at + 1).min(self.live.accounts.len().saturating_sub(1)) }, None)
             }
-            Key::Enter => match self.tokens.get(at) {
+            Key::Enter => match self.live.accounts.get(at) {
                 Some(t) => (Mode::Normal, Some(Action::SwitchAccount { node, session, account: t.name.clone() })),
                 None => (Mode::Normal, None),
             },

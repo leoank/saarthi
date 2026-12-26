@@ -64,10 +64,10 @@ pub use saarthi_proto::control::v2;
 /// What a session does, in no harness's words.
 pub use saarthi_proto::event::v2 as facts;
 pub use session::{Ask, Asked, Prompt, Sent, Session, Turn, Waited};
-pub use start::{Answered, On, Resume, Start, question};
+pub use start::{Answered, On, Resume, Start, new_id, question};
 pub use tonic;
 pub use v1::*;
-pub use watch::{Change, Seen, Watch};
+pub use watch::{Again, Change, Seen, Watch};
 
 /// The sessions that this client launched, to list and to watch.
 pub fn mine() -> v2::Filter {

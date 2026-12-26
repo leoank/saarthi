@@ -60,7 +60,7 @@ impl Route {
         Ok(Client::with_channel(self.channel().await?, token)?)
     }
 
-    /// The core's client, as the TUI's open sessions use it.
+    /// The core's hub, as the TUI uses it.
     pub async fn core_hub(&self, token: &str) -> Result<Arc<saarthi_core::Hub>> {
         Ok(saarthi_core::Hub::over(self.channel().await?, token.to_string()).await?)
     }

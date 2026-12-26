@@ -27,6 +27,7 @@ class Draft(text: String = "", agreed: String? = null, at: Long = 0) {
     /** Sent as a prompt, and nobody knows whether it arrived. */
     var unsure: String? = null
         private set
+    private var id = ""
     /** The last word of what was taken, and when. */
     private var gone = Pair("", 0L)
 
@@ -73,10 +74,13 @@ class Draft(text: String = "", agreed: String? = null, at: Long = 0) {
         }
     }
 
-    /** What stands there is on its way as a prompt. */
-    fun goes() {
+    /** What stands there is on its way as a prompt, by this id: the same as before for one of which nobody said whether it arrived,
+     *  so that sent again it goes out once. */
+    fun goes(): String {
+        if (text != unsure) id = java.util.UUID.randomUUID().toString()
         going = text
         unsure = null
+        return id
     }
 
     /** [said] was taken as a prompt or an answer: it leaves the line, and what was written since stays. */

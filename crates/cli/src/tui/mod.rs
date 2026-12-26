@@ -23,21 +23,16 @@ use std::time::Duration;
 
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
-use saarthi_proto::control::v1::*;
+use saarthi_core::{Change, HubState};
 use tokio::sync::mpsc;
 
 use actions::{
-    act_in_session, act_with_hub, arrived, ask_draft, copy, copy_from, edit_in_editor, follow, hub_action, perform,
-    save_draft, send, session_action, went,
+    act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
+    went,
 };
-use loads::{
-    Loaded, MODELS_EVERY_MS, apply_loaded, fetch_models, fetch_output, fetch_projects, reload, reload_in_background,
-    tokens,
-};
+use loads::{Loaded, apply_loaded, fetch_output, fetch_projects, output};
 use state::{Action, Key, State};
-use watch::{
-    FromSession, Open, PreviewReady, Watched, cache_dir, cost, end_preview, preview_ready, sync_preview, watch,
-};
+use watch::{FromSession, Hear, Open, PreviewReady, cache_dir, cost, end_preview, preview_ready, sync_preview};
 
 /// How long one request to the hub may take before the dashboard gives up on it.
 const CALL: Duration = Duration::from_secs(30);
@@ -58,9 +53,9 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
     // A theme that is none is said before anything is asked of the hub.
     let depth = theme::depth(|name| std::env::var(name).ok());
     theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, Default::default())?;
-    let hub = route;
-    let mut c = route.client(token).await?;
+    let hub = route.core_hub(token).await?;
     let mut state = State::new(&route.address);
+    state.you = hub.you();
     // The history's days are the person's, as their clock says now.
     state.offset_s = jiff::Zoned::now().offset().seconds();
     // The Agents tab's filter, as it was left.
@@ -71,8 +66,8 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
         state.filter = f;
     }
 
-    let (watch_tx, mut watched) = mpsc::channel::<Watched>(256);
-    tokio::spawn(watch(route.client(token).await?, watch_tx));
+    let (told_tx, mut told) = mpsc::unbounded_channel::<Change>();
+    let live = HubState::follow(hub.clone(), Arc::new(Hear(told_tx))).await;
 
     let (session_tx, mut from_session) = mpsc::unbounded_channel::<FromSession>();
     let (preview_tx, mut from_preview) = mpsc::unbounded_channel::<FromSession>();
@@ -133,27 +128,18 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
         // Redraws a spinner while something loads; idle otherwise.
         let mut frame = tokio::time::interval(Duration::from_millis(120));
         let mut accounts = tokio::time::interval(Duration::from_secs(60));
-        let mut models_at = 0i64;
         // Since when the person wants to leave, while a prompt or a draft is still on its way.
         let mut leaving: Option<std::time::Instant> = None;
         loop {
             if leaving.is_some_and(|at| !state.unfinished() || at.elapsed() > CALL) {
                 return Ok(());
             }
-            sync_preview(hub, token, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
+            sync_preview(&hub, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
             // The shells sheet's detail: what the shell under its cursor wrote (item 28).
             if let Some(key) = state.due_sheet(saarthi_node::outbox::now_ms()) {
-                let (mut c, tx) = (c.clone(), loaded_tx.clone());
+                let (hub, tx) = (hub.clone(), loaded_tx.clone());
                 tokio::spawn(async move {
-                    let req = TaskOutputRequest { node_id: key.0.clone(), session_id: key.1.clone(), task_id: key.2.clone() };
-                    let got = match tokio::time::timeout(CALL, c.task_output(req)).await {
-                        Ok(Ok(r)) => {
-                            let r = r.into_inner();
-                            Ok((r.output, r.truncated))
-                        }
-                        Ok(Err(e)) => Err(e.message().to_string()),
-                        Err(_) => Err("the hub did not answer in time".to_string()),
-                    };
+                    let got = output(&hub, &key.1, &key.2).await;
                     let _ = tx.send(Loaded::Sheet { key, got });
                 });
             }
@@ -170,10 +156,11 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             state.say("sending what is on its way; again leaves at once", false);
                         }
                         Some(Action::Reload) => {
-                            reload_in_background(&c, &mut state, &loaded_tx);
-                            fetch_projects(&c, &loaded_tx);
+                            state.reloading_since.get_or_insert(saarthi_node::outbox::now_ms());
+                            live.look_again();
+                            fetch_projects(&hub, &loaded_tx);
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
-                                act_with_hub(hub, token, &mut open, &mut state, Action::HistoryLoad { more: false }, &loaded_tx).await;
+                                load(&hub, &mut state, Action::HistoryLoad { more: false }, &loaded_tx);
                             }
                         }
                         Some(Action::FilterChanged) => {
@@ -181,17 +168,11 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                                 let _ = std::fs::write(p, saarthi_core::lists::filter_to_json(&state.filter));
                             }
                         }
-                        Some(Action::TaskOutput { node, session, task }) => fetch_output(&c, &mut state, node, session, task, &loaded_tx),
-                        Some(a) if a.prompt().is_some() => send(&c, &mut state, a, &loaded_tx),
+                        Some(Action::TaskOutput { node, session, task }) => fetch_output(&hub, &mut state, node, session, task, &loaded_tx),
+                        Some(a) if a.prompt().is_some() => send(&hub, &mut state, a, &loaded_tx),
                         Some(Action::Copy { text, what }) => copy(&mut state, &text, &what),
                         Some(a @ (Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. })) => copy_from(&open, &mut state, a),
-                        Some(a) if hub_action(&a) => {
-                            let accounts = matches!(a, Action::SetExpiry { .. } | Action::SetAccountModel { .. });
-                            act_with_hub(hub, token, &mut open, &mut state, a, &loaded_tx).await;
-                            if accounts && let Ok(t) = tokens(&mut c).await {
-                                state.tokens = t;
-                            }
-                        }
+                        Some(a) if loads(&a) => load(&hub, &mut state, a, &loaded_tx),
                         Some(Action::EditDraft) => {
                             reading.store(false, std::sync::atomic::Ordering::SeqCst);
                             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -214,13 +195,9 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             }
                         }
                         Some(a) if session_action(&a) => {
-                            let opening = matches!(a, Action::Open { .. });
-                            act_in_session(hub, token, &mut open, &mut state, a, &session_tx).await;
-                            if opening {
-                                ask_draft(&mut c, &mut state).await;
-                            }
+                            act_in_session(&hub, &mut open, &mut state, a, &session_tx).await;
                         }
-                        Some(a) => perform(&mut c, &mut state, a).await,
+                        Some(a) => perform(&hub, a, &loaded_tx),
                         None => {}
                     },
                     Some(Input::Redraw) => {}
@@ -240,10 +217,16 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                         }
                         // A resumed session that forked opens as the fork.
                         if let Some((node, session)) = went_on_as && stayed {
-                            act_in_session(hub, token, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
+                            act_in_session(&hub, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
                         }
                     }
-                    l => apply_loaded(&mut state, l),
+                    l => {
+                        let accounts = matches!(&l, Loaded::Done { action: Action::SetExpiry { .. } | Action::SetAccountModel { .. }, .. });
+                        apply_loaded(&mut state, l);
+                        if accounts {
+                            load_accounts(&live);
+                        }
+                    }
                 },
                 Some(r) = preview_started.recv() => preview_ready(&mut open, &mut state, r),
                 // The previewed conversation moved on; the next drawing shows it.
@@ -289,6 +272,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             sc.cost = cost(&t);
                         }
                     }
+                    Some(FromSession::Draft(d, asked)) => state.apply_draft(d, Some(asked)),
                     Some(FromSession::Queue(q)) => {
                         if let Some(sc) = &mut state.screen {
                             sc.queued = q.into_iter().map(|p| (p.id, p.text)).collect();
@@ -299,43 +283,25 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                     }
                     None => {}
                 },
-                w = watched.recv() => match w {
-                    Some(Watched::Up) => {
-                        reload(&mut c, &mut state).await;
-                        ask_draft(&mut c, &mut state).await;
-                        // The open conversation's stream went with the link.
-                        if let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) {
-                            follow(&o, hub, &mut state, &session_tx).await;
-                        }
-                        state.drafts.values_mut().for_each(|d| d.linked());
-                        fetch_projects(&c, &loaded_tx);
-                    }
-                    Some(Watched::Update(body)) => state.apply(*body),
-                    Some(Watched::Down(why)) => {
-                        state.linked = false;
-                        state.say(format!("lost the hub: {why}"), true);
-                    }
-                    None => return Ok(()),
-                },
-                _ = accounts.tick() => {
-                    if let Ok(t) = tokens(&mut c).await {
-                        state.tokens = t;
-                    }
-                    let now = saarthi_node::outbox::now_ms();
-                    if now - models_at >= MODELS_EVERY_MS {
-                        models_at = now;
-                        fetch_models(&c, &state, &loaded_tx);
+                change = told.recv() => {
+                    let Some(change) = change else { return Ok(()) };
+                    let back = change == Change::Ready;
+                    state.apply(change);
+                    if back {
+                        load_accounts(&live);
+                        fetch_projects(&hub, &loaded_tx);
                     }
                 }
+                _ = accounts.tick() => load_accounts(&live),
                 _ = frame.tick(), if state.loading() => {}
                 _ = tick.tick() => {
                     // What was typed, kept on the hub once typing pauses (item 7).
-                    while state.linked && let Some((key, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {
-                        save_draft(&c, key, text, &loaded_tx);
+                    while state.live.linked && let Some((key, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {
+                        save_draft(&hub, key, text, &loaded_tx);
                     }
                     // A running shell's output, shown in full, moves on by itself.
                     if let Some(Action::TaskOutput { node, session, task }) = state.due_output(saarthi_node::outbox::now_ms()) {
-                        fetch_output(&c, &mut state, node, session, task, &loaded_tx);
+                        fetch_output(&hub, &mut state, node, session, task, &loaded_tx);
                     }
                 }
             }
@@ -349,6 +315,16 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
     end_preview(&mut open, true);
     end();
     outcome
+}
+
+/// The accounts with their windows as they are now, and what each can use, beside the event loop.
+fn load_accounts(live: &Arc<HubState>) {
+    let live = live.clone();
+    tokio::spawn(async move {
+        if live.load_accounts().await.is_ok() {
+            live.load_models().await;
+        }
+    });
 }
 
 /// What the terminal gave: a key, a text pasted whole, or a reason to draw again.

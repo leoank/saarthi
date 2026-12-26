@@ -268,18 +268,6 @@ pub fn history_days(items: Vec<HistoryItem>, now_ms: i64, offset_s: i32) -> Vec<
     days
 }
 
-/// Where the next page of history starts: before the last session loaded; 0 for the first.
-#[uniffi::export]
-pub fn history_before(items: &[HistoryItem], more: bool) -> i64 {
-    if more { items.last().map_or(0, |h| h.session.started_ms) } else { 0 }
-}
-
-/// Whether a page that came back holds a full page, so an older one may follow.
-#[uniffi::export]
-pub fn history_has_more(page_len: u32) -> bool {
-    page_len == HISTORY_PAGE
-}
-
 #[uniffi::export]
 pub fn history_page() -> u32 {
     HISTORY_PAGE
@@ -316,12 +304,9 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
 }
 
 /// A request in one line, for a list: `Bash  git push`, `Question  Which one?`.
-pub fn pending_line(tool_name: &str, input_json: &str) -> String {
-    let input: Value = serde_json::from_str(input_json).unwrap_or_default();
-    let question = input["questions"].is_array();
-    let what = crate::conversation::key_input(&input).unwrap_or_else(|| input_json.to_string());
-    let what = what.lines().next().unwrap_or_default();
-    format!("{}  {what}", if question { "Question" } else { tool_name })
+pub fn pending_line(p: &PendingInfo) -> String {
+    let what = if p.summary.is_empty() { &p.tool_input_json } else { &p.summary };
+    format!("{}  {}", if p.question { "Question" } else { &p.tool_name }, what.lines().next().unwrap_or_default())
 }
 
 /// An option chosen by its number, as typed in the prompt box: the single question of `p`
@@ -425,15 +410,13 @@ mod tests {
             item(session("n", "b", now - day)),
             item(session("n", "d", now - 3 * day)),
         ];
-        let days = history_days(items.clone(), now, 3600);
+        let days = history_days(items, now, 3600);
         assert_eq!(
             days.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
             ["Today", "Yesterday", "Sunday 6 December"]
         );
         assert_eq!(days[0].groups.len(), 1);
         assert_eq!(days[0].groups[0].continued[0].session.id, "c");
-        assert_eq!(history_before(&items, true), now - 3 * day);
-        assert_eq!(history_before(&items, false), 0);
     }
 
     #[test]
@@ -444,18 +427,21 @@ mod tests {
             (qs[0].options.clone(), qs[0].descriptions.clone()),
             (vec!["A".to_string(), "B".into()], vec!["first".to_string(), String::new()])
         );
-        assert_eq!(pending_line("AskUserQuestion", input), "Question  Which?");
-        assert_eq!(pending_line("Bash", r#"{"command":"git push\nmore"}"#), "Bash  git push");
         let p = PendingInfo {
             node_id: String::new(),
             id: String::new(),
             session_id: String::new(),
             tool_name: String::new(),
             tool_input_json: input.into(),
+            question: true,
             questions: qs,
-            summary: String::new(),
+            summary: "Which?".into(),
             created_ms: 0,
         };
+        assert_eq!(pending_line(&p), "Question  Which?");
+        let bash =
+            PendingInfo { tool_name: "Bash".into(), question: false, summary: "git push\nmore".into(), ..p.clone() };
+        assert_eq!(pending_line(&bash), "Bash  git push");
         assert_eq!(typed_answer(&p, "2."), Some(HashMap::from([("Which?".to_string(), vec!["B".to_string()])])));
         assert_eq!(
             typed_answer(&p, "neither"),

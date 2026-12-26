@@ -2,7 +2,7 @@
 //! its aliases, and every active model of an account as the hub lists them from the Models
 //! API, each with the efforts it takes. The TUI and the app build their pickers from these.
 
-use saarthi_proto::control::v1::Model;
+use saarthi_client::v2::Model;
 
 /// Claude Code's efforts, `low` to `max`: what a model takes when nothing says otherwise.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -25,7 +25,7 @@ pub struct ModelInfo {
 
 impl From<Model> for ModelInfo {
     fn from(m: Model) -> Self {
-        Self { id: m.id, display_name: m.display_name, line: m.line, efforts: m.efforts }
+        Self { id: m.id, display_name: m.name, line: m.line, efforts: m.efforts }
     }
 }
 

@@ -152,11 +152,8 @@ pub fn stats_table(r: &StatsResponse, since: &str) -> String {
 
 /// A launch profile by its name, with what its sandbox has of the network when that is not all of it.
 pub fn profile_word(p: &saarthi_proto::event::v1::LaunchProfile) -> String {
-    let has = match p.network.as_str() {
-        "none" => "no network",
-        "allowlist" => "a list of hosts",
-        _ => return p.name.clone(),
-    };
-    let nix = if p.nix { ", but what the Nix daemon fetches" } else { "" };
-    format!("{} ({has}{nix})", p.name)
+    match saarthi_core::vocabulary::network_word(&p.network, p.nix) {
+        has if has.is_empty() => p.name.clone(),
+        has => format!("{} ({has})", p.name),
+    }
 }

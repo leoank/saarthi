@@ -24,8 +24,8 @@ pub struct ProjectRow {
 impl State {
     /// A session as it was last heard of, live or ended.
     pub fn info_of(&self, node: &str, session: &str) -> Option<SessionInfo> {
-        if let Some(s) = self.sessions.get(&(node.to_string(), session.to_string())) {
-            return Some(saarthi_core::session_info(s.clone()));
+        if let Some(s) = self.live.sessions.get(session) {
+            return Some(s.clone());
         }
         let past = self.history.items.iter().map(|h| &h.session).chain(self.history.hits.iter().map(|h| &h.session));
         past.chain(&self.projects.recent).find(|s| s.node_id == node && s.id == session).cloned()
@@ -38,7 +38,7 @@ impl State {
 
     /// The sessions a folder's likely project is told from.
     fn filed(&self) -> Vec<SessionInfo> {
-        let live = self.sessions.values().map(|s| saarthi_core::session_info(s.clone()));
+        let live = self.live.sessions.values().cloned();
         live.chain(self.projects.recent.iter().cloned()).collect()
     }
 
@@ -128,7 +128,7 @@ impl State {
             labels.retain(|k, _| !remove.contains(k));
             labels.extend(set.iter().cloned());
         };
-        if let Some(s) = self.sessions.get_mut(&(node.to_string(), session.to_string())) {
+        if let Some(s) = self.live.sessions.get_mut(session) {
             change(&mut s.labels);
         }
         let h = &mut self.history;

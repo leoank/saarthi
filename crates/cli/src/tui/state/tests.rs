@@ -1,60 +1,84 @@
-use saarthi_core::HistoryItem;
+use saarthi_core::lists::pending_line;
+use saarthi_core::{BackgroundTask, Caps, ClaudeTokenInfo, HistoryItem, HistoryPage, NodeInfo, PendingInfo};
 
 use super::history::Listed;
 use super::input::parse_labels;
 use super::*;
-use saarthi_harness::{Harness, Origin};
-use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode};
-use saarthi_proto::event::v1::{BackgroundTask, PendingClosed, PendingKind};
-use saarthi_proto::event::v2::Caps;
 
-fn node(id: &str, connected: bool) -> Node {
-    Node { id: id.into(), name: format!("{id}-name"), connected, spawn_roots: vec!["/w".into()], ..Default::default() }
-}
-
-fn session(node: &str, id: &str, started_ms: i64) -> Session {
-    Session {
+fn node(id: &str, connected: bool) -> NodeInfo {
+    NodeInfo {
         id: id.into(),
-        node_id: node.into(),
-        cwd: format!("/w/{id}"),
-        started_ms,
-        caps: Some(caps(Origin::Wrapped)),
+        name: format!("{id}-name"),
+        connected,
+        spawn_roots: vec!["/w".into()],
         ..Default::default()
     }
 }
 
-fn caps(origin: Origin) -> Caps {
-    saarthi_harness::wire::caps(&saarthi_harness::claude::Claude.caps(origin))
+fn session(node: &str, id: &str, started_ms: i64) -> SessionInfo {
+    SessionInfo {
+        id: id.into(),
+        node_id: node.into(),
+        cwd: format!("/w/{id}"),
+        started_ms,
+        caps: caps(true),
+        ..Default::default()
+    }
 }
 
-fn pending(id: &str, kind: PendingKind, input: &str) -> PendingRequest {
-    PendingRequest {
+/// What a session at a terminal can do, under `saarthi run` or not.
+fn caps(wrapped: bool) -> Caps {
+    let modes = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"].map(String::from).to_vec();
+    let all = Caps { interrupt: true, modes, models: true, dialogs: true, resume: true, fork: true, agents: true };
+    if wrapped { all } else { Caps { resume: true, fork: true, agents: true, ..Default::default() } }
+}
+
+fn pending(id: &str, input: &str) -> PendingInfo {
+    let questions = saarthi_core::lists::questions_of(input);
+    let command = serde_json::from_str::<serde_json::Value>(input).unwrap()["command"].as_str().map(String::from);
+    PendingInfo {
+        node_id: "a".into(),
         id: id.into(),
         session_id: "s1".into(),
-        kind: kind.into(),
         tool_name: "Bash".into(),
+        summary: command.unwrap_or_default(),
         tool_input_json: input.into(),
+        question: !questions.is_empty(),
+        questions,
         created_ms: 1,
+    }
+}
+
+impl State {
+    fn told(&mut self, sessions: impl IntoIterator<Item = SessionInfo>) {
+        sessions.into_iter().for_each(|session| self.apply(Change::Session { session }));
+    }
+
+    fn live(&mut self, session: &str) -> &mut SessionInfo {
+        self.live.sessions.get_mut(session).unwrap()
     }
 }
 
 fn state() -> State {
     let mut s = State::new("http://hub");
-    s.load(
-        vec![node("a", true), node("b", false)],
-        vec![session("a", "s1", 1), session("a", "s2", 2), session("b", "s3", 3)],
-        vec![],
-        vec![],
-    );
+    [node("a", true), node("b", false)].into_iter().for_each(|node| s.apply(Change::Node { node }));
+    s.told([session("a", "s1", 1), session("a", "s2", 2), session("b", "s3", 3)]);
     s
+}
+
+/// A draft of a session on `a`, or with none of the new-session form.
+fn typed(session: &str, text: &str, updated_ms: i64) -> saarthi_core::DraftInfo {
+    let node_id = if session.is_empty() { String::new() } else { "a".into() };
+    let (text, by) = (text.into(), "client:phone".into());
+    saarthi_core::DraftInfo { node_id, session_id: session.into(), text, updated_ms, by }
 }
 
 #[test]
 fn the_agents_list_has_what_waits_first_then_working_then_ready_and_tabs_switch() {
     let mut s = state();
     let mut working = session("a", "s1", 1);
-    working.status = SessionStatus::Busy.into();
-    s.apply(update::Body::Session(working));
+    working.busy = true;
+    s.told([working]);
     assert_eq!(
         s.rows(),
         [
@@ -68,10 +92,7 @@ fn the_agents_list_has_what_waits_first_then_working_then_ready_and_tabs_switch(
     assert_eq!(s.row, 1, "never on a heading");
     s.key(Key::Down);
     assert_eq!(s.row, 3, "over the heading");
-    s.apply(update::Body::Pending(PendingOnNode {
-        node_id: "a".into(),
-        request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls"}"#)),
-    }));
+    s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
     assert_eq!(s.rows()[..2], [Row::Section("waiting for you", 1), Row::Waiting("a".into(), "p1".into())]);
     s.row = 1;
     assert_eq!(
@@ -94,19 +115,13 @@ fn updates_add_end_and_close() {
     let mut s = state();
     let mut ended = session("a", "s1", 1);
     ended.ended_ms = Some(5);
-    s.apply(update::Body::Session(ended));
-    assert!(!s.sessions.contains_key(&("a".into(), "s1".into())));
-    s.apply(update::Body::Pending(PendingOnNode {
-        node_id: "a".into(),
-        request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls -la\nmore"}"#)),
-    }));
-    assert_eq!(s.waiting_for("a", "s1"), 1);
-    assert_eq!(summary(&s.pending[0].1), "Bash  ls -la");
-    s.apply(update::Body::PendingClosed(PendingClosedOnNode {
-        node_id: "a".into(),
-        closed: Some(PendingClosed { pending_id: "p1".into(), ..Default::default() }),
-    }));
-    assert!(s.pending.is_empty());
+    s.told([ended]);
+    assert!(!s.live.sessions.contains_key("s1"));
+    s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls -la\nmore"}"#) });
+    assert_eq!(s.waiting_for("s1"), 1);
+    assert_eq!(pending_line(&s.live.pending[0]), "Bash  ls -la");
+    s.apply(Change::PendingClosed { pending_id: "p1".into() });
+    assert!(s.live.pending.is_empty());
 }
 
 #[test]
@@ -168,13 +183,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     assert_eq!(s.draft_to_save(edited + 5_000), None, "on its way");
     s.draft(&key).saved(Some(5), edited);
     assert_eq!(s.draft_to_save(edited + 5_000), None, "kept already");
-    let elsewhere = |text: &str, updated_ms| saarthi_proto::control::v1::Draft {
-        node_id: "a".into(),
-        session_id: "s2".into(),
-        text: text.into(),
-        updated_ms,
-        by: "phone".into(),
-    };
+    let elsewhere = |text: &str, updated_ms| typed("s2", text, updated_ms);
     s.apply_draft(elsewhere("from before", 4), None);
     assert_eq!(s.boxed().text, "d", "an older word");
     s.apply_draft(elsewhere("from the phone", 6), None);
@@ -231,7 +240,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
     };
     let all = ["low", "medium", "high", "xhigh", "max"];
-    s.models.insert(
+    s.live.models.insert(
         String::new(),
         vec![
             m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
@@ -258,12 +267,12 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
             effort: "max".into()
         })
     );
-    s.models.clear();
+    s.live.models.clear();
     // another of the hub's accounts, starting at the one it runs under (ADR-0086)
     assert_eq!(s.key(Key::Ctrl('t')), None);
     assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);
-    s.sessions.get_mut(&("a".to_string(), "s2".to_string())).unwrap().account = "work".into();
-    s.tokens = ["personal", "work"].map(|n| ClaudeToken { name: n.into(), ..Default::default() }).to_vec();
+    s.live("s2").claude_token = "work".into();
+    s.live.accounts = ["personal", "work"].map(|n| ClaudeTokenInfo { name: n.into(), ..Default::default() }).to_vec();
     s.key(Key::Ctrl('t'));
     assert_eq!(s.mode(), &Mode::Account { node: "a".into(), session: "s2".into(), at: 1 });
     s.key(Key::Up);
@@ -280,13 +289,13 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     );
     assert_eq!(s.key(Key::Ctrl('c')), Some(Action::Interrupt { node: "a".into(), session: "s2".into() }));
     // Tab takes the suggested next prompt into the empty box
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().prompt_suggestion = "commit this".into();
+    s.live("s2").prompt_suggestion = "commit this".into();
     assert_eq!(s.key(Key::Tab), None);
     assert_eq!(s.boxed().text, "commit this");
     s.key(Key::Esc);
     // Shift+Tab: the next mode in Claude Code's cycle, once the session's mode is known
     assert_eq!(s.key(Key::BackTab), None, "not known yet");
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().permission_mode = "plan".into();
+    s.live("s2").permission_mode = "plan".into();
     assert_eq!(
         s.key(Key::BackTab),
         Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() })
@@ -300,8 +309,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         kind: "shell".into(),
         ..Default::default()
     };
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks =
-        vec![shell("b1", "completed"), shell("b2", "running")];
+    s.live("s2").background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
     s.key(Key::Ctrl('b'));
     // the running one first (item 8)
     let (a, s2, b2) = ("a".to_string(), "s2".to_string(), "b2".to_string());
@@ -323,7 +331,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     s.sheet_arrived((a.clone(), s2.clone(), b2.clone()), Ok(("tick 2".into(), false)));
     // its detail pane: → gives it the keys, ← takes them back; y copies the command and V
     // selects from the detail, anywhere in the sheet
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().background_tasks[1].command = "make all".into();
+    s.live("s2").background_tasks[1].command = "make all".into();
     s.key(Key::Right);
     assert!(s.sheet_focus);
     s.key(Key::Down);
@@ -427,11 +435,8 @@ fn stats_load_on_first_showing_and_change_grouping_and_period_and_labels_are_typ
     );
     assert!(parse_labels("oops").is_err());
     // the new-session form starts from this person's draft, and keeps what is typed
-    s.nodes.insert("a".into(), node("a", true));
-    s.apply_draft(
-        saarthi_proto::control::v1::Draft { text: "plan the release".into(), updated_ms: 1, ..Default::default() },
-        None,
-    );
+    s.live.nodes.insert("a".into(), node("a", true));
+    s.apply_draft(typed("", "plan the release", 1), None);
     s.key(Key::Char('n'));
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
     assert_eq!(f.prompt, "plan the release");
@@ -465,8 +470,8 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
         };
         HistoryItem { session, title: String::new(), input_tokens: 0, output_tokens: 0, cost_usd: 0.0, messages: 0 }
     };
-    s.history_page((0..50).map(|i| item(&format!("s{i}"), i > 0, 1_000_000 - i)).collect(), false);
-    assert!(s.history.more);
+    let items = (0..50).map(|i| item(&format!("s{i}"), i > 0, 1_000_000 - i)).collect();
+    s.history_page(HistoryPage { items, next: "more".into() }, false);
     assert_eq!(
         s.listed()[0],
         Listed {
@@ -487,7 +492,7 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
     s.key(Key::Right);
     s.key(Key::Char('g'));
     s.key(Key::Char('o'));
-    s.tokens = vec![ClaudeToken { name: "work".into(), ..Default::default() }];
+    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), ..Default::default() }];
     assert_eq!(
         s.key(Key::Enter),
         Some(Action::Resume {
@@ -502,8 +507,8 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
     assert_eq!(s.key(Key::Enter), Some(Action::Open { node: "a".into(), session: "s1".into() }));
     // F forks it (ADR-0087): onto its own machine in its own directory, or onto another in a
     // directory of the same name under that machine's root; it runs as it ran
-    s.nodes.insert("a".into(), node("a", true));
-    s.nodes.insert("b".into(), Node { spawn_roots: vec!["/home/b".into()], ..node("b", true) });
+    s.live.nodes.insert("a".into(), node("a", true));
+    s.live.nodes.insert("b".into(), NodeInfo { spawn_roots: vec!["/home/b".into()], ..node("b", true) });
     assert_eq!(s.key(Key::Char('F')), None);
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
     assert_eq!((f.cwd.as_str(), f.fork.as_ref().map(|o| o.session.as_str())), ("/w/repo", Some("s1")));
@@ -562,20 +567,20 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
     s.key(Key::Esc);
     assert!(s.history.query.is_empty());
     // a prompt typed in an open ended session resumes it
-    s.open("a", "s3", 4);
+    s.open("a", "s9", 4);
     for c in "more".chars() {
         s.key(Key::Char(c));
     }
     assert_eq!(
         s.key(Key::Enter),
-        Some(Action::Resume { node: "a".into(), session: "s3".into(), prompt: "more".into(), account: None })
+        Some(Action::Resume { node: "a".into(), session: "s9".into(), prompt: "more".into(), account: None })
     );
 }
 
 #[test]
 fn machines_show_health_switch_keep_awake_and_take_a_default_account_and_accounts_change() {
     let mut s = state();
-    s.tokens = vec![ClaudeToken { name: "work".into(), default_model: "opus".into(), ..Default::default() }];
+    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), default_model: "opus".into(), ..Default::default() }];
     s.key(Key::Char('3'));
     assert_eq!(s.key(Key::Enter), Some(Action::Health { node: "a".into() }));
     assert_eq!(s.key(Key::Down), Some(Action::Health { node: "b".into() }), "its health the first time");
@@ -610,8 +615,8 @@ fn machines_show_health_switch_keep_awake_and_take_a_default_account_and_account
 fn the_agents_tab_is_filtered_by_machine_launcher_repository_and_label() {
     let mut s = state();
     s.you = "client:ctl".into();
-    s.sessions.get_mut(&("a".into(), "s1".into())).unwrap().launched_by = "client:ctl".into();
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().labels.insert("job".into(), "7".into());
+    s.live("s1").launched_by = "client:ctl".into();
+    s.live("s2").labels.insert("job".into(), "7".into());
     let shown = |s: &State| {
         s.rows()
             .iter()
@@ -671,13 +676,13 @@ fn an_open_question_without_a_hold_is_answered_from_the_box() {
         r#"{"questions":[{"question":"Fruit?","options":[{"label":"Apple"},{"label":"Banana"}]}]}"#,
     );
     s.screen.as_mut().unwrap().open_question = Some(qs.clone());
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().caps = Some(caps(Origin::Bare));
+    s.live("s2").caps = caps(false);
     // not under saarthi run: said, nothing typed
     assert_eq!(s.key(Key::Char('2')), None);
     assert!(s.status.as_ref().is_some_and(|(t, e)| *e && t.contains("at its terminal")), "{:?}", s.status);
     assert_eq!(s.boxed().text, "", "not typed into the box either");
     // under saarthi run: 2 picks Banana and sends it
-    s.sessions.get_mut(&("a".into(), "s2".into())).unwrap().caps = Some(caps(Origin::Wrapped));
+    s.live("s2").caps = caps(true);
     assert_eq!(
         s.key(Key::Char('2')),
         Some(Action::AnswerQuestion {
@@ -693,10 +698,7 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
     let mut s = state();
     let q = r#"{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]},
                              {"question":"Also?","multiSelect":true,"options":[{"label":"X"},{"label":"Y"},{"label":"Z"}]}]}"#;
-    s.apply(update::Body::Pending(PendingOnNode {
-        node_id: "a".into(),
-        request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls"}"#)),
-    }));
+    s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
     s.row = 1;
     assert_eq!(s.key(Key::Char('a')), Some(Action::Allow { node: "a".into(), pending: "p1".into() }));
     s.key(Key::Char('d'));
@@ -708,9 +710,9 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
         Some(Action::Deny { node: "a".into(), pending: "p1".into(), message: "not that".into() })
     );
 
-    let mut question = pending("p2", PendingKind::Question, q);
+    let mut question = pending("p2", q);
     question.created_ms = 0;
-    s.apply(update::Body::Pending(PendingOnNode { node_id: "a".into(), request: Some(question) }));
+    s.apply(Change::PendingOpened { pending: question });
     s.row = 1;
     assert_eq!(s.key(Key::Char('a')), None, "a question is answered, not allowed");
     assert!(matches!(s.mode(), Mode::Answer { .. }));
@@ -735,10 +737,7 @@ fn a_question_takes_a_number_or_the_persons_own_answer_and_is_asked_in_an_open_s
     let mut s = state();
     let q = r#"{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A","description":"the first"},{"label":"B"}]},
                              {"question":"Why?","multiSelect":false,"options":[{"label":"X"}]}]}"#;
-    s.apply(update::Body::Pending(PendingOnNode {
-        node_id: "a".into(),
-        request: Some(pending("p3", PendingKind::Question, q)),
-    }));
+    s.apply(Change::PendingOpened { pending: pending("p3", q) });
     s.open("a", "s1", 3);
     // in the session's box: a number picks, then the own answer is typed
     assert_eq!(s.key(Key::Char('2')), None);
@@ -760,7 +759,7 @@ fn a_question_takes_a_number_or_the_persons_own_answer_and_is_asked_in_an_open_s
 #[test]
 fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
     let mut s = state();
-    s.tokens = vec![ClaudeToken { name: "work".into(), ..Default::default() }];
+    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), ..Default::default() }];
     s.key(Key::Char('n'));
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
     assert_eq!((f.cwd.as_str(), f.field), ("/w", 1));
@@ -792,7 +791,7 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
     );
 }
 
-fn filed(mut s: Session, project: &str) -> Session {
+fn filed(mut s: SessionInfo, project: &str) -> SessionInfo {
     s.labels.insert("project".into(), project.into());
     s
 }
@@ -800,7 +799,7 @@ fn filed(mut s: Session, project: &str) -> Session {
 #[test]
 fn a_session_with_no_project_is_filed_from_the_box_and_corrected_there() {
     let mut s = state();
-    s.sessions.insert(("a".into(), "s0".into()), filed(session("a", "s0", 0), "atlas"));
+    s.told([filed(session("a", "s0", 0), "atlas")]);
     s.projects.known = vec!["zebra".into()];
     assert!(s.unfiled("a", "s2") && !s.unfiled("a", "s0") && !s.unfiled("a", "nobody"));
     assert_eq!(s.selected_session(), Some(("b".into(), "s3".into())));
@@ -853,7 +852,8 @@ fn sessions_marked_in_history_are_filed_together() {
             saarthi_core::SessionInfo { node_id, id, cwd, started_ms: at, ended_ms: Some(1), ..Default::default() };
         HistoryItem { session, title: String::new(), input_tokens: 0, output_tokens: 0, cost_usd: 0.0, messages: 0 }
     };
-    s.history_page(vec![item("x", 3), item("y", 2), item("z", 1)], false);
+    let items = vec![item("x", 3), item("y", 2), item("z", 1)];
+    s.history_page(HistoryPage { items, next: String::new() }, false);
     s.key(Key::Char(' '));
     s.key(Key::Char(' '));
     s.key(Key::Char('P'));
@@ -869,7 +869,7 @@ fn sessions_marked_in_history_are_filed_together() {
 #[test]
 fn a_new_session_starts_under_its_folders_project_until_another_is_named() {
     let mut s = state();
-    s.sessions.insert(("a".into(), "s0".into()), filed(Session { cwd: "/w".into(), ..session("a", "s0", 0) }, "atlas"));
+    s.told([filed(SessionInfo { cwd: "/w".into(), ..session("a", "s0", 0) }, "atlas")]);
     let started = |s: &mut State| match s.key(Key::Enter) {
         Some(Action::Spawn { project, .. }) => {
             s.draft(&DraftKey::default()).taken();
@@ -901,10 +901,7 @@ fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
 
     // In the list, where `a` allows what waits, `x` asks to end a session and `q` leaves.
     let mut s = state();
-    s.apply(update::Body::Pending(PendingOnNode {
-        node_id: "a".into(),
-        request: Some(pending("p1", PendingKind::Permission, "{}")),
-    }));
+    s.apply(Change::PendingOpened { pending: pending("p1", "{}") });
     let before = (s.tab, s.row, s.mode().clone());
     s.paste("ax qy\n");
     assert_eq!((s.tab, s.row, s.mode().clone()), before);
@@ -924,13 +921,7 @@ fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
 fn a_late_word_of_the_hub_s_takes_nothing_back() {
     let mut s = state();
     s.open("a", "s1", 1);
-    let word = |text: &str, updated_ms| saarthi_proto::control::v1::Draft {
-        node_id: "a".into(),
-        session_id: "s1".into(),
-        text: text.into(),
-        updated_ms,
-        by: "tui".into(),
-    };
+    let word = |text: &str, updated_ms| typed("s1", text, updated_ms);
     let key: DraftKey = ("a".into(), "s1".into());
     let at = now_ms();
     s.paste("first");
@@ -947,6 +938,12 @@ fn a_late_word_of_the_hub_s_takes_nothing_back() {
     s.apply_draft(word("first and more", 20), None);
     assert_eq!(s.boxed().text, "");
     assert_eq!(s.draft_to_save(at + 30_000), None);
+    s.draft(&key).saved(Some(20), at);
+    // Typed on the phone, and sent there while this one heard nothing.
+    s.apply_draft(word("from the phone", 30), None);
+    assert_eq!(s.boxed().text, "from the phone");
+    s.apply_draft(word("", 0), None);
+    assert_eq!(s.boxed().text, "");
 }
 
 /// What the new-session form had is there again when the hub does not start it, and the next prompt from the list waits.
@@ -994,4 +991,43 @@ fn a_form_or_a_sheet_that_was_not_taken_opens_again_as_it_was() {
     let sent = s.key(Key::Enter).unwrap();
     s.went(&sent, Err("it is gone".into()));
     assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "go on"), "{:?}", s.mode());
+}
+
+#[test]
+fn an_answer_or_a_denial_that_was_not_taken_stands_where_it_was_given() {
+    let mut s = state();
+    let q = r#"{"questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]},
+                             {"question":"Why?","options":[{"label":"X"}]}]}"#;
+    s.apply(Change::PendingOpened { pending: pending("p1", q) });
+    s.open("a", "s1", 3);
+    s.key(Key::Char('2'));
+    s.key(Key::Down);
+    s.paste("because");
+    let sent = s.key(Key::Enter).unwrap();
+    assert_eq!(s.mode(), &Mode::Normal);
+    s.not_taken(&sent, "the node is away".into());
+    let picked = |s: &State| match s.mode() {
+        Mode::Answer { at, picks, own, .. } => (*at, picks[0].clone(), own[1].clone()),
+        m => panic!("{m:?}"),
+    };
+    let was = (1, BTreeSet::from([1]), "because".to_string());
+    assert_eq!(picked(&s), was);
+    // Sent again, and something else is open when that fails too: it is there when the question is gone to again.
+    assert_eq!(s.key(Key::Enter), Some(sent.clone()));
+    s.key(Key::Ctrl('x'));
+    s.not_taken(&sent, "the node is away".into());
+    s.key(Key::Esc);
+    assert_eq!(s.key(Key::Down), None);
+    assert_eq!(picked(&s), was, "and that key did nothing to it");
+    s.key(Key::Esc);
+    s.apply(Change::PendingClosed { pending_id: "p1".into() });
+
+    s.screen = None;
+    s.apply(Change::PendingOpened { pending: pending("p2", r#"{"command":"ls"}"#) });
+    s.row = 1;
+    s.key(Key::Char('d'));
+    s.paste("not that");
+    let sent = s.key(Key::Enter).unwrap();
+    s.not_taken(&sent, "the node is away".into());
+    assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "not that"), "{:?}", s.mode());
 }

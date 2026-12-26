@@ -11,6 +11,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,6 +31,7 @@ import uniffi.saarthi_core.Photo
 import uniffi.saarthi_core.PromptSent
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.SearchHit
+import uniffi.saarthi_core.SendWhen
 import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.SessionAbout
 import uniffi.saarthi_core.SessionInfo
@@ -106,8 +108,6 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     internal var linger: Job? = null
     /** When a screen last let it go, for which to drop first. */
     internal var seenMs = System.currentTimeMillis()
-    /** Which start of its stream is the latest, so an old stream's error says nothing. */
-    internal var starts = 0
 
     /** How far it goes. */
     internal fun lastSeq(): ULong = view.len().let { n -> if (n == 0u) 0uL else view.rows(n - 1u, 1u).firstOrNull()?.item?.seq ?: 0uL }
@@ -274,7 +274,7 @@ class AgentsModel(val conn: Connection) {
         val d = draft(nodeId, sessionId)
         val text = d.save() ?: return
         conn.scope.launch {
-            val got = runCatching { withTimeoutOrNull(SEND_WAIT_MS) { h.setDraft(nodeId, sessionId, text) } }.getOrNull()
+            val got = runCatching { withTimeoutOrNull(SEND_WAIT_MS) { h.setDraft(sessionId, text) } }.getOrNull()
             d.saved(got?.updatedMs)
             // Without an answer it is tried again when the link is back.
             if (got != null) keep(nodeId, sessionId)
@@ -282,16 +282,17 @@ class AgentsModel(val conn: Connection) {
     }
 
     /** What the hub has for a session or the new-session form ("", ""), as it said by itself or was asked. */
-    private fun heard(i: DraftInfo, asked: Long = -1) {
+    private fun heard(i: DraftInfo, asked: Long? = null) {
         val d = draft(i.nodeId, i.sessionId)
-        d.heard(i.text, i.updatedMs, asked)
+        // One that went while nothing was heard has no time: it is as if it was asked for now.
+        d.heard(i.text, i.updatedMs, asked ?: if (i.updatedMs == 0L) d.at else -1)
         if (d.text.isEmpty()) notSent.remove("${i.nodeId}/${i.sessionId}")
         keep(i.nodeId, i.sessionId)
     }
 
     fun loadDraft(nodeId: String, sessionId: String) = conn.withHubQuietly {
         val at = draft(nodeId, sessionId).at
-        heard(it.getDraft(nodeId, sessionId).copy(nodeId = nodeId, sessionId = sessionId), at)
+        heard(it.getDraft(sessionId).copy(nodeId = nodeId, sessionId = sessionId), at)
     }
 
     /** The sessions open on this phone, by "node_session". */
@@ -318,7 +319,7 @@ class AgentsModel(val conn: Connection) {
 
     fun loadAbout(s: SessionInfo) {
         about = null
-        conn.withHub { about = it.sessionAbout(s.nodeId, s.id) }
+        conn.withHub { about = it.sessionAbout(s.id) }
     }
 
     /** The Statistics screen's numbers (ADR-0088), as last asked for. */
@@ -347,7 +348,7 @@ class AgentsModel(val conn: Connection) {
 
     /** Asks the hub for a session's usage by account; an older hub, or none, leaves it out. */
     fun loadUsageByAccount(nodeId: String, sessionId: String) {
-        conn.withHubQuietly { usageByAccount["$nodeId/$sessionId"] = it.sessionUsage(nodeId, sessionId).groups }
+        conn.withHubQuietly { usageByAccount["$nodeId/$sessionId"] = it.sessionUsage(sessionId).groups }
     }
 
     /** Sets and removes a session's labels (ADR-0088): `key=value` words set, `-key` words
@@ -366,7 +367,7 @@ class AgentsModel(val conn: Connection) {
             }
         }
         if (set.isEmpty() && remove.isEmpty()) return true
-        conn.withHub { conn.done(it.setLabels(s.nodeId, s.id, set, remove), "Labels set") }
+        conn.withHub { it.setLabels(listOf(s.id), set, remove); conn.say("Labels set") }
         return true
     }
 
@@ -377,7 +378,7 @@ class AgentsModel(val conn: Connection) {
     /** Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); shown at
      *  once, and corrected by the session's next reply. */
     fun setModel(s: SessionInfo, model: String, effort: String) = conn.withHub {
-        it.setModel(s.nodeId, s.id, model, effort)
+        it.setModel(s.id, model, effort)
         val was = models[key(s)]
         models[key(s)] = ModelInUse(
             label = model.ifEmpty { null }?.replaceFirstChar { c -> c.uppercase() } ?: was?.label.orEmpty(),
@@ -429,41 +430,44 @@ class AgentsModel(val conn: Connection) {
     fun pendingFor(s: SessionInfo): List<PendingInfo> = conn.pending.filter { it.sessionId == s.id && it.nodeId == s.nodeId }
 
     /** What was begun to be answered, by the request, or by the session for a question only its transcript has. */
-    private val replies = HashMap<String, Reply>()
-    fun reply(id: String): Reply = replies.getOrPut(id) { Reply() }
+    private val replies = mutableStateMapOf<String, Reply>().apply {
+        val kept = runCatching { JSONObject(prefs.getString("replies", "{}")!!) }.getOrDefault(JSONObject())
+        for (id in kept.keys()) put(id, Reply(kept.getJSONObject(id)))
+    }
+    fun reply(id: String): Reply = replies[id] ?: Reply().also { replies[id] = it }
 
     /** Requests answered here that the hub has not closed yet: they are shown as taken, and cannot be
      *  answered again unless it did not go through. */
     private val taken = mutableStateMapOf<String, Unit>()
     fun taken(p: PendingInfo): Boolean = p.id in taken
 
-    // The card leaving is the confirmation; only the node's note, if any, is worth a toast.
-    private fun settle(p: PendingInfo, sent: () -> Unit = {}, call: suspend (Hub) -> String) {
+    // The card leaving is the confirmation.
+    private fun settle(p: PendingInfo, sent: () -> Unit = {}, call: suspend (Hub) -> Unit) {
         if (p.id in taken) return
         taken[p.id] = Unit
         // The hub closes it with the next word of the watch. If that never comes, or the call hangs, it is asked again.
         jobs.launch { delay(TAKEN_MS); taken.remove(p.id) }
-        conn.withHub({ through -> if (through) sent() else taken.remove(p.id) }) { conn.noted(call(it)) }
+        conn.withHub({ through -> if (through) sent() else taken.remove(p.id) }) { call(it) }
     }
 
-    fun allow(p: PendingInfo) = settle(p) { it.allow(p.nodeId, p.id) }
-    fun deny(p: PendingInfo, message: String) = settle(p) { it.deny(p.nodeId, p.id, message) }
+    fun allow(p: PendingInfo) = settle(p) { it.allow(p.id) }
+    fun deny(p: PendingInfo, message: String) = settle(p) { it.deny(p.id, message) }
     fun answer(p: PendingInfo, answers: Map<String, List<String>>, sent: () -> Unit = {}) {
-        settle(p, sent) { it.answer(p.nodeId, p.id, answers) }
+        settle(p, sent) { it.answer(p.id, answers) }
     }
 
     /** Answers a session's open question that the hub does not hold (phase item 27): the node
      *  types it into Claude Code's dialog at a saarthi run terminal. */
     fun answerQuestion(s: SessionInfo, answers: Map<String, List<String>>) {
-        conn.withHub { conn.noted(it.answerQuestion(s.nodeId, s.id, answers)) }
+        conn.withHub { it.answerQuestion(s.id, answers) }
     }
 
     /** While Claude works the node holds the prompt until the turn ends, in the session's
      *  queue (phase PHS-20261117-f22kxe item 7); an older node delivers it at once. */
     fun prompt(s: SessionInfo, text: String) {
         val photos = photosOf(s)
-        send(s, text, { this.photos.remove(key(s)); keepSent(s, photos) }, photos.size) {
-            it.prompt(s.nodeId, s.id, text, s.busy, photos.map { p -> Photo(p.name, p.bytes) })
+        send(s, text, { this.photos.remove(key(s)); keepSent(s, photos) }, photos.size) { h, id ->
+            h.prompt(s.id, text, if (s.busy) SendWhen.QUEUED else SendWhen.NOW, photos.map { p -> Photo(p.name, p.bytes) }, id)
         }
     }
 
@@ -505,11 +509,12 @@ class AgentsModel(val conn: Connection) {
         when (interrupts(text, photosOf(s).size, outgoing(s))) {
             Interrupts.Alone -> conn.withHub {
                 val going = outgoing(s)
-                conn.done(it.interrupt(s.nodeId, s.id, null), if (going) "Interrupted. Your prompt is still on its way." else "Interrupted")
+                it.interrupt(s.id)
+                conn.say(if (going) "Interrupted. Your prompt is still on its way." else "Interrupted")
             }
-            Interrupts.WithWords -> send(s, text.trim()) { PromptSent(it.interrupt(s.nodeId, s.id, text.trim()), false) }
+            Interrupts.WithWords -> send(s, text.trim()) { h, id -> h.prompt(s.id, text.trim(), SendWhen.AFTER_INTERRUPT, emptyList(), id) }
             Interrupts.ThenPrompt -> {
-                conn.withHub { conn.done(it.interrupt(s.nodeId, s.id, null), "Interrupted") }
+                conn.withHub { it.interrupt(s.id); conn.say("Interrupted") }
                 prompt(s, text.trim())
             }
         }
@@ -517,7 +522,7 @@ class AgentsModel(val conn: Connection) {
 
     /** Deletes an ended session from the hub for good (ADR-0065); [done] once it is gone. */
     fun deleteSession(s: SessionInfo, done: () -> Unit = {}) = conn.withHub {
-        it.deleteSession(s.nodeId, s.id)
+        it.deleteSession(s.id)
         history.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
         searchHits.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
         open.remove(key(s))?.let { v -> v.core.stop(); v.linger?.cancel() }
@@ -531,18 +536,16 @@ class AgentsModel(val conn: Connection) {
      *  Sent, it shows with one tick until the transcript has it: the step Claude is in can
      *  run for minutes (a long build), and without it nothing would show it went. */
     fun unqueue(s: SessionInfo, q: QueuedPrompt, send: Boolean) = conn.withHub {
-        val note = it.unqueue(s.nodeId, s.id, q.id, send)
-        val gone = note == "it was no longer queued"
-        if (send && !gone) open[key(s)]?.sent(Sent(q.text, System.currentTimeMillis(), note.ifEmpty { "Sent · Claude takes it after the step it is in" }))
-        else conn.noted(note)
+        val there = it.unqueue(s.id, q.id, send)
+        if (!there) conn.say("It was no longer queued")
+        else if (send) open[key(s)]?.sent(Sent(q.text, System.currentTimeMillis(), "Sent · Claude takes it after the step it is in"))
     }
 
     /** A prompt stays in the bar until the hub takes it, waiting out a reconnect for up to
      *  [SEND_WAIT_MS]; then it shows with one tick, and the transcript's echo turns it into
-     *  the real turn with two. It is sent once: a failure or no answer leaves it in the bar
-     *  with the reason, for the person to send again, since a call that got no answer may
-     *  still have arrived. */
-    private fun send(s: SessionInfo, text: String, sent: () -> Unit = {}, photos: Int = 0, call: suspend (Hub) -> PromptSent) {
+     *  the real turn with two. A failure or no answer leaves it in the bar with the reason; sent again as it is,
+     *  it goes by the same id, by which the hub takes it once. */
+    private fun send(s: SessionInfo, text: String, sent: () -> Unit = {}, photos: Int = 0, call: suspend (Hub, String) -> PromptSent) {
         val key = "${s.nodeId}/${s.id}"
         if (key in outgoing) {
             conn.say("Another prompt is still on its way: this one stays on the line")
@@ -555,7 +558,7 @@ class AgentsModel(val conn: Connection) {
         outgoing[key] = text
         val d = draft(s.nodeId, s.id)
         val said = d.text
-        d.goes()
+        val id = d.goes()
         draftWaits.remove(key)?.cancel()
         // Whether it arrived is seen in the session, if the hub does not say: by a prompt that was not there before.
         arrives[key] = Arrives(open[key(s)]?.lastSeq() ?: 0uL, photos > 0, sent)
@@ -567,7 +570,7 @@ class AgentsModel(val conn: Connection) {
                 val h = conn.connection ?: return@withTimeoutOrNull Result.failure(IllegalStateException("not connected to the hub"))
                 called = true
                 try {
-                    Result.success(call(h))
+                    Result.success(call(h, id))
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -578,13 +581,15 @@ class AgentsModel(val conn: Connection) {
             val error = outcome?.exceptionOrNull()
             if (outcome?.isSuccess != true) d.failed()
             when {
-                outcome == null && called || error is CoreException.Connection && called -> notSent[key] = "${error?.let { conn.describe(it as Exception) } ?: "No answer from the hub in 45 s"} · if it arrived, it goes from here once the session shows it"
+                outcome == null && called || error is CoreException.Unsure -> notSent[key] = "${error?.let { conn.describe(it as Exception) } ?: "No answer from the hub in 45 s"} · if it arrived, it goes from here once the session shows it"
                 outcome == null -> notSent[key] = "Not sent · no connection to the hub for 45 s"
                 error != null -> notSent[key] = "Not sent · ${if (error is Exception) conn.describe(error) else error.toString()}"
                 else -> {
                     val r = outcome.getOrThrow()
                     // A queued prompt shows in the queue above the bar, not as sent.
-                    if (!r.queued) open[key(s)]?.sent(Sent(text, System.currentTimeMillis(), r.note.ifEmpty { null }, photos))
+                    // Nor one that the session shows already, as when its answer came late.
+                    val v = open[key(s)]?.takeIf { v -> v.said(text, arrives[key]?.after ?: 0uL).none { it.startsWith(text) } }
+                    if (!r.queued) v?.sent(Sent(text, System.currentTimeMillis(), r.note.ifEmpty { null }, photos))
                     d.taken(said, System.currentTimeMillis())
                     sent()
                 }
@@ -613,18 +618,18 @@ class AgentsModel(val conn: Connection) {
         keep(v.nodeId, v.id)
     }
 
-    fun kill(s: SessionInfo) = conn.withHub { conn.done(it.kill(s.nodeId, s.id), "Killed") }
+    fun kill(s: SessionInfo) = conn.withHub { it.kill(s.id); conn.say("Killed") }
 
     /** Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
      *  at once, one under `saarthi run` by Shift+Tab at its terminal; its next hook confirms. */
     fun setPermissionMode(s: SessionInfo, mode: String) = conn.withHub {
-        conn.done(it.setPermissionMode(s.nodeId, s.id, mode), "Mode: ${modeWord(mode)}")
+        conn.done(it.setPermissionMode(s.id, mode), "Mode: ${modeWord(mode)}")
     }
 
     /** Moves a session to another of the hub's Claude accounts (ADR-0086): a running one from
      *  its next request, an ended one from its next resume. */
     fun switchAccount(s: SessionInfo, name: String) = conn.withHub {
-        conn.done(it.switchAccount(s.nodeId, s.id, name), "Account: $name")
+        conn.done(it.switchAccount(s.id, name), "Account: $name")
     }
 
     /** What a background shell wrote, as last fetched for the shells' sheet; null while it
@@ -636,12 +641,12 @@ class AgentsModel(val conn: Connection) {
      *  for a running shell followed as it writes. */
     fun loadTaskOutput(s: SessionInfo, taskId: String, again: Boolean = false) {
         if (!again) taskOutput = null
-        conn.withHub { taskOutput = it.taskOutput(s.nodeId, s.id, taskId) }
+        conn.withHub { taskOutput = it.taskOutput(s.id, taskId) }
     }
 
     /** Stops a background shell: a spawned session's at once, another's by asking Claude to. */
     fun stopTask(s: SessionInfo, taskId: String) = conn.withHub {
-        conn.done(it.stopTask(s.nodeId, s.id, taskId), "Stopping it")
+        conn.done(it.stopTask(s.id, taskId), "Stopping it")
     }
 
     /** Whether a finished session can be resumed: its harness can, its node is online and its
@@ -655,7 +660,7 @@ class AgentsModel(val conn: Connection) {
      *  the hub's resumed as a new session (ADR-0066). */
     fun resume(s: SessionInfo, prompt: String, taken: (Boolean) -> Unit = {}, forked: (String) -> Unit = {}) = conn.withHub(taken) {
         // Under the token the session last ran under.
-        val r = it.resume(s.nodeId, s.id, prompt.trim(), "", null)
+        val r = conn.once("resume\n${s.id}\n${prompt.trim()}") { id -> it.resume(s.id, prompt.trim(), "", null, id) }
         conn.done(r.note, "Resumed")
         if (r.sessionId.isNotEmpty()) forked(r.sessionId)
     }
@@ -663,9 +668,9 @@ class AgentsModel(val conn: Connection) {
     /** Forks a session onto a node, this or another, in a directory there (ADR-0087): a new
      *  session from the hub's copy of its conversation, with its paths moved and its project
      *  memory carried; `token` null for the account it last ran under. */
-    fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, taken: (Boolean) -> Unit, opened: (String) -> Unit) =
+    fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, labels: Map<String, String>, taken: (Boolean) -> Unit, opened: (String) -> Unit) =
         conn.withHub(taken) {
-            val r = it.fork(s.nodeId, s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token)
+            val r = it.fork(s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token, labels)
             conn.done(r.note, "Forked")
             opened(r.sessionId)
         }
@@ -683,7 +688,7 @@ class AgentsModel(val conn: Connection) {
      *  it ([shown]). Opening one already open keeps what it has. */
     fun open(s: SessionInfo): OpenSession {
         open[key(s)]?.let { v -> v.session = s; return v }
-        val v = OpenSession(s.nodeId, s.id, s, OpenedSession(s.nodeId, s.id, openTurns, File(cacheDir, key(s) + ".json").path))
+        val v = OpenSession(s.nodeId, s.id, s, OpenedSession(s.id, openTurns, File(cacheDir, key(s) + ".json").path))
         // The turns opened or folded by hand while the app runs.
         val prefix = "${s.nodeId}/${s.id}/"
         for ((k, o) in turnsOpened) if (k.startsWith(prefix)) v.changed(v.view.setOpen(k.removePrefix(prefix).toULong(), o))
@@ -698,7 +703,7 @@ class AgentsModel(val conn: Connection) {
 
     /** The conversation of an agent of [v]'s, which is read and not written to (ADR-0104). */
     fun openAgent(v: OpenSession, agent: String): OpenSession =
-        open["${v.key}/$agent"] ?: kept(OpenSession(v.nodeId, v.id, v.session, OpenedSession.ofAgent(v.nodeId, v.id, agent, openTurns), agent))
+        open["${v.key}/$agent"] ?: kept(OpenSession(v.nodeId, v.id, v.session, OpenedSession.ofAgent(v.id, agent, openTurns), agent))
 
     private fun kept(v: OpenSession): OpenSession {
         open[v.key] = v
@@ -764,7 +769,6 @@ class AgentsModel(val conn: Connection) {
 
     private suspend fun startStream(h: Hub, v: OpenSession) {
         val k = v.key
-        val mine = ++v.starts
         v.core.start(h, object : OpenedListener {
             override fun onChanged() = conn.onMain { v.applied(); arrived(v) }
             override fun onContext(context: ContextUsage) = conn.onMain { contexts[k] = context }
@@ -774,16 +778,7 @@ class AgentsModel(val conn: Connection) {
                 v.usage.clear()
                 v.usage.addAll(totals)
             }
-            override fun onError(message: String) = conn.onMain {
-                // A stream that broke with the link comes back with it: say so only when,
-                // a moment later, the link holds, the session is on screen and this stream
-                // was not started again.
-                jobs.launch {
-                    delay(QUIET_RECONNECT_MS)
-                    if (v.shown > 0 && conn.link == Link.Connected && v.starts == mine)
-                        conn.say("Conversation stream ended: $message")
-                }
-            }
+            override fun onError(message: String) = conn.onMain { if (v.shown > 0) conn.say("Conversation stream ended: $message") }
         })
     }
 
@@ -804,16 +799,24 @@ class AgentsModel(val conn: Connection) {
         conn.onDraft = ::heard
         // What was typed without a link, or saved without an answer.
         conn.onConnected { for ((k, d) in drafts.toMap()) if (d.unsaved) keep(k.substringBefore('/'), k.substringAfter('/')) }
-        conn.onConnected { h -> open.values.filter { it.shown > 0 || it.linger?.isActive == true }.forEach { startStream(h, it) } }
+        // Those opened before there was a link; a stream that runs goes on by itself.
+        conn.onConnected { h -> open.values.filter { it.shown > 0 && !it.core.streaming() }.forEach { startStream(h, it) } }
         conn.onDropped {
             open.values.forEach { it.core.stop(); persist(it) }
             open.clear()
         }
         jobs.launch {
-            snapshotFlow { conn.pending.map { it.id } }.collect { ids ->
+            snapshotFlow { (conn.link == Link.Connected) to conn.pending.map { it.id } }.collect { (told, ids) ->
                 taken.keys.filter { it !in ids }.forEach { taken.remove(it) }
-                // A draft of an answer goes with its request; those kept by a session have a slash.
-                replies.keys.removeAll { it !in ids && '/' !in it }
+                // A draft of an answer goes with its request, once the hub has told which there are; those kept by a session
+                // have a slash.
+                if (told) replies.keys.filter { it !in ids && '/' !in it }.forEach { replies.remove(it) }
+            }
+        }
+        jobs.launch {
+            snapshotFlow { JSONObject().apply { for ((id, r) in replies) if ('/' !in id) r.kept()?.let { put(id, it) } }.toString() }.collectLatest {
+                delay(300)
+                prefs.edit().putString("replies", it).apply()
             }
         }
         // The watch keeps an open session's row current while it runs.

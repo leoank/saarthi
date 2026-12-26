@@ -20,13 +20,13 @@ import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.Demo
 import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.Hub
+import uniffi.saarthi_core.HubState
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInfo
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
-import uniffi.saarthi_core.Subscription
-import uniffi.saarthi_core.WatchListener
+import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
 
 /** How long a dropped link goes unmentioned while nothing waits on it. */
@@ -36,10 +36,10 @@ const val QUIET_RECONNECT_MS = 4_000L
 enum class Link { Disconnected, Connecting, Connected, Reconnecting }
 
 /** What every workspace shares (ADR-0077): the hubs set up on this phone, the connection to
- *  the active one, and what its watch lists, the machines, the sessions and the requests
+ *  the active one, and what the core tells of it, the machines, the sessions and the requests
  *  waiting on the owner; the demo, pairing, the Claude tokens and the notices shown. The
  *  core's listeners call from its own threads; every change is applied on the main thread,
- *  where Compose reads it. A broken watch reconnects by itself with backoff. */
+ *  where Compose reads it. The core makes a link that broke again by itself. */
 class Connection(val app: Application, val scope: CoroutineScope) {
     val prefs = app.getSharedPreferences("saarthi", 0)
 
@@ -81,7 +81,6 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** Each account's models as the hub lists them from the Models API (ADR-0093), by
      *  account; empty until loaded, and then the pickers offer the aliases only. */
     val models = mutableStateMapOf<String, List<ModelInfo>>()
-    private var modelsAt = 0L
     /** A draft prompt as the hub says it (phase PHS-20261214-rk9bm8 item 7); without ids, this person's new-session form's. */
     var onDraft: (DraftInfo) -> Unit = {}
 
@@ -101,11 +100,11 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  null while not connected. */
     val connection: Hub?
         get() = hub
-    private var watch: Subscription? = null
-    private var reconnect: Job? = null
+    private var state: HubState? = null
+    private var mention: Job? = null
 
-    /** What the workspaces do when the connection is made again (streams resumed), when
-     *  it goes (what it listed dropped), and when another hub becomes active. */
+    /** What the workspaces do when the link is there, at first and again after it broke; when the
+     *  connection is given up (what it listed dropped); and when another hub becomes active. */
     private val connected = ArrayList<suspend (Hub) -> Unit>()
     private val dropped = ArrayList<() -> Unit>()
     private val switching = ArrayList<() -> Unit>()
@@ -206,7 +205,6 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     fun connect() {
         if (active == null) return
-        reconnect?.cancel()
         scope.launch {
             link = Link.Connecting
             connectError = null
@@ -221,7 +219,6 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     /** [connect], awaited: null once connected, else why not. For the boot log. */
     suspend fun connectNow(): String? {
-        reconnect?.cancel()
         link = Link.Connecting
         connectError = null
         return try {
@@ -236,8 +233,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     }
 
     fun disconnect() {
-        reconnect?.cancel()
-        watch?.cancel(); watch = null
+        state?.stop(); state?.close(); state = null
         dropped.forEach { it() }
         hub?.close(); hub = null
         link = Link.Disconnected
@@ -246,106 +242,87 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         nodes.clear(); sessions.clear(); pending.clear()
     }
 
-    /** Opens the connection, lists everything, and starts the watch and what the
-     *  workspaces stream. The old hub object goes first: a command or refresh while the new
-     *  connection is being made must see "not connected", not a destroyed object. */
+    /** Opens the connection and has all there is told: from then on the core tells what changes, and makes the link
+     *  again when it breaks. The old hub object goes first: a command while the new connection is being made must see
+     *  "not connected", not a destroyed object. */
     suspend fun establish() {
-        watch?.cancel()
+        state?.let { state = null; it.stop(); it.close() }
         hub?.let { old -> hub = null; old.close() }
         val h = active!!.connect(app)
         hub = h
-        reload(h)
-        watch = h.watch(object : WatchListener {
-            override fun onChange(change: Change) = onMain { apply(change) }
-            override fun onError(message: String) = onMain { lost(message) }
+        tailnet = h.tailnet()
+        you = h.you()
+        nodes.clear(); sessions.clear(); pending.clear()
+        val s = HubState.follow(h, object : StateListener {
+            override fun onChange(change: Change) = onMain { if (hub === h) apply(change) }
         })
-        connected.forEach { it(h) }
-        link = Link.Connected
-        reconnectLong = false
+        state = s
+        s.ready()
+        runCatching { s.loadAccounts() }
     }
 
-    /** The watch ended: try again until it holds, with a short backoff. The core's
-     *  keepalive pings end a dead link within half a minute, so this is also how a
-     *  phone's silent drop (sleep, a network change) is recovered. */
-    private fun lost(message: String) {
-        if (link == Link.Disconnected || reconnect?.isActive == true) return
+    /** The link broke, which the core mends. */
+    private fun lost(why: String) {
+        if (link != Link.Connected) return
+        connectError = why
         link = Link.Reconnecting
-        scope.launch {
+        mention = scope.launch {
             delay(QUIET_RECONNECT_MS)
-            if (link == Link.Reconnecting) reconnectLong = true
-        }
-        reconnect = scope.launch {
-            var wait = 1_000L
-            while (isActive) {
-                try {
-                    establish()
-                    return@launch
-                } catch (e: Exception) {
-                    connectError = describe(e)
-                }
-                delay(wait)
-                wait = (wait * 2).coerceAtMost(10_000)
-            }
+            reconnectLong = true
         }
     }
 
-    /** Called when the app comes to the front. A reconnect in progress retries at once
-     *  instead of waiting out its backoff; a connected link is checked with a list, and a
-     *  failure there starts the reconnect without waiting for the keepalive. */
+    private fun linked() {
+        val h = hub ?: return
+        mention?.cancel()
+        reconnectLong = false
+        connectError = null
+        link = Link.Connected
+        scope.launch {
+            connected.forEach { it(h) }
+        }
+        loadAccounts()
+    }
+
+    /** The accounts with their windows as they are now, which nothing else tells of. */
+    fun loadAccounts() {
+        val s = state ?: return
+        scope.launch { runCatching { s.loadAccounts() } }
+    }
+
+    /** Called when the app comes to the front: everything is asked for anew at once, instead of waiting for the next
+     *  try, or for a dead link to be noticed. */
     fun resumed() {
-        when (link) {
-            Link.Reconnecting -> {
-                reconnect?.cancel()
-                reconnect = null
-                lost("resumed")
-            }
-            Link.Connected -> scope.launch {
-                val h = hub ?: return@launch
-                try {
-                    reload(h)
-                } catch (e: CoreException.Connection) {
-                    lost(e.reason)
-                } catch (e: Exception) {
-                    say(describe(e))
-                }
-            }
-            else -> {}
-        }
+        state?.lookAgain()
     }
-
-    fun refresh() = withHub { reload(it) }
 
     /** A pull down on a list, as in a mail app: the lists again while connected, else a
      *  connection now instead of waiting out a backoff. */
-    fun pull() = when (link) {
-        Link.Connected -> refresh()
-        Link.Disconnected -> connect()
-        else -> resumed()
-    }
-
-    private suspend fun reload(h: Hub) {
-        val n = h.nodes()
-        val s = h.sessions(false)
-        val p = h.pending()
-        val t = tokensOf(h)
-        claudeTokens.replaceAll(t)
-        nodes.replaceAll(n)
-        sessions.replaceAll(s)
-        pending.replaceAll(p)
-        tailnet = h.tailnet()
-        you = h.you()
-    }
+    fun pull() = if (link == Link.Disconnected) connect() else resumed()
 
     private fun apply(change: Change) {
         when (change) {
             is Change.Node -> nodes.upsert(change.node) { it.id == change.node.id }
             is Change.Session -> {
                 val s = change.session
-                if (s.endedMs != null) sessions.removeAll { it.id == s.id && it.nodeId == s.nodeId }
-                else sessions.upsert(s) { it.id == s.id && it.nodeId == s.nodeId }
+                if (s.endedMs != null) sessions.removeAll { it.id == s.id }
+                else sessions.upsert(s) { it.id == s.id }
             }
             is Change.PendingOpened -> pending.upsert(change.pending) { it.id == change.pending.id }
             is Change.PendingClosed -> pending.removeAll { it.id == change.pendingId }
+            is Change.NodeLeft -> nodes.removeAll { it.id == change.nodeId }
+            is Change.SessionLeft -> {
+                sessions.removeAll { it.id == change.sessionId }
+                pending.removeAll { it.sessionId == change.sessionId }
+            }
+            is Change.Accounts -> claudeTokens.replaceAll(change.accounts)
+            is Change.Models -> models[change.account] = change.models
+            is Change.Ready -> linked()
+            is Change.Away -> lost(change.why)
+            is Change.Over -> {
+                disconnect()
+                connectError = change.why
+            }
             is Change.Draft -> onDraft(change.draft)
         }
     }
@@ -362,34 +339,22 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  user's default), under the node's launch [profile] (empty for its own user); [opened]
      *  gets its id once the node has started it. A notebook starts one too, so it is here. */
     /** [claudeToken]: null for the node's default, empty for its own login (ADR-0039). */
-    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
-        withHub(taken) { opened(it.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken)) }
-
-    private suspend fun tokensOf(h: Hub): List<ClaudeTokenInfo> =
-        try { h.claudeTokens() } catch (e: CoreException.Hub) { emptyList() }
-
-    fun loadClaudeTokens() = withHub { claudeTokens.replaceAll(tokensOf(it)) }
+    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
+        withHub(taken) { h ->
+            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels).joinToString("\n")
+            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, id) })
+        }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */
-    fun setClaudeTokenExpiry(name: String, expiresMs: Long) = withHub {
-        claudeTokens.replaceAll(it.setClaudeTokenExpiry(name, expiresMs))
+    fun setClaudeTokenExpiry(name: String, expiresMs: Long) = withHub { h ->
+        h.setClaudeTokenExpiry(name, expiresMs).let { t -> claudeTokens.upsert(t) { it.name == t.name } }
     }
 
-    /** The accounts' model lists again, once they are ten minutes old: quietly, as a
+    /** The accounts' model lists again, unless they were asked for a moment ago: quietly, as a
      *  picker opens; without them the pickers offer the aliases (ADR-0093). */
     fun loadModels() {
-        val now = System.currentTimeMillis()
-        if (now - modelsAt < 600_000) return
-        modelsAt = now
-        withHubQuietly { h ->
-            for (name in claudeTokens.map { it.name }.ifEmpty { listOf("") }) {
-                try {
-                    models[name] = h.listModels(name)
-                } catch (e: CoreException) {
-                    // An older hub, or the API out of reach: the aliases stand.
-                }
-            }
-        }
+        val s = state ?: return
+        scope.launch { runCatching { s.loadModels() } }
     }
 
     /** A picker's lines for sessions under [account] (ADR-0093): Claude Code's default, the
@@ -401,8 +366,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     /** The model a session under a token starts on when none is picked (ADR-0079); empty
      *  for Claude Code's own default. */
-    fun setClaudeTokenModel(name: String, model: String) = withHub {
-        claudeTokens.replaceAll(it.setClaudeTokenModel(name, model))
+    fun setClaudeTokenModel(name: String, model: String) = withHub { h ->
+        h.setClaudeTokenModel(name, model).let { t -> claudeTokens.upsert(t) { it.name == t.name } }
     }
 
     /** The token a node's spawned sessions run under when none is picked; empty for its own
@@ -424,6 +389,23 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         if (note.isNotEmpty()) say(note)
     }
 
+    /** By what id and when a start went of which nobody said what came of it. */
+    private val unanswered = HashMap<String, Pair<String, Long>>()
+
+    /** Makes a [call] that starts a session, once: asked for again as it was within ten minutes of one that nobody answered, it
+     *  goes by the same id, and the hub answers with the session that the first began. */
+    suspend fun <T> once(what: String, call: suspend (id: String) -> T): T {
+        val now = System.currentTimeMillis()
+        unanswered.values.removeAll { now - it.second > 600_000 }
+        val id = unanswered.getOrPut(what) { java.util.UUID.randomUUID().toString() to now }.first
+        try {
+            return call(id).also { unanswered.remove(what) }
+        } catch (e: CoreException) {
+            if (e !is CoreException.Unsure) unanswered.remove(what)
+            throw e
+        }
+    }
+
     /** A call to the hub, what went wrong said; [taken] tells whether it went through. */
     fun withHub(taken: (Boolean) -> Unit = {}, block: suspend (Hub) -> Unit) {
         scope.launch {
@@ -434,8 +416,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
                 return@launch
             }
             if (h == null) {
-                if (link == Link.Reconnecting) say("Reconnecting to the hub, try again in a moment")
-                else if (link == Link.Connected) say("Not connected")
+                if (link == Link.Connected) say("Not connected")
                 taken(false)
                 return@launch
             }
@@ -465,8 +446,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     fun describe(e: Exception): String = when (e) {
         is CoreException.Connection -> "Cannot reach the hub: ${e.reason}"
+        is CoreException.Unsure -> "No answer came, so it may have been done: ${e.reason}"
         is CoreException.Hub -> e.reason
-        is CoreException.Refused -> "The node refused: ${e.reason}"
         else -> e.message ?: e.toString()
     }
 
@@ -475,8 +456,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     }
 
     fun close() {
-        reconnect?.cancel()
-        watch?.cancel()
+        state?.stop()
+        state?.close()
         hub?.close()
     }
 }

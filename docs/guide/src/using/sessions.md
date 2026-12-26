@@ -77,7 +77,8 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
   it is released, with no update to saarthi. It stands under the prompt, at the right;
 - **runs as**, when the node has launch profiles: *this node's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
-  under a profile shows its name beside it;
+  under a profile shows its name beside it. A profile whose sandbox has less than the whole network says
+  so: *no network*, or *a list of hosts*;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
   the node's default account, another one, or *own login*, the Claude login of the machine
   itself;
@@ -190,12 +191,14 @@ and send again, and asks first when something is written there.
 The times are those Claude Code wrote. A prompt you send
 stays on its line, *sending* over it, until the hub has it; it then shows in the conversation as
 *sent*, until it is in the transcript. If the link is down it waits in the bar for the hub
-to come back, up to 45 seconds. It is sent once and never again by itself: if the hub
+to come back, up to 45 seconds. A link that breaks in the middle is tried again by itself, and
+the prompt still goes out once. If the hub
 refuses it, it stays in the bar with the reason, for you to
 send again. If the hub does not answer, the prompt may have arrived: it stays too, and leaves
-the bar by itself once the session shows it. Allowing, denying or answering a request shows no
+the bar by itself once the session shows it. You may send it again as it stands: if it had
+arrived, it is not sent twice. Allowing, denying or answering a request shows no
 confirmation: the request goes dim at once and leaves, and a message appears only when it did not
-get through or the node has something to say.
+get through.
 
 The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,
@@ -353,8 +356,7 @@ context filled) is listed under the one it came from, behind a fork, not as a ro
 of its own; a search that matches lines it copied finds the session that wrote them.
 The agents Claude starts are part of their session and never rows.
 
-*without a project* stands first while there are any. The hub cannot be asked for them alone, so the app
-looks through the newest sessions and says how many it has looked through; *older* goes on.
+*without a project* stands first while there are any.
 *give them a project* lets you touch several that belong together and give them one at once.
 
 Long-press an ended session in History, or use *delete the session* in its sheet, to delete it

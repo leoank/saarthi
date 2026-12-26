@@ -256,7 +256,9 @@ A permission request or question held for an app's session reaches the owner's p
 and may be answered by the owner or the app (`hub.allow`, `hub.deny`, `hub.answer`), unless the hub's policies say
 otherwise: per app, the owner can leave the answering to the app and keep its requests
 off the phone. The app hears of its own sessions on its `Notifications` stream either
-way. See [An app's requests](../setup/hub.md#an-apps-requests).
+way. See [An app's requests](../setup/hub.md#an-apps-requests). An app that decides by the tool reads
+`tool_name`, which has an MCP tool's server in it (`mcp__mail__send`); `tool.name` is for showing and
+has only `send`. A hub of 0.30 leaves `tool_name` empty.
 
 An app can put a question of its own to people, on a session it launched. It shows on the
 phone like any other, with the app's name, and the agent hears nothing of it:
