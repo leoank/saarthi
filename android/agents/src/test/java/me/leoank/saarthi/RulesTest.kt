@@ -99,4 +99,19 @@ class RulesTest {
         assertEquals("900 ms", turnEnd("900 ms · 500 in"))
         assertEquals("Done", turnEnd("Done · 500 in"))
     }
+
+    @Test
+    fun aNotificationOffersAllowOnlyWhereItsLineIsAllOfTheCall() {
+        fun may(body: String, whole: Boolean? = true, off: Boolean? = false, larger: Float = 1f, title: String = "box: allow Bash?") =
+            allowedFromNotification(title, body, whole, off, larger) { '\n' !in it }
+        assertTrue(may("ls -la dist"))
+        assertFalse("the hub says that there is more", may("ls -la dist", whole = false))
+        assertFalse("a hub of 0.30 does not say", may("ls -la dist", whole = null, off = null))
+        assertFalse("its sandbox is off", may("ls", off = true))
+        assertFalse("closed, its line is cut", may("gh release create v2.4 dist/* --notes-file notes.md"))
+        assertFalse("with large letters sooner", may("cargo test --workspace --release", larger = 1.3f))
+        assertFalse(may("ls\nrm -rf ~/work"))
+        assertFalse(may("x", title = "box: allow mcp__a_server_with_a_long_name__send?"))
+        assertFalse(may(""))
+    }
 }

@@ -56,7 +56,7 @@ A command has its lines numbered, so that one that is only wrapped is not taken 
 written file all of it. What the agent says of the call stands under it, as its own words (*Claude: "List what was built"*). A hub of 0.30 does not
 tell what is what: every input is then there by its name.
 
-A notification that has not all of it says so first. What does not show by itself, such as an escape or
+A notification has *Allow* only when its one line is all of the call, and never for a call without its sandbox; else it has *See all*. One that has not all of it says so first. What does not show by itself, such as an escape or
 a sign that turns the writing round, is written out: `\u{1b}`. `saarthi ctl pending` prints everything.
 
 ## Questions
