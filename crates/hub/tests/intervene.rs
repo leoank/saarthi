@@ -232,6 +232,88 @@ async fn a_terminal_gets_its_dialogs_back_while_the_hub_is_away() {
     hub.stop();
 }
 
+/// What was asked and answered at the machine while the hub was away is on its record once it is back, with who
+/// answered and how: a request that was open when the hub went, and one that it never heard of.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_answered_while_the_hub_was_away_is_on_its_record() {
+    use saarthi_proto::control::v2::{EventsRequest, Filter, ListRequest, sessions_client::SessionsClient};
+    use saarthi_proto::event::v2::{CloseReason, fact::Body};
+    use tokio_stream::StreamExt;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), LONG_HOLD).await;
+    for id in ["before", "meanwhile"] {
+        let harness = node.sessions.harness().clone();
+        node.sessions.add_spawned(harness, id, std::process::id(), "/w", dir.path(), "", "", "", true).await;
+    }
+    let mut c = client(&addr).await;
+    let mut hooks = vec![tokio::spawn(post_hook(node.hooks, permission("before")))];
+    pending(&mut c, 1).await;
+    hub.stop();
+    hooks.push(tokio::spawn(post_hook(node.hooks, permission("meanwhile"))));
+    let held = async {
+        loop {
+            let held = node.pending.snapshot().await;
+            if held.len() == 2 {
+                return held;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let held = tokio::time::timeout(Duration::from_secs(10), held).await.expect("both are held");
+    let asked_ms = held.iter().find(|p| p.session_id == "meanwhile").unwrap().created_ms;
+    for p in held {
+        let decision = match p.session_id.as_str() {
+            "before" => resolution::Decision::Allow(Default::default()),
+            _ => resolution::Decision::Deny(Default::default()),
+        };
+        node.pending.resolve(&Resolution { pending_id: p.id, decision: Some(decision) }, "rogue").await.unwrap();
+    }
+    for hook in hooks {
+        assert!(hook.await.unwrap().contains("behavior"));
+    }
+
+    let (hub, _) = HubProc::start(&db, &addr);
+    let mut c = SessionsClient::connect(format!("http://{addr}")).await.unwrap();
+    for (own, decision, times) in [("before", "allow", 1), ("meanwhile", "deny", 1)] {
+        let closed = async {
+            loop {
+                let list = ListRequest { filter: Some(Filter::default()), ..Default::default() };
+                let found = c.list(req(list)).await.unwrap().into_inner().found;
+                let session = found.into_iter().filter_map(|f| f.session).find(|s| s.harness_session == own);
+                let (mut asked, mut last) = (Vec::new(), None);
+                if let Some(s) = session {
+                    let all = EventsRequest { session: s.id, ..Default::default() };
+                    let mut events = c.events(req(all)).await.unwrap().into_inner();
+                    while let Some(e) = events.next().await {
+                        let e = e.unwrap();
+                        for f in e.facts {
+                            match f.body {
+                                Some(Body::Request(r)) => asked.push((r.tool, e.time_ms)),
+                                Some(Body::Closed(c)) => last = Some(c),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                if let Some(c) = last.filter(|c| c.reason() != CloseReason::Unspecified) {
+                    return (asked, c);
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let (asked, last) = tokio::time::timeout(Duration::from_secs(20), closed).await.expect(own);
+        assert_eq!(
+            (last.reason(), last.by.as_str(), &*last.decision),
+            (CloseReason::Resolved, "client:rogue", decision)
+        );
+        assert_eq!(asked.len(), times, "{own}: {asked:?}");
+        assert!(own == "before" || asked == [("Bash".to_string(), asked_ms)], "{asked:?}");
+    }
+    hub.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_prompt_reaches_the_sessions_messaging_socket() {
     use tokio::io::AsyncReadExt;

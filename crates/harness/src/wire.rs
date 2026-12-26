@@ -2,7 +2,7 @@
 //! wire is left out: a mark is made into a turn first, and what a session is (its mode, its tasks) goes
 //! with the session.
 
-use saarthi_proto::event::v1::Launch;
+use saarthi_proto::event::v1::{self, Launch};
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
 use crate::fact::{
@@ -210,6 +210,33 @@ pub fn turn(t: &Turn, last: &str) -> v2::Turn {
         }
     });
     v2::Turn { id: t.id.clone(), ended }
+}
+
+/// A request that a node holds, as a fact of its session.
+pub fn request(p: &v1::PendingRequest) -> v2::Request {
+    let kind = match p.kind() {
+        v1::PendingKind::Permission => v2::RequestKind::Permission,
+        v1::PendingKind::Question => v2::RequestKind::Question,
+        v1::PendingKind::Unspecified => v2::RequestKind::Unspecified,
+    };
+    v2::Request {
+        id: p.id.clone(),
+        kind: kind.into(),
+        tool: p.tool_name.clone(),
+        input_json: p.tool_input_json.clone(),
+    }
+}
+
+/// How it ended, as another. The reasons have the same numbers in both.
+pub fn request_closed(c: &v1::PendingClosed) -> v2::RequestClosed {
+    let v1::PendingClosed { pending_id, reason, by, decision } = c.clone();
+    v2::RequestClosed { id: pending_id, reason, by, decision }
+}
+
+/// The same back, for who watches in the words of before.
+pub fn pending_closed(c: &v2::RequestClosed) -> v1::PendingClosed {
+    let v2::RequestClosed { id, reason, by, decision } = c.clone();
+    v1::PendingClosed { pending_id: id, reason, by, decision }
 }
 
 /// How a session came to be, by what the node calls it.

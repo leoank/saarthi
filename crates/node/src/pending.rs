@@ -10,8 +10,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_harness::{Decision, Gate, Question, checked};
+use saarthi_harness::{Decision, Gate, Question, checked, wire};
 use saarthi_proto::event::v1::{PendingClosed, PendingKind, PendingRequest, ReleaseReason, Resolution, resolution};
+use saarthi_proto::event::v2::fact::Body as Fact;
 use tokio::sync::{Mutex, oneshot, watch};
 use tokio::time::Instant;
 
@@ -103,11 +104,11 @@ impl Pending {
         let (release, released) = oneshot::channel();
         let held = Held { request: request.clone(), questions: gate.questions.clone(), release };
         self.held.lock().await.insert(id.clone(), held);
-        self.outbox.pending(request).await;
+        self.outbox.pending(request.clone()).await;
 
         // If the harness gives up on it (it exited, or its own timeout fired), this
         // future is dropped and the guard closes the request.
-        let mut guard = Guard { pending: self.clone(), id: Some(id.clone()) };
+        let mut guard = Guard { pending: self.clone(), request: Some(request) };
         let (decision, closed) = tokio::select! {
             released = released => released.unwrap_or_else(|_| (Decision::Leave, closed(&id, ReleaseReason::SessionEnded))),
             _ = async {
@@ -120,9 +121,18 @@ impl Pending {
                 (Decision::Leave, closed(&id, ReleaseReason::Timeout))
             }
         };
-        guard.id = None;
-        self.outbox.pending_closed(closed).await;
+        let request = guard.request.take().expect("put there above");
+        self.over(&request, closed).await;
         decision
+    }
+
+    /// Says that a request is over: at once, for whoever looks at it, and as facts of its session that wait for the
+    /// hub while it is away, which has nothing else of one that came and went meanwhile. The hub takes in what it lacks.
+    async fn over(&self, request: &PendingRequest, closed: PendingClosed) {
+        let (asked, over) = (Fact::Request(wire::request(request)), Fact::Closed(wire::request_closed(&closed)));
+        self.outbox.pending_closed(closed).await;
+        self.outbox.said_at(&request.session_id, vec![wire::fact(asked)], request.created_ms).await;
+        self.outbox.said(&request.session_id, vec![wire::fact(over)]).await;
     }
 
     /// Applies a resolution from the hub, which `by` made. An error says why it was refused and leaves the
@@ -198,16 +208,17 @@ fn closed(id: &str, reason: ReleaseReason) -> PendingClosed {
 
 struct Guard {
     pending: Arc<Pending>,
-    id: Option<String>,
+    /// Until its end is said.
+    request: Option<PendingRequest>,
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        if let Some(id) = self.id.take() {
+        if let Some(request) = self.request.take() {
             let pending = self.pending.clone();
             tokio::spawn(async move {
-                pending.held.lock().await.remove(&id);
-                pending.outbox.pending_closed(closed(&id, ReleaseReason::SessionEnded)).await;
+                pending.held.lock().await.remove(&request.id);
+                pending.over(&request, closed(&request.id, ReleaseReason::SessionEnded)).await;
             });
         }
     }
@@ -339,6 +350,12 @@ mod tests {
         assert_eq!(bare.await.unwrap(), Decision::Leave);
         assert_eq!(gone.elapsed().as_secs(), HUB_AWAY.as_secs());
         assert_eq!(ends(&mut rx).await, ReleaseReason::Timeout);
+        // As facts too, for when it is back: that it was asked, and how it ended.
+        let mut fact = || match rx.try_recv().unwrap().body {
+            Some(Body::Event(a)) => a.event.unwrap().facts.remove(0).body.unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!((fact(), fact()), (Fact::Request(r), Fact::Closed(c)) if r.id == c.id && r.tool == "Bash"));
 
         // Meanwhile one from a terminal is neither held nor reported; one with none is.
         let asked = Instant::now();

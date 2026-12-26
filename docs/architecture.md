@@ -270,6 +270,10 @@ took and in which mode, which go on the call's item.
   20,000 lines and 1 MB ahead of the acks, so a hub that is away for long costs none of them, and
   little memory; and while a node sends everything again, a line of a session that runs waits behind that one
   megabyte and no more, but for its own session's earlier lines, which go first.
+- **Requests are said twice.** At once, beside the events, for whoever is to answer; and with their end as facts
+  among the events, which wait for a hub that is away. So one that was asked and answered at the machine meanwhile is
+  on the record too, with who answered and how. The hub takes in what it lacks, and for one that it had closed as gone
+  when the node came back it takes how it ended.
 - **A hub that has less than it had**, by the last number the node kept, is an earlier one put back or a new
   one: every transcript the node had sent goes again, those of ended sessions too, and the hub keeps the
   lines it lacks. That file is also the list of what is still to be sent: it names each transcript the

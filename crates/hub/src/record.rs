@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Result;
 use saarthi_proto::control::v2::LastTurn;
 use saarthi_proto::event::v2::{
-    Agent, AgentState, AtWork, Before, Ended, Event, Fact, From, Item, Reason, Record, RecordKind, Request,
-    RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
+    Agent, AgentState, AtWork, Before, CloseReason, Ended, Event, Fact, From, Item, Reason, Record, RecordKind,
+    Request, RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
 };
 use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prices::LONG;
@@ -97,6 +97,11 @@ impl Stored {
 
     pub fn ended(&self) -> Option<&Ended> {
         self.facts().find_map(|b| if let Body::Turn(Turn { ended: Some(e), .. }) = b { Some(e) } else { None })
+    }
+
+    /// The requests that it says are over.
+    pub fn closed(&self) -> impl Iterator<Item = &RequestClosed> {
+        self.facts().filter_map(|b| if let Body::Closed(c) = b { Some(c) } else { None })
     }
 
     pub fn windows(&self) -> Option<&Windows> {
@@ -938,7 +943,7 @@ impl<'a> Batch<'a> {
                 }
                 Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
                 Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
-                Some(Body::Closed(c)) => self.closed(c, event.time_ms).await?,
+                Some(Body::Closed(c)) => self.closed(s, c, event.time_ms).await?,
                 Some(Body::Before(_)) | None => false,
             };
             if new {
@@ -1134,14 +1139,21 @@ impl<'a> Batch<'a> {
         Ok(done.rows_affected() == 1)
     }
 
-    /// Closes a request, and puts who decided it on the fact, which the hub alone knows.
-    async fn closed(&mut self, c: &mut RequestClosed, now_ms: i64) -> Result<bool> {
+    /// Closes a request of the session, and puts who decided it on the fact: whom the hub knows of, or its node, for
+    /// one that was decided at the machine. Of one that was gone when the node came back its node says how it ended.
+    async fn closed(&mut self, s: &Open, c: &mut RequestClosed, now_ms: i64) -> Result<bool> {
         let row: Option<(String, String)> = sqlx::query_as(
-            "UPDATE requests SET closed_ms = ?2, reason = ?3 WHERE id = ?1 AND closed_ms IS NULL RETURNING by, decision",
+            "UPDATE requests SET closed_ms = ?2, reason = ?3,
+               decision = CASE by WHEN '' THEN ?6 ELSE decision END, by = CASE by WHEN '' THEN ?5 ELSE by END
+             WHERE id = ?1 AND session_id = ?4 AND (closed_ms IS NULL OR reason = ?7 AND ?3 <> ?7) RETURNING by, decision",
         )
         .bind(&c.id)
         .bind(now_ms)
         .bind(c.reason().as_str_name())
+        .bind(&s.id)
+        .bind(&c.by)
+        .bind(&c.decision)
+        .bind(CloseReason::Unspecified.as_str_name())
         .fetch_optional(&mut *self.c)
         .await?;
         let Some((by, decision)) = row else { return Ok(false) };
