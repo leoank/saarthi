@@ -305,7 +305,9 @@ with `inputs.saarthi.url = "github:leoank/saarthi";` in your flake. It adds the 
 block to the Claude settings home-manager declares (`claudeHooks`, on by default), and its
 `profiles` option is written to the file `--profiles` reads, so a sandbox's token can be a
 secret at the path its `token_file` names. On macOS give `tokenFile` a fixed path: launchd
-does not expand the per-user temporary directory agenix uses by default. Every option is
+does not expand the per-user temporary directory agenix uses by default. A profile that this machine could not hold a session to (a
+word that no profile has, the other system's `backend`, `allow` without a list) fails the switch and not the first session. `pi` names the program
+for [Pi](#pi) when it is not on the login shell's `PATH`. Every option is
 in [`nix/node-module.nix`](https://github.com/leoank/saarthi/blob/main/nix/node-module.nix).
 
 ## 5. The wrapper
