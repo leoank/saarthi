@@ -33,6 +33,9 @@ fn text(at: &Prepared) -> String {
                 (allow network-bind (local ip))\n(allow system-socket)\n";
         let _ = writeln!(out, "(allow network-outbound (literal {}))", quoted(Path::new(RESOLVER)));
     }
+    if let Some(port) = at.egress.as_ref().and_then(|e| e.port()) {
+        let _ = writeln!(out, "(allow system-socket)\n(allow network-outbound (remote tcp4 \"localhost:{port}\"))");
+    }
     if let Some(dir) = developer_dir() {
         let _ = writeln!(out, "(allow file-read* (subpath {}))", quoted(&dir));
     }

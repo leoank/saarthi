@@ -41,6 +41,7 @@ impl Hub {
             sandboxed: p.sandboxed,
             network: p.network,
             nix: p.nix,
+            audit: p.audit,
         };
         Node {
             connected,

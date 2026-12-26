@@ -11,6 +11,7 @@ pub mod containment;
 pub mod control;
 pub mod dialog;
 pub mod disk;
+pub mod egress;
 pub mod exec;
 pub mod fork;
 pub mod health;

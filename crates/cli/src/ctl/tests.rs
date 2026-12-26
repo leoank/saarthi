@@ -21,6 +21,7 @@ fn a_profile_says_what_its_sandbox_has_of_the_network() {
     // Of a node before 0.30 nothing is known.
     assert_eq!((word("open", true), word("", false)), ("box".into(), "box".into()));
     assert_eq!(word("none", false), "box (no network)");
+    assert_eq!(word("allowlist", false), "box (a list of hosts)");
     assert_eq!(word("none", true), "box (no network, but what the Nix daemon fetches)");
 }
 

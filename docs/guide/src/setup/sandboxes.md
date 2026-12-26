@@ -22,6 +22,7 @@ Three things are kept apart, and a profile may have the one without the other:
 | reads other sessions' conversations | yes | no | no |
 | reaches your other programs' sockets (a tmux server, Docker, an editor) | yes | only those that `env` or `readwrite` name | the same |
 | reaches what listens on this machine's ports | yes | no, by none of the addresses its interfaces have | no by `localhost`; by another address of the machine's, as any other host of that network does |
+| runs a TCP server, as a dev server or a test does | yes | **no, whatever its `network`**: `listen` is refused, on `localhost` too. One on a unix socket works | yes, on its own `localhost`, which nothing outside reaches. **Not on a port that its list has**: with `api.example.com:8443` on it, 8443 is taken |
 | sees your other programs | yes | their arguments **and their environment** | no |
 | leaves programs running when it is killed | those that made a session of their own | the same | no |
 | your own Claude Code: its login, `~/.claude.json`, its conversations | reaches them | the first two never; of `~/.claude` only what the profile names in it | the same |
@@ -34,6 +35,8 @@ In plain words:
   it can send anywhere.
 - **With `network = "none"` nothing leaves by the network**, but for what goes to the model with the conversation. With
   `nix = true` beside it that is no longer so: the Nix daemon downloads any address it is asked for, and an address can carry data.
+- **With `network = "allowlist"` it reaches the hosts that you name**, and what it tries besides is refused and told. A host on the list is
+  still a way out by whatever it lets its users store: see [what a list does not hold](#what-a-list-does-not-hold).
 - **What it writes into the project, you run.** A build script, a git hook, an `.envrc` that a session left in
   its working directory has all your rights when you or a tool of yours starts it outside.
   Git runs what the project's `.git/config` and `.git/hooks` name, and an editor or `cargo build` what the project says. Look at what
@@ -63,7 +66,7 @@ readonly = ["/private/etc/profiles", "/private/var/run/current-system", "~/.nix-
             "~/.local/state/nix/profiles", "~/.config/git", "~/.ssh/config", "~/.ssh/known_hosts"]
 claude_files = ["CLAUDE.md", "skills", "commands", "agents"]
 env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarden-ssh-agent.sock" }
-network = "open"                                 # the default; or "none"
+network = "open"                                 # the default; or "none", or "allowlist" with allow = [...]
 ```
 
 - `state_dir` holds a directory for each session of the profile, `s/<id>/`, with its Claude
@@ -95,10 +98,9 @@ network = "open"                                 # the default; or "none"
   fetch and push with your keys; leave it out to keep it from pushing. An agent that only your `~/.ssh/config`
   names (`IdentityAgent`) goes into `readwrite`.
 - `network` is `"open"`, every host but the machine itself, or `"none"`, no host at all: Claude still
-  works, as its requests go through the node. (`"allowlist"`, a list of hosts, is refused until it
-  is built.) With `"none"` the sockets that `env` names are out of reach too unless `readwrite` has them.
+  works, as its requests go through the node. `"allowlist"` is [a list of hosts](#a-list-of-hosts). With `"none"` and `"allowlist"` the sockets that `env` names are out of reach too unless `readwrite` has them.
 - `nix` says whether the session reaches the Nix daemon, which `nix develop` needs: with `"open"` it does unless you write
-  `nix = false`, and with `"none"` it does not unless you write `nix = true`.
+  `nix = false`, and with `"none"` or `"allowlist"` it does not unless you write `nix = true`.
 
 A session runs under one of the hub's accounts, the one picked when it starts or the node's default, from
 the [hub's Claude accounts](hub.md#claude-accounts). `token_file` names a token of the profile's own, for a session that
@@ -113,7 +115,7 @@ A `host` profile runs without a sandbox: its `path` goes before the login shell'
 lists of paths mean nothing there, and the node says so in its log.
 
 **A profile that this machine cannot hold to is refused**, with the reason in the node's log and at
-each start under it, and never started with less: the other system's backend, `"allowlist"`, a limit on a `host` profile, a
+each start under it, and never started with less: the other system's backend, an entry of a list that cannot be read, a limit on a `host` profile, a
 Linux machine that lets nobody make a sandbox. The other profiles of the file work.
 
 The app's *New session* offers the node's profiles under *Runs as*, with each one's
@@ -121,9 +123,81 @@ The app's *New session* offers the node's profiles under *Runs as*, with each on
 session started under a profile shows its name in the session list, its header and
 History.
 
+## A list of hosts
+
+```toml
+[profiles.listed]
+backend = "seatbelt"                             # on Linux "bubblewrap"; the rest is the same
+description = "Confined, with GitHub, crates.io and our API"
+state_dir = "~/.local/state/saarthi/listed"
+path = ["~/.nix-profile/bin", "/run/current-system/sw/bin"]
+network = "allowlist"
+allow = ["github", "cargo", "api.example.com:443", "*.docs.example.com:443"]
+audit = true                                     # at first: let all through, and tell what the list would refuse
+```
+
+An entry of `allow` is one of
+
+- **a host with its port**, `api.example.com:443`. The name alone is meant, not those below it.
+- **the names below one**, `*.example.com:443`, and not `example.com` itself.
+- **an address, or a range of them**, `192.168.1.20:5432`, `10.0.0.0/8:22`, `[2001:db8::1]:443`.
+- **a word for the hosts of a usual tool**:
+
+  | | |
+  |---|---|
+  | `github` | `github.com:443`, `github.com:22`, `api.github.com:443`, `codeload.github.com:443`, `*.githubusercontent.com:443` |
+  | `cargo` | `index.crates.io:443`, `static.crates.io:443` |
+  | `npm` | `registry.npmjs.org:443` |
+  | `pypi` | `pypi.org:443`, `files.pythonhosted.org:443` |
+  | `nix` | `cache.nixos.org:443`, `channels.nixos.org:443`, `releases.nixos.org:443`. For programs that fetch from there themselves: the Nix daemon is outside the sandbox and is held to no list, so it needs `nix = true` |
+
+Claude's own requests need no entry: they go through the node. What claude fetches beside them, as its updates and the pages that its *WebFetch* reads, does.
+
+**Some addresses are closed whatever the name that leads there.** This machine, by any of its addresses, and link-local ones, where clouds keep a machine's credentials,
+are closed always. So is a private network, your tailnet among them, unless the list has the *address* beside the name: with `db.lan:5432` alone the refusal says what to add,
+`"192.168.1.20:5432"`. Else whoever runs the name of a listed host could point it into your network.
+
+**What is refused is told.** The session shows a notice, once for each host and for 20 of them at most, and the program gets an error. `saarthi why` on the machine where the session runs says of each connection
+which entry let it through, or why not:
+
+```console
+$ saarthi why                # the last sandboxed session with a list here; or: saarthi why <the beginning of its id>
+s_4f1c…  listed  /Users/me/workspace/app
+refused       telemetry.example.net:443     3x  it is not on this profile's list
+allowed       github.com:443               12x  by github: github.com:443
+$ saarthi connect laptop saarthi why        # of another machine
+```
+
+**To find out what a list needs**, begin with `audit = true`: nothing is refused but this machine's own addresses, and `saarthi why` shows what would be. An audit holds nothing back, and
+the Nix daemon is in reach as with `"open"`. Take the line out once the list is right.
+
+**On macOS** the session's one way out is a proxy of the node's, with a password of the session's own. `http_proxy`, `https_proxy` and their like name it, and git's ssh is told of it, so curl, git, cargo, npm, pip, claude and most others work as they are.
+What does not work, or not without a word:
+
+- a program that ignores these variables, ssh called by itself among them, reaches nothing and is not told of in `saarthi why`, in an audit either: there it goes out by itself.
+  For ssh: `ssh -o "ProxyCommand=saarthi-node reach %h %p" …`, which is what `GIT_SSH_COMMAND` says for git. A profile whose `env` has a `GIT_SSH_COMMAND` keeps its own.
+- UDP, and with it QUIC. Names are not looked up in the sandbox at all.
+
+**On Linux** the session's `localhost` and every other address are its own, and the node waits there on each port that the list has. Nothing has to be told of it, so every program that speaks TCP works,
+ssh too, and `saarthi why` has everything that was tried, in an audit as well. A listed name has an address of `198.18.0.0/15` in there, which means nothing outside. What does not work:
+
+- **a server of the session's own on a port above 1023 that the list has**, for any host: that port is taken, on `localhost` too.
+- UDP, and with it QUIC; programs go on by TCP.
+- an IPv6 address that is dialled as such, and nothing tells of that one. A name that leads to one works.
+- more than 64 different ports in one list, or 4096 names in one session.
+
+### What a list does not hold
+
+- **What a listed host lets its users do.** With `github` a session can push to any repository that it has a key or a token for, and open a gist. It can send what it read there. Keep keys
+  and tokens out of the profile that it does not need.
+- **Who else is behind the same address.** The node looks at the name that an encrypted connection asks for first, and ends it when that name is not on the list. It does not open the connection, so a large front (a CDN) that serves other sites under a
+  listed name can be asked for them inside. An unencrypted connection (port 80) is not looked into at all.
+- **What the Nix daemon fetches**, with `nix = true`.
+- **What goes to the model**: the conversation, and so everything that was read into it.
+
 ## Linux
 
-`bubblewrap` needs three programs on the node's `PATH`: `bwrap`, `pasta` (of [passt](https://passt.top), for an open network) and `curl`,
+`bubblewrap` needs three programs on the node's `PATH`: `bwrap`, `pasta` (of [passt](https://passt.top), for an open network and an audit) and `curl`,
 which has to be in `/usr` or the Nix store. The home-manager module brings them when a profile names the backend. The session has its
 own network, processes and `/tmp`; what is not granted is not there at all, and when it ends, or the node does, so does everything it started.
 
@@ -198,5 +272,5 @@ What a profile written for 0.29 means now, option by option. Nothing that was cl
 | sockets of other programs | every one that was not denied | none but those that `env` or `readwrite` name, and the Nix daemon's |
 | terminals | those of all your windows could be opened | only one that the session made |
 | `path`, `env` of a `host` profile | ignored | used |
-| `network`, `nix` | | `"open"`, and the Nix daemon in reach, as before; on macOS IPv4 alone, as 0.29 let a session reach this machine's ports by an IPv6 spelling of 127.0.0.1 |
+| `network`, `allow`, `audit`, `nix` | | `"open"`, and the Nix daemon in reach, as before; on macOS IPv4 alone, as 0.29 let a session reach this machine's ports by an IPv6 spelling of 127.0.0.1 |
 | `seatbelt` on Linux | the whole file was left out | that profile is refused |

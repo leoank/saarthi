@@ -22,6 +22,8 @@ section 6). Five experiments asked what holds:
 - While it was built: [[EXP-20261225-n6ffnc]], any program that listens on a socket is the shell holder's way out again, and what is denied is reached by moving a
   directory above it; [[EXP-20261225-n6fjn9]], claude uses a memory through a link; [[EXP-20261225-n6fpkk]], `pasta` joins a box that waits and goes with it.
 - In both of the egress ones **the Nix daemon fetched from a host that is on no list**.
+- When the list was built: [[EXP-20261226-7bbc2e]], on Linux the node's own sockets in the box's network namespace can be its only way out; no TUN, every program works
+  unset, and what is refused is seen. [[EXP-20261226-7c7rvj]], on macOS no rule tells a session's own server on loopback from another's.
 
 ## Decision
 **1. Three properties, named apart**, in the guide and wherever a profile is shown.
@@ -79,22 +81,37 @@ allow = ["github.com:443", "*.githubusercontent.com:443"]
 audit = true                              # let all through, and tell what the list would have refused
 ```
 
-decided by sandhi's `rules`, used as a library. The provider need not be listed, as its API goes by its own socket.
+The provider need not be listed, as its API goes by its own socket. `allow` also takes `github`, `cargo`, `npm`, `pypi` and `nix`, each a short list that the guide spells out.
 
-- **Linux, `allowlist`**: a network namespace whose only way out is a TUN that the node serves with sandhi's `tun` and `dns`, the
-  internet being a backend of ours. The resolver is a peer of that backend, so each query passes our code: there a pattern is matched and
-  a refused name is told, which sandhi has no way for itself.
+**The rules, the dialling and the telling are one piece of code** (`egress::Way`), whichever way a connection comes in:
+
+- *Rules* (`egress/rules.rs`): a name, the names below one, or a range of addresses, each with its port. Every host has one spelling here; another (`0x7f.1`, `2130706433`) is refused.
+- *Dialling*: the node looks the name up, checks each address, and dials the very one that it checked, so a name that changes its address between two lookups gains nothing. This machine, link-local and
+  multicast addresses are closed always; private ones, a tailnet's among them, unless the list has the *address* too, as a name alone says nothing of who
+  answers it. The first bytes of a TLS connection say which host it asks for, and one that is not on the list ends it.
+- *Telling* (`egress/log.rs`): a refusal is a notice on the session, one a host and 20 at most, and a line of `saarthi why`, read from a file of the node's own.
+
+**This is the seam, and there is no other**: a way in gives `Way` the host and port as the program had them, and a stream. There are two.
+
+- **Linux, `allowlist`**: a network namespace with nothing in it but sockets of the node's (`egress/inside.rs`). Every address there is the box's own by one route, and the node listens on each port of the list at all of them, before
+  anything runs. A resolver of the node's gives each listed name an address of 198.18.0.0/15, so the address that is dialled says which name is meant. A packet socket sees what is tried besides. The box has no right over its
+  namespace, so it can change none of this. The way to make it is a process of the node's that enters the two namespaces, makes the sockets and hands them back.
+  With `audit` the box has an open network by `pasta` and the packet socket looks on.
 - **Linux, `open`**: a namespace of its own, which `pasta` joins from beside while the box waits, so that the machine's loopback and abstract sockets are out of reach. It
   goes when the namespace does. The machine's other addresses, as on a tailnet, are dialled as any host's.
 - **macOS, `allowlist`**: egress denied but for a proxy of the node's on loopback, a port and a password a session, with CONNECT and plain
   HTTP decided by the same rules. git over ssh goes by a `ProxyCommand`, node by `NODE_USE_ENV_PROXY`; both are set.
-- A refused flow is a notice on the session, one a host, and a line of `saarthi why`.
+
+**Without sandhi, for now.** The plan and this record's first form had sandhi's `tun`, `dns` and `rules` as libraries. Its rules know no names, only addresses and identities, so the names, the patterns, the refusals and the
+looking up were ours in any case; it has no licence yet; and what was left, the TUN, turned out not to be needed. Asked, the owner said (2026-12-26): *"yes without sandhi if it works. I am actively working on sandhi, and when
+I'll do a next pass on confinement, I'll think about integration with sandhi then."* What an integration would replace is `egress/inside.rs`, the way in on Linux, and nothing of the rules, the
+refusals, `why` or macOS. What it would bring: UDP, any port without a socket for each, and hosts by their identity.
 
 **6. The Nix daemon is not given under `allowlist` or `none`**, as it would fetch for either, unless the profile says `nix = true` (decided by the owner, 2026-12-25). Then the profile is shown as one whose list
 Nix gets past: it holds programs to the list and does not keep data in. Under `open` the daemon is in reach as now, but with `nix = false`. A node says of each profile
 its `network` and whether it has the daemon (`LaunchProfile`), so that a client can show it.
 
-**A profile that a node cannot hold to is refused by its name**, with what to write instead, and the file's others are offered: a backend that is another system's, `allowlist` until it is built, limits on the
+**A profile that a node cannot hold to is refused by its name**, with what to write instead, and the file's others are offered: a backend that is another system's, limits on the
 host. It is refused at each start, a resume's too, and never started with less.
 
 **The threat model**, for the guide: with `open`, a guard rail against accidents. With `allowlist` without Nix, data leaves only by
@@ -104,8 +121,10 @@ withstands a kernel exploit; a VM behind the same trait is what would.
 ## Alternatives considered
 - **mxc on Linux too**: one library for both. Its open egress needs slirp4netns and iptables, it cannot be given a namespace of ours, and it
   saves some 50 lines.
+- **A TUN on Linux**, by sandhi or another user-space TCP stack: see rule 5. It would carry UDP too, and QUIC with it, whose TLS we could not read the name of.
+- **A few ports named by the profile for a server on macOS**: such a port is open to the machine's network as well ([[EXP-20261226-7c7rvj]]). Not built; asked of the owner.
 - **The forwarder to the proxy on Linux**: one proxy for both systems, no namespace to make, and a refusal has its port. It is less
-  code, and node's `fetch`, plain ssh and whatever ignores the variables fail. It is what Linux gets if the TUN disappoints in use.
+  code, and node's `fetch`, plain ssh and whatever ignores the variables fail.
 - **A config directory a profile**, as ADR-0038 chose: memory and caches shared for nothing, and siblings read each other's transcripts
   and spend each other's accounts.
 - **The deny list as it is, with the holder added**: the next socket is forgotten as this one was.
@@ -118,8 +137,11 @@ withstands a kernel exploit; a VM behind the same trait is what would.
   `denied = ["~/.local/state/saarthi/shells.sock"]`.
 - Every project of the owner's is a Nix project, so `allowlist` asks each profile which of the two it wants. A session without the daemon
   uses what is in the store and builds nothing.
-- On macOS a process under `allowlist` cannot listen on loopback, so tests that start a server fail there. On Linux they work.
-- On macOS `audit` sees only what honours the proxy. On Linux it sees every flow.
+- On macOS a session cannot listen on loopback, so tests that start a server fail there, under `allowlist` and `none` and, as it turned out, under `open` as well. On Linux they work, but for a server on a port that is on
+  the list: the node has it.
+- On Linux what is on the list is reached by TCP alone, and by IPv6 only where the name leads to it: a program that dials an IPv6 address itself is refused, unseen.
+- On macOS `audit` sees only what honours the proxy. On Linux it sees every connection, and takes its name from the last answer that the resolver gave for that address.
+- A listed host is a way out for data by whatever it lets its users store: a push, a gist, an upload. Nor does the name in the TLS bind a front that serves many sites to one of them.
 - `bwrap`, `pasta` and a `curl` for the hooks are needed on a Linux node; the module brings them, after what is on the `PATH`. The node makes an empty box at its start and refuses the profile where that
   fails, with what to set. Ubuntu closes user namespaces to programs that AppArmor does not know, and the sparks run it: there it takes a profile for `bwrap`, which root installs. Not tried on one yet.
 - The Nix daemon builds outside the box, on both systems. To one of its trusted users it does anything as root: under `open` a profile that is to hold against more than accidents says `nix = false`.
@@ -132,5 +154,3 @@ withstands a kernel exploit; a VM behind the same trait is what would.
   reads the conversation without its cache, once.
 - Under `allowlist` and `none` an SSH agent's socket is out of reach on macOS too unless its path is granted: a profile that is to push
   with the owner's keys has to say so in two places.
-- sandhi is asked, not waited for, for host patterns, an identity for a host and word of what it refused.
-- Not tried, and to be tried before the code that rests on it: the matching and telling in our resolver.

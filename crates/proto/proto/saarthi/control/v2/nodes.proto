@@ -51,6 +51,7 @@ message Profile {
   bool sandboxed = 3;
   string network = 4;           // what a sandbox reaches of it: `open`, `none` or `allowlist`; empty without a sandbox, or from a node that does not say
   bool nix = 5;                 // a sandbox reaches the Nix daemon, which fetches from any host: with less than an open network a way around that
+  bool audit = 6;               // an `allowlist` that refuses nothing yet, and only tells what it would
 }
 
 message Harness {

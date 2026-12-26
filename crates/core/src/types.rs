@@ -510,7 +510,7 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
             .profiles
             .into_iter()
             .map(|p| ProfileInfo {
-                reaches: network_word(&p.network, p.nix),
+                reaches: network_word(&p.network, p.nix, p.audit),
                 name: p.name,
                 description: p.description,
                 sandboxed: p.sandboxed,

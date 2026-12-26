@@ -74,7 +74,7 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     // on the network, so without one it has to be among what is granted. One that is not there yet may be later, as an
     // agent is that the user starts after the session.
     let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && (is_socket(v) || !v.exists()));
-    let named = named.filter(|v| p.network == Network::Open && !s.kept.never(v));
+    let named = named.filter(|v| p.by_itself() == Network::Open && !s.kept.never(v));
     out.extend(named.map(|v| rule(May::Connect)(real(&v))));
     out.push(rule(if p.nix() { May::Connect } else { May::Nothing })(NIX_DAEMON.into()));
     out.extend(s.kept.ours.iter().chain(&s.kept.harness).cloned().map(rule(May::Never)));

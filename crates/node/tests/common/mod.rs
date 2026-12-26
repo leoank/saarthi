@@ -141,6 +141,7 @@ impl World {
         let file = self.home.join("services.toml");
         std::fs::write(&file, services).unwrap();
         opts.services = saarthi_node::services::Services::load(&file, &self.home).unwrap();
+        opts.reach = Some(daemon());
         opts.machine = Some(Machine {
             home: self.home.clone(),
             claude_dir: self.home.join(".claude"),
@@ -155,9 +156,14 @@ impl World {
     }
 }
 
+/// The `saarthi-node` program; the tests may be run elsewhere than where they were built.
+pub fn daemon() -> PathBuf {
+    std::env::var_os("SAARTHI_NODE").map_or_else(|| env!("CARGO_BIN_EXE_saarthi-node").into(), PathBuf::from)
+}
+
 /// Asks what listens on `socket`.
 pub fn get(socket: &Path) -> String {
-    format!("{} -s -m 5 --unix-socket '{}' http://x/", program("curl").display(), socket.display())
+    format!("{} -s --noproxy '*' -m 5 --unix-socket '{}' http://x/", program("curl").display(), socket.display())
 }
 
 /// Whether a sandbox can start here at all: not inside another one, as a Nix build is on macOS.
