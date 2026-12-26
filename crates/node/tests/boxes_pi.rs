@@ -70,7 +70,7 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
         home.join("bin/shim.js").display()
     );
     let node = world.node(&world.profile("box", &env), "");
-    assert_eq!(node.sessions().harnesses(), ["claude-code", "pi"]);
+    until("Pi is there", || (node.sessions().harnesses() == ["claude-code", "pi"]).then_some(()));
     let sessions: &Sessions = node.sessions();
     let work = home.join("work/app");
     std::fs::create_dir_all(&work).unwrap();

@@ -41,6 +41,7 @@ echo "$@" >> 'HOW.args'
 for a in "$@"; do case "$a" in *.gate.js) gate=$a ;; esac; done
 case "$(cat 'HOW' 2>/dev/null)" in
   old) echo 1.10.9; exit ;;
+  slow) [ "$1" = --version ] && sleep 15 ;;
   gone) rm "$gate" ;;
   broken) echo 'export default function (' > "$gate" ;;
   throws) sed 's/^export default function (pi) {/&throw new Error("it is not to be")/' "$gate" > "$gate.x" && mv "$gate.x" "$gate" ;;
@@ -87,6 +88,8 @@ impl Laptop {
         let mut laptop = Self { home, addr, hub: None, node: None, _model: model, _tmp: tmp };
         laptop.hub_starts();
         laptop.node_starts().await;
+        // On a busy machine Pi takes its time.
+        laptop.offers(&["claude-code", "pi"]).await;
         laptop
     }
 
@@ -124,6 +127,58 @@ impl Laptop {
         };
         self.node = Some(Node::start(opts).await.unwrap());
         linked(&self.client()).await;
+    }
+
+    async fn node_stops(&mut self) {
+        self.node.take().unwrap().stop().await;
+        soon(async {
+            while self.client().nodes().await.unwrap()[0].connected {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+    }
+
+    async fn offered(&self) -> Vec<String> {
+        let nodes = self.client().nodes().await.unwrap();
+        nodes[0].harnesses.iter().map(|h| h.name.clone()).collect()
+    }
+
+    /// Until these are what the machine offers, by the link that there is.
+    async fn offers(&self, these: &[&str]) {
+        let all = async {
+            while self.offered().await != these {
+                assert!(self.client().nodes().await.unwrap()[0].connected, "the link broke");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(120), all).await.expect("it is offered");
+    }
+
+    /// Pi goes on with a session while no node runs.
+    async fn writes_to_nobody(&self, s: &saarthi_client::Session) {
+        common::until(s, |s| s.state() == saarthi_client::v2::State::Ended).await;
+        let its = s.get().await.unwrap().harness_session;
+        let sessions = std::fs::read_dir(self.home.join("pi/agent/sessions")).unwrap().flatten();
+        let file = sessions.map(|d| d.path().join(format!("{its}.jsonl"))).find(|f| f.exists()).unwrap();
+        let last: serde_json::Value =
+            serde_json::from_str(std::fs::read_to_string(&file).unwrap().lines().last().unwrap()).unwrap();
+        let line = serde_json::json!({"type": "message", "id": "0abc0abc", "parentId": last["id"],
+            "timestamp": "2026-12-26T12:00:00.000Z", "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-6",
+            "content": [{"type": "text", "text": "said to nobody"}], "stopReason": "stop"}});
+        let mut text = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+        std::io::Write::write_all(&mut text, format!("{line}\n").as_bytes()).unwrap();
+    }
+
+    async fn has_what_was_written_to_nobody(&self, s: &saarthi_client::Session) {
+        soon(async {
+            while !s.items().all().await.unwrap().iter().any(|i| i.text == "said to nobody") {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        let is = s.get().await.unwrap();
+        assert_eq!((is.harness.as_str(), is.state()), ("pi", saarthi_client::v2::State::Ended));
     }
 
     fn client(&self) -> Hub {
@@ -649,25 +704,51 @@ for line in sys.stdin:
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
     let mut laptop = Laptop::start().await;
-    let offered = async |laptop: &Laptop| -> Vec<String> {
-        let nodes = laptop.client().nodes().await.unwrap();
-        nodes[0].harnesses.iter().map(|h| h.name.clone()).collect()
-    };
-    assert_eq!(offered(&laptop).await, ["claude-code", "pi"]);
+    let pi = std::fs::read_to_string(laptop.home.join("pi/pi")).unwrap();
     for gone in [false, true] {
         match gone {
             false => std::fs::write(laptop.home.join("pi/how"), "old").unwrap(),
             true => std::fs::remove_file(laptop.home.join("pi/pi")).unwrap(),
         }
-        laptop.node.take().unwrap().stop().await;
-        while laptop.client().nodes().await.unwrap()[0].connected {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        laptop.node_stops().await;
         laptop.node_starts().await;
-        assert_eq!(offered(&laptop).await, ["claude-code"]);
         let e = soon(laptop.starts("do: say no").into_future()).await.map(|_| ()).unwrap_err();
         assert!(e.to_string().contains("this node runs no sessions of pi"), "{e}");
+        assert_eq!(laptop.offered().await, ["claude-code"]);
     }
+    // One that is put there while the node runs is found by the next start that wants it.
+    std::fs::remove_file(laptop.home.join("pi/how")).unwrap();
+    std::fs::write(laptop.home.join("pi/new"), pi).unwrap();
+    std::fs::set_permissions(laptop.home.join("pi/new"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::rename(laptop.home.join("pi/new"), laptop.home.join("pi/pi")).unwrap();
+    let mut s = soon(laptop.starts("do: say hello").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "hello");
+    laptop.offers(&["claude-code", "pi"]).await;
+    laptop.stop().await;
+}
+
+/// On a machine that is slow to start, Pi says its version when it does. The node is there meanwhile, says of Pi that it is
+/// still being asked, and offers it then; what Pi wrote while no node ran is Pi's, and comes with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_that_answers_late_is_offered_when_it_does() {
+    let mut laptop = Laptop::start().await;
+    let mut s = soon(laptop.starts("do: say heard").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    laptop.node_stops().await;
+    laptop.writes_to_nobody(&s).await;
+    std::fs::write(laptop.home.join("pi/how"), "slow").unwrap();
+    let since = std::time::Instant::now();
+    laptop.node_starts().await;
+    assert!(since.elapsed() < Duration::from_secs(15), "the node waited for it");
+    assert_eq!(laptop.offered().await, ["claude-code"]);
+    let e = soon(laptop.starts("do: say too soon").into_future()).await.map(|_| ()).unwrap_err();
+    assert!(matches!(&e, saarthi_client::Failure::Away { .. }) && e.to_string().contains("still being asked"), "{e:?}");
+    laptop.offers(&["claude-code", "pi"]).await;
+    assert!(since.elapsed() > Duration::from_secs(15), "it was not slow");
+    laptop.has_what_was_written_to_nobody(&s).await;
+    std::fs::remove_file(laptop.home.join("pi/how")).unwrap();
+    let mut s = soon(laptop.starts("do: say there now").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "there now");
     laptop.stop().await;
 }
 
@@ -677,26 +758,9 @@ async fn what_pi_wrote_while_no_node_ran_comes_with_the_next() {
     let mut laptop = Laptop::start().await;
     let mut s = soon(laptop.starts("do: say heard").into_future()).await.unwrap();
     soon(s.wait()).await.unwrap();
-    laptop.node.take().unwrap().stop().await;
-    common::until(&s, |s| s.state() == saarthi_client::v2::State::Ended).await;
-    let its = s.get().await.unwrap().harness_session;
-    let sessions = std::fs::read_dir(laptop.home.join("pi/agent/sessions")).unwrap().flatten();
-    let file = sessions.map(|d| d.path().join(format!("{its}.jsonl"))).find(|f| f.exists()).unwrap();
-    let last: serde_json::Value =
-        serde_json::from_str(std::fs::read_to_string(&file).unwrap().lines().last().unwrap()).unwrap();
-    let line = serde_json::json!({"type": "message", "id": "0abc0abc", "parentId": last["id"],
-        "timestamp": "2026-12-26T12:00:00.000Z", "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-6",
-        "content": [{"type": "text", "text": "said to nobody"}], "stopReason": "stop"}});
-    let mut text = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
-    std::io::Write::write_all(&mut text, format!("{line}\n").as_bytes()).unwrap();
+    laptop.node_stops().await;
+    laptop.writes_to_nobody(&s).await;
     laptop.node_starts().await;
-    soon(async {
-        while !s.items().all().await.unwrap().iter().any(|i| i.text == "said to nobody") {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    let is = s.get().await.unwrap();
-    assert_eq!((is.harness.as_str(), is.state()), ("pi", saarthi_client::v2::State::Ended));
+    laptop.has_what_was_written_to_nobody(&s).await;
     laptop.stop().await;
 }

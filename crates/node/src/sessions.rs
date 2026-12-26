@@ -5,8 +5,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use saarthi_harness::claude::Claude;
@@ -45,21 +46,64 @@ pub struct Sessions {
     /// What the transcripts' tailers see of background shells, applied by `follow_seen`.
     seen: mpsc::UnboundedSender<(String, TaskNews)>,
     seen_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<(String, TaskNews)>>>,
-    /// Reads what the hub lacks of sessions that are over.
-    catching: std::sync::Mutex<Option<JoinHandle<()>>>,
+    /// Read what the hub lacks of sessions that are over, one after the other.
+    catching: std::sync::Mutex<Catching>,
+    one_catches: Arc<Mutex<()>>,
     /// No transcript is to be read now.
     stopped: AtomicBool,
     /// Those a session can be of; the first is the one of a session that names none.
     harnesses: Vec<Runs>,
+    /// How often a program was asked for that starts one of them, and answered.
+    answered: watch::Sender<u64>,
     begun: Ledger,
+}
+
+#[derive(Default)]
+struct Catching {
+    tasks: Vec<JoinHandle<()>>,
+    /// Since the link did, whoever finds a harness has its sessions looked for.
+    began: bool,
+    /// The sessions of which an earlier run left something unsaid, for as long as a harness may still come.
+    of: BTreeSet<String>,
 }
 
 /// A harness that this node runs sessions of.
 struct Runs {
     harness: Arc<dyn Harness>,
-    /// What starts one, and where it keeps its own of the user's; `None` for those of the node's first.
-    apart: Option<(String, PathBuf)>,
+    /// `None` for those of the node's first.
+    apart: Option<Apart>,
 }
+
+impl Runs {
+    /// Whether sessions of it can be started.
+    fn is_there(&self) -> bool {
+        self.apart.as_ref().is_none_or(|a| a.config.get().is_some())
+    }
+
+    /// Whether nobody knows that yet.
+    fn is_asked(&self) -> bool {
+        !self.is_there() && self.apart.as_ref().is_some_and(|a| a.answers.load(Ordering::SeqCst) == 0)
+    }
+}
+
+/// Where a harness keeps its own of the user's, or why there is none; it takes as long as it takes.
+pub type Ask = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<PathBuf, String>> + Send>> + Send + Sync>;
+
+/// A harness that has a program of its own on the machine, or may have.
+struct Apart {
+    program: String,
+    /// Where it was the last time, or else usually is: what lies there is no other's, before it is found too.
+    likely: PathBuf,
+    /// Where it is, once it was found.
+    config: OnceLock<PathBuf>,
+    ask: Ask,
+    /// Why it is not there, by the last answer. Held while it is asked.
+    why: Mutex<String>,
+    answers: AtomicU64,
+}
+
+/// How long a start waits to hear whether its harness is there: with what comes after that the hub still waits for it.
+const ANSWERS_IN: Duration = Duration::from_secs(5);
 
 /// The agents that work, as a session has them: who they are the hub knows.
 fn at_work(ids: &[String]) -> Vec<v2::Agent> {
@@ -142,6 +186,8 @@ impl Sessions {
             wrapped: Mutex::new(HashSet::new()),
             wrapped_tokens: Mutex::new(HashMap::new()),
             catching: Default::default(),
+            one_catches: Default::default(),
+            answered: watch::Sender::new(0),
             stopped: Default::default(),
             harnesses: vec![Runs { harness: Arc::new(Claude), apart: None }],
             begun: Default::default(),
@@ -167,34 +213,106 @@ impl Sessions {
         self
     }
 
-    /// With one more, which `program` starts and which keeps its own in `config`.
-    pub fn and_harness(mut self, harness: Arc<dyn Harness>, program: String, config: PathBuf) -> Self {
-        self.harnesses.push(Runs { harness, apart: Some((program, config)) });
+    /// With one more, which `program` starts. It is there once `ask` has found it, which keeps its own in `likely` until
+    /// that says otherwise.
+    pub fn and_harness(mut self, harness: Arc<dyn Harness>, program: String, likely: PathBuf, ask: Ask) -> Self {
+        let (config, why, answers) = Default::default();
+        self.harnesses.push(Runs { harness, apart: Some(Apart { program, likely, config, ask, why, answers }) });
         self
     }
 
-    fn apart(&self, harness: &dyn Harness) -> Option<&(String, PathBuf)> {
+    fn apart(&self, harness: &dyn Harness) -> Option<&Apart> {
         self.harnesses.iter().find(|r| r.harness.id() == harness.id())?.apart.as_ref()
+    }
+
+    /// Changes each time that somebody has heard whether a harness is there.
+    pub fn answered(&self) -> watch::Receiver<u64> {
+        self.answered.subscribe()
+    }
+
+    /// Asks for each harness that is not there; returns once all have answered.
+    pub async fn ask_all(&self) {
+        for apart in self.harnesses.iter().filter_map(|r| r.apart.as_ref()) {
+            let _ = self.ask(apart).await;
+        }
+    }
+
+    /// Asks once at a time: whoever comes meanwhile has the same answer.
+    async fn ask(&self, apart: &Apart) -> Result<(), String> {
+        let before = apart.answers.load(Ordering::SeqCst);
+        let mut why = apart.why.lock().await;
+        if apart.config.get().is_some() {
+            return Ok(());
+        }
+        if apart.answers.load(Ordering::SeqCst) != before {
+            return Err(why.clone());
+        }
+        let answer = match (apart.ask)().await {
+            Ok(config) => {
+                tracing::info!(program = %apart.program, config = %config.display(), "sessions of it can be started");
+                let _ = apart.config.set(config);
+                Ok(())
+            }
+            Err(e) => {
+                tracing::info!(program = %apart.program, "no sessions of it: {e}");
+                *why = e.clone();
+                Err(e)
+            }
+        };
+        apart.answers.fetch_add(1, Ordering::SeqCst);
+        drop(why);
+        self.answered.send_modify(|n| *n += 1);
+        answer
+    }
+
+    /// The harness called `name`, for a session that is to be started. One that is not there is asked for again, as it may
+    /// have come since; one that does not say in time whether it is there goes on being asked.
+    pub async fn harness_wanted(self: &Arc<Self>, name: &str) -> Result<Arc<dyn Harness>, Refusal> {
+        let none = match self.harness_called(name) {
+            Ok(harness) => return Ok(harness),
+            Err(none) => none,
+        };
+        let Some(at) = self.harnesses.iter().position(|r| r.harness.id() == name && r.apart.is_some()) else {
+            return Err(Refusal::invalid(none));
+        };
+        let this = self.clone();
+        let asked = tokio::spawn(async move {
+            let runs = &this.harnesses[at];
+            this.ask(runs.apart.as_ref().expect("looked for")).await.map(|()| runs.harness.clone())
+        });
+        match tokio::time::timeout(ANSWERS_IN, asked).await {
+            Ok(Ok(Ok(harness))) => Ok(harness),
+            Ok(Ok(Err(why))) => Err(Refusal::invalid(format!("{none}: {why}"))),
+            Ok(Err(e)) => Err(format!("asking for {name}: {e}").into()),
+            Err(_) => Err(Refusal::later(format!(
+                "{name} is still being asked whether it is there, which takes long on a busy machine: start it again in a \
+                 moment. Nothing was started"
+            ))),
+        }
     }
 
     /// What starts a harness that has a program of its own here.
     pub fn program_of(&self, harness: &dyn Harness) -> Option<&str> {
-        self.apart(harness).map(|(program, _)| program.as_str())
+        self.apart(harness).map(|a| a.program.as_str())
     }
 
     /// Where a harness keeps its own on the host.
     pub fn config_of(&self, harness: &dyn Harness) -> &Path {
-        self.apart(harness).map_or(&self.claude_dir, |(_, config)| config)
+        self.apart(harness).map_or(&self.claude_dir, |a| a.config.get().unwrap_or(&a.likely))
     }
 
     /// The harness whose records are at `file`, on the host or in a directory of one of the `profiles`.
     fn harness_at(&self, file: &Path, profiles: &[(String, PathBuf)]) -> &Arc<dyn Harness> {
+        &self.runs_at(file, profiles).harness
+    }
+
+    fn runs_at(&self, file: &Path, profiles: &[(String, PathBuf)]) -> &Runs {
         let boxed = profiles.iter().map(|(_, dir)| dir).find(|dir| file.starts_with(dir));
         let its = |r: &&Runs| match boxed {
             Some(dir) => dir.ends_with(r.harness.folder()),
             None => file.starts_with(self.config_of(&*r.harness)),
         };
-        self.harnesses.iter().find(its).map_or(self.harness(), |r| &r.harness)
+        self.harnesses.iter().find(its).unwrap_or(&self.harnesses[0])
     }
 
     /// The harness whose own files, hooks and registry the node watches.
@@ -206,7 +324,13 @@ impl Sessions {
         self.all().map(|h| h.id().to_string()).collect()
     }
 
+    /// Those that are there.
     pub fn all(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
+        self.harnesses.iter().filter(|r| r.is_there()).map(|r| &r.harness)
+    }
+
+    /// Those that may come too: what is theirs is no other's.
+    pub fn ever(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
         self.harnesses.iter().map(|r| &r.harness)
     }
 
@@ -768,13 +892,16 @@ impl Sessions {
 
     /// Stops all reading of transcripts until [`Self::read_on`], for them to be read from their start.
     pub async fn stop_reading(&self) {
-        let catching = self.catching.lock().unwrap().take();
-        if let Some(task) = catching {
+        let catching = {
+            let mut catching = self.catching.lock().unwrap();
+            self.stopped.store(true, Ordering::Relaxed);
+            std::mem::take(&mut catching.tasks)
+        };
+        for task in catching {
             task.abort();
             let _ = task.await;
         }
         let mut entries = self.entries.lock().await;
-        self.stopped.store(true, Ordering::Relaxed);
         for entry in entries.values_mut() {
             if let Some(tail) = entry.tail.take() {
                 tail.task.abort();
@@ -796,27 +923,55 @@ impl Sessions {
     /// after the other; `profiles` have directories of their own. Of a session that began and ended while no
     /// node ran the transcript is all there is. What the outbox holds for a session goes once its lines are
     /// sent, and at once when it has none to send. Of the sessions `of` which an earlier run left something unsaid
-    /// it is told that they are, as that run may not have come to say even that.
+    /// it is told that they are, as that run may not have come to say even that. What is of a harness that is not there
+    /// waits until that is known ([`Self::catch_up_again`]).
     pub fn catch_up(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>, of: BTreeSet<String>) {
+        let mut catching = self.catching.lock().unwrap();
+        catching.began = true;
+        catching.of.extend(of);
+        self.catches(&mut catching, profiles);
+    }
+
+    /// The same once more, as a harness has said whether it is there. Before the link did it, and while it is to begin
+    /// anew, that will.
+    pub fn catch_up_again(self: &Arc<Self>, profiles: Vec<(String, PathBuf)>) {
+        let mut catching = self.catching.lock().unwrap();
+        if catching.began && !self.stopped.load(Ordering::Relaxed) {
+            self.catches(&mut catching, profiles);
+        }
+    }
+
+    fn catches(self: &Arc<Self>, catching: &mut Catching, profiles: Vec<(String, PathBuf)>) {
+        catching.tasks.retain(|t| !t.is_finished());
+        // Read before anything is looked for: one that answers later has all of it done again.
+        let asked: Vec<String> =
+            self.harnesses.iter().filter(|r| r.is_asked()).map(|r| r.harness.id().to_string()).collect();
+        let of = if asked.is_empty() { std::mem::take(&mut catching.of) } else { catching.of.clone() };
         let this = self.clone();
-        let task = tokio::spawn(async move {
+        catching.tasks.push(tokio::spawn(async move {
+            let _one = this.one_catches.clone().lock_owned().await;
             let (all, dirs, outbox) = (this.clone(), profiles.clone(), this.outbox.reader());
+            let waits = !asked.is_empty();
             let owed = tokio::task::spawn_blocking(move || {
-                let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
+                let (now, known) = (now_ms(), all.outbox.files());
+                let is_there = |file: &Path| all.runs_at(file, &dirs).is_there();
                 let its = |dir: &Path| {
                     let of = all.harness_at(dir, &dirs).records();
                     let all = of.map(|r| r.all(dir)).unwrap_or_default().into_iter();
                     all.filter(|file| crate::containment::may_hold(dir, file)).collect::<Vec<_>>()
                 };
                 let hosts = all.all().map(|h| all.config_of(&**h));
-                let mut found: Vec<PathBuf> =
-                    hosts.chain(dirs.iter().map(|(_, dir)| dir.as_path())).flat_map(its).collect();
+                let mut found: Vec<PathBuf> = hosts
+                    .chain(dirs.iter().map(|(_, dir)| dir.as_path()).filter(|d| is_there(d)))
+                    .flat_map(its)
+                    .collect();
                 found.retain(|file| {
+                    let since = all.outbox.looked(all.harness_at(file, &dirs).id());
                     let new = !known.contains_key(file) && crate::disk::written_ms(file).is_some_and(|at| at >= since);
                     let session = new.then(|| transcript::session_of(&**all.harness_at(file, &dirs), file)).flatten();
                     session.is_some_and(|s| !all.ignored(&s.cwd))
                 });
-                all.outbox.have_looked(now, found);
+                all.outbox.have_looked(now, found, asked);
                 let files = all.outbox.files();
                 let mut owed = BTreeSet::new();
                 for h in all.all() {
@@ -827,13 +982,15 @@ impl Sessions {
                     owed.extend(transcript::owed(records, &its, |file, end| outbox.read_to(file, end)));
                 }
                 let of: HashSet<String> = of.iter().filter_map(|id| all.outbox.ids().own(id)).collect();
-                owed.extend(files.into_keys().filter(|f| of.contains(&own(f))));
-                owed
+                let known: HashSet<String> = files.keys().filter(|f| is_there(f)).map(|f| own(f)).collect();
+                owed.extend(files.into_keys().filter(|f| of.contains(&own(f)) && is_there(f)));
+                (owed, known)
             });
-            let owed = owed.await.unwrap_or_default();
+            let (owed, known) = owed.await.unwrap_or_default();
             for id in this.outbox.held() {
                 let read = this.entries.lock().await.get(&id).is_some_and(|e| e.tail.is_some());
-                if !read && !owed.iter().any(|f| own(f) == id) {
+                // Whose the others are is not known yet.
+                if !read && !owed.iter().any(|f| own(f) == id) && (!waits || known.contains(&id)) {
                     this.outbox.release(&id).await;
                 }
             }
@@ -845,8 +1002,7 @@ impl Sessions {
                     this.outbox.release(&id).await;
                 }
             }
-        });
-        *self.catching.lock().unwrap() = Some(task);
+        }));
     }
 
     /// The transcript of a session that is over was written anew: it is read from its start when it goes on,
