@@ -98,6 +98,8 @@ puts an embedded node and a client together in one app; see [Apps](apps.md#an-ex
 - **They run only under the hub's Claude accounts.** That directory has no login, so a
   spawn on the node names one of the hub's accounts, or the node needs a default
   account set at the hub (`saarthi ctl default-account`); one without is refused.
+- **`claude` is looked for on the login shell's `PATH`** and not on your app's, which the system's own profile replaces on NixOS and nix-darwin. Where
+  only your app has it, give its whole path in `opts.claude`.
 - **Everything it writes is under its state directory**: sockets, the Claude config,
   photos sent to sessions, its lock. Two nodes may not share one, and the path must be
   short (a socket's path has at most 103 bytes on macOS). The hook endpoint takes a free

@@ -234,9 +234,10 @@ async fn sessions_of_a_sandbox_go_on_and_are_forked_each_in_a_directory_of_its_o
     let later = std::time::SystemTime::now() + Duration::from_secs(60);
     std::fs::File::options().append(true).open(&before).unwrap().set_modified(later).unwrap();
 
-    // Found on the PATH of the login shell on the host.
-    let path = std::env::var("PATH").unwrap_or_default();
-    unsafe { std::env::set_var("PATH", format!("{}:{path}", a_home.join("bin").display())) };
+    // Found on the host by the PATH that the login shell's profile sets, in a home that is the test's: a session has not the
+    // PATH that the node was started with where the system's own profile sets another, and would find the real one.
+    std::fs::write(a_home.join(".profile"), format!("PATH=\"{}:$PATH\"\n", a_home.join("bin").display())).unwrap();
+    unsafe { std::env::set_var("HOME", &a_home) };
     let f = Fleet::start(dir).await;
     let (a, b) = (f.node("a").await, f.node("b").await);
 
