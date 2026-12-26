@@ -1,0 +1,108 @@
+/private/tmp/rhifku6k4q
+
+== a record of 0.30.1's
+  ok  a token of the page's lets in
+  ok  a session on the machine's own login
+  ok  one under an account of the file
+  ok  one under an account of the page
+  ok  one in the sandbox, by its own token
+  ok  one deleted
+  ok  one under `saarthi run`, under an account
+  ok  a shell in the holder
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  team goes on
+  ok  sandboxed goes on
+  ok  terminal goes on
+  ok  own: a request is held, and allowed from the phone
+  ok  work: a request is held, and allowed from the phone
+  ok  terminal: a request is held, and allowed from the phone
+  ok  a new session on box, work
+  ok    and it ends
+  ok  a new session on lap, its own login, in the sandbox
+  ok    and it ends
+  ok  a new session on lap, team
+  ok    and it ends
+  ok  a fork
+  ok  the command lines of 0.30.0 and 0.30.1 answer
+  ok  every session's lines are at the hub, once and in order
+
+== 1. box at 0.31 at a hub of 0.30.1, while a session of its waits
+  of 3 headless sessions there 3 ended with the node
+  ok  work is gone on with
+  ok  own is gone on with
+  ok  what was on the record is there as it was (box at 0.31)
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  team goes on
+  ok  sandboxed goes on
+  ok  terminal goes on
+  ok  own: a request is held, and allowed from the phone
+  ok  work: a request is held, and allowed from the phone
+  ok  terminal: a request is held, and allowed from the phone
+  ok  a new session on box, work
+  ok    and it ends
+  ok  a new session on lap, its own login, in the sandbox
+  ok    and it ends
+  ok  a new session on lap, team
+  ok    and it ends
+  ok  a fork
+  ok  the command lines of 0.30.0 and 0.30.1 answer
+  ok  every session's lines are at the hub, once and in order
+
+== 2. lap at 0.31 too
+  of 2 headless sessions there 2 ended with the node
+  ok  sandboxed is gone on with
+  ok  team is gone on with
+  ok  the shells are there still
+  ok  and another opens
+  ok  what was on the record is there as it was (lap at 0.31)
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  team goes on
+  ok  sandboxed goes on
+  ok  terminal goes on
+  ok  own: a request is held, and allowed from the phone
+  ok  work: a request is held, and allowed from the phone
+  ok  terminal: a request is held, and allowed from the phone
+  ok  a new session on box, work
+  ok    and it ends
+  ok  a new session on lap, its own login, in the sandbox
+  ok    and it ends
+  ok  a new session on lap, team
+  ok    and it ends
+  ok  a fork
+  ok  the command lines of 0.30.0 and 0.30.1 answer
+  ok  every session's lines are at the hub, once and in order
+
+== 3. the hub, while two wait
+  the hub was away for 1.1 s, 1.1 of it to start
+  ok  what was on the record is there as it was (0.31)
+  ok  team: the turn that it was at ends as it would have
+  ok  own: the request that was held is allowed
+  ok  terminal: the request that was held is allowed
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  team goes on
+  ok  sandboxed goes on
+  ok  terminal goes on
+  ok  own: a request is held, and allowed from the phone
+  ok  work: a request is held, and allowed from the phone
+  ok  terminal: a request is held, and allowed from the phone
+  ok  a new session on box, work
+  ok    and it ends
+  ok  a new session on lap, its own login, in the sandbox
+  ok    and it ends
+  ok  a new session on lap, team
+  ok    and it ends
+  ok  a fork
+  ok  the command lines of 0.30.0 and 0.30.1 answer
+  ok  every session's lines are at the hub, once and in order
+
+requests to the API, by token: {'Bearer sk-work': 28, 'Bearer sk-team': 11}
+
+0 BAD

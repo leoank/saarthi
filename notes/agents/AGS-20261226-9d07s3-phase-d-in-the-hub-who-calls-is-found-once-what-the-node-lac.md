@@ -66,3 +66,6 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 - What the play had left open is mended, but for what has to be drawn. A credential that was good once is told that it is over, by its hash; a made-up one hears what it always did. An account that is shared is not used by itself:
   a session went on the machine's own login without a word, and now says so as it starts.
 - No test's node finds the machine's `claude` or `pi`: each names its program, and a test reads the tests for it. Pi was asked of the login shell by every test that has a machine's node, which nobody had seen.
+- A call that names a session beside a client's credential is refused. It was the client's own before, who may more.
+- The change from 0.30.1 to 0.31 was rehearsed whole, in both orders and back at each step ([[EXP-20261226-qc8ea6]]). Nothing was lost. A machine with a token file does not go on alone when the hub is away, which had been taken for granted of 0.31.
+- The node's own `token_file` is left out of 0.31: a profile's does what 0.30 did.

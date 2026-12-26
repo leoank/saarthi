@@ -1,0 +1,16 @@
+1.26 GB, 220 sessions, 604944 events, 399095 records, 71417 answers
+1.26 GB
+0.30.1 as it is: up in 0.09 s; 0.07, 0.29
+0.31: 0.14 s away (stop 0.00, by hand 0.00, start 0.14); then a list 0.08, statistics 0.29, a search 0.02 s; 190 MB
+back at 0.30.1: 0.05 s away (stop 0.00, by hand 0.00, start 0.04); then a list 0.06, statistics 0.28, a search 0.02 s; 184 MB
+0.31 again: 0.06 s away (stop 0.00, by hand 0.00, start 0.05); then a list 0.07, statistics 0.28, a search 0.02 s; 188 MB
+a start of 0.31 alone: 0.06 s away (stop 0.00, by hand 0.00, start 0.05); then a list 0.07, statistics 0.28, a search 0.02 s; 188 MB
+errors: ['  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n']
+3.55 GB, 600 sessions, 1699344 events, 1121095 records, 200617 answers
+3.55 GB
+0.30.1 as it is: up in 0.05 s; 0.06, 0.78
+0.31: 0.08 s away (stop 0.01, by hand 0.00, start 0.07); then a list 0.07, statistics 0.78, a search 0.02 s; 435 MB
+back at 0.30.1: 0.05 s away (stop 0.01, by hand 0.00, start 0.04); then a list 0.06, statistics 0.79, a search 0.02 s; 429 MB
+0.31 again: 0.10 s away (stop 0.01, by hand 0.00, start 0.09); then a list 0.09, statistics 0.97, a search 0.02 s; 433 MB
+a start of 0.31 alone: 0.09 s away (stop 0.01, by hand 0.00, start 0.08); then a list 0.07, statistics 0.79, a search 0.02 s; 435 MB
+errors: ['  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n', '  WARN saarthi_hub::accounts: an account added on the admin page is left out: the hub has no --secrets-key-file name=team\n']
