@@ -6,7 +6,7 @@ title: What the hunts for done_once found
 project: PRJ-0001
 experiments: []
 artifacts: []
-code: "crates/hub/tests"                  # path to the notebook or script
+code: null                                # the tests are in crates/hub/tests, done_once.rs first
 status: done           # planned | active | done | abandoned
 created: 2026-12-26
 author: agent:claude
