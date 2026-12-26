@@ -137,6 +137,7 @@ impl Proxy {
                 bearer: format!("Bearer {}", token.trim()),
                 client: reqwest::Client::builder()
                     .connect_timeout(std::time::Duration::from_secs(10))
+                    .redirect(reqwest::redirect::Policy::none())
                     .build()
                     .map_err(std::io::Error::other)?,
             },
@@ -392,6 +393,26 @@ mod tests {
         let answer = ask(&socket, "GET /api/oauth/profile HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await;
         assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
         assert!(!answer.contains("real-token"));
+    }
+
+    /// Where the API sends one on to is for whoever asked: followed here it would be asked for with the token, and it was
+    /// not looked at whether it is of `/v1/`.
+    #[tokio::test]
+    async fn a_redirect_is_handed_on_and_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("api.sock");
+        let on = |r: axum::extract::Request| async move {
+            match r.uri().path() {
+                "/v1/on" => axum::response::Redirect::temporary("/api/oauth/profile").into_response(),
+                _ => "of the account".into_response(),
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, axum::Router::new().fallback(on)).await });
+        let _proxy = Proxy::start(&socket, direct("real-token", &api)).unwrap();
+        let answer = ask(&socket, "GET /v1/on HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await;
+        assert!(answer.starts_with("HTTP/1.1 307") && !answer.contains("of the account"), "{answer}");
     }
 
     #[test]

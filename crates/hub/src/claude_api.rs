@@ -42,6 +42,7 @@ impl ClaudeApi {
     pub fn new(upstream: &str) -> Self {
         let client = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("a TLS client");
         Self {
@@ -366,6 +367,24 @@ mod tests {
         assert!(api.due("personal", &w(2_000, 2.0)));
         assert!(!api.due("work", &w(30_000, 2.0)));
         assert!(api.due("work", &w(62_000, 2.0)));
+    }
+
+    /// Where the API sends one on to is for whoever asked: followed here it would be asked for with the token, and it was
+    /// not looked at whether it is of `/v1/`.
+    #[tokio::test]
+    async fn a_redirect_is_not_followed() {
+        let on = |r: axum::extract::Request| async move {
+            use axum::response::IntoResponse;
+            match r.uri().path() {
+                "/v1/on" => axum::response::Redirect::temporary("/api/oauth/profile").into_response(),
+                _ => "of the account".into_response(),
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = ClaudeApi::new(&format!("http://{}", listener.local_addr().unwrap()));
+        tokio::spawn(async move { axum::serve(listener, axum::Router::new().fallback(on)).await });
+        let answer = api.client.get(format!("{}/v1/on", api.upstream)).send().await.unwrap();
+        assert_eq!(answer.status(), 307, "{}", answer.text().await.unwrap());
     }
 
     #[test]
