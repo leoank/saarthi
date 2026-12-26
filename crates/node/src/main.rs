@@ -40,6 +40,13 @@ enum Command {
         #[arg(long, default_value_t = HOOK_TIMEOUT_SECS)]
         timeout: u32,
     },
+    /// Becomes the command, a claude under this machine's own login, whose requests then go by the way that the person set and
+    /// by none that the project names.
+    #[command(hide = true)]
+    Hold {
+        #[arg(last = true)]
+        command: Vec<String>,
+    },
     /// The shell holder (ADR-0078).
     #[command(subcommand)]
     Shells(Shells),
@@ -190,6 +197,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Serve(args) => serve(*args).await,
+        Command::Hold { command } => Err(saarthi_node::held::start(&command)).context("starting the session"),
         Command::Shells(Shells::Serve { socket }) => {
             saarthi_node::shells::serve(&socket.unwrap_or_else(saarthi_node::shells::default_socket)).await
         }
@@ -270,6 +278,7 @@ async fn serve(args: Serve) -> Result<()> {
         user_claude: claude_dir.clone(),
         claude_files: Vec::new(),
         tokens,
+        reach: std::env::current_exe().and_then(|p| p.canonicalize()).ok(),
         ignore_cwd: ignore,
         transcript_poll: Duration::from_millis(args.transcript_poll_ms),
         health_every: Duration::from_secs(args.health_secs),

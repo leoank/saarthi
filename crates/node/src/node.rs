@@ -142,6 +142,8 @@ pub struct Options {
     pub claude_files: Vec<String>,
     /// Files that hold a token of the node's, which no sandbox may have.
     pub tokens: Vec<PathBuf>,
+    /// `saarthi-node`, by which a session under the machine's own login is started; without it that goes where a project says.
+    pub reach: Option<PathBuf>,
     /// Working directories whose sessions are not tracked (ADR-0028).
     pub ignore_cwd: Vec<glob::Pattern>,
     pub transcript_poll: Duration,
@@ -179,6 +181,7 @@ impl Options {
             user_claude: home.join(".claude"),
             claude_files: Vec::new(),
             tokens: Vec::new(),
+            reach: None,
             ignore_cwd: Vec::new(),
             transcript_poll: Duration::from_millis(500),
             health_every: Duration::from_secs(30),
@@ -297,6 +300,7 @@ impl Node {
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
             lent,
+            reach: opts.reach.clone(),
         };
         // The hooks block `saarthi-node hooks` prints by default, so it matches the user's own
         // and Claude Code asks each hook once (EXP-20261106-qt94y4).

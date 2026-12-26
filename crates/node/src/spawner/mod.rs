@@ -127,6 +127,8 @@ pub struct Contained {
     pub api_dir: Option<PathBuf>,
     /// Where what sessions are lent is written, this node's alone.
     pub lent: PathBuf,
+    /// `saarthi-node`, whose `hold` starts a session under the machine's own login ([`crate::held`]).
+    pub reach: Option<PathBuf>,
 }
 
 impl Spawner {
@@ -329,7 +331,7 @@ impl Spawner {
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &claude_dir, &cwd, id).await?;
         }
-        let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
+        let (mut invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
         if let (Some(file), Some(text)) = (&private, &invocation.private) {
             file.write(text).map_err(|e| format!("what the session is lent could not be written: {e}"))?;
         }
@@ -338,6 +340,8 @@ impl Spawner {
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
+        // The machine's own login goes where its person has their requests go, whatever the project says ([`crate::held`]).
+        let own_login = contained.is_none() && hub.is_none();
         let making = match contained {
             Some(_) => Some(self.homes.read().await),
             None => None,
@@ -354,7 +358,16 @@ impl Spawner {
             Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
-        let child = way.spawn(&at, &self.claude, &invocation.args).await?;
+        let mut program = self.claude.clone();
+        if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
+            let before = [
+                "hold".to_string(),
+                "--".into(),
+                std::mem::replace(&mut program, saarthi.to_string_lossy().into_owned()),
+            ];
+            invocation.args.splice(0..0, before);
+        }
+        let child = way.spawn(&at, &program, &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
         let token_name = account.map(|t| t.name.as_str()).unwrap_or("");

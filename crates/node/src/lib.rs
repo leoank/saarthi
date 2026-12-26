@@ -14,6 +14,7 @@ pub mod disk;
 pub mod exec;
 pub mod fork;
 pub mod health;
+pub mod held;
 pub mod hooks;
 pub mod hub_client;
 pub mod ids;
