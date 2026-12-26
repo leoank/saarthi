@@ -242,19 +242,45 @@ mod tests {
         assert!(whole(&decoy));
     }
 
-    /// Deeper than a path may be long.
+    /// Deeper than a path may be long. It is made from its deepest directory up, each time by a short path: with AppArmor in the
+    /// kernel nothing is made below 4096 bytes, not from a descriptor either, though a tree can be moved there.
     #[test]
     fn a_home_as_deep_as_a_session_can_make_it_goes_too() {
         let (_dir, p, own, _) = world();
-        let mut at = open_dir(libc::AT_FDCWD, &text(&own.dir.join("home")).unwrap()).unwrap();
-        let name = CString::new("d".repeat(200)).unwrap();
+        let (home, made) = (own.dir.join("home"), own.dir.join("made"));
+        let name = "d".repeat(200);
         for _ in 0..400 {
-            unsafe { assert_eq!(libc::mkdirat(at.as_raw_fd(), name.as_ptr(), 0o700), 0) };
-            at = open_dir(at.as_raw_fd(), &name).unwrap();
+            std::fs::create_dir(&made).unwrap();
+            std::fs::rename(&home, made.join(&name)).unwrap();
+            std::fs::rename(&made, &home).unwrap();
         }
         own.put_aside().unwrap();
         p.empty().unwrap();
         assert_eq!(std::fs::read_dir(own.dir.with_file_name(GONE)).unwrap().count(), 0);
+    }
+
+    /// What cannot be deleted is left for another day, and told, and the rest goes.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn one_thing_that_cannot_go_keeps_nothing_else() {
+        let (_dir, p, own, _) = world();
+        let kept = own.dir.join("home/kept");
+        std::fs::create_dir(&kept).unwrap();
+        std::fs::write(kept.join("f"), "x").unwrap();
+        let acl = |how: &str, path: &Path| {
+            let done = std::process::Command::new("/bin/chmod").args([how, "everyone deny delete"]).arg(path).status();
+            assert!(done.unwrap().success());
+        };
+        acl("+a", &kept);
+        own.put_aside().unwrap();
+        assert!(p.empty().is_err());
+        let left = || std::fs::read_dir(own.dir.with_file_name(GONE)).unwrap().flatten().next().map(|e| e.path());
+        let left_dir = left().expect("what it was in");
+        let names: Vec<_> = std::fs::read_dir(&left_dir).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(names, ["kept"], "beside it nothing");
+        acl("-a", &left_dir.join("kept"));
+        p.empty().unwrap();
+        assert!(left().is_none());
     }
 
     /// Only what the node wrote down is a session's.
