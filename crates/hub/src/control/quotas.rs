@@ -1,0 +1,103 @@
+//! The quotas on accounts, as clients see and set them, and what they hold up (ADR-0111).
+
+use std::collections::HashMap;
+
+use saarthi_proto::control::v2::{Spent, failure::Why};
+use saarthi_proto::failure::fail;
+use serde_json::json;
+use tonic::Status;
+
+use super::{check_labels, internal};
+use crate::authz::Res;
+use crate::labels::from_rules;
+use crate::node_service::{Hub, now_ms};
+use crate::quotas::{Period, Quota, Spender, Stand, Whom};
+
+impl Hub {
+    /// How the quotas stand of the accounts that a client may see.
+    pub(crate) async fn quotas_for(&self, client: &str) -> Result<Vec<Stand>, Status> {
+        let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
+        all.retain(|s| self.authz.allows(client, "ViewAccount", Res::Account(&s.quota.account), json!({})));
+        Ok(all)
+    }
+
+    pub(crate) fn may_set_quotas(&self, client: &str, account: &str) -> Result<(), Status> {
+        self.authz.check(client, "ManageQuotas", Res::Account(account), json!({}))
+    }
+
+    /// Sets a quota, a new one without an id, and says how it stands.
+    pub(crate) async fn set_quota(&self, client: &str, mut q: Quota) -> Result<Stand, Status> {
+        self.sees_account(client, &q.account)?;
+        self.may_set_quotas(client, &q.account)?;
+        match &q.whom {
+            Whom::Label(key, value) => {
+                check_labels(&HashMap::from([(key.clone(), value.clone().unwrap_or_default())]))?
+            }
+            Whom::Client(name) if name.is_empty() => {
+                return Err(Status::invalid_argument("a quota is a label's or a client's"));
+            }
+            Whom::Client(_) => {}
+        }
+        if !q.most.is_finite() || q.most <= 0.0 {
+            return Err(Status::invalid_argument("a quota is of more than nothing"));
+        }
+        if matches!(q.period, Period::FiveHour | Period::SevenDay) {
+            if q.most > 100.0 {
+                return Err(Status::invalid_argument("a window has 100 percent"));
+            }
+            let account = self.db.accounts(std::slice::from_ref(&q.account)).await.map_err(internal)?;
+            if account.first().is_some_and(|a| a.kind == "api-key") {
+                let why = "an account with an API key has no window: give it a quota in fresh tokens";
+                return Err(Status::invalid_argument(why));
+            }
+        }
+        if jiff::tz::TimeZone::get(&q.zone).is_err() {
+            return Err(Status::invalid_argument(format!("{:?} is no time zone, as Asia/Kolkata is one", q.zone)));
+        }
+        if q.id.is_empty() {
+            q.id = format!("q_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        } else if let Some(was) = self.quotas.get(&q.id).await.map_err(internal)? {
+            self.may_set_quotas(client, &was.account)?;
+        } else {
+            return Err(Status::not_found(format!("no quota {}", q.id)));
+        }
+        (q.set_by, q.set_ms) = (client.into(), now_ms());
+        self.quotas.set(&q).await.map_err(internal)?;
+        tracing::info!(%client, quota = %q.id, account = %q.account, "quota set");
+        let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
+        all.retain(|s| s.quota.id == q.id);
+        all.pop().ok_or_else(|| Status::not_found(format!("no quota {}", q.id)))
+    }
+
+    pub(crate) async fn remove_quota(&self, client: &str, id: &str) -> Result<(), Status> {
+        let none = || Status::not_found(format!("no quota {id}"));
+        let q = self.quotas.get(id).await.map_err(internal)?.ok_or_else(none)?;
+        self.sees_account(client, &q.account).map_err(|_| none())?;
+        self.may_set_quotas(client, &q.account)?;
+        tracing::info!(%client, quota = %id, account = %q.account, "quota removed");
+        if self.quotas.remove(id).await.map_err(internal)? { Ok(()) } else { Err(none()) }
+    }
+
+    /// Refuses what would begin under an account of which whoever it counts for has used up a quota.
+    pub(crate) async fn has_room(&self, account: &str, whose: &Spender) -> Result<(), Status> {
+        match self.quotas.spent_for(account, whose).await.map_err(internal)? {
+            Some(stand) => {
+                let (quota, until_ms) = (stand.quota.id.clone(), stand.until_ms.unwrap_or_default());
+                Err(fail(stand.words(), Why::Spent(Spent { quota, account: account.into(), until_ms })))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Whose a session that `client` starts will be: with its own labels, and those of the rules for its directory.
+    pub(crate) async fn spender(
+        &self,
+        client: &str,
+        labels: &HashMap<String, String>,
+        cwd: &str,
+    ) -> Result<Spender, Status> {
+        let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, cwd);
+        all.extend(labels.clone());
+        Ok(Spender { labels: all, launched_by: format!("client:{client}") })
+    }
+}

@@ -43,7 +43,7 @@ async fn a_later_migration_keeps_what_is_there_and_an_earlier_hub_says_what_to_d
         std::fs::copy(file.path(), later.join(file.file_name())).unwrap();
     }
     let more = "ALTER TABLE sessions ADD COLUMN spent INTEGER NOT NULL DEFAULT 0;
-                CREATE TABLE quotas (id TEXT PRIMARY KEY, account TEXT NOT NULL);";
+                CREATE TABLE of_later (id TEXT PRIMARY KEY, account TEXT NOT NULL);";
     std::fs::write(later.join("9999_more.sql"), more).unwrap();
     let migrator = sqlx::migrate::Migrator::new(later).await.unwrap();
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display())).await.unwrap();

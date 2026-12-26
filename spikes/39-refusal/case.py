@@ -7,13 +7,15 @@ the first request), late (whoever asks, after a tool call), both (an agent's sec
 helpers (claude's own requests, the session served). Options: quiet=<s with nothing sent after the end>, bg=1 (the
 agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), watch=1 (CLAUDE_CODE_RETRY_WATCHDOG), text=1 (the agent says something first),
 warm=<n prompts answered before anything is refused>."""
-import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
+import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
 
 WAY, PLACE, MODE, OUT = sys.argv[1:5]
 OPT = dict(a.split("=", 1) for a in sys.argv[5:])
 CLAUDE = os.environ.get("CLAUDE") or re.search(r"exec (/nix/store/\S+/bin/claude) \"\$@\"", open(shutil.which("claude")).read())[1]
 WORDS = "saarthi: the project demo has used its 30% of the account work for this week. An admin can raise it in saarthi; it starts anew on Mon 4 Jan 00:00."
-PATIENCE = 400
+# `held<seconds>` refuses nobody: the request gets no byte for so long, and then its answer.
+HELD = int(WAY[4:]) if WAY.startswith("held") else 0
+PATIENCE = 1500 if HELD else 400
 now = int(time.time())
 UNIFIED = {f"anthropic-ratelimit-unified-{k}": str(v) for k, v in {
     "status": "rejected", "reset": now + 7200, "representative-claim": "five_hour", "5h-status": "rejected", "5h-utilization": "1.0",
@@ -97,7 +99,7 @@ class Api(http.server.BaseHTTPRequestHandler):
             return self.reply(404, {}, {"type": "error", "error": {"type": "not_found_error", "message": "not here"}})
         kind, step, prompt, told = who(q)
         no = refused(kind, step)
-        row |= {"kind": kind, "step": step, "prompt": prompt, "model": q.get("model"), "stream": bool(q.get("stream")), "betas": len((self.headers.get("anthropic-beta") or "").split(",")), "fields": len(q), "try": self.headers.get("x-stainless-retry-count"), "refused": no}
+        row |= {"body": hashlib.sha256(body).hexdigest()[:12], "kind": kind, "step": step, "prompt": prompt, "model": q.get("model"), "stream": bool(q.get("stream")), "betas": len((self.headers.get("anthropic-beta") or "").split(",")), "fields": len(q), "try": self.headers.get("x-stainless-retry-count"), "refused": no}
         if told and kind == "main":
             row["told"] = told[:1500]
         if kind == "other":
@@ -106,7 +108,18 @@ class Api(http.server.BaseHTTPRequestHandler):
         for t in q.get("tools") or []:
             if t["name"] in ("Agent", "Task") and not any("agent tool" in n for n in notes):
                 notes.append(f"agent tool {t['name']}: {sorted(t['input_schema']['properties'])}")
-        if no:
+        if no and HELD:
+            row["held"] = True
+            self.connection.settimeout(1)
+            end = time.time() + HELD
+            while time.time() < end:
+                try:
+                    if self.connection.recv(1, socket.MSG_PEEK) == b"":
+                        row["given up"] = at()
+                        return
+                except TimeoutError:
+                    pass
+        elif no:
             late.set()
             status, sort, headers = WAYS[WAY]
             if sort is None:
@@ -240,7 +253,7 @@ cmd = ["/usr/bin/sandbox-exec", "-p", box, CLAUDE, *args]
 FIRST = {"first": "TASK-FIRST say a word", "all": "TASK-FIRST say a word", "tool": "TASK-TOOL say a word with a tool", "late": "TASK-TOOL say a word with a tool", "agent": "TASK-AGENT let an agent look",
          "both": "TASK-AGENT let an agent look", "helpers": "TASK-FIRST say a word"}[PLACE]
 SECOND = "TASK-SECOND say another word"
-screens, stream = {}, []
+screens, stream, titles = {}, [], []
 
 
 def until(what, patience):
@@ -268,7 +281,9 @@ if MODE == "terminal":
     def pump(t):
         if select.select([fd], [], [], t)[0]:
             try:
-                drawn.feed(strange.sub(b"", os.read(fd, 65536)))
+                came = os.read(fd, 65536)
+                titles.extend((at(), w.decode(errors="replace")) for w in re.findall(rb"\x1b\][02];([^\x07\x1b]*)", came))
+                drawn.feed(strange.sub(b"", came))
             except OSError:
                 time.sleep(t)
 
@@ -376,7 +391,7 @@ r |= {"asked": asked, "hooks": [h for h in hooks if h["name"] not in ("PreToolUs
       "stream": [{k: v for k, v in m.items() if k not in ("uuid", "session_id", "usage", "modelUsage", "tools", "slash_commands")} for m in stream
                  if m["type"] in ("result", "rate_limit_event") or m.get("subtype") in ("api_retry", "api_error", "task_notification") or m.get("error") or (m["type"] == "user" and "tool_result" in json.dumps(m) and PLACE == "agent")],
       "elsewhere": sorted(set(elsewhere)), "all with the dummy": all(a["dummy"] for a in asked), "keychain": sorted(set(open(f"{root}/keychain").read().split())) if os.path.exists(f"{root}/keychain") else [],
-      "files as before": {k: v == before[k] for k, v in kept().items()}, "screens": screens, "words": WORDS}
+      "files as before": {k: v == before[k] for k, v in kept().items()}, "screens": screens, "titles": titles, "words": WORDS}
 if MODE == "headless":
     r["stderr"] = open(f"{root}/err").read()[-500:]
 name = "-".join([WAY, PLACE, MODE, *(f"{k}{v}" for k, v in OPT.items())])

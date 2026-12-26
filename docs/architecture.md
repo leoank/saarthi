@@ -130,7 +130,7 @@ the session ends, or when the next node starts after one that was killed, and re
 an action of the policies.
 
 **Starting one from a client** (`Spawn`). The hub checks the caller, picks the account and the
-model, chooses the session's id, writes a `launches` row (who, labels, what it runs under) and sends the command.
+model, chooses the session's id, refuses it where a quota of the account is used up, writes a `launches` row (who, labels, what it runs under) and sends the command.
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
 missing one when asked. A spawned session gets the node's hooks with `--settings`, so its
 requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]], ADR-0037).
@@ -446,6 +446,18 @@ answers at once the later to be told of may say less.
 **Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
 request id, which the transcript names too (ADR-0092); switch times are the fallback.
 
+**Quotas** (`quotas.rs`, `spent.rs`, ADR-0111). A quota gives a label's value, the sessions without a label, or what a
+client launched so many points of an account's window, or so many fresh tokens a day, week or month. Of an account that has
+one, and of no other, the relay reads a copy of each answer: it undoes its gzip, takes the usage out of its events and
+writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
+last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
+after the other, each with what may still come of those under way; one that has room only without them waits for one to
+end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in its
+conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
+the wrapper, and that puts it before the words of the titles that claude sets. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
+(`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
+([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
+
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
 `--claude-usage` (the login is read, never written; the endpoint answers 429 to more), else
@@ -530,6 +542,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `search_title` | Full-text index of titles and directories |
 | `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |
 | `readings` | What each account's windows said over time: a row for each whole percent and each new window |
+| `quotas` | Who may use how much of an account in what period, set by whom (ADR-0111) |
+| `spent` | An answer a row, of accounts that have a quota alone: its tokens as the relay read them and what its headers said of the windows, or, marked `told`, what the transcripts and readings had of the time before the first quota. What a quota has used is worked out of it alone, so a restart changes nothing |
+| `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |

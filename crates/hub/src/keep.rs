@@ -234,6 +234,14 @@ pub(crate) async fn inherit(c: &mut SqliteConnection, child: &str, parent: &str,
 
 /// Drops a session and all that is kept of it, its lines handed on first.
 async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
+    // What it used of a quota stays used (ADR-0111).
+    sqlx::query(
+        "INSERT OR REPLACE INTO spenders (session_id, labels, launched_by) SELECT id, labels, launched_by FROM sessions
+         WHERE id = ?1 AND id IN (SELECT session_id FROM spent)",
+    )
+    .bind(id)
+    .execute(&mut *c)
+    .await?;
     let n: i64 = sqlx::query_scalar("SELECT n FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
     give(c, n).await?;
     for sql in [

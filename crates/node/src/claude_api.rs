@@ -82,7 +82,8 @@ pub enum Whose {
     /// The one it was started for, by its harness's id.
     Session(Arc<crate::sessions::Sessions>, String),
     /// Whichever a program at a terminal is in, by its pid: it goes from one to another as it runs.
-    Program(Arc<crate::sessions::Sessions>, u32),
+    /// Its wrapper hears what it waits for.
+    Program(Arc<crate::sessions::Sessions>, u32, tokio::sync::mpsc::Sender<crate::wrapper::ToWrapper>),
 }
 
 impl Whose {
@@ -91,9 +92,37 @@ impl Whose {
         match self {
             Self::Nobody => String::new(),
             Self::Session(all, own) => all.outbox().ids().id(own),
-            Self::Program(all, pid) => {
+            Self::Program(all, pid, _) => {
                 all.session_for_pid(*pid).await.map(|own| all.outbox().ids().id(&own)).unwrap_or_default()
             }
+        }
+    }
+}
+
+/// A request that the hub said waits, until its answer begins or it is given up. The session says at its terminal that
+/// it waits as long as there is one.
+struct Waits(Whose, Arc<std::sync::atomic::AtomicUsize>);
+
+impl Waits {
+    fn new(of: &Whose, all: &Arc<std::sync::atomic::AtomicUsize>, words: String) -> Self {
+        all.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let this = Self(of.clone(), all.clone());
+        this.say(words);
+        this
+    }
+
+    fn say(&self, words: String) {
+        // One whose wrapper takes nothing now shows it a little wrong for a while.
+        if let Whose::Program(_, _, commands) = &self.0 {
+            let _ = commands.try_send(crate::wrapper::ToWrapper::Waits { words });
+        }
+    }
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        if self.1.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            self.say(String::new());
         }
     }
 }
@@ -116,13 +145,11 @@ enum Route {
         api: Arc<HubClient>,
         name: AccountName,
         of: Whose,
+        /// How many of its requests wait.
+        waiting: Arc<std::sync::atomic::AtomicUsize>,
     },
     #[cfg(feature = "sandbox")]
-    Direct {
-        base: String,
-        bearer: String,
-        client: reqwest::Client,
-    },
+    Direct { base: String, bearer: String, client: reqwest::Client },
 }
 
 impl Proxy {
@@ -130,7 +157,9 @@ impl Proxy {
     /// request to `upstream`. Needs a tokio runtime.
     pub fn start(path: &Path, upstream: Upstream) -> std::io::Result<Proxy> {
         let route = match upstream {
-            Upstream::Hub { api, name, of } => Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)), of },
+            Upstream::Hub { api, name, of } => {
+                Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)), of, waiting: Default::default() }
+            }
             #[cfg(feature = "sandbox")]
             Upstream::Direct { base, token } => Route::Direct {
                 base: base.trim_end_matches('/').to_string(),
@@ -214,10 +243,12 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
     let mut headers = HeaderMap::new();
     copy(&parts.headers, &mut headers);
     match route {
-        Route::Hub { api, name, of } => {
+        Route::Hub { api, name, of, waiting } => {
             // Read per request: a switch takes effect from the next one.
             let name = name.read().expect("not poisoned").clone();
-            via_hub(&api, &name, of.id().await, method, path, headers, body).await
+            let session = of.id().await;
+            let waits = |words| Waits::new(&of, &waiting, words);
+            via_hub(&api, &name, session, method, path, headers, body, waits).await
         }
         #[cfg(feature = "sandbox")]
         Route::Direct { base, bearer, client } => {
@@ -244,6 +275,7 @@ async fn forward(State(route): State<Route>, req: Request) -> Response {
 /// One request through the hub's `ClaudeApi`: the head and the body in pieces, then the
 /// answer's head and its body as it streams back. A hub that cannot be reached is a 502,
 /// which claude retries; one that refuses the token or the request a 403.
+#[allow(clippy::too_many_arguments)]
 async fn via_hub(
     api: &HubClient,
     name: &str,
@@ -252,6 +284,7 @@ async fn via_hub(
     path: String,
     headers: HeaderMap,
     body: axum::body::Bytes,
+    waits: impl Fn(String) -> Waits,
 ) -> Response {
     let mut head = Some(ClaudeApiHead {
         account: name.to_string(),
@@ -262,6 +295,7 @@ async fn via_hub(
             .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
         session,
+        hears_waits: true,
     });
     let mut pieces: Vec<ClaudeApiRequest> =
         body.chunks(PIECE).map(|c| ClaudeApiRequest { head: head.take(), body: c.to_vec() }).collect();
@@ -295,7 +329,15 @@ async fn via_hub(
             return bad_gateway(status.message().to_string());
         }
     };
-    let first = match stream.message().await {
+    let mut waiting = None;
+    let first = loop {
+        match stream.message().await {
+            Ok(Some(m)) if m.head.is_none() && !m.waits.is_empty() => waiting = Some(waits(m.waits)),
+            first => break first,
+        }
+    };
+    drop(waiting);
+    let first = match first {
         Ok(Some(m)) => m,
         Ok(None) => return bad_gateway("the hub sent no answer".into()),
         Err(status) => {

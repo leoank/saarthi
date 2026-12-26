@@ -1,0 +1,466 @@
+//! Quotas on an account (ADR-0111) through a real hub: a client sets one, a node relays requests under it to an API that
+//! answers as Anthropic's does, in events and compressed, and nobody gets past it by a crowd, a restart, a request
+//! that is hung up on, or another account in between. What has no quota is not held up and not looked at.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{HubProc, req};
+use flate2::{Compression, write::GzEncoder};
+use saarthi_hub::{accounts::Accounts, config::Config, db::Db};
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::notifications_client::NotificationsClient;
+use saarthi_proto::control::v2::quotas_client::QuotasClient;
+use saarthi_proto::control::v2::sessions_client::SessionsClient;
+use saarthi_proto::control::v2::*;
+use saarthi_proto::event::v1;
+use saarthi_proto::event::v2::fact::Body;
+use saarthi_proto::failure::why;
+use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
+use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, HttpHeader};
+use tokio_stream::StreamExt;
+use tonic::transport::Channel;
+
+/// What the stand-in for the API was asked, by the header each asked for: its account and the encodings it took.
+type Asked = Arc<Mutex<Vec<(String, String)>>>;
+
+/// Answers with as many tokens as the request's `max_tokens`, after `x-wait` milliseconds; in events, with gzip where
+/// that is taken.
+async fn api() -> (String, Asked) {
+    let asked: Asked = Default::default();
+    let seen = asked.clone();
+    let app = axum::Router::new().fallback(move |r: axum::extract::Request| {
+        let seen = seen.clone();
+        async move {
+            let (who, encodings, wait) = {
+                let of = |n: &str| r.headers().get(n).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+                (of("authorization"), of("accept-encoding"), of("x-wait").parse().unwrap_or(0))
+            };
+            seen.lock().unwrap().push((who, encodings.clone()));
+            let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            let asks: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let zips = encodings.split(',').any(|e| e.trim() == "gzip");
+            let start = serde_json::json!({"type": "message_start", "message": {"model": "claude-opus-5-6",
+                "usage": {"input_tokens": 1, "cache_read_input_tokens": 5000, "output_tokens": 0}}});
+            let end = serde_json::json!({"type": "message_delta", "usage": {"output_tokens": asks["max_tokens"]}});
+            let mut zip = GzEncoder::new(Vec::new(), Compression::default());
+            let pieces: Vec<Vec<u8>> = [start, end]
+                .iter()
+                .map(|e| {
+                    let event = format!("event: x\ndata: {e}\n\n").into_bytes();
+                    if !zips {
+                        return event;
+                    }
+                    std::io::Write::write_all(&mut zip, &event).unwrap();
+                    std::io::Write::flush(&mut zip).unwrap();
+                    std::mem::take(zip.get_mut())
+                })
+                .collect();
+            let body = tokio_stream::iter(pieces).then(move |piece| async move {
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+                Ok::<_, std::io::Error>(piece)
+            });
+            axum::http::Response::builder()
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .header("content-encoding", if zips { "gzip" } else { "identity" })
+                .body(axum::body::Body::from_stream(body))
+                .unwrap()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (at, asked)
+}
+
+struct Rig {
+    dir: tempfile::TempDir,
+    api: String,
+    asked: Asked,
+    hub: Option<HubProc>,
+    addr: String,
+}
+
+impl Rig {
+    async fn start() -> Self {
+        let (api, asked) = api().await;
+        let mut rig = Self { dir: tempfile::tempdir().unwrap(), api, asked, hub: None, addr: String::new() };
+        rig.begin();
+        rig
+    }
+
+    fn db(&self) -> std::path::PathBuf {
+        self.dir.path().join("hub.db")
+    }
+
+    fn begin(&mut self) {
+        let accounts = Accounts::parse("work t-work\nhome t-home\n").unwrap();
+        let cfg = Config { accounts, upstream: self.api.clone(), ..common::config(&self.db()) };
+        let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
+        (self.hub, self.addr) = (Some(hub), addr);
+    }
+
+    fn restart(&mut self) {
+        self.hub.take().unwrap().stop();
+        self.begin();
+    }
+
+    async fn quotas(&self) -> QuotasClient<Channel> {
+        QuotasClient::connect(format!("http://{}", self.addr)).await.unwrap()
+    }
+
+    /// Sessions of a project each, on the node of the token `t-node`; written while no hub runs, which reads them as
+    /// it begins.
+    async fn sessions(&mut self, all: &[(&str, &str)]) {
+        self.hub.take().unwrap().stop();
+        let db = Db::open(&self.db()).await.unwrap();
+        let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
+        for (id, project) in all {
+            let labels = [("project".to_string(), project.to_string())].into();
+            db.record_launch(&node, id, "client:test-client", &labels, &Default::default(), &Default::default())
+                .await
+                .unwrap();
+            let s = v1::Session {
+                id: id.to_string(),
+                harness: "claude-code".into(),
+                harness_session: id.to_string(),
+                account: "work".into(),
+                cwd: "/w".into(),
+                started_ms: 1,
+                ended_ms: Some(2),
+                ..Default::default()
+            };
+            db.store_session(&node, &s).await.unwrap();
+        }
+        db.close().await;
+        self.begin();
+    }
+
+    async fn set(&self, project: &str, most: f64) -> Quota {
+        let whom = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: Some(project.into()) });
+        self.set_as("", whom, most).await
+    }
+
+    async fn set_as(&self, id: &str, whom: quota::Whom, most: f64) -> Quota {
+        let period = quota::Period::Month.into();
+        let q = Quota { id: id.into(), account: "work".into(), whom: Some(whom), period, most, ..Default::default() };
+        self.quotas().await.set(req(SetQuotaRequest { quota: Some(q) })).await.unwrap().into_inner()
+    }
+
+    async fn used(&self, id: &str) -> f64 {
+        let all = self.quotas().await.list(req(ListQuotasRequest {})).await.unwrap().into_inner().quotas;
+        all.iter().find(|q| q.id == id).unwrap().used
+    }
+}
+
+/// A request of a session as its node relays it: the status, the headers and the body that claude gets.
+async fn relayed(
+    addr: &str,
+    account: &str,
+    session: &str,
+    most: u64,
+    wait: u64,
+) -> (u32, Vec<(String, String)>, Vec<u8>) {
+    let mut api = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let header = |n: &str, v: String| HttpHeader { name: n.into(), value: v.into_bytes() };
+    let head = ClaudeApiHead {
+        account: account.into(),
+        method: "POST".into(),
+        path: "/v1/messages?beta=true".into(),
+        session: session.into(),
+        headers: vec![header("accept-encoding", "gzip, deflate, br, zstd".into()), header("x-wait", wait.to_string())],
+        // As a node of 0.30, which takes a first message without a head for a broken answer.
+        hears_waits: false,
+    };
+    let first = ClaudeApiRequest { head: Some(head), body: format!("{{\"max_tokens\": {most}}}").into_bytes() };
+    let mut request = tonic::Request::new(tokio_stream::iter([first]));
+    request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+    let mut said = api.claude_api(request).await.unwrap().into_inner();
+    let head = said.message().await.unwrap().unwrap().head.unwrap();
+    let mut body = Vec::new();
+    while let Some(piece) = said.message().await.unwrap() {
+        body.extend(piece.body);
+    }
+    let text = |h: HttpHeader| (h.name, String::from_utf8(h.value).unwrap());
+    (head.status, head.headers.into_iter().map(text).collect(), body)
+}
+
+fn header<'a>(all: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    all.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_b", "b")]).await;
+    // Without a quota nothing is read, and the request goes as claude made it.
+    assert_eq!(relayed(&rig.addr, "work", "s_a", 50, 0).await.0, 200);
+    assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip, deflate, br, zstd");
+    let q = rig.set("a", 100.0).await;
+    assert!(q.id.starts_with("q_") && q.can_set && q.used == 0.0 && q.zone == "UTC", "{q:?}");
+
+    let mut pushed = NotificationsClient::connect(format!("http://{}", rig.addr))
+        .await
+        .unwrap()
+        .subscribe(req(SubscribeRequest {}))
+        .await
+        .unwrap()
+        .into_inner();
+    let (status, headers, body) = relayed(&rig.addr, "work", "s_a", 84, 0).await;
+    assert_eq!((status, header(&headers, "content-encoding")), (200, Some("gzip")));
+    assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip", "of what claude takes, what the hub can read too");
+    let mut plain = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(body.as_slice()), &mut plain).unwrap_err();
+    assert!(plain.contains("message_start") && plain.contains("message_delta"), "it is passed on as it came: {plain}");
+    assert_eq!(rig.used(&q.id).await, 85.0);
+    // The stream says first that it is open.
+    let push = loop {
+        let one = tokio::time::timeout(Duration::from_secs(5), pushed.message()).await.unwrap().unwrap().unwrap();
+        if !one.push_json.is_empty() {
+            break one;
+        }
+    };
+    assert!(format!("{push:?}").contains("the project a: 85% of a quota used"), "{push:?}");
+
+    rig.restart();
+    assert_eq!(rig.used(&q.id).await, 85.0);
+    assert_eq!(relayed(&rig.addr, "work", "s_a", 20, 0).await.0, 200, "there is room for one");
+    // Used up, whatever happens in between: another account, another hub.
+    for _ in 0..2 {
+        let (status, headers, body) = relayed(&rig.addr, "work", "s_a", 1, 0).await;
+        assert_eq!((status, header(&headers, "x-should-retry")), (402, Some("false")));
+        assert!(header(&headers, "retry-after").unwrap().parse::<u32>().unwrap() > 0);
+        let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let words = error["error"]["message"].as_str().unwrap();
+        assert_eq!(error["error"]["type"], "billing_error");
+        let begins = "saarthi: the project a has used its 100 fresh tokens of the account work for this month. An admin can raise it";
+        assert!(words.starts_with(begins), "{words}");
+        assert_eq!(relayed(&rig.addr, "home", "s_a", 9, 0).await.0, 200, "the other account has no quota");
+        rig.restart();
+    }
+    assert_eq!(rig.used(&q.id).await, 106.0, "what another account served is not of this one");
+    assert_eq!(relayed(&rig.addr, "work", "s_b", 500, 0).await.0, 200);
+    assert_eq!(relayed(&rig.addr, "work", "", 500, 0).await.0, 200);
+
+    // Raised, the next one goes; and removed, nothing is counted.
+    let more = rig.set_as(&q.id, q.whom.clone().unwrap(), 10_000.0).await;
+    assert_eq!((more.id.as_str(), more.used), (q.id.as_str(), 106.0));
+    assert_eq!(relayed(&rig.addr, "work", "s_a", 1, 0).await.0, 200);
+    rig.quotas().await.remove(req(RemoveQuotaRequest { id: q.id.clone() })).await.unwrap();
+    assert!(rig.quotas().await.remove(req(RemoveQuotaRequest { id: q.id })).await.is_err());
+    rig.asked.lock().unwrap().clear();
+    relayed(&rig.addr, "work", "s_a", 1, 0).await;
+    assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip, deflate, br, zstd");
+    rig.hub.take().unwrap().stop();
+}
+
+/// Many at once, and some that hang up in the middle of their answer: what goes over is less than one of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crowd_with_impatient_people_in_it_does_not_get_past_a_quota() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_a2", "a"), ("s_b", "b")]).await;
+    let q = rig.set("a", 2000.0).await;
+    let mut all = tokio::task::JoinSet::new();
+    for n in 0..60u64 {
+        let addr = rig.addr.clone();
+        all.spawn(async move {
+            let session = ["s_a", "s_a2", "s_b"][n as usize % 3];
+            let asked = relayed(&addr, "work", session, 90, 5);
+            let within = Duration::from_millis(if n % 7 == 0 { 30 } else { 60_000 });
+            let status = tokio::time::timeout(within, asked).await.map(|(status, ..)| status);
+            (session, n % 7 == 0, status.unwrap_or(0))
+        });
+    }
+    let done = all.join_all().await;
+    assert!(done.iter().all(|(s, hasty, status)| *s != "s_b" || *hasty || *status == 200), "{done:?}");
+    assert!(done.iter().any(|(.., status)| *status == 402), "{done:?}");
+    let now = rig.used(&q.id).await;
+    assert!((2000.0..2091.0).contains(&now), "{now}");
+    rig.restart();
+    assert_eq!(rig.used(&q.id).await, now);
+    rig.hub.take().unwrap().stop();
+}
+
+/// One that waits for its turn says so in its conversation, once a turn, and goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_shows_that_it_waits() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_a2", "a")]).await;
+    rig.set("a", 135.0).await;
+    let slow = tokio::spawn({
+        let addr = rig.addr.clone();
+        async move { relayed(&addr, "work", "s_a", 100, 4000).await.0 }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut both = tokio::task::JoinSet::new();
+    for most in [30, 31] {
+        let addr = rig.addr.clone();
+        both.spawn(async move { relayed(&addr, "work", "s_a2", most, 0).await.0 });
+    }
+    let mut c = SessionsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    assert_eq!(slow.await.unwrap(), 200);
+    assert_eq!(both.join_all().await, [200, 200]);
+    let mut events =
+        c.events(req(EventsRequest { session: "s_a2".into(), ..Default::default() })).await.unwrap().into_inner();
+    let mut notices = Vec::new();
+    while let Ok(Some(Ok(e))) = tokio::time::timeout(Duration::from_millis(500), events.next()).await {
+        for f in e.facts {
+            if let Some(Body::Item(i)) = f.body {
+                notices.push(i.text);
+            }
+        }
+    }
+    let words = "Waits for its turn: the project a has nearly used its 135 fresh tokens of the account work for this month, and other answers under it are being written.";
+    assert_eq!(notices, [words]);
+    rig.hub.take().unwrap().stop();
+}
+
+/// Nothing is begun under an account whose quota is used up, whoever asks and in which way, before any node is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_a_resume_a_fork_and_a_switch_are_refused_when_there_is_no_room() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_b", "b")]).await;
+    let q = rig.set("a", 1.0).await;
+    relayed(&rig.addr, "work", "s_a", 10, 0).await;
+    let mut c = SessionsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    let start = |project: &str, account: &str| StartRequest {
+        node: "test-node".into(),
+        cwd: "/w".into(),
+        account: account.into(),
+        labels: [("project".to_string(), project.to_string())].into(),
+        ..Default::default()
+    };
+    let spent = |e: tonic::Status| match why(&e) {
+        Some(Why::Spent(s)) => {
+            assert_eq!(
+                (e.code(), s.quota.as_str(), s.account.as_str()),
+                (tonic::Code::ResourceExhausted, q.id.as_str(), "work")
+            );
+            assert!(e.message().contains("the project a has used its 1 fresh tokens") && s.until_ms > 0, "{e:?}");
+            true
+        }
+        _ => false,
+    };
+    assert!(spent(c.start(req(start("a", "work"))).await.unwrap_err()));
+    assert!(spent(c.resume(req(ResumeRequest { session: "s_a".into(), ..Default::default() })).await.unwrap_err()));
+    let from = Some(From { session: "s_a".into(), ..Default::default() });
+    assert!(spent(
+        c.start(req(StartRequest { from, account: "work".into(), ..Default::default() })).await.unwrap_err()
+    ));
+    // The node is not there, and that is why these fail: they had room.
+    for other in [start("b", "work"), start("a", "home"), start("a", "local")] {
+        let e = c.start(req(other)).await.unwrap_err();
+        assert!(matches!(why(&e), Some(Why::Away(_))), "{e:?}");
+    }
+    let to = |account: &str| SetAccountRequest { session: "s_a".into(), account: account.into() };
+    c.set_account(req(to("home"))).await.unwrap();
+    assert!(spent(c.set_account(req(to("work"))).await.unwrap_err()));
+    rig.hub.take().unwrap().stop();
+}
+
+/// What makes no sense is refused when it is set, and by whom it is not to be set.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quota_that_cannot_hold_is_not_taken() {
+    let mut rig = Rig::start().await;
+    let label = |key: &str| Some(quota::Whom::Label(quota::OfLabel { key: key.into(), value: None }));
+    let good = Quota {
+        account: "work".into(),
+        whom: label("project"),
+        period: quota::Period::SevenDays.into(),
+        most: 30.0,
+        zone: "Asia/Kolkata".into(),
+        ..Default::default()
+    };
+    let mut c = rig.quotas().await;
+    let set = c.set(req(SetQuotaRequest { quota: Some(good.clone()) })).await.unwrap().into_inner();
+    assert!(
+        set.words.contains("sessions without a project have used their 30% of the account work for this week"),
+        "{}",
+        set.words
+    );
+    for (what, bad) in [
+        ("no such account", Quota { account: "play".into(), ..good.clone() }),
+        ("nobody", Quota { whom: None, ..good.clone() }),
+        ("no key", Quota { whom: label(""), ..good.clone() }),
+        ("no client", Quota { whom: Some(quota::Whom::Client(String::new())), ..good.clone() }),
+        ("more than all", Quota { most: 101.0, ..good.clone() }),
+        ("nothing", Quota { most: 0.0, ..good.clone() }),
+        ("no number", Quota { most: f64::NAN, ..good.clone() }),
+        ("no zone", Quota { zone: "Here/There".into(), ..good.clone() }),
+        ("no period", Quota { period: 0, ..good.clone() }),
+        ("no such quota", Quota { id: "q_none".into(), ..good.clone() }),
+    ] {
+        assert!(c.set(req(SetQuotaRequest { quota: Some(bad) })).await.is_err(), "{what}");
+    }
+    assert_eq!(c.list(req(ListQuotasRequest {})).await.unwrap().into_inner().quotas.len(), 1);
+    // Somebody else's token is none here.
+    let mut stranger = tonic::Request::new(ListQuotasRequest {});
+    stranger.metadata_mut().insert("authorization", "Bearer t-nobody".parse().unwrap());
+    assert_eq!(c.list(stranger).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+    rig.hub.take().unwrap().stop();
+}
+
+/// The whole way from the hub to a terminal: a program under `saarthi run` waits, and its wrapper is told for what and
+/// when that is over. As it hangs up it is gone from the line, and nothing of it was asked of the API.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_told_that_its_session_waits_and_that_it_does_no_more() {
+    use saarthi_node::wrapper::{ToWrapper, Wrappers};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixStream;
+    let mut rig = Rig::start().await;
+    let node = common::start_node(&rig.addr, "t-node", &rig.dir.path().join(".claude"), Duration::from_secs(1)).await;
+    let client = saarthi_client::Hub::at(&format!("http://{}", rig.addr), "t-client").unwrap();
+    common::linked(&client).await;
+    let without = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
+    rig.set_as("", without, 135.0).await;
+
+    let hub = saarthi_node::hub_client::HubClient::new(format!("http://{}", rig.addr).into(), "t-node".into());
+    let wrappers = Wrappers::new(node.sessions.clone(), node.pending.clone(), Some(hub));
+    let socket = rig.dir.path().join("w/node.sock");
+    tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
+    let api = saarthi_node::claude_api::host_socket().unwrap();
+    let mut wrapper = UnixStream::connect(&socket).await.unwrap();
+    let hello = serde_json::json!({"type": "hello", "pid": 4244, "claude_token": "work", "api_socket": api});
+    wrapper.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+    let mut told = BufReader::new(wrapper).lines();
+    let mut hears = async || {
+        let line = tokio::time::timeout(Duration::from_secs(20), told.next_line()).await.unwrap().unwrap().unwrap();
+        serde_json::from_str::<ToWrapper>(&line).unwrap()
+    };
+    while !api.exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let slow = tokio::spawn({
+        let addr = rig.addr.clone();
+        async move { relayed(&addr, "work", "", 100, 6000).await.0 }
+    });
+    while rig.asked.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asks = async |most: u64| {
+        let mut program = UnixStream::connect(&api).await.unwrap();
+        let body = format!("{{\"max_tokens\": {most}}}");
+        let head = format!(
+            "POST /v1/messages HTTP/1.1\r\nhost: x\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+            body.len()
+        );
+        program.write_all(format!("{head}{body}").as_bytes()).await.unwrap();
+        program
+    };
+    let hasty = asks(30).await;
+    let waits = |words: &str| ToWrapper::Waits { words: words.into() };
+    assert_eq!(hears().await, waits("waits for its turn at a quota of work"));
+    drop(hasty);
+    assert_eq!(hears().await, waits(""));
+    // One that stays has its answer, and the API was asked for the two of them alone.
+    let mut patient = asks(31).await;
+    let mut said = String::new();
+    patient.read_to_string(&mut said).await.unwrap();
+    assert!(said.starts_with("HTTP/1.1 200") && said.contains("message_delta"), "{said}");
+    assert_eq!(slow.await.unwrap(), 200);
+    assert_eq!(rig.asked.lock().unwrap().len(), 2);
+    rig.hub.take().unwrap().stop();
+}

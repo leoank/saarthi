@@ -73,6 +73,9 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Account] };
   action SetAccountExpiry, SetAccountModel in ["manage"]
     appliesTo { principal: [Person, Client, App], resource: [Account] };
+  // Who may use how much of it (ADR-0111): an admin's to say, as it holds other people's sessions.
+  action ManageQuotas in ["admin"]
+    appliesTo { principal: [Person, Client, App], resource: [Account] };
   // No account: back to the node's own login.
   action SetDefaultAccount in ["manage"]
     appliesTo { principal: [Person, Client, App], resource: [Node], context: { account?: Account } };

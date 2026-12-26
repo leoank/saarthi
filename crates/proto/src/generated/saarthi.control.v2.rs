@@ -120,6 +120,145 @@ pub struct Model {
     #[prost(int64, tag = "5")]
     pub created_ms: i64,
 }
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Quota {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub account: ::prost::alloc::string::String,
+    #[prost(enumeration = "quota::Period", tag = "5")]
+    pub period: i32,
+    /// points of a window, or fresh tokens: all but what came from the cache
+    #[prost(double, tag = "6")]
+    pub most: f64,
+    /// where a day begins, `Asia/Kolkata`; empty: UTC
+    #[prost(string, tag = "7")]
+    pub zone: ::prost::alloc::string::String,
+    #[prost(bool, tag = "8")]
+    pub only_warns: bool,
+    /// The hub's to say.
+    #[prost(string, tag = "9")]
+    pub set_by: ::prost::alloc::string::String,
+    #[prost(int64, tag = "10")]
+    pub set_ms: i64,
+    #[prost(double, tag = "11")]
+    pub used: f64,
+    /// when it starts anew; 0 while the account has said nothing of its window
+    #[prost(int64, tag = "12")]
+    pub until_ms: i64,
+    /// whether this caller may
+    #[prost(bool, tag = "13")]
+    pub can_set: bool,
+    /// for a person: who has used up what, when and by whom that changes
+    #[prost(string, tag = "14")]
+    pub words: ::prost::alloc::string::String,
+    #[prost(oneof = "quota::Whom", tags = "3, 4")]
+    pub whom: ::core::option::Option<quota::Whom>,
+}
+/// Nested message and enum types in `Quota`.
+pub mod quota {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct OfLabel {
+        #[prost(string, tag = "1")]
+        pub key: ::prost::alloc::string::String,
+        /// absent: the sessions that have none of the key
+        #[prost(string, optional, tag = "2")]
+        pub value: ::core::option::Option<::prost::alloc::string::String>,
+    }
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Period {
+        Unspecified = 0,
+        /// points of the account's own window
+        FiveHours = 1,
+        SevenDays = 2,
+        /// fresh tokens
+        Day = 3,
+        /// from Monday
+        Week = 4,
+        Month = 5,
+    }
+    impl Period {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "PERIOD_UNSPECIFIED",
+                Self::FiveHours => "PERIOD_FIVE_HOURS",
+                Self::SevenDays => "PERIOD_SEVEN_DAYS",
+                Self::Day => "PERIOD_DAY",
+                Self::Week => "PERIOD_WEEK",
+                Self::Month => "PERIOD_MONTH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "PERIOD_UNSPECIFIED" => Some(Self::Unspecified),
+                "PERIOD_FIVE_HOURS" => Some(Self::FiveHours),
+                "PERIOD_SEVEN_DAYS" => Some(Self::SevenDays),
+                "PERIOD_DAY" => Some(Self::Day),
+                "PERIOD_WEEK" => Some(Self::Week),
+                "PERIOD_MONTH" => Some(Self::Month),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Whom {
+        #[prost(message, tag = "3")]
+        Label(OfLabel),
+        /// the sessions that it launched, by its name
+        #[prost(string, tag = "4")]
+        Client(::prost::alloc::string::String),
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListQuotasRequest {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListQuotasResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub quotas: ::prost::alloc::vec::Vec<Quota>,
+    /// of the accounts that have a quota, where there are any
+    #[prost(message, repeated, tag = "2")]
+    pub unread: ::prost::alloc::vec::Vec<list_quotas_response::Unread>,
+}
+/// Nested message and enum types in `ListQuotasResponse`.
+pub mod list_quotas_response {
+    /// Answers that went through and are not counted, as the hub could not read what they used.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Unread {
+        #[prost(string, tag = "1")]
+        pub account: ::prost::alloc::string::String,
+        /// of the last 32 days
+        #[prost(uint32, tag = "2")]
+        pub answers: u32,
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetQuotaRequest {
+    #[prost(message, optional, tag = "1")]
+    pub quota: ::core::option::Option<Quota>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveQuotaRequest {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RemoveQuotaResponse {}
 /// Generated client implementations.
 pub mod accounts_client {
     #![allow(
@@ -556,6 +695,455 @@ pub mod accounts_server {
     /// Generated gRPC service name
     pub const SERVICE_NAME: &str = "saarthi.control.v2.Accounts";
     impl<T> tonic::server::NamedService for AccountsServer<T> {
+        const NAME: &'static str = SERVICE_NAME;
+    }
+}
+/// Generated client implementations.
+pub mod quotas_client {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    use tonic::codegen::http::Uri;
+    /// Who may use how much of an account, and what they have used (ADR-0111). They hold what goes through the hub's
+    /// accounts, and nothing else.
+    #[derive(Debug, Clone)]
+    pub struct QuotasClient<T> {
+        inner: tonic::client::Grpc<T>,
+    }
+    impl QuotasClient<tonic::transport::Channel> {
+        /// Attempt to create a new client by connecting to a given endpoint.
+        pub async fn connect<D>(dst: D) -> Result<Self, tonic::transport::Error>
+        where
+            D: TryInto<tonic::transport::Endpoint>,
+            D::Error: Into<StdError>,
+        {
+            let conn = tonic::transport::Endpoint::new(dst)?.connect().await?;
+            Ok(Self::new(conn))
+        }
+    }
+    impl<T> QuotasClient<T>
+    where
+        T: tonic::client::GrpcService<tonic::body::Body>,
+        T::Error: Into<StdError>,
+        T::ResponseBody: Body<Data = Bytes> + std::marker::Send + 'static,
+        <T::ResponseBody as Body>::Error: Into<StdError> + std::marker::Send,
+    {
+        pub fn new(inner: T) -> Self {
+            let inner = tonic::client::Grpc::new(inner);
+            Self { inner }
+        }
+        pub fn with_origin(inner: T, origin: Uri) -> Self {
+            let inner = tonic::client::Grpc::with_origin(inner, origin);
+            Self { inner }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> QuotasClient<InterceptedService<T, F>>
+        where
+            F: tonic::service::Interceptor,
+            T::ResponseBody: Default,
+            T: tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+                Response = http::Response<
+                    <T as tonic::client::GrpcService<tonic::body::Body>>::ResponseBody,
+                >,
+            >,
+            <T as tonic::codegen::Service<
+                http::Request<tonic::body::Body>,
+            >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
+        {
+            QuotasClient::new(InterceptedService::new(inner, interceptor))
+        }
+        /// Compress requests with the given encoding.
+        ///
+        /// This requires the server to support it otherwise it might respond with an
+        /// error.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.send_compressed(encoding);
+            self
+        }
+        /// Enable decompressing responses.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.inner = self.inner.accept_compressed(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_decoding_message_size(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.inner = self.inner.max_encoding_message_size(limit);
+            self
+        }
+        /// Those of the accounts that the caller may see.
+        pub async fn list(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListQuotasRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListQuotasResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Quotas/List",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Quotas", "List"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// A new one without an id, else in the place of the one that has it.
+        pub async fn set(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetQuotaRequest>,
+        ) -> std::result::Result<tonic::Response<super::Quota>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Quotas/Set",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Quotas", "Set"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn remove(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RemoveQuotaRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveQuotaResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Quotas/Remove",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Quotas", "Remove"));
+            self.inner.unary(req, path, codec).await
+        }
+    }
+}
+/// Generated server implementations.
+pub mod quotas_server {
+    #![allow(
+        unused_variables,
+        dead_code,
+        missing_docs,
+        clippy::wildcard_imports,
+        clippy::let_unit_value,
+    )]
+    use tonic::codegen::*;
+    /// Generated trait containing gRPC methods that should be implemented for use with QuotasServer.
+    #[async_trait]
+    pub trait Quotas: std::marker::Send + std::marker::Sync + 'static {
+        /// Those of the accounts that the caller may see.
+        async fn list(
+            &self,
+            request: tonic::Request<super::ListQuotasRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListQuotasResponse>,
+            tonic::Status,
+        >;
+        /// A new one without an id, else in the place of the one that has it.
+        async fn set(
+            &self,
+            request: tonic::Request<super::SetQuotaRequest>,
+        ) -> std::result::Result<tonic::Response<super::Quota>, tonic::Status>;
+        async fn remove(
+            &self,
+            request: tonic::Request<super::RemoveQuotaRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::RemoveQuotaResponse>,
+            tonic::Status,
+        >;
+    }
+    /// Who may use how much of an account, and what they have used (ADR-0111). They hold what goes through the hub's
+    /// accounts, and nothing else.
+    #[derive(Debug)]
+    pub struct QuotasServer<T> {
+        inner: Arc<T>,
+        accept_compression_encodings: EnabledCompressionEncodings,
+        send_compression_encodings: EnabledCompressionEncodings,
+        max_decoding_message_size: Option<usize>,
+        max_encoding_message_size: Option<usize>,
+    }
+    impl<T> QuotasServer<T> {
+        pub fn new(inner: T) -> Self {
+            Self::from_arc(Arc::new(inner))
+        }
+        pub fn from_arc(inner: Arc<T>) -> Self {
+            Self {
+                inner,
+                accept_compression_encodings: Default::default(),
+                send_compression_encodings: Default::default(),
+                max_decoding_message_size: None,
+                max_encoding_message_size: None,
+            }
+        }
+        pub fn with_interceptor<F>(
+            inner: T,
+            interceptor: F,
+        ) -> InterceptedService<Self, F>
+        where
+            F: tonic::service::Interceptor,
+        {
+            InterceptedService::new(Self::new(inner), interceptor)
+        }
+        /// Enable decompressing requests with the given encoding.
+        #[must_use]
+        pub fn accept_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.accept_compression_encodings.enable(encoding);
+            self
+        }
+        /// Compress responses with the given encoding, if the client supports it.
+        #[must_use]
+        pub fn send_compressed(mut self, encoding: CompressionEncoding) -> Self {
+            self.send_compression_encodings.enable(encoding);
+            self
+        }
+        /// Limits the maximum size of a decoded message.
+        ///
+        /// Default: `4MB`
+        #[must_use]
+        pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
+            self.max_decoding_message_size = Some(limit);
+            self
+        }
+        /// Limits the maximum size of an encoded message.
+        ///
+        /// Default: `usize::MAX`
+        #[must_use]
+        pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
+            self.max_encoding_message_size = Some(limit);
+            self
+        }
+    }
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for QuotasServer<T>
+    where
+        T: Quotas,
+        B: Body + std::marker::Send + 'static,
+        B::Error: Into<StdError> + std::marker::Send + 'static,
+    {
+        type Response = http::Response<tonic::body::Body>;
+        type Error = std::convert::Infallible;
+        type Future = BoxFuture<Self::Response, Self::Error>;
+        fn poll_ready(
+            &mut self,
+            _cx: &mut Context<'_>,
+        ) -> Poll<std::result::Result<(), Self::Error>> {
+            Poll::Ready(Ok(()))
+        }
+        fn call(&mut self, req: http::Request<B>) -> Self::Future {
+            match req.uri().path() {
+                "/saarthi.control.v2.Quotas/List" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListSvc<T: Quotas>(pub Arc<T>);
+                    impl<T: Quotas> tonic::server::UnaryService<super::ListQuotasRequest>
+                    for ListSvc<T> {
+                        type Response = super::ListQuotasResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListQuotasRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Quotas>::list(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Quotas/Set" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetSvc<T: Quotas>(pub Arc<T>);
+                    impl<T: Quotas> tonic::server::UnaryService<super::SetQuotaRequest>
+                    for SetSvc<T> {
+                        type Response = super::Quota;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetQuotaRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Quotas>::set(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Quotas/Remove" => {
+                    #[allow(non_camel_case_types)]
+                    struct RemoveSvc<T: Quotas>(pub Arc<T>);
+                    impl<
+                        T: Quotas,
+                    > tonic::server::UnaryService<super::RemoveQuotaRequest>
+                    for RemoveSvc<T> {
+                        type Response = super::RemoveQuotaResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RemoveQuotaRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Quotas>::remove(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RemoveSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                _ => {
+                    Box::pin(async move {
+                        let mut response = http::Response::new(
+                            tonic::body::Body::default(),
+                        );
+                        let headers = response.headers_mut();
+                        headers
+                            .insert(
+                                tonic::Status::GRPC_STATUS,
+                                (tonic::Code::Unimplemented as i32).into(),
+                            );
+                        headers
+                            .insert(
+                                http::header::CONTENT_TYPE,
+                                tonic::metadata::GRPC_CONTENT_TYPE,
+                            );
+                        Ok(response)
+                    })
+                }
+            }
+        }
+    }
+    impl<T> Clone for QuotasServer<T> {
+        fn clone(&self) -> Self {
+            let inner = self.inner.clone();
+            Self {
+                inner,
+                accept_compression_encodings: self.accept_compression_encodings,
+                send_compression_encodings: self.send_compression_encodings,
+                max_decoding_message_size: self.max_decoding_message_size,
+                max_encoding_message_size: self.max_encoding_message_size,
+            }
+        }
+    }
+    /// Generated gRPC service name
+    pub const SERVICE_NAME: &str = "saarthi.control.v2.Quotas";
+    impl<T> tonic::server::NamedService for QuotasServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
@@ -5246,7 +5834,7 @@ pub struct Detail {
 /// What is missing here has nothing to add to its code: UNAUTHENTICATED, INVALID_ARGUMENT, NOT_FOUND.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Failure {
-    #[prost(oneof = "failure::Why", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "failure::Why", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub why: ::core::option::Option<failure::Why>,
 }
 /// Nested message and enum types in `Failure`.
@@ -5274,7 +5862,22 @@ pub mod failure {
         /// NOT_FOUND: a request somebody has answered
         #[prost(message, tag = "7")]
         Closed(super::super::super::event::v2::RequestClosed),
+        /// RESOURCE_EXHAUSTED
+        #[prost(message, tag = "8")]
+        Spent(super::Spent),
     }
+}
+/// A quota of the account is used up (ADR-0111). Nothing was started.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Spent {
+    /// its id
+    #[prost(string, tag = "1")]
+    pub quota: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub account: ::prost::alloc::string::String,
+    /// when it starts anew; 0 when that is not known
+    #[prost(int64, tag = "3")]
+    pub until_ms: i64,
 }
 /// The policies do not give it to this caller.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

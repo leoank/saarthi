@@ -20,6 +20,7 @@ use crate::authz::{Res, account_context, spawn_context};
 use crate::db::Held;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms, publish_session};
+use crate::quotas::Spender;
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
 /// machine's own login.
@@ -117,6 +118,10 @@ impl Hub {
         self.authz.check(client, "Spawn", Res::Node(&b.node), context)?;
         let (held, _) = b.beside.held(&Default::default());
         self.may_hold(client, &b.node, &held.bounds, &Default::default(), &b.beside.extras)?;
+        // Asked again, it may have been made.
+        if !by.again {
+            self.has_room(&under.name, &self.spender(client, &b.beside.labels, &b.cwd).await?).await?;
+        }
         let (id, launcher) = (by.session.clone(), format!("client:{client}"));
         let begun = Session {
             harness: b.harness.clone(),
@@ -195,6 +200,10 @@ impl Hub {
         let under = self.under(account.clone(), session.account, whose, model.clone()).await?;
         self.may_session(client, "Resume", node, id, account_context(&under.name)).await?;
         let account_ = self.account(&under)?;
+        if !by.again {
+            let whose = Spender { labels: session.labels.clone(), launched_by: session.launched_by.clone() };
+            self.has_room(&under.name, &whose).await?;
+        }
         let was = self.held(id).await?;
         let beside = Beside { extras, ..Default::default() };
         let (held, without) = beside.held(&was);
@@ -392,6 +401,8 @@ impl Hub {
         if session.account == account {
             return done(format!("already under {account}"));
         }
+        let whose = Spender { labels: session.labels.clone(), launched_by: session.launched_by.clone() };
+        self.has_room(account, &whose).await?;
         if session.ended_ms.is_some() {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;
             self.show(node, Session { account: account.into(), ..session });

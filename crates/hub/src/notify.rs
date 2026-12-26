@@ -182,6 +182,16 @@ impl Notifier {
         }
     }
 
+    /// A quota that is nearly used up, and one that is, each once in its period.
+    pub async fn quota(&self, s: &crate::quotas::Stand) {
+        let Some((key, m)) = for_quota(s) else { return };
+        match self.db.claim_usage_alert(&key, "", now_ms()).await {
+            Ok(true) => self.send(m),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "recording a quota's alert failed"),
+        }
+    }
+
     /// The reminder that a Claude token expires soon (ADR-0039).
     pub fn token_expiry(&self, name: &str, expires_ms: i64, now_ms: i64) {
         self.send(for_token_expiry(name, expires_ms, now_ms));
@@ -380,6 +390,25 @@ pub fn for_token_usage(name: &str, node_id: &str, w: &crate::accounts::Windows, 
             (key, m)
         })
         .collect()
+}
+
+/// At four fifths of a quota, and at the whole of it. One that is used up at once tells of that alone.
+fn for_quota(s: &crate::quotas::Stand) -> Option<(String, Message)> {
+    let q = &s.quota;
+    let mark = match s.used / q.most {
+        part if part >= 1.0 => 100,
+        part if part >= 0.8 => 80,
+        _ => return None,
+    };
+    // A window's end is not said to the same second each time.
+    let period = s.until_ms.unwrap_or_default() / 600_000;
+    let key = format!("quota:{}:{}:{period}:{mark}", q.id, q.most);
+    let (title, body) = s.told(mark == 100);
+    let push = json!({
+        "kind": "usage", "account": q.account, "quota": q.id, "most": q.most, "used": s.used, "key": key,
+        "title": title, "body": body,
+    });
+    Some((key, Message { title, body, priority: if mark == 100 { 5 } else { 4 }, push }))
 }
 
 /// "Claude token work expires in 30 days": the reminder, sent once per expiry date.

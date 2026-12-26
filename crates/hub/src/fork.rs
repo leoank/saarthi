@@ -429,6 +429,10 @@ impl Hub {
         let account = self.account(&under)?;
         let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model);
         self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
+        // `both` are its labels, and its directory's rules give it what it has none of.
+        if !by.again {
+            self.has_room(&under.name, &self.spender(client, &both, &r.cwd).await?).await?;
+        }
         let was = self.held(&parent.id).await?;
         let (held, without) = beside.held(&was);
         self.may_hold(client, &r.to_node_id, &held.bounds, &was.bounds, &beside.extras)?;

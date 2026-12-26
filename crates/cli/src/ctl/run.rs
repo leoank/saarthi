@@ -10,11 +10,51 @@ use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolutio
 
 use super::args::{Admin, Ctl, since_ms};
 use super::config::read_secret;
-use super::print::{account_line, print_policies, profile_word, refusal_line, report, rule_line, stats_table};
+use super::print::{
+    account_line, print_policies, profile_word, quota_line, refusal_line, report, rule_line, stats_table,
+};
+
+/// What `ctl` asks of quotas, which only `saarthi.control.v2` has.
+async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
+    use saarthi_proto::control::v2;
+    match cmd {
+        Ctl::SetQuota { account, whom, much, zone, only_warn, id } => {
+            let (most, period) = much.pick()?;
+            let here = || jiff::tz::TimeZone::system().iana_name().unwrap_or("UTC").to_string();
+            let (whom, period, zone) = (Some(whom.pick()), period.into(), zone.unwrap_or_else(here));
+            let quota =
+                v2::Quota { id, account, whom, period, most, zone, only_warns: only_warn, ..Default::default() };
+            let ask = v2::SetQuotaRequest { quota: Some(quota) };
+            let set = hub.act(ask, |c, r| async move { c.quotas().set(r).await }).await?;
+            println!("{}", quota_line(&set));
+            if set.most < 5.0 && matches!(set.period(), v2::quota::Period::SevenDays | v2::quota::Period::FiveHours) {
+                eprintln!("the account says whole percents, so one under 5 is held only roughly");
+            }
+        }
+        Ctl::RemoveQuota { id } => {
+            hub.ask(v2::RemoveQuotaRequest { id }, |c, r| async move { c.quotas().remove(r).await }).await?;
+            println!("ok");
+        }
+        _ => {
+            let r = hub.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await?;
+            r.quotas.iter().for_each(|q| println!("{}", quota_line(q)));
+            for u in r.unread {
+                eprintln!(
+                    "{}: {} answers of the last 32 days could not be read and are not counted",
+                    u.account, u.answers
+                );
+            }
+        }
+    }
+    Ok(())
+}
 
 pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
         return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
+    }
+    if matches!(cmd, Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
+        return quotas(saarthi_client::Hub::over(route.channel().await?, token), cmd).await;
     }
     let mut c = route.client(token).await?;
     match cmd {
@@ -394,7 +434,9 @@ pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<(
                 .into_inner();
             report(r)?;
         }
-        Ctl::Pair { .. } => unreachable!("pairing is handled before connecting"),
+        Ctl::Pair { .. } | Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. } => {
+            unreachable!("pairing is handled before connecting")
+        }
         Ctl::Service { node, service, path, headers } => {
             use std::io::Write;
             let node_id = c.node_id(&node).await?;

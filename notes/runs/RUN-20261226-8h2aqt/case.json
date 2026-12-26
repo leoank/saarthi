@@ -1,0 +1,1799 @@
+{
+ "way": "held200",
+ "place": "first",
+ "mode": "terminal",
+ "options": {},
+ "ended": true,
+ "seconds": 384.9,
+ "tries": 2,
+ "second goes through": true,
+ "asked": [
+  {
+   "t": 17.72,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "589670215ac6",
+   "kind": "other",
+   "step": 0,
+   "prompt": "",
+   "model": "claude-haiku-4-5-20251001",
+   "stream": false,
+   "betas": 5,
+   "fields": 4,
+   "try": "0",
+   "refused": false,
+   "last": "[{\"role\": \"user\", \"content\": \"quota\"}]"
+  },
+  {
+   "t": 20.59,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "f3d59acc5a32",
+   "kind": "title",
+   "step": 0,
+   "prompt": "TASK-FIRST",
+   "model": "claude-haiku-5-5",
+   "stream": true,
+   "betas": 13,
+   "fields": 8,
+   "try": "0",
+   "refused": false
+  },
+  {
+   "t": 20.61,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "836ecf5b72c4",
+   "kind": "main",
+   "step": 0,
+   "prompt": "TASK-FIRST",
+   "model": "claude-sonnet-5-6",
+   "stream": true,
+   "betas": 18,
+   "fields": 12,
+   "try": "0",
+   "refused": true,
+   "held": true,
+   "given up": 204.61
+  },
+  {
+   "t": 205.16,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "836ecf5b72c4",
+   "kind": "main",
+   "step": 0,
+   "prompt": "TASK-FIRST",
+   "model": "claude-sonnet-5-6",
+   "stream": true,
+   "betas": 18,
+   "fields": 12,
+   "try": "0",
+   "refused": true,
+   "held": true
+  },
+  {
+   "t": 405.5,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "f3d59acc5a32",
+   "kind": "title",
+   "step": 0,
+   "prompt": "TASK-FIRST",
+   "model": "claude-haiku-5-5",
+   "stream": true,
+   "betas": 14,
+   "fields": 8,
+   "try": "0",
+   "refused": false
+  },
+  {
+   "t": 409.36,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "418dac34236f",
+   "kind": "main",
+   "step": 0,
+   "prompt": "TASK-SECOND",
+   "model": "claude-sonnet-5-6",
+   "stream": true,
+   "betas": 18,
+   "fields": 11,
+   "try": "0",
+   "refused": false
+  },
+  {
+   "t": 409.37,
+   "path": "/v1/messages",
+   "dummy": true,
+   "body": "64732b1c044c",
+   "kind": "title",
+   "step": 0,
+   "prompt": "TASK-FIRST",
+   "model": "claude-haiku-5-5",
+   "stream": true,
+   "betas": 14,
+   "fields": 8,
+   "try": "0",
+   "refused": false
+  }
+ ],
+ "hooks": [
+  {
+   "t": 405.49,
+   "name": "Stop",
+   "of the session": true,
+   "last_assistant_message": "the main session goes on",
+   "background_tasks": []
+  },
+  {
+   "t": 409.36,
+   "name": "Stop",
+   "of the session": true,
+   "last_assistant_message": "the second prompt is answered",
+   "background_tasks": []
+  },
+  {
+   "t": 410.69,
+   "name": "SessionEnd",
+   "of the session": true
+  }
+ ],
+ "lines": [],
+ "notes": [
+  "agent tool Agent: ['description', 'effort', 'isolation', 'model', 'prompt', 'subagent_type']"
+ ],
+ "stream": [],
+ "elsewhere": [
+  "api.anthropic.com:443",
+  "downloads.claude.ai:443",
+  "github.com:443",
+  "raw.githubusercontent.com:443"
+ ],
+ "all with the dummy": true,
+ "keychain": [
+  "find-generic-password"
+ ],
+ "files as before": {
+  ".credentials.json": true,
+  "settings.json": true
+ },
+ "screens": {
+  "start": " ▐▛███▛█   Claude Code v2.1.354\n▝▜██████▀  Sonnet 5.6 · Claude subscription\n ▝▝   ▝▝   <root>/work\n⚠ Remote managed settings failed to load (unexpected error) · no remote policy applied · /status for details\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents                                                                             ◐ medium · /effort",
+  "after 6 s": " ▐▛███▛█   Claude Code v2.1.354\n▝▜██████▀  Sonnet 5.6 · Claude subscription\n ▝▝   ▝▝   <root>/work\n⚠ Remote managed settings failed to load (unexpected error) · no remote policy applied · /status for details\n❯ TASK-FIRST say a word\n✻ Tinkering…\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · ← for agents                                                          ◐ medium · /effort",
+  "after 46 s": " ▐▛███▛█   Claude Code v2.1.354\n▝▜██████▀  Sonnet 5.6 · Claude subscription\n ▝▝   ▝▝   <root>/work\n⚠ Remote managed settings failed to load (unexpected error) · no remote policy applied · /status for details\n❯ TASK-FIRST say a word\n✽ Tinkering… (46s)\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt",
+  "the end": " ▐▛███▛█   Claude Code v2.1.354\n▝▜██████▀  Sonnet 5.6 · Claude subscription\n ▝▝   ▝▝   <root>/work\n⚠ Remote managed settings failed to load (unexpected error) · no remote policy applied · /status for details\n❯ TASK-FIRST say a word\n⏺ the main session goes on\n✻ Crunched for 6m 25s · done 7:35 AM\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)",
+  "the second": " ▐▛███▛█   Claude Code v2.1.354\n▝▜██████▀  Sonnet 5.6 · Claude subscription\n ▝▝   ▝▝   <root>/work\n⚠ Remote managed settings failed to load (unexpected error) · no remote policy applied · /status for details\n❯ TASK-FIRST say a word\n⏺ the main session goes on\n✻ Crunched for 6m 25s · done 7:35 AM\n❯ TASK-SECOND say another word\n⏺ the second prompt is answered\n✻ Cooked for 0s · done 7:35 AM\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n❯\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  ⏵⏵ auto mode on (shift+tab to cycle)"
+ },
+ "titles": [
+  [
+   17.74,
+   "Claude Code"
+  ],
+  [
+   17.8,
+   "✳ Claude Code"
+  ],
+  [
+   20.59,
+   "◐ Claude Code"
+  ],
+  [
+   21.55,
+   "◑ Claude Code"
+  ],
+  [
+   22.51,
+   "◐ Claude Code"
+  ],
+  [
+   23.47,
+   "◑ Claude Code"
+  ],
+  [
+   24.43,
+   "◐ Claude Code"
+  ],
+  [
+   25.39,
+   "◑ Claude Code"
+  ],
+  [
+   26.35,
+   "◐ Claude Code"
+  ],
+  [
+   27.31,
+   "◑ Claude Code"
+  ],
+  [
+   28.28,
+   "◐ Claude Code"
+  ],
+  [
+   29.24,
+   "◑ Claude Code"
+  ],
+  [
+   30.2,
+   "◐ Claude Code"
+  ],
+  [
+   31.16,
+   "◑ Claude Code"
+  ],
+  [
+   32.13,
+   "◐ Claude Code"
+  ],
+  [
+   33.08,
+   "◑ Claude Code"
+  ],
+  [
+   34.04,
+   "◐ Claude Code"
+  ],
+  [
+   35.01,
+   "◑ Claude Code"
+  ],
+  [
+   35.97,
+   "◐ Claude Code"
+  ],
+  [
+   36.93,
+   "◑ Claude Code"
+  ],
+  [
+   37.89,
+   "◐ Claude Code"
+  ],
+  [
+   38.85,
+   "◑ Claude Code"
+  ],
+  [
+   39.81,
+   "◐ Claude Code"
+  ],
+  [
+   40.78,
+   "◑ Claude Code"
+  ],
+  [
+   41.74,
+   "◐ Claude Code"
+  ],
+  [
+   42.7,
+   "◑ Claude Code"
+  ],
+  [
+   43.66,
+   "◐ Claude Code"
+  ],
+  [
+   44.62,
+   "◑ Claude Code"
+  ],
+  [
+   45.58,
+   "◐ Claude Code"
+  ],
+  [
+   46.54,
+   "◑ Claude Code"
+  ],
+  [
+   47.5,
+   "◐ Claude Code"
+  ],
+  [
+   48.47,
+   "◑ Claude Code"
+  ],
+  [
+   49.43,
+   "◐ Claude Code"
+  ],
+  [
+   50.39,
+   "◑ Claude Code"
+  ],
+  [
+   51.35,
+   "◐ Claude Code"
+  ],
+  [
+   52.31,
+   "◑ Claude Code"
+  ],
+  [
+   53.27,
+   "◐ Claude Code"
+  ],
+  [
+   54.24,
+   "◑ Claude Code"
+  ],
+  [
+   55.2,
+   "◐ Claude Code"
+  ],
+  [
+   56.16,
+   "◑ Claude Code"
+  ],
+  [
+   57.12,
+   "◐ Claude Code"
+  ],
+  [
+   58.08,
+   "◑ Claude Code"
+  ],
+  [
+   59.04,
+   "◐ Claude Code"
+  ],
+  [
+   60.0,
+   "◑ Claude Code"
+  ],
+  [
+   60.96,
+   "◐ Claude Code"
+  ],
+  [
+   61.92,
+   "◑ Claude Code"
+  ],
+  [
+   62.89,
+   "◐ Claude Code"
+  ],
+  [
+   63.85,
+   "◑ Claude Code"
+  ],
+  [
+   64.81,
+   "◐ Claude Code"
+  ],
+  [
+   65.77,
+   "◑ Claude Code"
+  ],
+  [
+   66.73,
+   "◐ Claude Code"
+  ],
+  [
+   67.7,
+   "◑ Claude Code"
+  ],
+  [
+   68.66,
+   "◐ Claude Code"
+  ],
+  [
+   69.62,
+   "◑ Claude Code"
+  ],
+  [
+   70.58,
+   "◐ Claude Code"
+  ],
+  [
+   71.54,
+   "◑ Claude Code"
+  ],
+  [
+   72.5,
+   "◐ Claude Code"
+  ],
+  [
+   73.46,
+   "◑ Claude Code"
+  ],
+  [
+   74.43,
+   "◐ Claude Code"
+  ],
+  [
+   75.39,
+   "◑ Claude Code"
+  ],
+  [
+   76.35,
+   "◐ Claude Code"
+  ],
+  [
+   77.31,
+   "◑ Claude Code"
+  ],
+  [
+   78.27,
+   "◐ Claude Code"
+  ],
+  [
+   79.24,
+   "◑ Claude Code"
+  ],
+  [
+   80.2,
+   "◐ Claude Code"
+  ],
+  [
+   81.16,
+   "◑ Claude Code"
+  ],
+  [
+   82.12,
+   "◐ Claude Code"
+  ],
+  [
+   83.08,
+   "◑ Claude Code"
+  ],
+  [
+   84.04,
+   "◐ Claude Code"
+  ],
+  [
+   85.0,
+   "◑ Claude Code"
+  ],
+  [
+   85.97,
+   "◐ Claude Code"
+  ],
+  [
+   86.93,
+   "◑ Claude Code"
+  ],
+  [
+   87.89,
+   "◐ Claude Code"
+  ],
+  [
+   88.85,
+   "◑ Claude Code"
+  ],
+  [
+   89.81,
+   "◐ Claude Code"
+  ],
+  [
+   90.77,
+   "◑ Claude Code"
+  ],
+  [
+   91.73,
+   "◐ Claude Code"
+  ],
+  [
+   92.69,
+   "◑ Claude Code"
+  ],
+  [
+   93.65,
+   "◐ Claude Code"
+  ],
+  [
+   94.62,
+   "◑ Claude Code"
+  ],
+  [
+   95.58,
+   "◐ Claude Code"
+  ],
+  [
+   96.54,
+   "◑ Claude Code"
+  ],
+  [
+   97.5,
+   "◐ Claude Code"
+  ],
+  [
+   98.46,
+   "◑ Claude Code"
+  ],
+  [
+   99.43,
+   "◐ Claude Code"
+  ],
+  [
+   100.39,
+   "◑ Claude Code"
+  ],
+  [
+   101.35,
+   "◐ Claude Code"
+  ],
+  [
+   102.31,
+   "◑ Claude Code"
+  ],
+  [
+   103.28,
+   "◐ Claude Code"
+  ],
+  [
+   104.24,
+   "◑ Claude Code"
+  ],
+  [
+   105.2,
+   "◐ Claude Code"
+  ],
+  [
+   106.16,
+   "◑ Claude Code"
+  ],
+  [
+   107.12,
+   "◐ Claude Code"
+  ],
+  [
+   108.08,
+   "◑ Claude Code"
+  ],
+  [
+   109.05,
+   "◐ Claude Code"
+  ],
+  [
+   110.01,
+   "◑ Claude Code"
+  ],
+  [
+   110.97,
+   "◐ Claude Code"
+  ],
+  [
+   111.93,
+   "◑ Claude Code"
+  ],
+  [
+   112.89,
+   "◐ Claude Code"
+  ],
+  [
+   113.85,
+   "◑ Claude Code"
+  ],
+  [
+   114.82,
+   "◐ Claude Code"
+  ],
+  [
+   115.77,
+   "◑ Claude Code"
+  ],
+  [
+   116.74,
+   "◐ Claude Code"
+  ],
+  [
+   117.7,
+   "◑ Claude Code"
+  ],
+  [
+   118.66,
+   "◐ Claude Code"
+  ],
+  [
+   119.62,
+   "◑ Claude Code"
+  ],
+  [
+   120.58,
+   "◐ Claude Code"
+  ],
+  [
+   121.54,
+   "◑ Claude Code"
+  ],
+  [
+   122.5,
+   "◐ Claude Code"
+  ],
+  [
+   123.47,
+   "◑ Claude Code"
+  ],
+  [
+   124.43,
+   "◐ Claude Code"
+  ],
+  [
+   125.39,
+   "◑ Claude Code"
+  ],
+  [
+   126.35,
+   "◐ Claude Code"
+  ],
+  [
+   127.31,
+   "◑ Claude Code"
+  ],
+  [
+   128.27,
+   "◐ Claude Code"
+  ],
+  [
+   129.23,
+   "◑ Claude Code"
+  ],
+  [
+   130.2,
+   "◐ Claude Code"
+  ],
+  [
+   131.16,
+   "◑ Claude Code"
+  ],
+  [
+   132.12,
+   "◐ Claude Code"
+  ],
+  [
+   133.08,
+   "◑ Claude Code"
+  ],
+  [
+   134.04,
+   "◐ Claude Code"
+  ],
+  [
+   135.0,
+   "◑ Claude Code"
+  ],
+  [
+   135.96,
+   "◐ Claude Code"
+  ],
+  [
+   136.93,
+   "◑ Claude Code"
+  ],
+  [
+   137.89,
+   "◐ Claude Code"
+  ],
+  [
+   138.85,
+   "◑ Claude Code"
+  ],
+  [
+   139.81,
+   "◐ Claude Code"
+  ],
+  [
+   140.77,
+   "◑ Claude Code"
+  ],
+  [
+   141.73,
+   "◐ Claude Code"
+  ],
+  [
+   142.69,
+   "◑ Claude Code"
+  ],
+  [
+   143.65,
+   "◐ Claude Code"
+  ],
+  [
+   144.62,
+   "◑ Claude Code"
+  ],
+  [
+   145.58,
+   "◐ Claude Code"
+  ],
+  [
+   146.54,
+   "◑ Claude Code"
+  ],
+  [
+   147.5,
+   "◐ Claude Code"
+  ],
+  [
+   148.46,
+   "◑ Claude Code"
+  ],
+  [
+   149.42,
+   "◐ Claude Code"
+  ],
+  [
+   150.38,
+   "◑ Claude Code"
+  ],
+  [
+   151.34,
+   "◐ Claude Code"
+  ],
+  [
+   152.3,
+   "◑ Claude Code"
+  ],
+  [
+   153.26,
+   "◐ Claude Code"
+  ],
+  [
+   154.23,
+   "◑ Claude Code"
+  ],
+  [
+   155.19,
+   "◐ Claude Code"
+  ],
+  [
+   156.15,
+   "◑ Claude Code"
+  ],
+  [
+   157.11,
+   "◐ Claude Code"
+  ],
+  [
+   158.07,
+   "◑ Claude Code"
+  ],
+  [
+   159.03,
+   "◐ Claude Code"
+  ],
+  [
+   159.99,
+   "◑ Claude Code"
+  ],
+  [
+   160.96,
+   "◐ Claude Code"
+  ],
+  [
+   161.92,
+   "◑ Claude Code"
+  ],
+  [
+   162.88,
+   "◐ Claude Code"
+  ],
+  [
+   163.84,
+   "◑ Claude Code"
+  ],
+  [
+   164.8,
+   "◐ Claude Code"
+  ],
+  [
+   165.76,
+   "◑ Claude Code"
+  ],
+  [
+   166.72,
+   "◐ Claude Code"
+  ],
+  [
+   167.68,
+   "◑ Claude Code"
+  ],
+  [
+   168.64,
+   "◐ Claude Code"
+  ],
+  [
+   169.61,
+   "◑ Claude Code"
+  ],
+  [
+   170.57,
+   "◐ Claude Code"
+  ],
+  [
+   171.53,
+   "◑ Claude Code"
+  ],
+  [
+   172.49,
+   "◐ Claude Code"
+  ],
+  [
+   173.45,
+   "◑ Claude Code"
+  ],
+  [
+   174.41,
+   "◐ Claude Code"
+  ],
+  [
+   175.37,
+   "◑ Claude Code"
+  ],
+  [
+   176.33,
+   "◐ Claude Code"
+  ],
+  [
+   177.3,
+   "◑ Claude Code"
+  ],
+  [
+   178.26,
+   "◐ Claude Code"
+  ],
+  [
+   179.22,
+   "◑ Claude Code"
+  ],
+  [
+   180.18,
+   "◐ Claude Code"
+  ],
+  [
+   181.14,
+   "◑ Claude Code"
+  ],
+  [
+   182.11,
+   "◐ Claude Code"
+  ],
+  [
+   183.07,
+   "◑ Claude Code"
+  ],
+  [
+   184.03,
+   "◐ Claude Code"
+  ],
+  [
+   184.99,
+   "◑ Claude Code"
+  ],
+  [
+   185.95,
+   "◐ Claude Code"
+  ],
+  [
+   186.91,
+   "◑ Claude Code"
+  ],
+  [
+   187.87,
+   "◐ Claude Code"
+  ],
+  [
+   188.83,
+   "◑ Claude Code"
+  ],
+  [
+   189.8,
+   "◐ Claude Code"
+  ],
+  [
+   190.76,
+   "◑ Claude Code"
+  ],
+  [
+   191.72,
+   "◐ Claude Code"
+  ],
+  [
+   192.68,
+   "◑ Claude Code"
+  ],
+  [
+   193.64,
+   "◐ Claude Code"
+  ],
+  [
+   194.6,
+   "◑ Claude Code"
+  ],
+  [
+   195.56,
+   "◐ Claude Code"
+  ],
+  [
+   196.53,
+   "◑ Claude Code"
+  ],
+  [
+   197.49,
+   "◐ Claude Code"
+  ],
+  [
+   198.45,
+   "◑ Claude Code"
+  ],
+  [
+   199.41,
+   "◐ Claude Code"
+  ],
+  [
+   200.37,
+   "◑ Claude Code"
+  ],
+  [
+   201.33,
+   "◐ Claude Code"
+  ],
+  [
+   202.29,
+   "◑ Claude Code"
+  ],
+  [
+   203.25,
+   "◐ Claude Code"
+  ],
+  [
+   204.22,
+   "◑ Claude Code"
+  ],
+  [
+   205.18,
+   "◐ Claude Code"
+  ],
+  [
+   206.14,
+   "◑ Claude Code"
+  ],
+  [
+   207.1,
+   "◐ Claude Code"
+  ],
+  [
+   208.06,
+   "◑ Claude Code"
+  ],
+  [
+   209.02,
+   "◐ Claude Code"
+  ],
+  [
+   209.98,
+   "◑ Claude Code"
+  ],
+  [
+   210.94,
+   "◐ Claude Code"
+  ],
+  [
+   211.91,
+   "◑ Claude Code"
+  ],
+  [
+   212.87,
+   "◐ Claude Code"
+  ],
+  [
+   213.83,
+   "◑ Claude Code"
+  ],
+  [
+   214.79,
+   "◐ Claude Code"
+  ],
+  [
+   215.75,
+   "◑ Claude Code"
+  ],
+  [
+   216.71,
+   "◐ Claude Code"
+  ],
+  [
+   217.67,
+   "◑ Claude Code"
+  ],
+  [
+   218.64,
+   "◐ Claude Code"
+  ],
+  [
+   219.6,
+   "◑ Claude Code"
+  ],
+  [
+   220.56,
+   "◐ Claude Code"
+  ],
+  [
+   221.52,
+   "◑ Claude Code"
+  ],
+  [
+   222.48,
+   "◐ Claude Code"
+  ],
+  [
+   223.44,
+   "◑ Claude Code"
+  ],
+  [
+   224.4,
+   "◐ Claude Code"
+  ],
+  [
+   225.37,
+   "◑ Claude Code"
+  ],
+  [
+   226.33,
+   "◐ Claude Code"
+  ],
+  [
+   227.29,
+   "◑ Claude Code"
+  ],
+  [
+   228.25,
+   "◐ Claude Code"
+  ],
+  [
+   229.21,
+   "◑ Claude Code"
+  ],
+  [
+   230.17,
+   "◐ Claude Code"
+  ],
+  [
+   231.13,
+   "◑ Claude Code"
+  ],
+  [
+   232.09,
+   "◐ Claude Code"
+  ],
+  [
+   233.05,
+   "◑ Claude Code"
+  ],
+  [
+   234.02,
+   "◐ Claude Code"
+  ],
+  [
+   234.98,
+   "◑ Claude Code"
+  ],
+  [
+   235.94,
+   "◐ Claude Code"
+  ],
+  [
+   236.9,
+   "◑ Claude Code"
+  ],
+  [
+   237.86,
+   "◐ Claude Code"
+  ],
+  [
+   238.82,
+   "◑ Claude Code"
+  ],
+  [
+   239.78,
+   "◐ Claude Code"
+  ],
+  [
+   240.74,
+   "◑ Claude Code"
+  ],
+  [
+   241.7,
+   "◐ Claude Code"
+  ],
+  [
+   242.67,
+   "◑ Claude Code"
+  ],
+  [
+   243.63,
+   "◐ Claude Code"
+  ],
+  [
+   244.59,
+   "◑ Claude Code"
+  ],
+  [
+   245.55,
+   "◐ Claude Code"
+  ],
+  [
+   246.51,
+   "◑ Claude Code"
+  ],
+  [
+   247.47,
+   "◐ Claude Code"
+  ],
+  [
+   248.43,
+   "◑ Claude Code"
+  ],
+  [
+   249.39,
+   "◐ Claude Code"
+  ],
+  [
+   250.35,
+   "◑ Claude Code"
+  ],
+  [
+   251.31,
+   "◐ Claude Code"
+  ],
+  [
+   252.27,
+   "◑ Claude Code"
+  ],
+  [
+   253.23,
+   "◐ Claude Code"
+  ],
+  [
+   254.19,
+   "◑ Claude Code"
+  ],
+  [
+   255.16,
+   "◐ Claude Code"
+  ],
+  [
+   256.12,
+   "◑ Claude Code"
+  ],
+  [
+   257.08,
+   "◐ Claude Code"
+  ],
+  [
+   258.04,
+   "◑ Claude Code"
+  ],
+  [
+   259.0,
+   "◐ Claude Code"
+  ],
+  [
+   259.96,
+   "◑ Claude Code"
+  ],
+  [
+   260.92,
+   "◐ Claude Code"
+  ],
+  [
+   261.89,
+   "◑ Claude Code"
+  ],
+  [
+   262.85,
+   "◐ Claude Code"
+  ],
+  [
+   263.81,
+   "◑ Claude Code"
+  ],
+  [
+   264.77,
+   "◐ Claude Code"
+  ],
+  [
+   265.73,
+   "◑ Claude Code"
+  ],
+  [
+   266.69,
+   "◐ Claude Code"
+  ],
+  [
+   267.65,
+   "◑ Claude Code"
+  ],
+  [
+   268.61,
+   "◐ Claude Code"
+  ],
+  [
+   269.58,
+   "◑ Claude Code"
+  ],
+  [
+   270.54,
+   "◐ Claude Code"
+  ],
+  [
+   271.5,
+   "◑ Claude Code"
+  ],
+  [
+   272.46,
+   "◐ Claude Code"
+  ],
+  [
+   273.42,
+   "◑ Claude Code"
+  ],
+  [
+   274.38,
+   "◐ Claude Code"
+  ],
+  [
+   275.34,
+   "◑ Claude Code"
+  ],
+  [
+   276.3,
+   "◐ Claude Code"
+  ],
+  [
+   277.26,
+   "◑ Claude Code"
+  ],
+  [
+   278.22,
+   "◐ Claude Code"
+  ],
+  [
+   279.19,
+   "◑ Claude Code"
+  ],
+  [
+   280.15,
+   "◐ Claude Code"
+  ],
+  [
+   281.11,
+   "◑ Claude Code"
+  ],
+  [
+   282.07,
+   "◐ Claude Code"
+  ],
+  [
+   283.03,
+   "◑ Claude Code"
+  ],
+  [
+   284.0,
+   "◐ Claude Code"
+  ],
+  [
+   284.96,
+   "◑ Claude Code"
+  ],
+  [
+   285.92,
+   "◐ Claude Code"
+  ],
+  [
+   286.88,
+   "◑ Claude Code"
+  ],
+  [
+   287.84,
+   "◐ Claude Code"
+  ],
+  [
+   288.8,
+   "◑ Claude Code"
+  ],
+  [
+   289.76,
+   "◐ Claude Code"
+  ],
+  [
+   290.73,
+   "◑ Claude Code"
+  ],
+  [
+   291.69,
+   "◐ Claude Code"
+  ],
+  [
+   292.65,
+   "◑ Claude Code"
+  ],
+  [
+   293.61,
+   "◐ Claude Code"
+  ],
+  [
+   294.57,
+   "◑ Claude Code"
+  ],
+  [
+   295.53,
+   "◐ Claude Code"
+  ],
+  [
+   296.49,
+   "◑ Claude Code"
+  ],
+  [
+   297.45,
+   "◐ Claude Code"
+  ],
+  [
+   298.41,
+   "◑ Claude Code"
+  ],
+  [
+   299.38,
+   "◐ Claude Code"
+  ],
+  [
+   300.34,
+   "◑ Claude Code"
+  ],
+  [
+   301.3,
+   "◐ Claude Code"
+  ],
+  [
+   302.26,
+   "◑ Claude Code"
+  ],
+  [
+   303.22,
+   "◐ Claude Code"
+  ],
+  [
+   304.18,
+   "◑ Claude Code"
+  ],
+  [
+   305.14,
+   "◐ Claude Code"
+  ],
+  [
+   306.1,
+   "◑ Claude Code"
+  ],
+  [
+   307.06,
+   "◐ Claude Code"
+  ],
+  [
+   308.02,
+   "◑ Claude Code"
+  ],
+  [
+   308.99,
+   "◐ Claude Code"
+  ],
+  [
+   309.95,
+   "◑ Claude Code"
+  ],
+  [
+   310.91,
+   "◐ Claude Code"
+  ],
+  [
+   311.87,
+   "◑ Claude Code"
+  ],
+  [
+   312.83,
+   "◐ Claude Code"
+  ],
+  [
+   313.79,
+   "◑ Claude Code"
+  ],
+  [
+   314.75,
+   "◐ Claude Code"
+  ],
+  [
+   315.71,
+   "◑ Claude Code"
+  ],
+  [
+   316.68,
+   "◐ Claude Code"
+  ],
+  [
+   317.64,
+   "◑ Claude Code"
+  ],
+  [
+   318.6,
+   "◐ Claude Code"
+  ],
+  [
+   319.56,
+   "◑ Claude Code"
+  ],
+  [
+   320.52,
+   "◐ Claude Code"
+  ],
+  [
+   321.48,
+   "◑ Claude Code"
+  ],
+  [
+   322.44,
+   "◐ Claude Code"
+  ],
+  [
+   323.4,
+   "◑ Claude Code"
+  ],
+  [
+   324.37,
+   "◐ Claude Code"
+  ],
+  [
+   325.33,
+   "◑ Claude Code"
+  ],
+  [
+   326.29,
+   "◐ Claude Code"
+  ],
+  [
+   327.25,
+   "◑ Claude Code"
+  ],
+  [
+   328.21,
+   "◐ Claude Code"
+  ],
+  [
+   329.17,
+   "◑ Claude Code"
+  ],
+  [
+   330.13,
+   "◐ Claude Code"
+  ],
+  [
+   331.1,
+   "◑ Claude Code"
+  ],
+  [
+   332.06,
+   "◐ Claude Code"
+  ],
+  [
+   333.02,
+   "◑ Claude Code"
+  ],
+  [
+   333.98,
+   "◐ Claude Code"
+  ],
+  [
+   334.94,
+   "◑ Claude Code"
+  ],
+  [
+   335.9,
+   "◐ Claude Code"
+  ],
+  [
+   336.86,
+   "◑ Claude Code"
+  ],
+  [
+   337.82,
+   "◐ Claude Code"
+  ],
+  [
+   338.78,
+   "◑ Claude Code"
+  ],
+  [
+   339.74,
+   "◐ Claude Code"
+  ],
+  [
+   340.7,
+   "◑ Claude Code"
+  ],
+  [
+   341.67,
+   "◐ Claude Code"
+  ],
+  [
+   342.63,
+   "◑ Claude Code"
+  ],
+  [
+   343.59,
+   "◐ Claude Code"
+  ],
+  [
+   344.55,
+   "◑ Claude Code"
+  ],
+  [
+   345.51,
+   "◐ Claude Code"
+  ],
+  [
+   346.47,
+   "◑ Claude Code"
+  ],
+  [
+   347.43,
+   "◐ Claude Code"
+  ],
+  [
+   348.39,
+   "◑ Claude Code"
+  ],
+  [
+   349.36,
+   "◐ Claude Code"
+  ],
+  [
+   350.32,
+   "◑ Claude Code"
+  ],
+  [
+   351.28,
+   "◐ Claude Code"
+  ],
+  [
+   352.24,
+   "◑ Claude Code"
+  ],
+  [
+   353.2,
+   "◐ Claude Code"
+  ],
+  [
+   354.16,
+   "◑ Claude Code"
+  ],
+  [
+   355.12,
+   "◐ Claude Code"
+  ],
+  [
+   356.08,
+   "◑ Claude Code"
+  ],
+  [
+   357.05,
+   "◐ Claude Code"
+  ],
+  [
+   358.01,
+   "◑ Claude Code"
+  ],
+  [
+   358.97,
+   "◐ Claude Code"
+  ],
+  [
+   359.93,
+   "◑ Claude Code"
+  ],
+  [
+   360.89,
+   "◐ Claude Code"
+  ],
+  [
+   361.85,
+   "◑ Claude Code"
+  ],
+  [
+   362.81,
+   "◐ Claude Code"
+  ],
+  [
+   363.77,
+   "◑ Claude Code"
+  ],
+  [
+   364.73,
+   "◐ Claude Code"
+  ],
+  [
+   365.69,
+   "◑ Claude Code"
+  ],
+  [
+   366.66,
+   "◐ Claude Code"
+  ],
+  [
+   367.62,
+   "◑ Claude Code"
+  ],
+  [
+   368.58,
+   "◐ Claude Code"
+  ],
+  [
+   369.54,
+   "◑ Claude Code"
+  ],
+  [
+   370.5,
+   "◐ Claude Code"
+  ],
+  [
+   371.46,
+   "◑ Claude Code"
+  ],
+  [
+   372.42,
+   "◐ Claude Code"
+  ],
+  [
+   373.38,
+   "◑ Claude Code"
+  ],
+  [
+   374.35,
+   "◐ Claude Code"
+  ],
+  [
+   375.31,
+   "◑ Claude Code"
+  ],
+  [
+   376.27,
+   "◐ Claude Code"
+  ],
+  [
+   377.23,
+   "◑ Claude Code"
+  ],
+  [
+   378.19,
+   "◐ Claude Code"
+  ],
+  [
+   379.15,
+   "◑ Claude Code"
+  ],
+  [
+   380.11,
+   "◐ Claude Code"
+  ],
+  [
+   381.07,
+   "◑ Claude Code"
+  ],
+  [
+   382.04,
+   "◐ Claude Code"
+  ],
+  [
+   383.0,
+   "◑ Claude Code"
+  ],
+  [
+   383.96,
+   "◐ Claude Code"
+  ],
+  [
+   384.92,
+   "◑ Claude Code"
+  ],
+  [
+   385.88,
+   "◐ Claude Code"
+  ],
+  [
+   386.84,
+   "◑ Claude Code"
+  ],
+  [
+   387.8,
+   "◐ Claude Code"
+  ],
+  [
+   388.76,
+   "◑ Claude Code"
+  ],
+  [
+   389.73,
+   "◐ Claude Code"
+  ],
+  [
+   390.69,
+   "◑ Claude Code"
+  ],
+  [
+   391.65,
+   "◐ Claude Code"
+  ],
+  [
+   392.61,
+   "◑ Claude Code"
+  ],
+  [
+   393.57,
+   "◐ Claude Code"
+  ],
+  [
+   394.53,
+   "◑ Claude Code"
+  ],
+  [
+   395.49,
+   "◐ Claude Code"
+  ],
+  [
+   396.46,
+   "◑ Claude Code"
+  ],
+  [
+   397.42,
+   "◐ Claude Code"
+  ],
+  [
+   398.38,
+   "◑ Claude Code"
+  ],
+  [
+   399.34,
+   "◐ Claude Code"
+  ],
+  [
+   400.3,
+   "◑ Claude Code"
+  ],
+  [
+   401.26,
+   "◐ Claude Code"
+  ],
+  [
+   402.22,
+   "◑ Claude Code"
+  ],
+  [
+   403.18,
+   "◐ Claude Code"
+  ],
+  [
+   404.15,
+   "◑ Claude Code"
+  ],
+  [
+   405.11,
+   "◐ Claude Code"
+  ],
+  [
+   405.5,
+   "✳ Claude Code"
+  ],
+  [
+   409.35,
+   "◐ Claude Code"
+  ],
+  [
+   409.37,
+   "✳ Claude Code"
+  ],
+  [
+   410.69,
+   ""
+  ]
+ ],
+ "words": "saarthi: the project demo has used its 30% of the account work for this week. An admin can raise it in saarthi; it starts anew on Mon 4 Jan 00:00."
+}

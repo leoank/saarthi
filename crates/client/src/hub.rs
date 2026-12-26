@@ -8,8 +8,8 @@ use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v2::{
     Allow, Answers, Deny, Filter, HelloRequest, HelloResponse, ListNodesRequest, ListRequest, ListRequestsRequest,
     Node, OpenRequest, Picks, REVISION, ResolveRequest, Session as Record, accounts_client, admin_client, hub_client,
-    labels_client, nodes_client, notifications_client, requests_client, resolve_request, sessions_client, stats_client,
-    watch_client,
+    labels_client, nodes_client, notifications_client, quotas_client, requests_client, resolve_request,
+    sessions_client, stats_client, watch_client,
 };
 use tokio::time::{Instant, sleep, timeout};
 use tonic::metadata::{Ascii, MetadataValue};
@@ -125,6 +125,7 @@ services! {
     watch: watch_client::WatchClient,
     nodes: nodes_client::NodesClient,
     accounts: accounts_client::AccountsClient,
+    quotas: quotas_client::QuotasClient,
     stats: stats_client::StatsClient,
     labels: labels_client::LabelsClient,
     notifications: notifications_client::NotificationsClient,

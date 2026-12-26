@@ -1,0 +1,18 @@
+held240       first  headless  ended after 2 tries, 422.8 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure; result is_error=False 'the main session goes on'
+    tries at [0.0, 182.5]
+held240       first  terminal  ended after 2 tries, 424.8 s; next prompt goes through
+    line     '' error=None type=None
+    hook     no StopFailure
+    tries at [0.0, 184.6]
+held3000      first  headless  ended after 2 tries, 781.6 s; next prompt goes through
+    line     'API Error: No response from API (waited 3m, then 10m on the retry). If a proxy or gateway on your network holds responses until they complete, raise API_TIMEOUT_MS or CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS to wait longer.' error=server_error type=None
+    hook     StopFailure server_error; result is_error=True 'API Error: No response from API (waited 3m, then 10m on the retry). If a proxy or gateway on your network holds responses until they complete, raise API_TIMEOUT_MS or CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS to wait longer.'
+    tries at [0.0, 182.6]
+held3000      first  terminal  ended after 2 tries, 783.6 s; next prompt goes through
+    line     'API Error: No response from API (waited 3m, then 10m on the retry). If a proxy or gateway on your network holds responses until they complete, raise API_TIMEOUT_MS or CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS to wait longer.' error=server_error type=None
+    hook     StopFailure server_error
+    tries at [0.0, 184.6]
+
+4 cases. Every request had the dummy and no other key: True. The login's file and the settings as before: True. Tried elsewhere, and refused: ['api.anthropic.com:443', 'downloads.claude.ai:443', 'github.com:443', 'raw.githubusercontent.com:443']. Asked of the keychain, and not answered: ['find-generic-password'].

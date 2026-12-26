@@ -207,6 +207,18 @@ impl Rows {
         if name.is_empty() { OWN_LOGIN.into() } else { name }
     }
 
+    /// The answers that an account served, each with its session.
+    pub fn answers_of(&self, account: &str) -> Vec<(String, Message)> {
+        let mut out = Vec::new();
+        for s in &self.sessions {
+            let k = (s.node_id.clone(), s.id.clone());
+            let spans = self.accounts.get(&k).map(Vec::as_slice).unwrap_or(&[]);
+            let its = self.messages.get(&k).into_iter().flatten().filter(|m| self.account(s, spans, m) == account);
+            out.extend(its.map(|m| (s.id.clone(), m.clone())));
+        }
+        out
+    }
+
     /// A session's turns, each prompt to the last answer before the next, with its first answer and whether another
     /// session began it; answers before the first prompt (a spawn's own) make a turn from the first of them.
     fn turns<'a>(&self, k: &(String, String), messages: &'a [Message]) -> Vec<(&'a Message, bool, Turn)> {

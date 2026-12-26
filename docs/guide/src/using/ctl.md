@@ -144,6 +144,9 @@ $ saarthi ctl account-expiry work 2027-10-01      # or clear, for a year after f
 $ saarthi ctl switch-account laptop <session id> personal   # move a session to another account
 ```
 
+`quotas`, `set-quota` and `remove-quota` say who may use how much of an account; see
+[Quotas](../setup/hub.md#quotas).
+
 `label`, `label-rule` and `stats` tag sessions and report on them; see
 [Labels and statistics](statistics.md).
 

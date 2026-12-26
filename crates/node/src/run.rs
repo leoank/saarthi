@@ -165,22 +165,27 @@ pub fn run(opts: Options) -> Result<i32> {
     let mut reader = pty.master.try_clone_reader()?;
     let _raw = RawMode::enter();
 
-    // The PTY's output goes to our terminal as it comes.
-    std::thread::spawn(move || {
-        let mut out = std::io::stdout();
-        let mut buf = [0u8; 8192];
-        while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || out.write_all(&buf[..n]).and_then(|()| out.flush()).is_err() {
-                break;
+    // The PTY's output goes to our terminal as it comes, but for the words of its title while the session waits.
+    let waits: Arc<Mutex<String>> = Default::default();
+    {
+        let waits = waits.clone();
+        std::thread::spawn(move || {
+            let (mut out, mut titles) = (std::io::stdout(), Titles::default());
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = reader.read(&mut buf) {
+                let words = waits.lock().unwrap().clone();
+                if n == 0 || out.write_all(&titles.pass(&buf[..n], &words)).and_then(|()| out.flush()).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
+    }
 
     let link: Link = Arc::new(Mutex::new(None));
     {
         let (socket, writer, link) = (opts.socket.clone(), writer.clone(), link.clone());
         let token_name = Arc::new(Mutex::new(token_name));
-        std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &api_socket, &writer, &link));
+        std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &api_socket, &writer, &link, &waits));
     }
 
     // Our terminal's input goes to the PTY; a person typing is reported to the daemon.
@@ -231,6 +236,64 @@ pub fn run(opts: Options) -> Result<i32> {
     Ok(status.exit_code() as i32)
 }
 
+/// The titles that a program sets for its terminal, as they pass. While the session waits, what it waits for stands
+/// before each of them. Claude sets its own anew about every second while it works ([[EXP-20261226-7e2y5h]]), so the words
+/// come and go with it, and nothing is written that the program did not write a title for.
+#[derive(Default)]
+struct Titles {
+    /// What came of a sequence that may set a title and is not over.
+    part: Vec<u8>,
+}
+
+/// A longer one is let go as it is.
+const TITLE_MOST: usize = 4096;
+
+impl Titles {
+    fn pass(&mut self, came: &[u8], words: &str) -> Vec<u8> {
+        if words.is_empty() && self.part.is_empty() {
+            return came.to_vec();
+        }
+        let mut out = Vec::with_capacity(came.len() + words.len());
+        for &b in came {
+            if self.part.is_empty() && b != 0x1b {
+                out.push(b);
+                continue;
+            }
+            self.part.push(b);
+            let is_title = match self.part.len() {
+                1 => true,
+                2 => b == b']',
+                3 => b == b'0' || b == b'2',
+                4 => b == b';',
+                n => n <= TITLE_MOST,
+            };
+            let ends = if self.part.ends_with(b"\x1b\\") { 2 } else { usize::from(b == 0x07) };
+            if !is_title {
+                // This may begin another.
+                let again = b == 0x1b;
+                self.part.truncate(self.part.len() - usize::from(again));
+                out.append(&mut self.part);
+                self.part.extend(again.then_some(b));
+            } else if ends > 0 && self.part.len() > 4 {
+                let text = self.part.len() - ends;
+                out.extend_from_slice(&self.part[..4]);
+                if !words.is_empty() {
+                    out.extend_from_slice(words.as_bytes());
+                    out.extend_from_slice(" · ".as_bytes());
+                }
+                out.extend_from_slice(&self.part[4..text]);
+                out.extend_from_slice(&self.part[text..]);
+                self.part.clear();
+            }
+        }
+        // An escape by itself is most often of something else, and is not to wait for what comes next.
+        if self.part.len() < 4 && words.is_empty() {
+            out.append(&mut self.part);
+        }
+        out
+    }
+}
+
 /// Changes a file, or makes it. A failure is only reported: the program then asks what it asks.
 fn edit_file(file: &std::path::Path, edited: fn(&str) -> Option<String>) {
     // A link (one a configuration manager keeps) is not replaced by a file.
@@ -267,6 +330,7 @@ fn follow_daemon(
     api_socket: &str,
     writer: &Writer,
     link: &Link,
+    waits: &Mutex<String>,
 ) {
     let mut warned = false;
     loop {
@@ -284,8 +348,10 @@ fn follow_daemon(
         match attempt {
             Ok((commands, notices)) => {
                 *link.lock().unwrap() = Some(notices);
-                follow_commands(commands, writer, pid, account);
+                follow_commands(commands, writer, pid, account, waits);
                 *link.lock().unwrap() = None;
+                // Nobody would say that it is over.
+                waits.lock().unwrap().clear();
             }
             Err(e) if !warned => {
                 eprintln!(
@@ -307,7 +373,7 @@ fn send(stream: &mut UnixStream, msg: &FromWrapper) -> std::io::Result<()> {
 }
 
 /// Carries out the daemon's commands until it closes the link.
-fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mutex<String>) {
+fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mutex<String>, waits: &Mutex<String>) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
@@ -319,6 +385,7 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mute
             Ok(ToWrapper::Prompt { text }) => type_step(Step::Submit(text), writer),
             Ok(ToWrapper::Keys { keys, times }) => type_step(Step::Press { keys, times }, writer),
             Ok(ToWrapper::Account { name }) => *account.lock().unwrap() = name,
+            Ok(ToWrapper::Waits { words }) => *waits.lock().unwrap() = words,
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
                 unsafe { libc::kill(pid, libc::SIGTERM) };
@@ -441,7 +508,29 @@ impl Drop for RawMode {
 
 #[cfg(test)]
 mod tests {
+    use super::{TITLE_MOST, Titles};
     use super::{edit_file, is_human};
+
+    #[test]
+    fn a_title_says_what_the_session_waits_for_and_nothing_else_is_changed() {
+        let came = "\x1b[2J\x1b]0;◐ Claude Code\x07text\x1b]2;two\x1b\\\x1b]8;;http://x\x07link\x1b]8;;\x07\x1b\x1b]0;x\x07\x1b[0m";
+        let waits = "\x1b[2J\x1b]0;waits · ◐ Claude Code\x07text\x1b]2;waits · two\x1b\\\x1b]8;;http://x\x07link\x1b]8;;\x07\x1b\x1b]0;waits · x\x07\x1b[0m";
+        for size in 1..=came.len() {
+            let mut titles = Titles::default();
+            let mut all = |words| {
+                let pieces = came.as_bytes().chunks(size).flat_map(|c| titles.pass(c, words));
+                String::from_utf8(pieces.collect()).unwrap()
+            };
+            assert_eq!(
+                (all(""), all("waits"), all("")),
+                (came.into(), waits.into(), came.into()),
+                "in pieces of {size}"
+            );
+        }
+        // One that never ends is no title, and is not kept for ever.
+        let long = [b"\x1b]0;".as_slice(), &[b'x'; 2 * TITLE_MOST], b"\x1b[m"].concat();
+        assert_eq!(Titles::default().pass(&long, "waits"), long);
+    }
 
     #[test]
     fn a_file_is_edited_or_made_and_a_link_left_alone() {

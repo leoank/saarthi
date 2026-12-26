@@ -66,14 +66,21 @@ pub struct ClaudeApiHead {
     /// probe, and for a program at a terminal of which the node has not heard a session yet.
     #[prost(string, tag = "5")]
     pub session: ::prost::alloc::string::String,
+    /// The node understands `ClaudeApiResponse.waits`. One that does not takes a first message without a head for a
+    /// broken answer.
+    #[prost(bool, tag = "6")]
+    pub hears_waits: bool,
 }
-/// The response head in the first message only; then the body as it arrives.
+/// The response head in the first message only, or right after `waits`; then the body as it arrives.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeApiResponse {
     #[prost(message, optional, tag = "1")]
     pub head: ::core::option::Option<ClaudeApiStatus>,
     #[prost(bytes = "vec", tag = "2")]
     pub body: ::prost::alloc::vec::Vec<u8>,
+    /// in a message of its own before the head: for what the request waits, for a person
+    #[prost(string, tag = "3")]
+    pub waits: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeApiStatus {

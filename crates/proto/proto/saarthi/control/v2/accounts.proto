@@ -60,3 +60,70 @@ message Model {
   repeated string efforts = 4;
   int64 created_ms = 5;
 }
+
+// Who may use how much of an account, and what they have used (ADR-0111). They hold what goes through the hub's
+// accounts, and nothing else.
+service Quotas {
+  // Those of the accounts that the caller may see.
+  rpc List(ListQuotasRequest) returns (ListQuotasResponse);
+  // A new one without an id, else in the place of the one that has it.
+  rpc Set(SetQuotaRequest) returns (Quota);
+  rpc Remove(RemoveQuotaRequest) returns (RemoveQuotaResponse);
+}
+
+message Quota {
+  string id = 1;
+  string account = 2;
+  oneof whom {
+    OfLabel label = 3;
+    string client = 4;          // the sessions that it launched, by its name
+  }
+  Period period = 5;
+  double most = 6;              // points of a window, or fresh tokens: all but what came from the cache
+  string zone = 7;              // where a day begins, `Asia/Kolkata`; empty: UTC
+  bool only_warns = 8;
+  // The hub's to say.
+  string set_by = 9;
+  int64 set_ms = 10;
+  double used = 11;
+  int64 until_ms = 12;          // when it starts anew; 0 while the account has said nothing of its window
+  bool can_set = 13;            // whether this caller may
+  string words = 14;            // for a person: who has used up what, when and by whom that changes
+
+  message OfLabel {
+    string key = 1;
+    optional string value = 2;  // absent: the sessions that have none of the key
+  }
+
+  enum Period {
+    PERIOD_UNSPECIFIED = 0;
+    PERIOD_FIVE_HOURS = 1;      // points of the account's own window
+    PERIOD_SEVEN_DAYS = 2;
+    PERIOD_DAY = 3;             // fresh tokens
+    PERIOD_WEEK = 4;            // from Monday
+    PERIOD_MONTH = 5;
+  }
+}
+
+message ListQuotasRequest {}
+
+message ListQuotasResponse {
+  repeated Quota quotas = 1;
+  repeated Unread unread = 2;   // of the accounts that have a quota, where there are any
+
+  // Answers that went through and are not counted, as the hub could not read what they used.
+  message Unread {
+    string account = 1;
+    uint32 answers = 2;         // of the last 32 days
+  }
+}
+
+message SetQuotaRequest {
+  Quota quota = 1;
+}
+
+message RemoveQuotaRequest {
+  string id = 1;
+}
+
+message RemoveQuotaResponse {}

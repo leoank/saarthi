@@ -1,0 +1,375 @@
+//! What each answer that the relay passes on takes of its account (ADR-0111): its tokens, read out of a copy as it
+//! passes, and whose the points of the account's windows are.
+
+use std::collections::HashMap;
+use std::io::Write;
+
+use flate2::write::MultiGzDecoder;
+use saarthi_proto::prices::{self, Tokens};
+use serde_json::Value;
+
+/// A window's end is said to the second and not always the same: one this much later is another window's.
+const ANOTHER_S: i64 = 600;
+
+/// What an answer has said of itself so far.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Usage {
+    pub model: String,
+    /// Input, output, read from the cache, written to it, and the part of that kept for an hour.
+    pub tokens: Tokens,
+}
+
+impl Usage {
+    /// What did not come from the cache.
+    pub fn fresh(&self) -> u64 {
+        self.tokens[0] + self.tokens[1] + self.tokens[3]
+    }
+
+    pub fn worth(&self) -> f64 {
+        prices::cost(&self.model, self.tokens, prices::long(self.tokens))
+    }
+
+    /// Takes in a `usage` object. A later one has the count so far, and may leave out what it said before.
+    fn take(&mut self, usage: &Value) {
+        let hour = &usage["cache_creation"]["ephemeral_1h_input_tokens"];
+        let said = [
+            &usage["input_tokens"],
+            &usage["output_tokens"],
+            &usage["cache_read_input_tokens"],
+            &usage["cache_creation_input_tokens"],
+            hour,
+        ];
+        for (is, said) in self.tokens.iter_mut().zip(said) {
+            if let Some(n) = said.as_u64() {
+                *is = n;
+            }
+        }
+    }
+}
+
+/// Reads an answer's usage as its bytes pass, in pieces cut anywhere: from a copy, with its compression undone, which
+/// the answer keeps on its way. No word of it is kept.
+#[derive(Debug, Default)]
+pub struct Reader {
+    /// It came compressed.
+    packed: Option<MultiGzDecoder<Vec<u8>>>,
+    /// It is packed in a way that cannot be undone here.
+    strange: bool,
+    /// It comes as events, and not as one object.
+    events: bool,
+    /// What came of the line, or of the object, that is not whole yet.
+    part: Vec<u8>,
+    pub usage: Option<Usage>,
+    /// It said how much it was at its end.
+    pub whole: bool,
+    /// The letters that were written since the last count.
+    letters: u64,
+}
+
+/// An object longer than this is not held to be read.
+const MOST: usize = 32 << 20;
+
+impl Reader {
+    /// By an answer's `content-type` and `content-encoding`.
+    pub fn new(kind: &str, encoding: &str) -> Self {
+        let (plain, gzip) = (matches!(encoding, "" | "identity"), encoding == "gzip");
+        Self {
+            events: kind.starts_with("text/event-stream"),
+            packed: gzip.then(|| MultiGzDecoder::new(Vec::new())),
+            strange: !plain && !gzip,
+            ..Default::default()
+        }
+    }
+
+    /// Takes the next piece; whether the usage is known better than before.
+    pub fn take(&mut self, piece: &[u8]) -> bool {
+        if self.strange {
+            return false;
+        }
+        let Some(packed) = &mut self.packed else { return self.read(piece) };
+        // What the API writes at once can be read at once: it flushes each of its events.
+        self.strange = packed.write_all(piece).and_then(|()| packed.flush()).is_err();
+        let plain = std::mem::take(packed.get_mut());
+        self.read(&plain)
+    }
+
+    fn read(&mut self, piece: &[u8]) -> bool {
+        if !self.events {
+            if self.part.len() + piece.len() <= MOST {
+                self.part.extend_from_slice(piece);
+            }
+            return false;
+        }
+        let mut news = false;
+        let mut rest = piece;
+        while let Some(end) = rest.iter().position(|b| *b == b'\n') {
+            let (line, after) = (&rest[..end], &rest[end + 1..]);
+            rest = after;
+            if self.part.is_empty() {
+                news |= self.line(line);
+            } else {
+                self.part.extend_from_slice(line);
+                let line = std::mem::take(&mut self.part);
+                news |= self.line(&line);
+            }
+        }
+        self.part.extend_from_slice(rest);
+        news
+    }
+
+    fn line(&mut self, line: &[u8]) -> bool {
+        let Some(data) = line.strip_prefix(b"data:") else { return false };
+        let Ok(v) = serde_json::from_slice::<Value>(data) else { return false };
+        match v["type"].as_str() {
+            Some("message_start") => {
+                let mut usage = Usage { model: text(&v["message"]["model"]), ..Default::default() };
+                usage.take(&v["message"]["usage"]);
+                self.usage = Some(usage);
+                true
+            }
+            Some("message_delta") => {
+                let Some(usage) = &mut self.usage else { return false };
+                usage.take(&v["usage"]);
+                (self.whole, self.letters) = (true, 0);
+                true
+            }
+            Some("content_block_delta") => {
+                let of = |k: &str| v["delta"][k].as_str().map_or(0, |t| t.chars().count() as u64);
+                self.letters += of("text") + of("thinking") + of("partial_json");
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// No more comes. One that was broken off has written a token for about every four letters that came.
+    pub fn end(&mut self) -> Option<&Usage> {
+        if !self.events {
+            let v: Value = serde_json::from_slice(&std::mem::take(&mut self.part)).unwrap_or_default();
+            if v["usage"].is_object() {
+                let mut usage = Usage { model: text(&v["model"]), ..Default::default() };
+                usage.take(&v["usage"]);
+                (self.usage, self.whole) = (Some(usage), true);
+            }
+        }
+        if let Some(usage) = &mut self.usage {
+            usage.tokens[1] += std::mem::take(&mut self.letters).div_ceil(4);
+        }
+        self.usage.as_ref()
+    }
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+/// One of an account's windows, and whose its points are. Each rise of what it says goes to the sessions whose answers
+/// ended since the last one, by their worth; one with none beside it was used elsewhere.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Window {
+    /// When it ends, in seconds; none before it said so.
+    pub resets_s: Option<i64>,
+    pub pct: f64,
+    /// By session.
+    pub points: HashMap<String, f64>,
+    pub elsewhere: f64,
+    /// What ended since the last rise, by session: its worth, and when the last of it did.
+    since: HashMap<String, (f64, i64)>,
+}
+
+impl Window {
+    /// An answer's headers say so much of the window that ends then; `length_s` is how long one lasts.
+    pub fn says(&mut self, pct: f64, resets_s: Option<i64>, length_s: i64) {
+        if let (Some(now), Some(before)) = (resets_s, self.resets_s) {
+            if now < before - ANOTHER_S {
+                return;
+            }
+            if now > before + ANOTHER_S {
+                let began_ms = (now - length_s) * 1000;
+                self.since.retain(|_, (_, at)| *at >= began_ms);
+                (self.pct, self.elsewhere) = (0.0, 0.0);
+                self.points.clear();
+            }
+        }
+        self.resets_s = resets_s.or(self.resets_s);
+        let rise = pct - self.pct;
+        // Of two answers at once one may tell of less.
+        if rise <= 0.0 {
+            return;
+        }
+        self.pct = pct;
+        let all: f64 = self.since.values().map(|(worth, _)| worth).sum();
+        if all <= 0.0 {
+            self.elsewhere += rise;
+            return;
+        }
+        for (session, (worth, _)) in self.since.drain() {
+            *self.points.entry(session).or_default() += rise * worth / all;
+        }
+    }
+
+    pub fn ended(&mut self, session: &str, worth: f64, at_ms: i64) {
+        let since = self.since.entry(session.into()).or_default();
+        *since = (since.0 + worth, at_ms);
+    }
+
+    /// Whether it is over by then, and what it said counts no more.
+    pub fn is_over(&self, now_ms: i64) -> bool {
+        self.resets_s.is_some_and(|s| s * 1000 <= now_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WEEK: i64 = 7 * 24 * 3600;
+
+    fn stream() -> String {
+        let events = [
+            r#"{"type":"message_start","message":{"id":"m","model":"claude-opus-5-6","usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":50000,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":600},"output_tokens":1}}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"twelve words"}}"#,
+            r#"{"type":"ping"}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"नमस्ते data: \n {"}}"#,
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":210}}"#,
+            r#"{"type":"message_stop"}"#,
+        ];
+        events.iter().map(|e| format!("event: x\r\ndata: {e}\r\n\r\n")).collect()
+    }
+
+    #[test]
+    fn an_answers_usage_is_read_wherever_its_pieces_are_cut() {
+        let all = stream();
+        for size in 1..=all.len() {
+            let mut r = Reader::new("text/event-stream; charset=utf-8", "");
+            let news = all.as_bytes().chunks(size).filter(|c| r.take(c)).count();
+            assert!((1..=2).contains(&news) && r.whole, "in pieces of {size}");
+            let usage = r.end().unwrap();
+            assert_eq!((usage.model.as_str(), usage.tokens), ("claude-opus-5-6", [3, 210, 50000, 1000, 600]));
+            assert_eq!(usage.fresh(), 1213);
+        }
+    }
+
+    /// As the API sends it: each event is flushed, so that it can be read before the next one comes.
+    #[test]
+    fn a_compressed_answer_is_read_as_soon_as_it_comes() {
+        use flate2::{Compression, write::GzEncoder};
+        let mut packer = GzEncoder::new(Vec::new(), Compression::default());
+        let pieces: Vec<Vec<u8>> = stream()
+            .split_inclusive("\r\n\r\n")
+            .map(|event| {
+                packer.write_all(event.as_bytes()).and_then(|()| packer.flush()).unwrap();
+                std::mem::take(packer.get_mut())
+            })
+            .collect();
+        let end = packer.finish().unwrap();
+        let mut r = Reader::new("text/event-stream", "gzip");
+        let news: Vec<bool> = pieces.iter().map(|p| r.take(p)).collect();
+        assert_eq!(news, [true, false, false, false, true, false]);
+        assert!(!r.take(&end));
+        assert_eq!(r.end().unwrap().tokens, [3, 210, 50000, 1000, 600]);
+        let whole = [pieces.concat(), end].concat();
+        for size in 1..60 {
+            let mut r = Reader::new("text/event-stream", "gzip");
+            for piece in whole.chunks(size) {
+                r.take(piece);
+            }
+            assert_eq!(r.end().unwrap().tokens, [3, 210, 50000, 1000, 600], "in pieces of {size}");
+        }
+        for encoding in ["br", "gzip"] {
+            let mut r = Reader::new("text/event-stream", encoding);
+            r.take(b"not what it says it is");
+            assert_eq!(r.end(), None);
+        }
+    }
+
+    #[test]
+    fn one_that_is_broken_off_counts_what_it_wrote() {
+        let all = stream();
+        let cut = all.find("message_delta").unwrap();
+        let mut r = Reader::new("text/event-stream", "");
+        r.take(&all.as_bytes()[..cut]);
+        assert!(!r.whole);
+        // Twelve letters and sixteen, which are seven tokens, beside the one of its beginning.
+        assert_eq!(r.end().unwrap().tokens, [3, 8, 50000, 1000, 600]);
+    }
+
+    #[test]
+    fn an_answer_in_one_object_is_read_too_and_what_is_none_says_nothing() {
+        let mut r = Reader::new("application/json", "identity");
+        for piece in br#"{"model":"claude-haiku-5-5","usage":{"input_tokens":7,"output_tokens":2}}"#.chunks(5) {
+            assert!(!r.take(piece));
+        }
+        assert_eq!(r.end().unwrap().tokens, [7, 2, 0, 0, 0]);
+        for (kind, body) in
+            [("application/json", r#"{"type":"error"}"#), ("text/event-stream", "data: {\n\n"), ("", "\u{1f}")]
+        {
+            let mut r = Reader::new(kind, "");
+            r.take(body.as_bytes());
+            assert_eq!(r.end(), None);
+        }
+    }
+
+    #[test]
+    fn a_rise_goes_to_those_who_were_at_it_by_what_it_was_worth() {
+        let mut w = Window::default();
+        w.says(40.0, Some(WEEK), WEEK);
+        assert_eq!(w.elsewhere, 40.0, "what was used before the hub counted is nobody's");
+        w.ended("a", 3.0, 1);
+        w.ended("b", 1.0, 2);
+        w.says(40.0, Some(WEEK), WEEK);
+        assert!(w.points.is_empty(), "no rise yet, and nothing is forgotten");
+        w.says(44.0, Some(WEEK - 1), WEEK);
+        assert_eq!((w.points["a"], w.points["b"]), (3.0, 1.0));
+        w.says(43.0, Some(WEEK), WEEK);
+        w.says(46.0, Some(WEEK), WEEK);
+        assert_eq!(
+            (w.pct, w.elsewhere),
+            (46.0, 42.0),
+            "an answer that is late says less, and nobody of ours was at it"
+        );
+    }
+
+    #[test]
+    fn a_window_that_begins_anew_takes_with_it_only_what_ended_in_it() {
+        let mut w = Window::default();
+        w.says(10.0, Some(WEEK), WEEK);
+        w.ended("old", 5.0, WEEK * 1000 - 1);
+        w.ended("new", 5.0, WEEK * 1000 + 1);
+        assert!(w.is_over(WEEK * 1000) && !w.is_over(WEEK * 1000 - 1));
+        w.says(2.0, Some(2 * WEEK), WEEK);
+        assert_eq!((w.points.get("old"), w.points.get("new"), w.elsewhere), (None, Some(&2.0), 0.0));
+        w.says(50.0, Some(WEEK), WEEK);
+        assert_eq!(w.pct, 2.0, "the old one's last word is no news of this one");
+    }
+
+    /// Whatever comes in whatever order, every point is somebody's or elsewhere's, and none is less than nothing.
+    #[test]
+    fn the_points_add_up_to_what_the_window_says() {
+        let mut dice = 0x9e37_79b9_7f4a_7c15u64;
+        let mut roll = |n: u64| {
+            dice ^= dice << 13;
+            dice ^= dice >> 7;
+            dice ^= dice << 17;
+            (dice >> 20) % n
+        };
+        for _ in 0..500 {
+            let (mut w, mut resets, mut pct) = (Window::default(), WEEK, 0u64);
+            for at in 0..200 {
+                match roll(12) {
+                    0 => (resets, pct) = (resets + WEEK, roll(3)),
+                    1..=5 => {
+                        pct = (pct + roll(3)).min(100);
+                        // Now and then one that is late, by a little or by a window.
+                        let late = [0, 0, 0, 1, WEEK][roll(5) as usize];
+                        w.says(pct.saturating_sub(roll(2)) as f64, Some(resets - late), WEEK);
+                    }
+                    _ => w.ended(&format!("s{}", roll(5)), roll(100) as f64 / 10.0, at),
+                }
+                let all: f64 = w.points.values().sum::<f64>() + w.elsewhere;
+                assert!((all - w.pct).abs() < 1e-6, "{all} of {}", w.pct);
+                assert!(w.points.values().all(|p| *p >= 0.0));
+            }
+        }
+    }
+}
