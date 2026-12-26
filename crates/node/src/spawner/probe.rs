@@ -55,7 +55,7 @@ impl Spawner {
         let (id, cwd) = (uuid::Uuid::new_v4().to_string(), work.to_string_lossy());
         let launch = Launch { id: &id, cwd: &cwd, model, ..Default::default() };
         let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
-        let mut child = tokio::process::Command::new(&self.shell)
+        let mut child = crate::containment::as_in_a_terminal(&mut tokio::process::Command::new(&self.shell))
             .arg("-l")
             .arg("-c")
             .arg(r#"exec "$0" "$@""#)

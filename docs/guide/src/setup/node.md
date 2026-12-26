@@ -367,6 +367,10 @@ shell (`$SHELL -l`), so it gets the PATH and environment a terminal would, even 
 daemon itself runs under launchd or systemd with almost none; `claude` must be on that
 PATH, or named with `--claude`. It runs with this machine's own Claude login.
 
+**What the daemon itself was started with stays behind** since 0.31: of its own environment a session has who and where you are (`HOME`, `USER`, `SHELL`, `PATH`,
+`TERM`, the language, `TMPDIR`, the `XDG_…` directories), your ssh agent and display, and where Claude Code's and Pi's directories are. All else has to come from your
+login shell's profile. A variable that you set in the service for your sessions, a proxy's address say, goes there, or in a [launch profile](sandboxes.md)'s `env`.
+
 ### Pi
 
 Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…" --harness pi --own-login`, and an

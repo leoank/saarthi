@@ -33,6 +33,7 @@ use crate::egress::{Egress, rules::Rules};
 
 use bubblewrap::Bubblewrap;
 pub use host::Host;
+pub(crate) use host::as_in_a_terminal;
 pub use kept::{Kept, Told, kept};
 pub use own::{HOOK_SOCKET, Own, list, may_hold, of as own_of, open, open_in, write_in};
 pub use rules::{May, Rule, Start, real, rules};

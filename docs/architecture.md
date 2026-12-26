@@ -924,7 +924,8 @@ What a sandbox adds:
   refused, as a mount over a file goes when the file is replaced ([[EXP-20261225-rwyvtp]]). No directory above these can be renamed from inside, on macOS by
   a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.
 - Terminals: only one that was made inside can be opened.
-- Environment: only the profile's, not the node's.
+- Environment: only the profile's, not the node's. On the host, with no box, a session has a list of the node's own (`containment/host.rs`, `KEPT`) and what the login
+  shell sets.
 - A directory per session, `<state_dir>/s/<id>/` (`containment/own.rs`): its Claude config directory, scratch and home, its
   hook socket and its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]). A project's memory is the profile's, in
   `<state_dir>/claude/`, where all sessions of a profile were until 0.29; one of those is moved to its own directory when
@@ -1024,7 +1025,6 @@ Confinement:
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
   them and no profile can keep back.
 - The hook endpoint for sessions on the host takes events for any session id from any local process.
-- A host spawn inherits the node's whole environment.
 - PreToolUse is recorded only; no rule can allow or refuse a tool (ADR-0011).
 
 The hub:

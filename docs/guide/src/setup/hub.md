@@ -581,6 +581,9 @@ have `member-use` for it. A file from before lacks it, and then every session of
 so in a line at its start, *the policies have no `member-use`*. Copy that policy, and `member-share`, `session-…` and `app-…` if you want what they are for, from
 [`default.cedar`](https://github.com/leoank/saarthi/blob/main/crates/hub/src/authz/default.cedar). Without such a file there is nothing to do.
 
+**To 0.31 with variables in a node's service**: sessions no longer have [what the daemon was started with](node.md#starting-sessions-from-the-app). What they
+need of it goes into your login shell's profile.
+
 **From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. If you gave yourself a name, start 0.31 once
 more with `--owner owner` first: 0.30 knows you by that alone. With the hub stopped, as the user it runs as:
 
