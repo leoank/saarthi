@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.saarthi_core.InviteInfo
 
 class HubsJsonTest {
     private val seal: (String) -> String = { it.reversed() + "#" }
@@ -22,6 +23,15 @@ class HubsJsonTest {
         val (hubs, plain) = HubsJson.read("""[{"id":"1","name":"home","address":"http://hub:7700","token":"secret-token","tailnet_key":"yek-terces#","tailnet_host":"phone","tailnet_epoch":5}]""", open)
         assertEquals(listOf(hub), hubs)
         assertTrue(plain)
+    }
+
+    /** An answer that was lost is asked for again with the same secret, by an app that was killed in between. */
+    @Test
+    fun whatWasAskedOfAnInviteIsReadAsItWasWritten() {
+        val asked = Asked("ab12", "sc_1", "7", true, InviteInfo("home", "mira", "", 99))
+        val read = Asked.read(asked.write())!!
+        assertEquals(listOf(asked.code, asked.secret, asked.id, asked.tailnet, asked.info), listOf(read.code, read.secret, read.id, read.tailnet, read.info))
+        assertEquals(null, Asked.read("{}"))
     }
 
     @Test

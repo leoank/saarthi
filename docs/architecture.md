@@ -798,6 +798,9 @@ the app and the TUI:
 - `quotas.rs`: the quotas as people read them, which of them a session is nearest to the end of, and to what one can be raised. They come with the accounts
   (`HubState::load_quotas`), as no change tells of them. `Hub::send_again` moves what stands in the way of a refused turn, the quota or the account, and only then sends its prompt,
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
+- `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
+  `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
+  answered, so the same link opened again, by an app that was killed too, joins once. Opening a link only asks what it is.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as

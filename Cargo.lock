@@ -3409,6 +3409,7 @@ name = "saarthi-core"
 version = "0.31.0-dev"
 dependencies = [
  "axum",
+ "getrandom 0.4.3",
  "jiff 0.2.38",
  "regex",
  "saarthi-client",
@@ -3419,6 +3420,7 @@ dependencies = [
  "saarthi-tailnet",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

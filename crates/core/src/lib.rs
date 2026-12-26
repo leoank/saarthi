@@ -11,6 +11,7 @@ pub mod draft;
 mod error;
 pub mod format;
 mod hub;
+pub mod join;
 pub mod lists;
 pub mod live;
 pub mod markdown;
@@ -33,6 +34,7 @@ pub use conversation::{
 pub use demo::{Demo, demo};
 pub use error::CoreError;
 pub use hub::Hub;
+pub use join::{InviteInfo, JoinError, JoinKind, JoinLink, JoinedHub};
 pub use live::{Change, HubState, Live, StateListener};
 pub use quotas::{QuotaInfo, QuotaLine, QuotaPeriod, QuotaState, RefusedTurn, TurnWait};
 pub use streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};

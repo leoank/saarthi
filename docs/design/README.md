@@ -721,6 +721,8 @@ every badge and button. The owner chose its list, its buttons and its settings i
 - **An invite's code stands there at once** (`dlg-invite`): the code at the left, dark on light in every theme as a camera wants it; at the right how long it is good, over a line that runs down and
   is in `attention` in the last minute, the link, and in lines what can be changed: for whom, its name, how long. A change makes a new code and ends the one before. A machine's name has to be known first, so
   a dashed square waits for it where the code will be. Whoever takes it stands in the code's place, with their seal, without a touch. Closed, an invite that nobody took is withdrawn; *leave it open* keeps it.
+- **The app joins on a sheet** (`Join.kt`): the hub's name, under it its address, as whom and called what, then what that allows. A link comes from outside, so the sheet waits for a
+  touch, and says when the hub is known already or when the app will leave another for it. While the hub is silent the button counts the seconds; what went wrong is one bold line with what is still good under it.
 - **Open invites** stand under the act that makes them, each with a ring that empties; those that were used or are over are behind one line. Where there never was one nothing stands there.
 - **All cells of a row stand on one line**, the name's. What stands under the name (a role, a person) is as
   high with it as the badge beside them.

@@ -38,7 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     /** A session a notification asked to open: node id and session id. */
     private val requested = mutableStateOf<Pair<String, String>?>(null)
-    /** A pairing link the app was opened with. */
+    /** A pairing link or an invite's that the app was opened with. */
     private val paired = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,9 +77,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun take(intent: Intent?) {
-        // A hub handed over as a link (`saarthi ctl pair`): opened in Settings to confirm.
+        // A hub handed over as a link (`saarthi ctl pair`, an invite): the person confirms it. Not once more as the app comes
+        // back from the list of recent ones, for which Android keeps what it was opened with.
         if (intent?.data?.scheme == "saarthi") {
-            paired.value = intent.dataString
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) paired.value = intent.dataString
             intent.data = null
             return
         }
@@ -296,11 +297,15 @@ fun App(
     // A pairing link goes to Settings, where the hub it holds waits to be added.
     LaunchedEffect(paired) {
         val link = paired ?: return@LaunchedEffect
-        if (conn.pairFrom(link)) {
+        if (conn.joinFrom(link)) {
+            if (conn.hubs.isEmpty()) openSettings(null)
+            booted = true
+            firstRun = conn.hubs.isEmpty()
+        } else if (conn.pairFrom(link)) {
             openSettings(null)
             booted = true
             firstRun = conn.hubs.isEmpty()
-        } else conn.say("That link is not a saarthi pairing link")
+        } else conn.say("That link is neither an invite nor a pairing link")
         pairedSeen()
     }
     if (!booted) {
@@ -582,6 +587,7 @@ fun App(
         close = { drop(it) },
         dismiss = { switcher = false },
     )
+    conn.joining?.let { JoinSheet(conn, it) }
     if (needs) NeedsYouSheet(
         model,
         open = { node, id -> needs = false; go(Place(Workspace.Agents, Screen.Session(node, id))) },

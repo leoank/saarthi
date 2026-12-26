@@ -47,7 +47,7 @@ with the same link: it goes on where it was.
 - **From a secrets manager:** `saarthi invite machine box --identity` joins for the machine and prints its `identity.toml`, which you put into
   a secret, and `saarthi-node serve --identity-file <path>` reads it there, and again when it changes. Set `SAARTHI_IDENTITY_FILE` to the same path for `saarthi`; the home-manager module
   does both by `identityFile`.
-- **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone is [paired](app.md) as before: the app does not read an invite yet.
+- **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone takes the same invite: [the app](app.md#connect) reads its code.
 
 The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody.
 
