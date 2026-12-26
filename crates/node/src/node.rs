@@ -20,10 +20,11 @@
 //! (ADR-0051): the directory has no login. The machine's node ([`Machine`]) alone watches
 //! the user's Claude directory, serves `saarthi run` and the terminal, and reads the usage.
 
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -199,7 +200,7 @@ pub struct Node {
     link: JoinHandle<()>,
     tasks: Vec<JoinHandle<()>>,
     outbox: Outbox,
-    _lock: std::fs::File,
+    _lock: Lock,
 }
 
 impl Node {
@@ -476,29 +477,61 @@ impl Node {
     }
 }
 
-/// Takes the state directory's lock, held for as long as the returned file is open.
+/// The state directories that nodes of this process have, as its own locks do not keep it out.
+static TAKEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// A state directory's lock, for as long as it is there.
+struct Lock {
+    state: PathBuf,
+    file: Option<std::fs::File>,
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // First: closing it later would undo the lock of the next one here.
+        drop(self.file.take());
+        TAKEN.lock().unwrap().remove(&self.state);
+    }
+}
+
+/// Whether this process has the lock of an open file now.
+fn take(file: std::os::fd::RawFd) -> bool {
+    // SAFETY: all zeroes is a lock of the whole file, which fcntl reads.
+    unsafe {
+        let mut whole: libc::flock = std::mem::zeroed();
+        (whole.l_type, whole.l_whence) = (libc::F_WRLCK as _, libc::SEEK_SET as _);
+        libc::fcntl(file, libc::F_SETLK, &whole) == 0
+    }
+}
+
+/// Takes the state directory's lock.
 ///
-/// A lock still held is retried for a moment before it is refused: a child this process
-/// forks gets a copy of the descriptor, and with it the lock, until it execs, so a node
-/// stopped and started again in one process can find its own old lock held briefly.
-async fn lock(state: &Path) -> Result<std::fs::File> {
+/// The lock is the process's (`fcntl`) and not the open file's (`flock`): that one a node which was killed while it
+/// started a session left to the child it had forked, for as long as that was not the session's program yet, and the
+/// next node was refused.
+async fn lock(state: &Path) -> Result<Lock> {
     use std::os::fd::AsRawFd;
+    let another = || format!("{}: another node runs on this state directory; give this one its own", state.display());
+    let state = state.canonicalize().with_context(|| format!("finding {}", state.display()))?;
     let path = state.join("node.lock");
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .with_context(|| format!("opening {}", path.display()))?;
     let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
-    // SAFETY: flock only reads the descriptor, which the file keeps open.
-    while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    // One that is stopping may take a moment.
+    while !TAKEN.lock().unwrap().insert(state.clone()) {
         if tokio::time::Instant::now() >= deadline {
-            bail!("{}: another node runs on this state directory; give this one its own", state.display());
+            bail!(another());
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    Ok(file)
+    let mut lock = Lock { state, file: None };
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path);
+    let file = lock.file.insert(file.with_context(|| format!("opening {}", path.display()))?);
+    while !take(file.as_raw_fd()) {
+        if tokio::time::Instant::now() >= deadline {
+            bail!(another());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(lock)
 }
 
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,
@@ -656,6 +689,35 @@ mod tests {
         // Free again once the first has stopped.
         Node::start(options(&state)).await.unwrap().stop().await;
         other.stop().await;
+    }
+
+    /// One that was killed while it started a session leaves a copy of itself that has not become the session's program
+    /// yet, and may not for long: it has all that the node had open, and not its place.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_node_s_place_is_not_held_by_what_it_was_starting() {
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().unwrap();
+        let first = lock(dir.path()).await.unwrap();
+        let file = std::os::fd::AsRawFd::as_raw_fd(first.file.as_ref().unwrap());
+        let starting = std::thread::spawn(move || {
+            let mut slow = std::process::Command::new("true");
+            let and_sleep = move || {
+                // Another process does not get it meanwhile, though it has the file open.
+                if take(file) {
+                    return Err(std::io::Error::other("taken"));
+                }
+                unsafe { libc::sleep(3) };
+                Ok(())
+            };
+            // SAFETY: two system calls alone, between fork and exec.
+            unsafe { slow.pre_exec(and_sleep) };
+            slow.status().unwrap()
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(first);
+        lock(dir.path()).await.unwrap();
+        assert!(!starting.is_finished());
+        assert!(starting.join().unwrap().success());
     }
 
     #[tokio::test(flavor = "multi_thread")]

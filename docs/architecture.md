@@ -64,7 +64,8 @@ dials beside the link, on one other connection (`hub_client.rs`).
   serves `saarthi run` and offers the terminal.
 - *Embedded* in an app, any number to a process. It sees only the sessions it starts, in a
   Claude config directory of its own. Everything it writes or binds is under its state
-  directory, which one node locks (`node.lock`); nothing in the library is the process's.
+  directory, which one node locks (`node.lock`, by a lock that no child inherits, so that one which was
+  killed leaves none behind); nothing else in the library is the process's.
   libtailscale, mxc and libghostty-vt are cargo features, on by default for the daemon; an app
   turns them off and names what it wants (ADR-0094, [[EXP-20261222-rr5m5s]]).
 
