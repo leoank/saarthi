@@ -65,6 +65,11 @@ pub trait Harness: Send + Sync + 'static {
         fact::Tool { name: tool.into(), input: input.to_string(), ..Default::default() }
     }
 
+    /// The same call for the person who is to allow it, with nothing left out.
+    fn asks(&self, _tool: &str, input: &Value) -> fact::Call {
+        fact::Call::of(input, "", &[], "")
+    }
+
     /// Whether it takes this model and effort, each empty for none: both may be typed at a terminal, so
     /// nothing else passes.
     fn accepts(&self, model: &str, effort: &str) -> bool;

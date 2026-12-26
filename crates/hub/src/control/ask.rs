@@ -91,7 +91,14 @@ impl Hub {
         // Before it is looked at, so that no answer falls between.
         let mut news = self.live.subscribe();
         self.close_overdue(now_ms()).await?;
-        if self.db.request(&id).await.map_err(internal)?.is_none() {
+        if let Some(was) = self.db.request(&id).await.map_err(internal)? {
+            let same = saarthi_harness::named(&k.session.harness).is_none_or(|h| {
+                serde_json::from_str::<serde_json::Value>(&was.input).is_ok_and(|was| was == h.asking(questions).1)
+            });
+            if was.session != k.session.id || !same {
+                return Err(super::once::another(request));
+            }
+        } else {
             let (hub, client, k, id, questions) =
                 (self.clone(), client.clone(), k.clone(), id.clone(), questions.to_vec());
             through(async move { hub.open(&client, &k, &id, &questions, open.unwrap_or(OPEN)).await }).await?;
@@ -185,7 +192,7 @@ impl Hub {
             tool_input_json: input.to_string(),
             created_ms: now,
         };
-        self.notifier.pending(&self.node_name(node).await?, node, &p, &client.to_string());
+        self.notifier.pending(&self.node_name(node).await?, node, &k.session.harness, &p, &client.to_string());
         let on = PendingOnNode { node_id: node.clone(), request: Some(p) };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::Pending(on)) });
         Ok(())

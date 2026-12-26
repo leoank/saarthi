@@ -82,7 +82,8 @@ What the library takes care of, so that your app does not:
 - **Nothing is done twice.** A start, a prompt, a resume and a question have an id of their
   own. When no answer comes, the same is asked for again by the same id, and the hub and
   the machine do it once. Give one yourself (`.request_id("job-1234")`) and an app that was
-  itself restarted finds the session it had started, for a day.
+  itself restarted finds the session it had started, for a day. The same id with
+  something else asked is `Invalid`, and nothing is done.
 - **A hub that is away for a moment is waited for**: a call for 30 seconds
   (`hub.patience(…)`), and what you wait for, follow or watch for as long as you hold it.
 - **`wait` after a prompt is for that prompt's turn**, not for the one before.
@@ -261,6 +262,10 @@ off the phone. The app hears of its own sessions on its `Notifications` stream e
 way. See [An app's requests](../setup/hub.md#an-apps-requests). An app that decides by the tool reads
 `tool_name`, which has an MCP tool's server in it (`mcp__mail__send`); `tool.name` is for showing and
 has only `send`. A hub of 0.30 leaves `tool_name` empty.
+**Show a person all of what they allow.** `call.what` is what it is about, every line of it, `call.others` all that it is
+given besides and nothing else says, and `call.sandbox_off` that it is made outside the agent's own sandbox; `background`,
+`timeout_ms` and `everywhere` (an edit of each place that has the text) are said there too. `call.about` is the agent's
+word of it, and no more than that. A hub of 0.30 has no `call`: `input_json` has everything there.
 
 An app can put a question of its own to people, on a session it launched. It shows on the
 phone like any other, with the app's name, and the agent hears nothing of it:

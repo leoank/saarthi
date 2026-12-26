@@ -188,12 +188,12 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
             Ok(why.rsplit(' ').next().and_then(|c| c.parse().ok()).unwrap_or(1))
         }
         Some(why) => {
-            eprintln!("\r\nsaarthi: {why}");
+            std::eprintln!("\r\nsaarthi: {}", crate::plain::plain(&why));
             Ok(1)
         }
         None => {
             if !attached.is_empty() {
-                eprintln!(
+                std::eprintln!(
                     "\r\nsaarthi: left the shell; it goes on on {host}: `saarthi connect {host} --attach {attached}` rejoins it"
                 );
             }

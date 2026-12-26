@@ -29,7 +29,10 @@ impl Hub {
         asked_by: Option<String>,
     ) -> OpenRequest {
         let input = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-        let shown = saarthi_harness::named(harness).map(|h| wire::tool(&h.shown(&p.tool_name, &input)));
+        let harness = saarthi_harness::named(harness);
+        let shown = harness.map(|h| wire::tool(&h.shown(&p.tool_name, &input)));
+        let call = crate::notify::asks(harness, &p.tool_name, &input);
+        let others = call.others.into_iter().map(|(name, value)| Input { name, value }).collect();
         OpenRequest {
             can_resolve: self.may_resolve(client, node, &p.session_id),
             kind: match p.kind() {
@@ -41,6 +44,15 @@ impl Hub {
             id: p.id,
             session: p.session_id,
             tool: shown,
+            call: Some(Call {
+                what: call.what,
+                others,
+                about: call.about,
+                sandbox_off: call.sandbox_off,
+                background: call.background,
+                timeout_ms: call.timeout_ms.unwrap_or_default(),
+                everywhere: call.everywhere,
+            }),
             tool_name: p.tool_name,
             input_json: p.tool_input_json,
             created_ms: p.created_ms,
@@ -80,7 +92,8 @@ impl Requests for Hub {
             }
             (Some(Which::Request(id)), Some(how)) => {
                 let none = || Status::not_found("no such request");
-                let Asked { node, session, closed } = self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
+                let Asked { node, session, closed, .. } =
+                    self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
                 self.found(&client, &session).await.map_err(|_| none())?;
                 if let Some(closed) = closed {
                     return Err(taken(closed));

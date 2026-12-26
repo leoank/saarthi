@@ -18,6 +18,8 @@
 //! message goes out on its own task and a failure is only logged; an endpoint that answers
 //! 404 or 410 is gone and forgotten, as UnifiedPush servers signal it.
 
+use saarthi_harness::Harness;
+use saarthi_harness::fact::Call;
 use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
 use serde_json::{Value, json};
 
@@ -122,8 +124,16 @@ impl Notifier {
     }
 
     /// A held request, `by` the agent or an app, alerted after [`Notifier::hold_alerts`] if nobody answered it by then.
-    pub fn pending(self: &std::sync::Arc<Self>, node: &str, node_id: &str, p: &PendingRequest, by: &str) {
-        let m = for_pending(node, node_id, p, by);
+    /// Of a session of the harness called so.
+    pub fn pending(
+        self: &std::sync::Arc<Self>,
+        node: &str,
+        node_id: &str,
+        harness: &str,
+        p: &PendingRequest,
+        by: &str,
+    ) {
+        let m = for_pending(node, node_id, harness, p, by);
         if self.hold_alerts.is_zero() {
             return self.send(m);
         }
@@ -248,26 +258,58 @@ fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
     }
 }
 
-pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest, by: &str) -> Message {
-    let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-    let question = p.kind() == PendingKind::Question;
-    let (title, body) = if question {
-        let q = input["questions"][0]["question"].as_str().unwrap_or("a question");
-        (format!("{node}: {by} asks"), clip(q))
-    } else {
-        // The part of the input a person decides on: the command, or the file it touches.
-        let what = ["command", "file_path", "url", "pattern"]
-            .iter()
-            .find_map(|k| input[k].as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| p.tool_input_json.clone());
-        (format!("{node}: allow {}?", p.tool_name), clip(&what))
+/// All of a call that a person is to allow, in its harness's words where that is not known here.
+pub fn asks(harness: Option<&dyn Harness>, tool: &str, input: &Value) -> Call {
+    harness.map_or_else(|| Call::of(input, "", &[], ""), |h| h.asks(tool, input))
+}
+
+/// A call as a notification has it, and what of it is not there.
+fn held(call: Call) -> (String, Vec<String>) {
+    let mut others = call.others.into_iter();
+    let what = match call.what.is_empty() {
+        false => call.what,
+        true => others.next().map(|(name, value)| format!("{name}: {value}")).unwrap_or_default(),
     };
-    let push = json!({
-        "kind": if question { "question" } else { "permission" },
+    let more = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
+    let cut = more(what.chars().count().saturating_sub(BODY_CHARS), "character");
+    let change = call.changes.then(|| "what is written".to_string());
+    let how = [
+        call.everywhere.then(|| "it is in every place that has the text".to_string()),
+        call.background.then(|| "it runs in the background".to_string()),
+        call.timeout_ms.map(|ms| match (ms / 1000) as i64 {
+            s @ ..60 => format!("it may take {s} s"),
+            s => format!("it may take {}", span(s)),
+        }),
+    ];
+    let missing = cut.into_iter().chain(more(others.count(), "input")).chain(change).chain(how.into_iter().flatten());
+    (clip(&what), missing.collect())
+}
+
+pub fn for_pending(node: &str, node_id: &str, harness: &str, p: &PendingRequest, by: &str) -> Message {
+    let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
+    let mut more = json!({});
+    let (kind, title, body) = if p.kind() == PendingKind::Question {
+        let q = input["questions"][0]["question"].as_str().unwrap_or("a question");
+        ("question", format!("{node}: {by} asks"), clip(q))
+    } else {
+        let call = asks(saarthi_harness::named(harness), &p.tool_name, &input);
+        let outside = if call.sandbox_off { " without its sandbox" } else { "" };
+        more = json!({"sandbox_off": call.sandbox_off});
+        let (what, missing) = held(call);
+        more["whole"] = missing.is_empty().into();
+        // It may be allowed from the notification: what is not there is said before the rest.
+        let body = match &missing[..] {
+            [] => what,
+            missing => format!("Not all of it is here ({}), open it to see: {what}", missing.join(", ")),
+        };
+        ("permission", format!("{node}: allow {}{outside}?", p.tool_name), body)
+    };
+    let mut push = json!({
+        "kind": kind,
         "node_id": node_id, "node": node, "pending_id": p.id, "session_id": p.session_id,
         "tool": p.tool_name, "title": title, "body": body,
     });
+    push.as_object_mut().expect("just made").extend(more.as_object().cloned().unwrap_or_default());
     Message { title, body, priority: 4, push }
 }
 
@@ -536,20 +578,36 @@ mod tests {
     #[test]
     fn messages_say_what_waits_and_where() {
         let p = pending(PendingKind::Permission, "Bash", r#"{"command":"make deploy"}"#);
-        let m = for_pending("mac", "n1", &p, "Claude");
+        let m = for_pending("mac", "n1", "claude-code", &p, "Claude");
         assert_eq!((m.title.as_str(), m.body.as_str(), m.priority), ("mac: allow Bash?", "make deploy", 4));
         assert_eq!(
             m.push,
             json!({"kind": "permission", "node_id": "n1", "node": "mac", "pending_id": "p1",
                    "session_id": "s1", "tool": "Bash", "title": "mac: allow Bash?",
-                   "body": "make deploy"})
+                   "body": "make deploy", "whole": true, "sandbox_off": false})
         );
         let q = pending(PendingKind::Question, "AskUserQuestion", r#"{"questions":[{"question":"Ship it?"}]}"#);
-        let m = for_pending("mac", "n1", &q, "Claude");
+        let m = for_pending("mac", "n1", "claude-code", &q, "Claude");
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("Ship it?", &json!("question")));
         let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(500));
-        let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long), "Claude").body;
-        assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
+        let held = |tool: &str, input: &str| {
+            for_pending("mac", "n1", "claude-code", &pending(PendingKind::Permission, tool, input), "Claude")
+        };
+        let m = held("Bash", &long);
+        // What is left out is said first, as it can be allowed from there.
+        let left = m.body.strip_prefix("Not all of it is here (300 characters), open it to see: ").expect("said first");
+        assert_eq!((left.chars().count(), &m.push["whole"]), (BODY_CHARS + 1, &json!(false)));
+        // Its own words of it are no part of it, and hide nothing.
+        let m = held("Bash", r#"{"command":"ls","description":"Look around"}"#);
+        assert_eq!((m.body.as_str(), &m.push["whole"]), ("ls", &json!(true)));
+        let m = held("Bash", r#"{"command":"ls","dangerouslyDisableSandbox":true,"timeout":600000,"x":1}"#);
+        assert_eq!(m.title, "mac: allow Bash without its sandbox?");
+        assert_eq!(m.body, "Not all of it is here (1 input, it may take 10 min), open it to see: ls");
+        assert_eq!((&m.push["sandbox_off"], &m.push["whole"]), (&json!(true), &json!(false)));
+        let m = held("Edit", r#"{"file_path":"/a","old_string":"x","new_string":"y"}"#);
+        assert_eq!(m.body, "Not all of it is here (what is written), open it to see: /a");
+        let m = held("mcp__mail__send", r#"{"to":"crew@example.org","url":"https://x","body":"b"}"#);
+        assert_eq!(m.body, "Not all of it is here (2 inputs), open it to see: to: crew@example.org");
 
         let m = for_turn("mac", "n1", "s1", "/w/saarthi", None);
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("/w/saarthi", &json!("turn")));

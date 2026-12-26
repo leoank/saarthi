@@ -303,10 +303,36 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
         .collect()
 }
 
-/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`.
+/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`. Of one with more lines it says how many
+/// before anything else, as it may be allowed from there: `Bash, 3 lines  git status`.
 pub fn pending_line(p: &PendingInfo) -> String {
     let what = if p.summary.is_empty() { &p.tool_input_json } else { &p.summary };
-    format!("{}  {}", if p.question { "Question" } else { &p.tool_name }, what.lines().next().unwrap_or_default())
+    let more = match what.trim_end().lines().count() {
+        0 | 1 => String::new(),
+        n => format!(", {n} lines"),
+    };
+    let name = if p.question { "Question" } else { &p.tool_name };
+    format!("{name}{more}  {}", what.lines().next().unwrap_or_default())
+}
+
+/// All that a call is made with, for whoever is asked to allow it: what it is about, and every other input under it by its
+/// name.
+pub fn pending_whole(p: &PendingInfo) -> String {
+    let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
+    if p.summary.is_empty() {
+        return format!("{}  {}", p.tool_name, p.tool_input_json);
+    }
+    let mut whole = format!("{}  {}", p.tool_name, p.summary.trim_end());
+    let mut said = false;
+    for (name, value) in input.as_object().into_iter().flatten() {
+        if !said && value.as_str() == Some(&p.summary) {
+            said = true;
+            continue;
+        }
+        let value = value.as_str().map_or_else(|| value.to_string(), |v| v.trim_end().to_string());
+        whole += &format!("\n{name}: {value}");
+    }
+    whole
 }
 
 /// An option chosen by its number, as typed in the prompt box: the single question of `p`
@@ -441,7 +467,8 @@ mod tests {
         assert_eq!(pending_line(&p), "Question  Which?");
         let bash =
             PendingInfo { tool_name: "Bash".into(), question: false, summary: "git push\nmore".into(), ..p.clone() };
-        assert_eq!(pending_line(&bash), "Bash  git push");
+        assert_eq!(pending_line(&bash), "Bash, 2 lines  git push");
+        assert_eq!(pending_line(&PendingInfo { summary: "git push\n".into(), ..bash }), "Bash  git push");
         assert_eq!(typed_answer(&p, "2."), Some(HashMap::from([("Which?".to_string(), vec!["B".to_string()])])));
         assert_eq!(
             typed_answer(&p, "neither"),
