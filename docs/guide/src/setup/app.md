@@ -46,9 +46,21 @@ core, the settings, the network, the push distributor, the hub and each of its n
 line per step as it happens. When the hub answers, the app goes on to its sessions. When
 it does not, the log ends in a `[FAILED]` line with the reason, and *Retry* or *Settings*.
 
-The first time there is no hub yet, so the app goes on to *Settings*, with three ways in.
+The first time there is no hub yet, so the app goes on to *Settings*, with four ways in.
 
-**Pair with a QR code.** On a machine with saarthi and `ctl` set up for the hub, run
+**Join by an invite**, from 0.31 on. The hub's page shows one under *clients*, *invite a phone or a laptop*; so does `saarthi invite client` on
+a computer whose `saarthi` may invite ([The first invite](hub.md#the-first-invite)). Point the phone's camera at the code and open the link in saarthi, or
+copy the link and tap **paste its link** in the settings. The app asks the hub what the invite is and shows which hub it is, as whom you join and
+what the phone will be called there, which you say yourself when the invite does not. Nothing is joined, and the invite is not spent, until you
+tap *join*: any page or message can open such a link, so look at the hub's address first. The phone makes its own token and tells the hub only
+its hash; the link is good once and for as long as it says. A hub that you have already stays beside the new one.
+
+- *This invite was used, or is over*: ask for another. The hub does not say which of the two it was.
+- *The hub did not answer*: it may have let the phone in all the same. Try again, or open the same link again: the phone asks for the same and joins once.
+- *… is not reached*: the phone is on no network that has the hub. An invite made with the hub's tailnet key takes the phone there by itself
+  ([On the hub's tailnet](#on-the-hubs-tailnet)).
+
+**Pair with a QR code**, with a token that is there already. On a machine with saarthi and `ctl` set up for the hub, run
 
 ```console
 $ saarthi ctl pair --phone-token-file ~/.config/saarthi/phone.token \
@@ -90,8 +102,8 @@ right says how a thing is set: a tap switches what is *on* or *off*, and the res
 - **Hubs**: every hub you have added, with a leaf beside the one the app connects to and how that
   connection stands. Tap another to switch to it; the arrow at its right opens it to be changed, and
   *remove this hub* there forgets its address and token. *add a hub* adds another, for example a second hub
-  or the same hub at another address; *paste its link* adds one from
-  `saarthi ctl pair --link`.
+  or the same hub at another address; *paste its link* takes an invite, or
+  what `saarthi ctl pair --link` prints.
 - **Look**: the theme, one of four: *dusk* (a black without colour, the default), *soot* (a little
   warmer), *lac* (red in the shade and the leaves) and *day* (the light one); and whether a pane's name
   stands in Hindi beside the English, or in English alone.
@@ -120,7 +132,7 @@ itself, as a device of its own for that hub (ADR-0049).
 
 The boot log then shows `Joined tailnet as <device name>` before connecting. The key is
 stored on the phone encrypted with a key held by the Android Keystore, and so is each hub's client
-token. Android backs up nothing of the app and moves nothing of it to a new phone: pair that one
+token. Android backs up nothing of the app and moves nothing of it to a new phone: invite that one
 anew. Removing the hub
 forgets the key and the identity; the device stays in the tailnet until you remove it in
 the admin console. A hub without a key is reached through the phone's own network as

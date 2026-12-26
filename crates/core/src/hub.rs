@@ -34,6 +34,24 @@ pub struct Hub {
     you: v2::You,
 }
 
+/// A connection to the hub at an address, over this machine's own network, or through an identity on the hub's tailnet.
+pub(crate) async fn channel_to(
+    address: &str,
+    tailnet: Option<TailnetLogin>,
+) -> Result<tonic::transport::Channel, CoreError> {
+    // Trim whitespace a paste or an on-screen keyboard may add: it breaks the endpoint's URL.
+    let address = address.trim().to_string();
+    // A phone's link dies silently (sleep, a network change, the tailnet relay
+    // moving): the client's endpoint pings it, so the streams end with an error they are opened
+    // again after, and a connect attempt gives up in seconds rather than hanging.
+    let endpoint = saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection { reason: e.to_string() })?;
+    match tailnet {
+        None => endpoint.connect().await,
+        Some(login) => tailnet::connect(&endpoint, &tailnet::identity(login).await?).await,
+    }
+    .map_err(|e| CoreError::Connection { reason: format!("{address}: {}", error_chain(&e)) })
+}
+
 impl Hub {
     /// A hub over a channel made otherwise, as `saarthi`'s commands reach it through their
     /// agent's tailnet identity (ADR-0085); the token is checked at once, as `connect` does.
@@ -47,23 +65,8 @@ impl Hub {
         Ok(Arc::new(Self { hub, you: hello.you.unwrap_or_default() }))
     }
 
-    async fn open(
-        address: String,
-        token: String,
-        tailnet: Option<Arc<saarthi_tailnet::Tailnet>>,
-    ) -> Result<Arc<Self>, CoreError> {
-        // Trim whitespace a paste or an on-screen keyboard may add: it breaks the endpoint's URL.
-        let address = address.trim().to_string();
-        // A phone's link dies silently (sleep, a network change, the tailnet relay
-        // moving): the client's endpoint pings it, so the streams end with an error they are opened
-        // again after, and a connect attempt gives up in seconds rather than hanging.
-        let endpoint =
-            saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection { reason: e.to_string() })?;
-        let channel = match tailnet {
-            None => endpoint.connect().await,
-            Some(t) => tailnet::connect(&endpoint, &t).await,
-        }
-        .map_err(|e| CoreError::Connection { reason: format!("{address}: {}", error_chain(&e)) })?;
+    async fn open(address: String, token: String, tailnet: Option<TailnetLogin>) -> Result<Arc<Self>, CoreError> {
+        let channel = channel_to(&address, tailnet).await?;
         Self::over(channel, token).await
     }
 
@@ -103,7 +106,6 @@ impl Hub {
         token: String,
         tailnet: TailnetLogin,
     ) -> Result<Arc<Self>, CoreError> {
-        let tailnet = tailnet::identity(tailnet).await?;
         Self::open(address, token, Some(tailnet)).await
     }
 

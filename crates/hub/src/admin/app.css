@@ -234,7 +234,8 @@ a.link,
   .more::before {
     transition: none !important;
   }
-  .btn[aria-busy]::before {
+  .btn[aria-busy]::before,
+  #dlg-invite .making {
     animation: none;
   }
 }
@@ -1374,6 +1375,273 @@ summary {
 
 /* ---- a dialog: the page behind it is dimmed to 28% */
 
+/* Invites (ADR-0109): the code with what can be changed beside it, and the list of them */
+#dlg-invite {
+  width: min(760px, calc(100vw - 32px));
+}
+#dlg-invite p {
+  margin: 0 0 12px;
+}
+#dlg-invite p.dim {
+  color: var(--theme-text-dim);
+}
+#dlg-invite .field p {
+  margin: 8px 0 0;
+}
+#dlg-invite p.got {
+  margin-bottom: 4px;
+  color: var(--theme-text);
+  font-weight: 600;
+}
+#dlg-invite p.got::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px -3px 0;
+  background: var(--theme-run-bright);
+  mask: var(--sign-note) center / 16px 16px no-repeat;
+}
+#dlg-invite .actions-row {
+  margin-top: 24px;
+}
+#dlg-invite .kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-bottom: 20px;
+}
+#dlg-invite .kinds button {
+  min-height: 32px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0;
+  background: none;
+  color: var(--theme-text-soft);
+  font: inherit;
+  cursor: pointer;
+}
+#dlg-invite .kinds [aria-checked="true"] {
+  border-color: var(--theme-place);
+  color: var(--theme-text);
+  font-weight: 600;
+}
+#dlg-invite .beside {
+  display: grid;
+  grid-template-columns: 296px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+#dlg-invite .plate {
+  width: 296px;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+#dlg-invite .plate.none {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  border: 1px dashed var(--theme-rule-strong);
+  padding: 24px;
+  color: var(--theme-text-soft);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#dlg-invite .plate strong {
+  color: var(--theme-text);
+}
+/* A camera wants dark on light, in every theme. */
+#dlg-invite .qr {
+  display: block;
+  width: 100%;
+  background: #e9e2d2;
+  fill: #121010;
+}
+#dlg-invite .clock {
+  display: flex;
+  justify-content: space-between;
+  color: var(--theme-text-soft);
+}
+#dlg-invite .clock b {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+#dlg-invite .clock.late b {
+  color: var(--theme-attention);
+}
+#dlg-invite .run {
+  height: 3px;
+  margin: 8px 0 20px;
+  background: var(--theme-rule);
+}
+#dlg-invite .run i {
+  display: block;
+  height: 100%;
+  background: var(--theme-run);
+}
+#dlg-invite .run.late i {
+  background: var(--theme-attention);
+}
+#dlg-invite .secret code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#dlg-invite dl {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 20px;
+}
+#dlg-invite dl > div {
+  display: grid;
+  grid-template-columns: 9ch 1fr;
+}
+#dlg-invite dd {
+  overflow-wrap: anywhere;
+}
+#dlg-invite .place {
+  margin-bottom: 20px;
+}
+#dlg-invite .set {
+  margin: 8px 0 12px;
+  border-top: 1px solid var(--theme-rule);
+}
+#dlg-invite .set label {
+  display: grid;
+  grid-template-columns: 15ch minmax(0, 1fr);
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--theme-rule);
+  color: var(--theme-text-dim);
+}
+#dlg-invite .set :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  border-color: transparent;
+  padding-left: 0;
+  color: var(--theme-text);
+}
+#dlg-invite .switch {
+  display: flex;
+  justify-content: space-between;
+  color: var(--theme-text);
+}
+#dlg-invite .making {
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: var(--wheel-small) center / 100% 100% no-repeat;
+  animation: turn 8s linear infinite;
+}
+.invites {
+  margin-bottom: 44px;
+}
+.invite {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.2fr) minmax(0, 1.8fr) 19ch 100px;
+  gap: 0 16px;
+  align-items: baseline;
+  min-height: 60px;
+  border-bottom: 1px solid var(--theme-rule);
+  padding: 10px 0 8px;
+  color: var(--theme-text-soft);
+}
+.invite strong {
+  color: var(--theme-text);
+  overflow-wrap: anywhere;
+}
+.invite small {
+  display: block;
+  color: var(--theme-text-dim);
+  font: inherit;
+  font-weight: 400;
+}
+.invite .time {
+  color: var(--theme-text);
+}
+.invite.past {
+  min-height: 44px;
+}
+.invite.past :is(strong, .time) {
+  color: var(--theme-text-soft);
+}
+.invite.gone > * {
+  color: var(--theme-text-dim);
+}
+.invite .btn {
+  justify-self: end;
+  margin: -4px 0;
+}
+.invite .ring {
+  width: 14px;
+  height: 14px;
+  border: 1.6px solid var(--theme-text-soft);
+  border-radius: 50%;
+  background: conic-gradient(var(--theme-text-soft) var(--part), transparent 0);
+  transform: translateY(2px) scaleX(-1);
+}
+.invite .sign.ok {
+  width: 16px;
+  height: 16px;
+  background: var(--theme-run-bright);
+  mask: var(--sign-note) center / 16px 16px no-repeat;
+  transform: translateY(3px);
+}
+.past-line {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--theme-rule);
+  padding: 0 0 0 36px;
+  background: none;
+  color: var(--theme-text-soft);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.past-line::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 20px 3px -32px;
+  border: solid var(--theme-text-soft);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+.past-line[aria-expanded="true"]::before {
+  margin-bottom: -2px;
+  transform: rotate(-135deg);
+}
+.ways-in {
+  margin-bottom: 24px;
+}
+.ways-in p {
+  margin: 0 0 4px;
+}
+.way {
+  display: grid;
+  grid-template-columns: minmax(0, 24ch) minmax(0, 1fr) auto;
+  gap: 0 20px;
+  align-items: center;
+  min-height: 48px;
+  border-bottom: 1px solid var(--theme-rule);
+  color: var(--theme-text-soft);
+}
+.way > strong {
+  color: var(--theme-text);
+}
+.way .asks {
+  grid-column: 1 / -1;
+}
+#always-card {
+  margin-bottom: 32px;
+}
+.asks .block {
+  display: block;
+}
+
 /* An account's quotas (ADR-0111): the week by project, then each quota with a bar of its own */
 .quotas {
   margin-bottom: 28px;
@@ -1804,6 +2072,37 @@ dialog .hint {
   }
   .list strong {
     width: 13ch;
+  }
+  #dlg-invite .beside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #dlg-invite .plate {
+    width: min(296px, 100%);
+    margin: 0 auto;
+  }
+  .invite {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    padding: 14px 0 12px;
+  }
+  .invite > :nth-child(3) {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .invite > :nth-child(4) {
+    grid-row: 3;
+    grid-column: 2;
+  }
+  .invite .btn {
+    grid-row: 1;
+    grid-column: 3;
+  }
+  .way {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px 0;
+  }
+  .way > :nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
   .quota {
     grid-template-columns: minmax(0, 1fr) auto;

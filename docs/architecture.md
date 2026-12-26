@@ -471,7 +471,9 @@ request id, which the transcript names too (ADR-0092); switch times are the fall
 client launched so many points of an account's window, or so many fresh tokens a day, week or month. Of an account that has
 one, and of no other, the relay reads a copy of each answer: it undoes its gzip, takes the usage out of its events and
 writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
-last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
+last one, by their worth at list prices, and with none beside it to nobody (`Window`). Less than before is an answer that was
+overtaken, unless its request was sent after the higher number was heard: when two such answers in a row say less, the
+provider gave some back, and every share falls by the same part. All that asks at once is let in one
 after the other, each with what may still come of those under way; one that has room only without them waits for one to
 end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in
 `Session.waits`, read off the tickets as it is asked for (`Quotas::waits`, `News::Waits`), after five seconds in its conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
@@ -815,6 +817,9 @@ the app and the TUI:
 - `quotas.rs`: the quotas as people read them, which of them a session is nearest to the end of, and to what one can be raised. They come with the accounts
   (`HubState::load_quotas`), as no change tells of them. `Hub::send_again` moves what stands in the way of a refused turn, the quota or the account, and only then sends its prompt,
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
+- `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
+  `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
+  answered, so the same link opened again, by an app that was killed too, joins once. Opening a link only asks what it is.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as

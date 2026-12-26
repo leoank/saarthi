@@ -175,37 +175,89 @@ pub struct Window {
     pub elsewhere: f64,
     /// What ended since the last rise, by session: its worth, and when the last of it did.
     since: HashMap<String, (f64, i64)>,
+    /// When it was last heard to be so much; and when it was taken to have fallen.
+    pub heard_ms: i64,
+    fell_ms: i64,
+    /// An answer to a request that was sent since then said less: how much, and when.
+    less: Option<(f64, i64)>,
+}
+
+/// What a reading of a window was taken for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Heard {
+    /// It is so much.
+    Is,
+    /// It is less than it was: the provider gave some of it back.
+    Fell,
+    /// It is not what the window is now, or not known to be: an answer that was overtaken, or the first to say less.
+    No,
 }
 
 impl Window {
-    /// An answer's headers say so much of the window that ends then; `length_s` is how long one lasts.
-    pub fn says(&mut self, pct: f64, resets_s: Option<i64>, length_s: i64) {
+    /// An answer's headers say so much of the window that ends then; `length_s` is how long one lasts. Its request was sent
+    /// at `sent_ms`, and it is heard at `at_ms`.
+    ///
+    /// Less than before is mostly an answer that was overtaken: of two at once one may tell of less. When the request was sent
+    /// after more had been heard it cannot be that. Still one such answer is not believed alone, as nobody knows that all of
+    /// the provider's machines say the same; the next one that was sent after it, and says less too, is.
+    pub fn says(&mut self, pct: f64, resets_s: Option<i64>, length_s: i64, sent_ms: i64, at_ms: i64) -> Heard {
         if let (Some(now), Some(before)) = (resets_s, self.resets_s) {
             if now < before - ANOTHER_S {
-                return;
+                return Heard::No;
             }
             if now > before + ANOTHER_S {
                 let began_ms = (now - length_s) * 1000;
                 self.since.retain(|_, (_, at)| *at >= began_ms);
-                (self.pct, self.elsewhere) = (0.0, 0.0);
+                (self.pct, self.elsewhere, self.less, self.fell_ms) = (0.0, 0.0, None, 0);
                 self.points.clear();
             }
         }
+        // It may still tell of what was before the fall.
+        if sent_ms < self.fell_ms {
+            return Heard::No;
+        }
+        if pct < self.pct {
+            if sent_ms <= self.heard_ms {
+                return Heard::No;
+            }
+            return match self.less {
+                Some((less, when)) if sent_ms > when => {
+                    self.falls_to(pct.max(less), at_ms);
+                    self.resets_s = resets_s.or(self.resets_s);
+                    Heard::Fell
+                }
+                Some(_) => Heard::No,
+                None => {
+                    self.less = Some((pct, at_ms));
+                    Heard::No
+                }
+            };
+        }
+        (self.heard_ms, self.less) = (at_ms, None);
         self.resets_s = resets_s.or(self.resets_s);
         let rise = pct - self.pct;
-        // Of two answers at once one may tell of less.
         if rise <= 0.0 {
-            return;
+            return Heard::Is;
         }
         self.pct = pct;
         let all: f64 = self.since.values().map(|(worth, _)| worth).sum();
         if all <= 0.0 {
             self.elsewhere += rise;
-            return;
+            return Heard::Is;
         }
         for (session, (worth, _)) in self.since.drain() {
             *self.points.entry(session).or_default() += rise * worth / all;
         }
+        Heard::Is
+    }
+
+    /// The provider gave back what is between: to everybody by what they had of it, as it does not say to whom.
+    pub fn falls_to(&mut self, pct: f64, at_ms: i64) {
+        let part = if self.pct > 0.0 { pct / self.pct } else { 0.0 };
+        self.points.values_mut().for_each(|p| *p *= part);
+        self.points.retain(|_, p| *p > 0.0);
+        self.elsewhere *= part;
+        (self.pct, self.heard_ms, self.fell_ms, self.less) = (pct, at_ms, at_ms, None);
     }
 
     pub fn ended(&mut self, session: &str, worth: f64, at_ms: i64) {
@@ -313,16 +365,16 @@ mod tests {
     #[test]
     fn a_rise_goes_to_those_who_were_at_it_by_what_it_was_worth() {
         let mut w = Window::default();
-        w.says(40.0, Some(WEEK), WEEK);
+        w.says(40.0, Some(WEEK), WEEK, 0, 1);
         assert_eq!(w.elsewhere, 40.0, "what was used before the hub counted is nobody's");
         w.ended("a", 3.0, 1);
         w.ended("b", 1.0, 2);
-        w.says(40.0, Some(WEEK), WEEK);
+        w.says(40.0, Some(WEEK), WEEK, 0, 1);
         assert!(w.points.is_empty(), "no rise yet, and nothing is forgotten");
-        w.says(44.0, Some(WEEK - 1), WEEK);
+        w.says(44.0, Some(WEEK - 1), WEEK, 0, 1);
         assert_eq!((w.points["a"], w.points["b"]), (3.0, 1.0));
-        w.says(43.0, Some(WEEK), WEEK);
-        w.says(46.0, Some(WEEK), WEEK);
+        w.says(43.0, Some(WEEK), WEEK, 0, 1);
+        w.says(46.0, Some(WEEK), WEEK, 0, 1);
         assert_eq!(
             (w.pct, w.elsewhere),
             (46.0, 42.0),
@@ -333,14 +385,58 @@ mod tests {
     #[test]
     fn a_window_that_begins_anew_takes_with_it_only_what_ended_in_it() {
         let mut w = Window::default();
-        w.says(10.0, Some(WEEK), WEEK);
+        w.says(10.0, Some(WEEK), WEEK, 0, 1);
         w.ended("old", 5.0, WEEK * 1000 - 1);
         w.ended("new", 5.0, WEEK * 1000 + 1);
         assert!(w.is_over(WEEK * 1000) && !w.is_over(WEEK * 1000 - 1));
-        w.says(2.0, Some(2 * WEEK), WEEK);
+        w.says(2.0, Some(2 * WEEK), WEEK, 0, 1);
         assert_eq!((w.points.get("old"), w.points.get("new"), w.elsewhere), (None, Some(&2.0), 0.0));
-        w.says(50.0, Some(WEEK), WEEK);
+        w.says(50.0, Some(WEEK), WEEK, 0, 1);
         assert_eq!(w.pct, 2.0, "the old one's last word is no news of this one");
+    }
+
+    /// A window of which `a` has 30 points, `b` 10 and nobody of ours 20, heard at 100.
+    fn sixty() -> Window {
+        let mut w = Window::default();
+        w.says(20.0, Some(WEEK), WEEK, 0, 1);
+        w.ended("a", 3.0, 2);
+        w.ended("b", 1.0, 3);
+        assert_eq!(w.says(60.0, Some(WEEK), WEEK, 50, 100), Heard::Is);
+        w
+    }
+
+    #[test]
+    fn an_answer_that_was_overtaken_lowers_nothing() {
+        let mut w = sixty();
+        let was = w.clone();
+        // Sent before the sixty were heard, however many of them, however little they say.
+        for (sent, at) in [(60, 101), (99, 102), (100, 103)] {
+            assert_eq!(w.says(5.0, Some(WEEK), WEEK, sent, at), Heard::No);
+            assert_eq!(w, was);
+        }
+        // One that was sent after is not believed alone, nor two that were under way at once, nor one after which more is heard.
+        assert_eq!(w.says(5.0, Some(WEEK), WEEK, 110, 120), Heard::No);
+        assert_eq!(w.says(5.0, Some(WEEK), WEEK, 111, 121), Heard::No);
+        assert_eq!(w.says(60.0, Some(WEEK), WEEK, 112, 122), Heard::Is);
+        assert_eq!(w.says(5.0, Some(WEEK), WEEK, 130, 140), Heard::No);
+        assert_eq!((w.pct, w.points["a"]), (60.0, 30.0));
+    }
+
+    #[test]
+    fn what_the_provider_gave_back_is_given_back_to_everybody() {
+        let mut w = sixty();
+        assert_eq!(w.says(14.0, Some(WEEK), WEEK, 110, 120), Heard::No);
+        assert_eq!(w.says(15.0, Some(WEEK), WEEK, 121, 130), Heard::Fell);
+        assert_eq!((w.pct, w.points["a"], w.points["b"], w.elsewhere), (15.0, 7.5, 2.5, 5.0));
+        // One of before the fall is late, and is no rise; what is asked for after it is one.
+        assert_eq!(w.says(60.0, Some(WEEK), WEEK, 115, 140), Heard::No);
+        w.ended("b", 1.0, 141);
+        assert_eq!(w.says(16.0, Some(WEEK), WEEK, 142, 150), Heard::Is);
+        assert_eq!((w.pct, w.points["b"]), (16.0, 3.5));
+        // And all of it.
+        assert_eq!(w.says(0.0, Some(WEEK), WEEK, 151, 160), Heard::No);
+        assert_eq!(w.says(0.0, Some(WEEK), WEEK, 161, 170), Heard::Fell);
+        assert_eq!((w.pct, w.points.len(), w.elsewhere), (0.0, 0, 0.0));
     }
 
     /// Whatever comes in whatever order, every point is somebody's or elsewhere's, and none is less than nothing.
@@ -362,8 +458,10 @@ mod tests {
                         pct = (pct + roll(3)).min(100);
                         // Now and then one that is late, by a little or by a window.
                         let late = [0, 0, 0, 1, WEEK][roll(5) as usize];
-                        w.says(pct.saturating_sub(roll(2)) as f64, Some(resets - late), WEEK);
+                        let (sent, at) = (at * 10 - roll(30) as i64, at * 10);
+                        w.says(pct.saturating_sub(roll(2)) as f64, Some(resets - late), WEEK, sent, at);
                     }
+                    6 => pct = roll(pct + 1),
                     _ => w.ended(&format!("s{}", roll(5)), roll(100) as f64 / 10.0, at),
                 }
                 let all: f64 = w.points.values().sum::<f64>() + w.elsewhere;
