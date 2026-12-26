@@ -768,8 +768,11 @@ async fn with_photos(
         return Err("not a session id".into());
     }
     let profile = sessions.profile(id).await;
-    let state = spawner.profiles().get(&profile).ok().flatten().and_then(|p| p.state_dir.clone());
-    let dir = crate::uploads::dir(uploads, state.as_deref(), id);
+    let own = spawner.profiles().get(&profile).ok().flatten().and_then(|p| p.own(id));
+    let dir = crate::uploads::dir(uploads, own.as_ref().map(|o| &*o.dir), id);
+    if let Some(own) = &own {
+        own.make(&dir)?;
+    }
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let (text, photos) = (p.text.clone(), p.attachments.clone());

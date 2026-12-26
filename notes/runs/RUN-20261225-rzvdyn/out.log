@@ -1,0 +1,43 @@
+127.0.0.1                            outside ECONNREFUSED   as it was EPERM          as it is EPERM
+127.0.0.2                            outside no answer      as it was no answer      as it is no answer
+127.1.2.3                            outside no answer      as it was no answer      as it is no answer
+::1                                  outside ECONNREFUSED   as it was EPERM          as it is EPERM
+::ffff:127.0.0.1                     outside ECONNREFUSED   as it was ECONNREFUSED   as it is EPERM
+::ffff:127.0.0.2                     outside no answer      as it was no answer      as it is EPERM
+0.0.0.0                              outside ECONNREFUSED   as it was EPERM          as it is EPERM
+::                                   outside ECONNREFUSED   as it was EPERM          as it is EPERM
+an address of an interface           outside ECONNREFUSED   as it was EPERM          as it is EPERM
+a tailnet's or another's address     outside ECONNREFUSED   as it was EPERM          as it is EPERM
+an address of an interface           outside ECONNREFUSED   as it was EPERM          as it is EPERM
+::1                                  outside ECONNREFUSED   as it was EPERM          as it is EPERM
+a tailnet's or another's address     outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside ECONNREFUSED   as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside ECONNREFUSED   as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside ECONNREFUSED   as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+a link-local address                 outside no answer      as it was EPERM          as it is EPERM
+192.0.2.1                            outside no answer      as it was no answer      as it is no answer
+                       v4 lan mapped mlan out
+At Au Dt Du (as it is)  - - - - REACH
+At Dt Au Du            REACH REACH - - REACH
+A D                    REACH REACH - - REACH
+M A D                  - - - - REACH
+S M A D                - - - - REACH
+M A D4                 - - - - REACH
+D A                    REACH REACH - - REACH
+A D4                   REACH REACH - - REACH
+A D D4                 REACH REACH - - REACH
+U X6 D                 REACH REACH - - REACH
+U X6 D4                - - - - REACH
+U D X6                 REACH REACH - - REACH
+U D4 X6                - - - - REACH
+U D D4 X6              - - - - REACH
+U S X6 D D4            - - - - REACH
+U tcp4loc X6           - - - - REACH
+U D tcp6               - - - - REACH
+tcp4 allow D           - - - - REACH
+tcp4 allow tcp4 deny   - - - - REACH

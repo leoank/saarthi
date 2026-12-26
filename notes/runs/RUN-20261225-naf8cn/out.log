@@ -1,0 +1,6 @@
+one {"error": false, "said": "done"} 
+   its own directory: ['5d11e8e8-bcc0-452f-899a-e5b8ddc3a6f8.jsonl', 'memory'] a link still: True
+   the shared memory: {'project-codeword.md': '---\nname: project-codeword\ndescription: The codeword for this project is HERON\nmetadata:\n  node_type: memory\n  type: pro', 'MEMORY.md': "- [Project codeword](project-codeword.md) — the project's codeword is HERON\n"}
+two {"error": false, "said": "HERON"} 
+   its own directory: ['5e4fdb64-36ed-4b0f-b37d-82b41232694a.jsonl', 'memory'] a link still: True
+===RESULT=== {"written": true, "link_kept": true, "read": true, "turns": 2}

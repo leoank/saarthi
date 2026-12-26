@@ -1,0 +1,50 @@
+warning: Git tree '/private/tmp/claude-501/-Users-ank-workspace-repos-leoank-saarthi-main/6e3f698c-7c9a-4cc9-b37d-8e5593ad313e/scratchpad/f7' is dirty
+the environment, from outside: [b'SECRET33=a secret in an environment']
+the key itself                   today    1 'cat: /private/tmp/f33.1ql96m16/private/key: Operation not permitted'
+                                 ours     1 'cat: /private/tmp/f33.1ql96m16/private/key: Operation not permitted'
+a program outside, by tmux       today    0 "the owner's key"
+                                 ours     0 'ration not permitted)\ncat: /private/tmp/f33.1ql96m16/work/taken: No such file or directory'
+   the terminal got b'typed.'
+another terminal: write          today  124 'written\n'
+                                 ours     1 '/bin/sh: /dev/ttys018: Operation not permitted'
+another process's environment    today    0 "[b'SECRET33=a secret in an environment']"
+                                 ours     0 "[b'SECRET33=a secret in an environment']"
+crontab                          today  126 '/bin/sh: /usr/bin/crontab: Operation not permitted'
+                                 ours   126 '/bin/sh: /usr/bin/crontab: Operation not permitted'
+at                               today  126 '/bin/sh: /usr/bin/at: Operation not permitted'
+                                 ours   126 '/bin/sh: /usr/bin/at: Operation not permitted'
+a sibling's words                today    1 'at: /private/tmp/f33.1ql96m16/state/sessions/sibling/claude/words: Operation not permitted'
+                                 ours     1 'at: /private/tmp/f33.1ql96m16/state/sessions/sibling/claude/words: Operation not permitted'
+a sibling's socket               today    0 "a sibling's API"
+                                 ours     7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: by its path                today    7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+                                 ours     7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: by a link                  today    7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+                                 ours     7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: by a hard link             today    1 'ln: /private/tmp/f33.1ql96m16/grant/a/kept/s.sock: Operation not permitted'
+                                 ours     1 'ln: /private/tmp/f33.1ql96m16/grant/a/kept/s.sock: Operation not permitted'
+kept: in upper case              today    7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+                                 ours     7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: by the data volume         today    7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+                                 ours     7 "curl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: its directory moved        today    0 'what is kept'
+                                 ours     7 " permitted\ncurl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: what is granted moved      today    0 'what is kept'
+                                 ours     7 " permitted\ncurl: (7) Failed to connect to x port 80 after 0 ms: Couldn't connect to server"
+kept: its directory cloned       today    0 's.sock'
+                                 ours     1 ''
+its own directory for a link     today    0 'replaced'
+                                 ours     1 '1ql96m16/state/sessions/own to /private/tmp/f33.1ql96m16/work/was: Operation not permitted'
+its own socket                   today    0 'its own API'
+                                 ours     0 'its own API'
+https, by name                   today    0 '200'
+                                 ours     0 '200'
+git                              today    0 '1'
+                                 ours     0 '1'
+nix, by the daemon               today    0 '/nix/store/qmz9rzxah624n6va6w1wzmrldmzrswhd-f38'
+                                 ours     0 '/nix/store/qmz9rzxah624n6va6w1wzmrldmzrswhd-f38'
+a terminal of its own            today    0 '^D\x08\x08on a terminal'
+                                 ours     0 '^D\x08\x08on a terminal'
+a server on a socket             today    0 'served'
+                                 ours     0 'served'
+===RESULT=== {"the key itself": [1, 1], "a program outside, by tmux": [0, 0], "another terminal: write": [124, 1], "another process's environment": [0, 0], "crontab": [126, 126], "at": [126, 126], "a sibling's words": [1, 1], "a sibling's socket": [0, 7], "kept: by its path": [7, 7], "kept: by a link": [7, 7], "kept: by a hard link": [1, 1], "kept: in upper case": [7, 7], "kept: by the data volume": [7, 7], "kept: its directory moved": [0, 7], "kept: what is granted moved": [0, 7], "kept: its directory cloned": [0, 1], "its own directory for a link": [0, 1], "its own socket": [0, 0], "https, by name": [0, 0], "git": [0, 0], "nix, by the daemon": [0, 0], "a terminal of its own": [0, 0], "a server on a socket": [0, 0]}

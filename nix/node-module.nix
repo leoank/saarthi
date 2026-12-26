@@ -79,7 +79,14 @@ let
     "${servicesFile}"
   ]
   ++ cfg.extraArgs;
-  cmdline = lib.escapeShellArgs args;
+  # What a sandbox of bubblewrap's is made with. After what is on the PATH, as Ubuntu's AppArmor knows its own bwrap.
+  boxed = lib.any (p: (p.backend or "") == "bubblewrap") (lib.attrValues cfg.profiles);
+  boxTools = lib.makeBinPath [
+    pkgs.bubblewrap
+    pkgs.passt
+    pkgs.curl
+  ];
+  cmdline = lib.optionalString boxed ''PATH="$PATH:${boxTools}" '' + lib.escapeShellArgs args;
 in
 {
   options.services.saarthi-node = {
@@ -227,14 +234,24 @@ in
             token_file = "~/.config/saarthi/sandbox-claude-token";
             path = [ "/etc/profiles/per-user/me/bin" ];
           };
+          offline = {
+            backend = "bubblewrap";
+            description = "On Linux, with no network at all";
+            state_dir = "~/.local/state/saarthi/offline";
+            path = [ "/run/current-system/sw/bin" ];
+            network = "none";
+          };
         }
       '';
       description = ''
         Launch profiles a spawned session may run under, written to the TOML file
-        `--profiles` reads (ADR-0038): each a `host` or `seatbelt` backend, with its state
-        directory, the file holding a token from `claude setup-token`, `path`, `readonly`,
-        `readwrite` and `denied` paths, `claude_files` linked from `~/.claude`, and `env`.
-        `~/` is the user's home. Empty: no profiles.
+        `--profiles` reads (ADR-0038): each a `host`, `seatbelt` (macOS) or `bubblewrap` (Linux)
+        backend, with its state directory, the file holding a token from `claude setup-token`,
+        `path`, `readonly`, `readwrite` and `denied` paths, `claude_files` linked from
+        `~/.claude`, `env`, `network` (`open`, the default, or `none`) and `nix` (whether the
+        Nix daemon is in reach; by default only with an open network). `~/` is the user's home.
+        What each backend holds is in the guide, under "Sandboxed sessions". The programs that
+        `bubblewrap` needs come with it. Empty: no profiles.
       '';
     };
 

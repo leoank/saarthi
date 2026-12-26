@@ -4,6 +4,7 @@
 //! hold runs out (`pending`).
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use saarthi_proto::event::v1::ReleaseReason;
 use saarthi_proto::event::v2::{Record, RecordKind};
 use serde_json::{Value, json};
 
+use crate::containment::{HOOK_SOCKET, Own};
 use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
 use crate::pending::Pending;
@@ -37,27 +39,76 @@ pub struct Hold {
     pub wrapped_duration: Duration,
     /// Where the node saves photos sent with prompts (ADR-0071): a session's `Read` of one
     /// saved for it is allowed without asking anyone.
-    pub upload_roots: Vec<std::path::PathBuf>,
+    pub upload_roots: Vec<PathBuf>,
 }
 
 #[derive(Clone)]
-struct Hooks {
+pub struct Hooks {
     outbox: Outbox,
     sessions: Arc<Sessions>,
     hold: Option<Hold>,
+    /// The one session that comes by this way, and its own directory; any, when none is named.
+    only: Option<Arc<(String, Own)>>,
 }
 
+/// The endpoint that every session on the host posts to.
 pub fn router(outbox: Outbox, sessions: Arc<Sessions>, hold: Option<Hold>) -> Router {
-    Router::new().route("/hook", post(hook)).with_state(Hooks { outbox, sessions, hold })
+    Hooks::new(outbox, sessions, hold).router()
+}
+
+impl Hooks {
+    pub fn new(outbox: Outbox, sessions: Arc<Sessions>, hold: Option<Hold>) -> Self {
+        Self { outbox, sessions, hold, only: None }
+    }
+
+    pub fn router(self) -> Router {
+        Router::new().route("/hook", post(hook)).with_state(self)
+    }
+
+    /// Takes the hooks of session `id` on the socket in its own directory, and no other session's there.
+    pub fn serve_only(&self, id: &str, own: Own) -> std::io::Result<Served> {
+        let path = own.hook_socket();
+        let listener = crate::sockets::bind(&path)?;
+        let mut hooks = self.clone();
+        if let Some(hold) = &mut hooks.hold {
+            hold.upload_roots = vec![crate::uploads::own_root(&own.dir)];
+        }
+        hooks.only = Some(Arc::new((id.to_string(), own)));
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, hooks.router()).await;
+        });
+        Ok(Served { path, task })
+    }
+}
+
+/// A session's hook socket, gone when this is dropped.
+pub struct Served {
+    path: PathBuf,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        self.task.abort();
+        let _ = std::fs::remove_file(&self.path);
+    }
 }
 
 async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     let json = [(header::CONTENT_TYPE, "application/json")];
     let observer = h.sessions.harness().observer();
     let input = serde_json::from_str::<Value>(&body).ok();
-    let Some((observer, event)) = observer.and_then(|o| Some((o, o.hook(&input?, &Disk)?))) else {
+    let Some((observer, mut event)) = observer.and_then(|o| Some((o, o.hook(&input?, &Disk)?))) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
+    if let Some((id, own)) = h.only.as_deref() {
+        if event.session != *id {
+            tracing::warn!(session = %id, says = %event.session, "a hook of a sandboxed session names another; refused");
+            return (StatusCode::FORBIDDEN, json, "{}".to_string());
+        }
+        // The node reads what it names, and is not confined.
+        event.file = event.file.filter(|f| own.has(f));
+    }
     if h.sessions.ignored(event.cwd.as_deref().unwrap_or_default()) {
         // Not ours: nothing recorded, nothing held, so a dialog falls through at once.
         return (StatusCode::OK, json, "{}".to_string());
@@ -95,9 +146,18 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
 }
 
 /// The settings for a sandboxed session (ADR-0038): loopback TCP is closed inside, so its hooks come
-/// to the node's unix socket (EXP-20261107-413q82).
-pub fn socket_settings(socket: &std::path::Path, timeout_secs: u32) -> Value {
-    Claude.settings(HookEndpoint::Socket { path: socket }, timeout_secs)
+/// to a unix socket of its own (EXP-20261107-413q82, ADR-0105).
+pub fn socket_settings(curl: &std::path::Path, timeout_secs: u32) -> Value {
+    Claude.settings(HookEndpoint::Socket { variable: HOOK_SOCKET, curl }, timeout_secs)
+}
+
+/// What a sandboxed session's hooks are posted with: macOS has one, and on NixOS it is in the store alone.
+pub fn curl() -> PathBuf {
+    let own = PathBuf::from("/usr/bin/curl");
+    if own.exists() {
+        return own;
+    }
+    crate::containment::bubblewrap::on_the_path("curl").and_then(|c| c.canonicalize().ok()).unwrap_or(own)
 }
 
 /// The settings that point every hook at the node. SessionStart fires only from the settings file, not
@@ -136,6 +196,41 @@ mod tests {
         assert_eq!(events.len(), 1);
         let record = events[0].record.as_ref().unwrap();
         assert_eq!((record.kind(), record.body.as_slice()), (RecordKind::Hook, body.as_bytes()));
+    }
+
+    /// What comes on a sandboxed session's own socket is that session's, whatever it says; and a file it names is
+    /// followed only in its own directory.
+    #[tokio::test]
+    async fn a_sandboxed_sessions_socket_takes_no_other_sessions_hook() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = tempfile::Builder::new().prefix("h").tempdir_in("/tmp").unwrap();
+        let (outbox, mut rx) = Outbox::new(64);
+        let sessions =
+            Arc::new(Sessions::new(dir.path().join("host"), outbox.clone(), Duration::from_millis(10), Vec::new()));
+        let own = Own { dir: dir.path().join("own"), shared: dir.path().join("shared") };
+        own.prepare(&[], dir.path()).unwrap();
+        let served = Hooks::new(outbox, sessions.clone(), None).serve_only("s1", own.clone()).unwrap();
+        let post = async |session: &str, file: &std::path::Path| {
+            let body =
+                json!({"hook_event_name": "SessionStart", "session_id": session, "cwd": "/w", "transcript_path": file});
+            let body = body.to_string();
+            let mut to = tokio::net::UnixStream::connect(own.hook_socket()).await.unwrap();
+            let head = format!("POST /hook HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: {}", body.len());
+            to.write_all(format!("{head}\r\n\r\n{body}").as_bytes()).await.unwrap();
+            let mut said = String::new();
+            to.read_to_string(&mut said).await.unwrap();
+            said.split(' ').nth(1).unwrap().to_string()
+        };
+        let secret = dir.path().join("host/secret.jsonl");
+        assert_eq!(post("s2", &secret).await, "403");
+        assert!(sessions.snapshot().await.is_empty() && rx.try_recv().is_err());
+        assert_eq!(post("s1", &secret).await, "200");
+        assert_ne!(sessions.transcript_path("s1").await.unwrap(), secret);
+        let its = own.claude().join("projects/-w/s1.jsonl");
+        assert_eq!(post("s1", &its).await, "200");
+        assert_eq!(sessions.transcript_path("s1").await.unwrap(), its);
+        drop(served);
+        assert!(!own.hook_socket().exists());
     }
 
     /// A bare HTTP/1.1 POST, so the test needs no HTTP client.

@@ -271,8 +271,7 @@
               ];
             };
           };
-        in
-        {
+        in lib.mkMerge [ {
           _module.args.pkgs = pkgs;
 
           # The deployable binaries, the defaults of the hub and node modules.
@@ -514,6 +513,14 @@
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             preCheck = ''export HOME="$(mktemp -d)"'';
           });
-        };
+        }
+        # The sandboxes on Linux, which a build cannot make, on a machine of their own (ADR-0105); the
+        # aarch64 builders run none.
+        (lib.mkIf (system == "x86_64-linux") {
+          checks.boxes = import ./nix/boxes.nix {
+            inherit pkgs lib craneLib common;
+            cargoArtifacts = devDeps;
+          };
+        }) ];
     };
 }

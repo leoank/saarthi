@@ -114,7 +114,7 @@ and holds the policies for the other.
 
 `saarthi whoami` says which it was, and as whom.
 
-**12. What a sandboxed session may not reach**: `<state>/run/`, the shell holder's, the wrappers' and the other sessions' sockets, and the identity file. **It is directories that are denied**, and a profile that may write anything above the node's state directory is refused when it is read. This lands with the
+**12. What a sandboxed session may not reach**: `<state>/run/`, the shell holder's, the wrappers' and the other sessions' sockets, and the identity file. **It is directories that are denied**, and the directories above them that a profile may write in cannot be moved ([[EXP-20261225-n6ffnc]], ADR-0105, 4). This lands with the
 socket and does not wait for phase F's register (ADR-0105), with a test from inside a seatbelt session. Under `bubblewrap` they are not there.
 
 **A session on the host can reach the machine's socket**, and with it allow its own held call. Its environment leads it to its own; nothing holds it there. Who wants that held uses a profile with a sandbox.

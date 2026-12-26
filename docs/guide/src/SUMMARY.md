@@ -12,6 +12,7 @@
 
 - [The hub](setup/hub.md)
 - [A node](setup/node.md)
+- [Sandboxed sessions](setup/sandboxes.md)
 - [The Android app](setup/app.md)
 - [Notifications](setup/notifications.md)
 - [Moving a hub to the new record](setup/new-record.md)

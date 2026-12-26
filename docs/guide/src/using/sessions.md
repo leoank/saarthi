@@ -76,7 +76,7 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
   it is released, with no update to saarthi. It stands under the prompt, at the right;
 - **runs as**, when the node has launch profiles: *this node's user*, or a profile such
-  as a sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)). A session
+  as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
   under a profile shows its name beside it;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
   the node's default account, another one, or *own login*, the Claude login of the machine
@@ -445,7 +445,7 @@ old conversations dropped, leaves its forks whole.
 What a fork does not carry:
 
 - what Claude thought, as opposed to what it said and did, except into the session's own
-  directory on its own machine;
+  directory on its own machine, and not there either in a sandbox;
 - subagents' own transcripts, though what they answered is there;
 - background shells;
 - the snapshots of files behind Claude Code's `/rewind`;

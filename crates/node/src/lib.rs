@@ -7,14 +7,12 @@ mod asked;
 pub mod awake;
 pub mod claude_api;
 mod commands;
-pub mod exec;
-pub mod fork;
-// A profile's sandbox runs only on macOS, with the feature.
-#[cfg_attr(not(all(target_os = "macos", feature = "sandbox")), allow(dead_code))]
 pub mod containment;
 pub mod control;
 pub mod dialog;
 pub mod disk;
+pub mod exec;
+pub mod fork;
 pub mod health;
 pub mod hooks;
 pub mod hub_client;

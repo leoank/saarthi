@@ -95,6 +95,8 @@ message LaunchProfile {
   string name = 1;
   string description = 2;
   bool sandboxed = 3;          // runs confined, rather than as the node's user
+  string network = 4;          // what a sandbox reaches of it: `open`, `none` or `allowlist`; empty where nothing limits it, or on a node that does not say
+  bool nix = 5;                // a sandbox reaches the Nix daemon, which fetches for it from any host: with less than an open network a way around that
 }
 
 // As the harness reports it in its session registry.

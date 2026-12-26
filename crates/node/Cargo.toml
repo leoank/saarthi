@@ -76,3 +76,23 @@ required-features = ["shells"]
 [[test]]
 name = "start"
 required-features = ["daemon"]
+
+[[test]]
+name = "boxes"
+required-features = ["daemon"]
+
+[[test]]
+name = "boxes_net"
+required-features = ["daemon"]
+
+[[test]]
+name = "boxes_linux"
+required-features = ["daemon"]
+
+[[test]]
+name = "boxes_real"
+required-features = ["daemon"]
+
+[[test]]
+name = "boxes_sweep"
+required-features = ["daemon"]

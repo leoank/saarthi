@@ -45,6 +45,10 @@ $ saarthi ctl pending           # permission requests and questions waiting
 $ saarthi ctl watch             # print every change until Ctrl-C
 ```
 
+`nodes` lists a node's [launch profiles](../setup/sandboxes.md) too, and says of one whose sandbox has less than the whole
+network what it has: `offline (no network)`, or `(no network, but what the Nix daemon fetches)`. A profile that the
+node refuses is not listed.
+
 ## Deciding
 
 ```console
@@ -158,7 +162,7 @@ and `resume` under the one the session last ran under. See
 starts idle; `--create` makes a missing directory under the root first;
 `--permission-mode` takes any mode `claude --permission-mode` does (`acceptEdits`, `plan`,
 `bypassPermissions`, ...); `--profile` names one of the node's launch profiles, such as a
-sandbox (see [Sandboxed sessions](../setup/node.md#sandboxed-sessions)).
+sandbox (see [Sandboxed sessions](../setup/sandboxes.md)).
 The path is the node's, and `~` there is the node's home. See
 [Starting a session](sessions.md#starting-a-session). `keep-awake on` or `off` switches the
 node's keep-awake hold, as the switch on its health screen does.

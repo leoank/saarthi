@@ -134,6 +134,12 @@ pub struct LaunchProfile {
     /// runs confined, rather than as the node's user
     #[prost(bool, tag = "3")]
     pub sandboxed: bool,
+    /// what a sandbox reaches of it: `open`, `none` or `allowlist`; empty where nothing limits it, or on a node that does not say
+    #[prost(string, tag = "4")]
+    pub network: ::prost::alloc::string::String,
+    /// a sandbox reaches the Nix daemon, which fetches for it from any host: with less than an open network a way around that
+    #[prost(bool, tag = "5")]
+    pub nix: bool,
 }
 /// A PermissionRequest hook the daemon is holding open.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

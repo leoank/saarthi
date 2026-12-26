@@ -32,7 +32,7 @@ to the hub and reconnects by itself, with backoff, when the link drops. While th
 unreachable it keeps up to 200,000 events and sends them when the link is back.
 
 Its own files live in its state directory, `~/.local/state/saarthi` unless `--state-dir`
-says otherwise: the sandbox-hook socket, photos sent to sessions, the tailnet
+says otherwise: photos sent to sessions, the tailnet
 identity, for a day what it was asked to start and send (ids, not the prompts), and `node.lock`. One node runs per state directory: a second daemon started on
 the same one stops at once with *another node runs on this state directory*, and one given
 the socket of a node still answering on it stops with *another node answers there* rather
@@ -56,8 +56,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | `--services <file>` | Local HTTP services on unix sockets, such as yajna's notebook server, that your clients reach through the hub. A file that does not parse is left out, with an error in the log. See [Local services](#local-services). |
 | `--terminal` | Let your clients open a shell on this machine: your login shell, in your home directory, through the hub, kept by the shell holder until it exits or is killed. Off by default; a shell is your whole account. See [The terminal](../using/terminal.md). |
 | `--shells-socket` | Where the shell holder listens (`saarthi-node shells serve`); the node starts one there when none answers. Default `$XDG_RUNTIME_DIR/saarthi/shells.sock`, else `~/.local/state/saarthi/shells.sock`. With the home-manager module the holder runs as a service of its own, `saarthi-shells`, so your shells outlive the node's restarts. |
-| `--state-dir <dir>` | Where the node keeps its own files and its lock (see below). Default `~/.local/state/saarthi`; the hook socket and the tailnet state default to it. |
-| `--hook-socket <path>` | Where sandboxed sessions send their hooks. Default `hook.sock` in the state directory. |
+| `--state-dir <dir>` | Where the node keeps its own files and its lock (see below). Default `~/.local/state/saarthi`; the tailnet state defaults to it. |
 | `--ignore-cwd <glob>` | Do not track sessions whose working directory matches, for example throwaway test sessions. Repeatable. |
 | `--hold-secs` | How long a permission dialog of a plain `claude` session waits for the phone before falling through to the terminal. Default 120. |
 | `--wrapped-hold-secs` | The same for sessions under `saarthi run`, where a key press releases it at once. Default 540. |
@@ -285,55 +284,9 @@ PATH, or named with `--claude`. It runs with this machine's own Claude login.
 
 ## Sandboxed sessions
 
-On macOS a started session can run confined, under a *launch profile* (ADR-0038). The
-session then sees only its working directory, the Nix store and the paths the profile
-lists; the rest of your home directory, your SSH keys and other sessions are out of reach.
-It has the network, but no inbound connections. It never sees your own Claude login: it
-runs under one of the hub's accounts, the one picked when it starts or the node's default, from
-the [hub's Claude accounts](hub.md#claude-accounts). It never sees that token either: Claude
-inside holds a dummy and sends its API requests over a socket in the profile's state
-directory to the node, which relays them to the hub, which adds the token (ADR-0050,
-ADR-0051). Its other traffic goes out directly. A profile can also name a token file
-of its own, used when the session runs under no hub account (none picked and no default);
-then the node adds that token itself:
-
-```console
-$ claude setup-token        # in your own terminal; paste the token into a file
-$ chmod 600 ~/.config/saarthi/claude-oauth-token
-```
-
-The profiles live in a TOML file given with `--profiles`:
-
-```toml
-[profiles.sandbox]
-backend = "seatbelt"
-description = "Confined: the working directory, the nix store, git identity and the SSH agent"
-state_dir = "~/.local/state/saarthi/sandbox"     # its Claude config, scratch and home
-token_file = "~/.config/saarthi/claude-oauth-token"   # optional, see above
-path = ["~/.nix-profile/bin", "/etc/profiles/per-user/me/bin", "/run/current-system/sw/bin"]
-readonly = ["/private/etc/profiles", "/private/var/run/current-system", "~/.nix-profile",
-            "~/.local/state/nix/profiles", "~/.config/git", "~/.ssh/config", "~/.ssh/known_hosts"]
-claude_files = ["CLAUDE.md", "skills", "commands", "agents"]
-env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", SSH_AUTH_SOCK = "~/.bitwarden-ssh-agent.sock" }
-```
-
-- `state_dir` holds the profile's own Claude config directory, where its sessions'
-  transcripts live; History and resume find them there, and a resumed session runs under
-  the same profile. Each session's API socket is made in its `tmp/`, so keep the path short:
-  a unix socket path may be at most about 100 characters, and a spawn under a longer one
-  is refused.
-- `path` and `readonly` bring in your tools; the profile directories are links into the
-  Nix store, which is always readable.
-- `claude_files` links those entries of `~/.claude` into the profile, so a sandboxed
-  session follows your `CLAUDE.md` and has your skills.
-- `env` adds variables. With `SSH_AUTH_SOCK` naming your agent's socket, the session can
-  fetch and push with your keys without seeing them; leave it out to keep it from pushing.
-  `nix develop` works through the Nix daemon.
-
-The app's *New session* offers the node's profiles under *Runs as*, with each one's
-`description`; `saarthi ctl spawn ... --profile sandbox` does the same from a terminal. A
-session started under a profile shows its name in the session list, its header and
-History.
+A started session can run confined, with its working directory and what a *launch profile* lists in its reach and
+nothing else of yours: see [Sandboxed sessions](sandboxes.md) for what that holds and what it does not. The profiles
+are in a TOML file given with `--profiles`.
 
 ## Local services
 

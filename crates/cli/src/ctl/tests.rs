@@ -4,8 +4,25 @@ use saarthi_proto::control::v1::{StatsGroup, StatsResponse, StatsSplit, TokenCou
 
 use super::args::since_ms;
 use super::config::{Config, TAILNET_HUB};
-use super::print::stats_table;
+use super::print::{profile_word, stats_table};
 use super::run::pair_link;
+
+#[test]
+fn a_profile_says_what_its_sandbox_has_of_the_network() {
+    let word = |network: &str, nix| {
+        let network = network.into();
+        profile_word(&saarthi_proto::event::v1::LaunchProfile {
+            name: "box".into(),
+            network,
+            nix,
+            ..Default::default()
+        })
+    };
+    // Of a node before 0.30 nothing is known.
+    assert_eq!((word("open", true), word("", false)), ("box".into(), "box".into()));
+    assert_eq!(word("none", false), "box (no network)");
+    assert_eq!(word("none", true), "box (no network, but what the Nix daemon fetches)");
+}
 
 #[test]
 fn periods_and_the_stats_table_read_as_people_write_them() {

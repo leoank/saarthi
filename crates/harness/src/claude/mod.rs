@@ -250,6 +250,12 @@ impl Harness for Claude {
         }
     }
 
+    fn secrets(&self, home: &Path, config: &Path) -> Vec<PathBuf> {
+        // The last two hold the keys of its MCP servers and may hold one of the API; which is in use goes by where the
+        // directory is.
+        vec![config.join(".credentials.json"), home.join(".claude.json"), config.join(".claude.json")]
+    }
+
     fn driver(&self, _: &Launch) -> Box<dyn Driver> {
         Box::new(stream::Stream::default())
     }

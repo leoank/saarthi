@@ -50,7 +50,7 @@ the hub can take [other people](setup/hub.md#people-and-tokens) in roles.
 - Claude Code is the only agent it understands, and Android the only phone.
 - The hub has no TLS, only tokens: it belongs on a private network such as a
   [Tailscale](https://tailscale.com) tailnet, never on the public internet.
-- A sandbox limits files, not the network, and there is none on Linux.
+- A [sandbox](setup/sandboxes.md) has the network whole or not at all: there is no list of hosts yet.
 - There are no released binaries: you build the hub, the node and the app from source.
 
 ## Where to go next

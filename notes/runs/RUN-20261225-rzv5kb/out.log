@@ -1,0 +1,8 @@
+replaced> INSIDE before renamed: cat: renamed: Permission denied
+replaced> INSIDE before removed: cat: removed: Permission denied
+replaced> INSIDE before dir/renamed: cat: dir/renamed: No such file or directory
+replaced> INSIDE before dir/later: cat: dir/later: No such file or directory
+replaced> INSIDE after renamed: second
+replaced> INSIDE after removed: second
+replaced> INSIDE after dir/renamed: cat: dir/renamed: No such file or directory
+replaced> INSIDE after dir/later: cat: dir/later: No such file or directory
