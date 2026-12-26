@@ -16,7 +16,7 @@ use saarthi_proto::prost::Message;
 use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
-use crate::authz::{Res, account_context, spawn_context};
+use crate::authz::{account_context, spawn_context};
 use crate::control::{Attempt, Begun, Beside, LINE_WAIT, internal, kept_mode, made_before};
 use crate::db::{Db, Held};
 use crate::live::CARRY_TIMEOUT;
@@ -440,8 +440,8 @@ impl Hub {
         // its project's memory along), and starting one on the target as a spawn there would.
         self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&under.name)).await?;
         let account = self.account(&under)?;
-        let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model);
-        self.authz.check(client, "Spawn", Res::Node(&r.to_node_id), context)?;
+        let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model, &beside.mode);
+        let _place = self.may_start(client, by, &r.to_node_id, context).await?;
         // `both` are its labels, and its directory's rules give it what it has none of.
         if !by.again {
             self.has_room(&under.name, &self.spender(client, &both, &r.cwd).await?).await?;

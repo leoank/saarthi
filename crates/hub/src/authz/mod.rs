@@ -23,6 +23,7 @@ use saarthi_proto::failure::fail;
 use serde_json::{Value, json};
 use tonic::Status;
 
+use crate::line::Line;
 use crate::who::Who;
 
 /// The schema every request and policy is checked against.
@@ -90,9 +91,12 @@ fn r(kind: &str, id: &str) -> Value {
 }
 
 /// A spawn's or resume's context: the launch profile it runs under on `node` (empty for
-/// the host), the Claude account (none for the node's own login) and the model.
-pub fn spawn_context(node: &str, profile: &str, account: &str, model: &str) -> Value {
-    let mut c = json!({"profile": r("Profile", &format!("{node}/{profile}")), "model": model});
+/// the host), the Claude account (none for the node's own login), the model and the mode. How
+/// deep it is below others is said by [`crate::line`].
+pub fn spawn_context(node: &str, profile: &str, account: &str, model: &str, mode: &str) -> Value {
+    let mut c = json!({
+        "profile": r("Profile", &format!("{node}/{profile}")), "model": model, "mode": mode, "depth": 0, "live": 0,
+    });
     if !account.is_empty() {
         c["account"] = r("Account", account);
     }
@@ -118,6 +122,8 @@ pub struct Authz {
     /// Who holds what (ADR-0082): `client:<name>`, `node:<name>` (by token name) and
     /// `nodeid:<id>` (by the hub's id) to a person; anything missing is the owner's.
     owners: RwLock<HashMap<String, String>>,
+    /// Whose the sessions are that an app or a session started, by their ids.
+    lines: RwLock<HashMap<String, Line>>,
     /// People offboarded: still entities, for their sessions, in no role.
     retired: RwLock<HashSet<String>>,
     authorizer: Authorizer,
@@ -167,6 +173,7 @@ impl Authz {
             entities: RwLock::new(actions),
             known: RwLock::new(HashMap::new()),
             owners: RwLock::new(HashMap::new()),
+            lines: RwLock::new(HashMap::new()),
             retired: RwLock::new(HashSet::new()),
             authorizer: Authorizer::new(),
             refusals: std::sync::OnceLock::new(),
@@ -262,14 +269,41 @@ impl Authz {
 
     /// Whose a session is: the person of whoever launched it, else its node's.
     pub fn whose(&self, s: &Session) -> String {
-        let owners = self.owners.read().unwrap();
-        let owner = owners.get(&s.launched_by).or_else(|| owners.get(&format!("nodeid:{}", s.node_id)));
-        owner.cloned().unwrap_or_else(|| OWNER.to_string())
+        self.line(&s.node_id, s).person
     }
 
     /// The app that a session is of, if any, by its id.
     pub(crate) fn app_of(&self, s: &Session) -> Option<String> {
-        s.launched_by.strip_prefix("app:").map(str::to_string)
+        self.line(&s.node_id, s).app
+    }
+
+    /// Who launched a session, or the first of those above it.
+    pub(crate) fn first_of(&self, s: &Session) -> String {
+        self.line(&s.node_id, s).launcher
+    }
+
+    /// Whose a session is and what stands above it: as it was written down when an app or a session started it, and else
+    /// by who launched it.
+    pub(crate) fn line(&self, node: &str, s: &Session) -> Line {
+        if let Some(line) = self.lines.read().unwrap().get(&s.id) {
+            return line.clone();
+        }
+        let owners = self.owners.read().unwrap();
+        let owner = owners.get(&s.launched_by).or_else(|| owners.get(&format!("nodeid:{node}")));
+        Line {
+            person: owner.cloned().unwrap_or_else(|| OWNER.to_string()),
+            app: s.launched_by.strip_prefix("app:").map(str::to_string),
+            above: Vec::new(),
+            launcher: s.launched_by.clone(),
+        }
+    }
+
+    pub(crate) fn set_line(&self, session: &str, line: Line) {
+        self.lines.write().unwrap().insert(session.to_string(), line);
+    }
+
+    pub(crate) fn forget_line(&self, session: &str) {
+        self.lines.write().unwrap().remove(session);
     }
 
     /// The person holding `key` (`client:<name>`, `node:<name>`, `nodeid:<id>`), else the
@@ -419,12 +453,18 @@ impl Authz {
         principal: (&str, &str),
         action: &str,
         resource: (&str, &str),
-        context: Value,
+        mut context: Value,
     ) -> Result<Trial> {
-        const PRINCIPALS: [&str; 4] = ["Person", "Client", "App", "Node"];
+        // What whoever tries a start need not say.
+        if let (true, Some(c)) = (action == "Spawn", context.as_object_mut()) {
+            for (what, usual) in [("mode", json!("")), ("depth", json!(0)), ("live", json!(0))] {
+                c.entry(what).or_insert(usual);
+            }
+        }
+        const PRINCIPALS: [&str; 5] = ["Person", "Client", "App", "Session", "Node"];
         const RESOURCES: [&str; 7] = ["Session", "Node", "Account", "Shell", "Hub", "Person", "Profile"];
         if !PRINCIPALS.contains(&principal.0) {
-            return Err(anyhow!("a principal is a Person, Client, App or Node"));
+            return Err(anyhow!("a principal is a Person, Client, App, Session or Node"));
         }
         if !RESOURCES.contains(&resource.0) {
             return Err(anyhow!("a resource is a {}", RESOURCES.join(", ")));
@@ -563,26 +603,28 @@ impl Authz {
     }
 
     /// A session as stored: its node, its owner (the person of whoever launched it, else
-    /// the node's), who launched it and its labels as tags.
+    /// the node's), who launched it and what it stands below, how it runs, and its labels as tags.
     pub fn set_session(&self, node: &str, s: &Session) -> Result<()> {
         self.upsert(vec![self.session_entity(node, s)])
     }
 
     fn session_entity(&self, node: &str, s: &Session) -> Value {
-        let owners = self.owners.read().unwrap();
-        let owner = owners
-            .get(&s.launched_by)
-            .or_else(|| owners.get(&format!("nodeid:{node}")))
-            .map(String::as_str)
-            .unwrap_or(OWNER);
+        let line = self.line(node, s);
+        let above: Vec<String> = line.above.iter().map(|id| format!("{node}/{id}")).collect();
         let mut e = ent(
             "Session",
             &format!("{node}/{}", s.id),
-            json!({"node": r("Node", node), "owner": r("Person", owner), "launched_by": s.launched_by}),
-            &[],
+            json!({
+                "node": r("Node", node), "owner": r("Person", &line.person), "launched_by": s.launched_by,
+                "profile": r("Profile", &format!("{node}/{}", s.profile)), "mode": crate::control::runs_in(s),
+            }),
+            &above.iter().map(|id| ("Session", id.as_str())).collect::<Vec<_>>(),
         );
-        if let Some(app) = s.launched_by.strip_prefix("app:") {
+        if let Some(app) = &line.app {
             e["attrs"]["app"] = r("App", app);
+        }
+        if !s.account.is_empty() {
+            e["attrs"]["account"] = r("Account", &s.account);
         }
         e["tags"] = json!(s.labels);
         e
@@ -591,6 +633,7 @@ impl Authz {
     /// Every node and session the hub has recorded, at start, in one update.
     pub async fn fill(&self, db: &crate::db::Db) -> Result<()> {
         let mut ents = Vec::new();
+        *self.lines.write().unwrap() = db.lines().await?;
         for n in db.nodes().await? {
             self.name_node(&n.id, &n.name);
             let owner = self.owner_of(&format!("nodeid:{}", n.id));
@@ -766,8 +809,8 @@ mod tests {
         for action in ["ViewNode", "GetHealth", "SetKeepAwake", "ServiceRequest", "Terminal", "ListShells", "Exec"] {
             a.check(&who("phone"), action, Res::Node("n1"), json!({})).unwrap();
         }
-        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "")).unwrap();
-        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "sandbox", "", "opus")).unwrap();
+        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "", "")).unwrap();
+        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "sandbox", "", "opus", "")).unwrap();
         a.check(&who("phone"), "SetDefaultAccount", Res::Node("n1"), account_context("work")).unwrap();
         a.check(&who("phone"), "SetDefaultAccount", Res::Node("n1"), account_context("")).unwrap();
         a.check(&who("phone"), "KillShell", Res::Shell { node: "n1", id: "sh1" }, json!({})).unwrap();
@@ -879,7 +922,7 @@ mod tests {
         a.set_node("n1", &[]).unwrap();
         a.set_person("gus", "member").unwrap();
         a.set_client("guest", "gus", false).unwrap();
-        assert!(a.allows(&who("guest"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
+        assert!(a.allows(&who("guest"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "", "")));
         for right in ["AddSystemPrompt", "AllowTools", "ForbidTools", "LendVariables", "LendServers"] {
             assert!(!a.allows(&who("guest"), right, Res::Node("n1"), json!({})), "{right}");
             assert!(a.allows(&who("phone"), right, Res::Node("n1"), json!({})), "{right}");
@@ -903,7 +946,7 @@ mod tests {
             ent(
                 "Session",
                 "n2/s2",
-                json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone"}),
+                json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone", "profile": r("Profile", "n2/"), "mode": ""}),
                 &[],
             ),
         ])
@@ -913,10 +956,10 @@ mod tests {
         assert!(!a.allows(&who("ana-phone"), "ViewSession", owners, json!({})));
         assert!(a.allows(&who("ana-phone"), "ViewSession", hers, json!({})));
         assert!(a.allows(&who("ana-phone"), "Prompt", hers, json!({})));
-        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
+        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "", "")));
         // Her own node's login is hers to spawn under; the owner's Claude account is not.
-        assert!(a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "", "")));
-        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "")));
+        assert!(a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "", "", "")));
+        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "", "")));
         // Nor may she move her session onto it (ADR-0086).
         assert!(!a.allows(&who("ana-phone"), "SwitchAccount", hers, account_context("work")));
         assert!(a.allows(&who("mo-tv"), "ViewSession", owners, json!({})));

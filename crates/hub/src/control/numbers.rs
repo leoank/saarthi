@@ -41,7 +41,7 @@ impl Hub {
         for s in self.db.sessions(&live).await.map_err(internal)?.iter().filter(|s| self.sees(who, s)) {
             let node = names.get(&s.node_id).cloned().unwrap_or_default();
             let account = if s.account.is_empty() { crate::stats::OWN_LOGIN.into() } else { s.account.clone() };
-            let client = crate::who::counted(&s.launched_by).to_string();
+            let client = crate::who::counted(&self.authz.first_of(s)).to_string();
             for (kind, key) in
                 [("node", node), ("person", self.authz.whose(s)), ("account", account), ("client", client)]
             {
@@ -60,6 +60,7 @@ impl Hub {
         let scope = Scope { since_ms: now - DAYS as i64 * DAY_MS, until_ms: i64::MAX, ..Default::default() };
         let mut rows = self.db.stats_rows(&scope).await.map_err(internal)?;
         rows.sessions.retain(|s| self.sees(who, s));
+        rows.sessions.iter_mut().for_each(|s| s.launched_by = self.authz.first_of(s));
         let authz = self.authz.clone();
         // Some tens of thousands of answers are added up: not where the nodes are served.
         tokio::task::spawn_blocking(move || crate::stats::uses(&rows, now, |s| authz.whose(s)))

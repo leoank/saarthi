@@ -16,7 +16,11 @@ use anyhow::Result;
 use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
 
+use saarthi_proto::control::v1::update;
+use tokio::sync::broadcast::error::RecvError;
+
 use crate::db::Db;
+use crate::live::News;
 use crate::node_service::Hub;
 use crate::people::Kind;
 use crate::tokens::Holder;
@@ -216,6 +220,9 @@ impl Activity {
 /// not know.
 const NODES: &str = "/saarthi.node.";
 
+/// For which session of its a machine calls.
+const SESSION: &str = "saarthi-session";
+
 const V2: &str = "/saarthi.control.v2.";
 
 /// What a client is told whose credential the hub does not know.
@@ -254,6 +261,16 @@ impl Layer {
         let (id, person, token) = of(&holder);
         let who = Who::App { id, person, token };
         Some((who.launcher(), holder, Some(who)))
+    }
+}
+
+impl Layer {
+    /// The machine and the session that it says it calls for. That is a machine's to say, and nobody else's: of whoever
+    /// brings another credential it is not read.
+    fn of_a_session<B>(&self, request: &http::Request<B>) -> Option<(Holder, String)> {
+        let session = request.headers().get(SESSION).filter(|_| request.uri().path().starts_with(V2))?;
+        let auth = request.headers().get("authorization")?.to_str().ok()?;
+        Some((self.0.node_tokens.holder(auth)?, session.to_str().ok()?.to_string()))
     }
 }
 
@@ -303,9 +320,29 @@ where
             request.extensions_mut().insert(from);
             return Box::pin(to_its_end(self.inner.call(request)));
         }
+        // The one that is ready to be called; what is left in its place is made ready for the next.
+        let next = self.inner.clone();
+        let inner = std::mem::replace(&mut self.inner, next);
+        let hub = self.layer.0.clone();
+        if let Some((holder, session)) = self.layer.of_a_session(&request) {
+            return Box::pin(async move {
+                let over = hub.is_over(session.clone());
+                match hub.calls_as(&holder, &session).await {
+                    Ok(who) => {
+                        request.extensions_mut().insert(who);
+                        noted(hub, inner, request, from, format!("node:{}", holder.name), holder, Kind::Node, over)
+                            .await
+                    }
+                    Err(status) => Ok(status.into_http()),
+                }
+            });
+        }
         let Some((principal, holder, who)) = self.layer.caller(&request) else {
             return match request.uri().path().starts_with(NODES) {
-                true => Box::pin(self.inner.call(request)),
+                true => Box::pin({
+                    let mut inner = inner;
+                    inner.call(request)
+                }),
                 false => Box::pin(std::future::ready(Ok(unknown_client().into_http()))),
             };
         };
@@ -313,31 +350,100 @@ where
         if let Some(who) = who {
             request.extensions_mut().insert(who);
         }
-        let method = request.uri().path().rsplit('/').next().unwrap_or_default().to_string();
-        let activity = self.layer.0.activity.clone();
-        activity.start(&principal, &method, from, crate::node_service::now_ms());
-        let revoked = activity.revoked(holder.id.clone());
-        let open = Open { activity, principal };
-        let wholly = is_done_wholly(request.uri().path());
-        let answer: Answer<S::Error> = if holder.waits {
-            // The one that is ready to be called; what is left in its place is made ready for the next.
-            let next = self.inner.clone();
-            let mut inner = std::mem::replace(&mut self.inner, next);
-            let hub = self.layer.0.clone();
-            Box::pin(async move {
-                let taken = to_its_end(async move { hub.takes_over(kind, &holder.id).await }).await;
-                match taken {
-                    Ok(()) => inner.call(request).await,
-                    Err(status) => Ok(status.into_http()),
-                }
-            })
-        } else {
-            Box::pin(self.inner.call(request))
-        };
-        let answer: Answer<S::Error> = if wholly { Box::pin(to_its_end(answer)) } else { answer };
+        noted(hub, inner, request, from, principal, holder, kind, Box::pin(std::future::pending()))
+    }
+}
+
+/// Carries out the call of somebody who is known, notes it, and ends its answer when their credential is revoked, or they
+/// are `over`.
+#[allow(clippy::too_many_arguments)]
+fn noted<S, B>(
+    hub: Hub,
+    mut inner: S,
+    request: http::Request<B>,
+    from: From,
+    principal: String,
+    holder: Holder,
+    kind: Kind,
+    over: Over,
+) -> Answer<S::Error>
+where
+    S: tower_service::Service<http::Request<B>, Response = http::Response<tonic::body::Body>> + Send + 'static,
+    S::Future: Send + 'static,
+    S::Error: Send + 'static,
+    B: Send + 'static,
+{
+    let method = request.uri().path().rsplit('/').next().unwrap_or_default().to_string();
+    let activity = hub.activity.clone();
+    activity.start(&principal, &method, from, crate::node_service::now_ms());
+    let revoked = activity.revoked(holder.id.clone());
+    let open = Open { activity, principal };
+    let wholly = is_done_wholly(request.uri().path());
+    let answer: Answer<S::Error> = if holder.waits {
         Box::pin(async move {
-            let response = answer.await?;
-            Ok(response.map(|body| tonic::body::Body::new(Guarded { body, revoked, ended: false, _open: open })))
+            let taken = to_its_end(async move { hub.takes_over(kind, &holder.id).await }).await;
+            match taken {
+                Ok(()) => inner.call(request).await,
+                Err(status) => Ok(status.into_http()),
+            }
+        })
+    } else {
+        Box::pin(inner.call(request))
+    };
+    let answer: Answer<S::Error> = if wholly { Box::pin(to_its_end(answer)) } else { answer };
+    Box::pin(async move {
+        let response = answer.await?;
+        let revoked = Box::pin(async move {
+            tokio::select! {
+                () = revoked => {}
+                () = over => {}
+            }
+        });
+        Ok(response.map(|body| tonic::body::Body::new(Guarded { body, revoked, ended: false, _open: open })))
+    })
+}
+
+/// Ready once whoever calls is no more.
+type Over = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+impl Hub {
+    /// Whom a machine calls for by `saarthi-session`: a session of its own that runs, as the record has it now.
+    async fn calls_as(&self, holder: &Holder, id: &str) -> Result<Who, tonic::Status> {
+        let none = || tonic::Status::permission_denied("no session by this id runs on this machine");
+        let known = self.db.sessions_of(&[id.to_string()]).await.map_err(crate::control::internal)?.pop();
+        let s = known.map(|k| k.session).filter(|s| s.ended_ms.is_none()).ok_or_else(none)?;
+        if self.node_name(&s.node_id).await? != holder.name {
+            return Err(none());
+        }
+        // What it may rests on how it runs.
+        self.authz.set_session(&s.node_id, &s).map_err(crate::control::internal)?;
+        let line = self.authz.line(&s.node_id, &s);
+        Ok(Who::Session { id: s.id, node: s.node_id, person: line.person, app: line.app, first: line.launcher })
+    }
+
+    /// Ready once a session has ended, or is gone.
+    fn is_over(&self, id: String) -> Over {
+        let (hub, mut news) = (self.clone(), self.live.subscribe());
+        Box::pin(async move {
+            loop {
+                match news.recv().await {
+                    Ok(News::Gone(gone)) if gone == id => return,
+                    Ok(News::Is(u)) => {
+                        if matches!(&u.body, Some(update::Body::Session(s)) if s.id == id && s.ended_ms.is_some()) {
+                            return;
+                        }
+                    }
+                    Ok(_) => {}
+                    // It may have been among what was missed.
+                    Err(RecvError::Lagged(_)) => {
+                        let now = hub.db.sessions_of(std::slice::from_ref(&id)).await;
+                        if now.is_ok_and(|k| k.first().is_none_or(|k| k.session.ended_ms.is_some())) {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Closed) => return std::future::pending().await,
+                }
+            }
         })
     }
 }

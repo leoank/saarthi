@@ -20,8 +20,9 @@ use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{After, Span, Waited};
 use crate::control::requests::by_launcher;
-use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Hash, Onward, Outgoing, Stream_, leaves};
+use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Hash, Onward, Outgoing, Stream_, leaves, runs_in};
 use crate::db::{Asker, Filter as Kept, Known};
+use crate::line::as_bound;
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
 
@@ -222,7 +223,37 @@ impl Hub {
         }
     }
 
-    async fn start_new(&self, client: &Who, by: &Attempt, r: StartRequest) -> Result<Begun, Status> {
+    /// A start as a session may make it: as it is itself where nothing else is said, and its own bounds in any case. What is
+    /// said otherwise is for the policies to refuse. Its account is known to it by name alone.
+    async fn like_itself(&self, client: &Who, r: &mut StartRequest) -> Result<Option<Own>, Status> {
+        let Who::Session { id, .. } = client else { return Ok(None) };
+        let k = self.found(client, id).await?;
+        let (own, bounds) = (k.session, k.held.bounds);
+        let harness = if r.harness.is_empty() { &own.harness } else { &r.harness };
+        if *harness != own.harness {
+            return Err(Status::permission_denied("a session starts another in the harness that it runs in itself"));
+        }
+        r.harness = own.harness.clone();
+        own_account(client, &own.account, &mut r.account);
+        if r.mode.is_empty() {
+            r.mode = runs_in(&own).to_string();
+        }
+        if r.profile.is_empty() {
+            r.profile = if own.profile.is_empty() { HOST.into() } else { own.profile };
+        }
+        Ok(Some(Own { account: own.account, bounds }))
+    }
+
+    async fn start_new(&self, client: &Who, by: &Attempt, mut r: StartRequest) -> Result<Begun, Status> {
+        let own = self.like_itself(client, &mut r).await?;
+        let account = self.account_picked(client, r.account)?;
+        let (account, was) = match own {
+            Some(own) => (account.or(Some(own.account)), own.bounds),
+            None => (account, Bounds::default()),
+        };
+        if let Who::Session { .. } = client {
+            r.bounds = Some(as_bound(&was, r.bounds));
+        }
         let begin = Begin {
             node: self.node_called(client, &r.node).await?,
             cwd: r.cwd,
@@ -230,15 +261,22 @@ impl Hub {
             prompt: r.prompt,
             model: r.model,
             profile: if r.profile == HOST { String::new() } else { r.profile },
-            account: self.account_picked(client, r.account)?,
+            account,
             harness: r.harness,
+            was,
             beside: Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras },
         };
         self.begin(client, by, begin).await
     }
 
-    async fn start_from(&self, client: &Who, by: &Attempt, from: From, r: StartRequest) -> Result<Begun, Status> {
-        let parent = self.found(client, &from.session).await?.session;
+    async fn start_from(&self, client: &Who, by: &Attempt, from: From, mut r: StartRequest) -> Result<Begun, Status> {
+        let own = self.like_itself(client, &mut r).await?;
+        let Known { session: parent, held, .. } = self.found(client, &from.session).await?;
+        let mut account = self.account_picked(client, r.account)?;
+        if let Some(own) = own {
+            account = account.or(Some(own.account));
+            r.bounds = Some(as_bound(&held.bounds, r.bounds));
+        }
         if !r.harness.is_empty() && r.harness != parent.harness {
             return Err(unsupported("harness", "a fork goes on in the harness of the session it is made from"));
         }
@@ -254,7 +292,7 @@ impl Hub {
             create: r.create,
             prompt: r.prompt,
             model: r.model,
-            claude_token: self.account_picked(client, r.account)?,
+            claude_token: account,
             profile: match r.profile.as_str() {
                 "" => None,
                 HOST => Some(String::new()),
@@ -265,6 +303,19 @@ impl Hub {
         };
         let beside = Beside { labels: r.labels, mode: r.mode, bounds: r.bounds, extras: r.extras };
         self.fork_session(client, by, fork, beside, None).await
+    }
+}
+
+/// What a session has itself and gives the ones that it starts.
+struct Own {
+    account: String,
+    bounds: Bounds,
+}
+
+/// Takes out of what a session asks for the account that this one has already. Any other is not there for it.
+fn own_account(client: &Who, own: &str, asked: &mut String) {
+    if matches!(client, Who::Session { .. }) && *asked == called(own.into()) {
+        asked.clear();
     }
 }
 
@@ -328,11 +379,15 @@ impl sessions_server::Sessions for Hub {
         let act = |by: Attempt| async move {
             let prompted = !r.prompt.is_empty();
             let begun = match r.from.take() {
-                None => hub.start_new(&who, &by, r).await?,
-                Some(from) => hub.start_from(&who, &by, from, r).await?,
+                None => hub.start_new(&who, &by, r).await,
+                Some(from) => hub.start_from(&who, &by, from, r).await,
             };
-            hub.told(prompted).await;
-            started("", begun)
+            let begun = begun.and_then(|begun| started("", begun));
+            match begun {
+                Ok(_) => hub.told(prompted).await,
+                Err(_) => hub.never_was(&by).await,
+            }
+            begun
         };
         Ok(or_starting(self.once(&client, "Start", &id, what, ANSWERS_IN, act).await?, None))
     }
@@ -344,19 +399,23 @@ impl sessions_server::Sessions for Hub {
         let id = std::mem::take(&mut r.request_id);
         let what = hash(&ResumeRequest { extras: None, ..r.clone() }, lent(&r.extras));
         let act = |by: Attempt| async move {
-            let node = hub.found(&who, &r.session).await?.session.node_id;
+            let it = hub.found(&who, &r.session).await?.session;
             let prompted = !r.prompt.is_empty();
+            own_account(&who, &it.account, &mut r.account);
             let on = Onward {
-                node,
+                node: it.node_id,
                 session: r.session.clone(),
                 prompt: r.prompt,
                 model: r.model,
                 account: hub.account_picked(&who, r.account)?,
                 extras: r.extras,
             };
-            let begun = hub.resume_session(&who, &by, on).await?;
-            hub.told(prompted).await;
-            started(&r.session, begun)
+            let begun = hub.resume_session(&who, &by, on).await.and_then(|begun| started(&r.session, begun));
+            match begun {
+                Ok(_) => hub.told(prompted).await,
+                Err(_) => hub.never_was(&by).await,
+            }
+            begun
         };
         Ok(or_starting(self.once(&client, "Resume", &id, what, ANSWERS_IN, act).await?, Some(session)))
     }

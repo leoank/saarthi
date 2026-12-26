@@ -287,6 +287,24 @@ What they do learn, as it cannot be otherwise:
 A member may add and revoke devices and machines of their own. The tailnet's key goes into an invite by an admin alone. A push of theirs goes to no address on the hub's own machine. What their machine says counts for them alone: a session
 that it says runs under another's account is not counted there.
 
+### What an agent may that starts others
+
+A session that another started stands below it. To the hub the agent in a session is a caller of its own, held to itself and to what stands below it:
+
+| | To itself | To those below it |
+|---|---|---|
+| read, label | yes | yes |
+| prompt, interrupt, end | no | yes |
+| go on with one that ended, fork | fork | yes, under the account it has |
+| **answer a request**, change the mode, the model or the account, delete | **no** | **no** |
+
+It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden. At most
+8 below the same first session live at once, and they stand 3 deep. A request of any of them is yours to answer. What it starts is counted by the
+[quotas](#quotas) for whoever launched the first. Whatever its person may not, and its app if it is of one, it may not either.
+
+Nothing calls the hub so yet: until a session has a socket of its own, an agent on the host that uses `saarthi` calls as [the machine's client](node.md#the-machines-own-socket),
+with all that that may. In a policy it is `Saarthi::Session::"<node id>/<session id>"`, and `resource in principal` is itself and all below it.
+
 ### Policies of your own
 
 The policies come from two places, and both apply at once, without a restart:

@@ -452,6 +452,7 @@ impl ControlService for Hub {
             profile: r.profile,
             account: r.claude_token,
             harness: String::new(),
+            was: Default::default(),
             beside: Beside { labels: r.labels, mode: r.permission_mode, ..Default::default() },
         };
         self.begin(&client, &Attempt::new(), begin).await.map(started)

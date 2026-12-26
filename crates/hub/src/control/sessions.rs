@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::{Cursor, Extras, State, Unsupported, WrongState};
+use saarthi_proto::control::v2::{Bounds, Cursor, Extras, State, Unsupported, WrongState};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
@@ -15,12 +15,11 @@ use saarthi_proto::node::v2::{
 use serde_json::json;
 use tonic::Status;
 
-use super::{Attempt, Beside, check_labels, internal, kept_mode};
-use crate::authz::{Res, account_context, spawn_context};
+use super::{Attempt, Beside, check_labels, internal, kept_mode, runs_in};
+use crate::authz::{account_context, spawn_context};
 use crate::db::Held;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms, publish_session};
-use crate::quotas::Spender;
 use crate::who::Who;
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
@@ -36,6 +35,8 @@ pub(crate) struct Begin {
     pub account: Option<String>,
     pub harness: String,
     pub beside: Beside,
+    /// What whoever starts it is held to itself, a session: that is not asked for again.
+    pub was: Bounds,
 }
 
 /// A session that ended, as somebody goes on with it. Of `account`, none is the one it last ran under.
@@ -120,10 +121,10 @@ impl Hub {
         let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
         let account = self.account(&under)?;
-        let context = spawn_context(&b.node, &b.profile, &under.name, &under.model);
-        self.authz.check(client, "Spawn", Res::Node(&b.node), context)?;
+        let context = spawn_context(&b.node, &b.profile, &under.name, &under.model, &b.beside.mode);
+        let _place = self.may_start(client, by, &b.node, context).await?;
         let (held, _) = b.beside.held(&Default::default());
-        self.may_hold(client, &b.node, &held.bounds, &Default::default(), &b.beside.extras)?;
+        self.may_hold(client, &b.node, &held.bounds, &b.was, &b.beside.extras)?;
         // Asked again, it may have been made.
         if !by.again {
             self.has_room(&under.name, &self.spender(client, &b.beside.labels, &b.cwd).await?).await?;
@@ -203,15 +204,21 @@ impl Hub {
             return Err(fail("the session is still running", Why::State(WrongState { is: is.into() })));
         }
         let whose = "the session's last; pick another";
-        let under = self.under(account.clone(), session.account, whose, model.clone()).await?;
-        self.may_session(client, "Resume", node, id, account_context(&under.name)).await?;
+        let under = self.under(account.clone(), session.account.clone(), whose, model.clone()).await?;
+        let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
         let account_ = self.account(&under)?;
         if !by.again {
-            let whose = Spender { labels: session.labels.clone(), launched_by: session.launched_by.clone() };
+            let whose = self.spends(&session);
             self.has_room(&under.name, &whose).await?;
         }
         let was = self.held(id).await?;
-        let beside = Beside { extras, ..Default::default() };
+        // A session goes on with one as that was last, and with nobody's own mode.
+        let mode = match client {
+            Who::Session { .. } => runs_in(&session).to_string(),
+            _ => kept_mode(&session.harness, &session.permission_mode),
+        };
+        let own = if matches!(client, Who::Session { .. }) { mode.clone() } else { String::new() };
+        let beside = Beside { extras, mode: own, ..Default::default() };
         let (held, without) = beside.held(&was);
         self.may_hold(client, node, &held.bounds, &was.bounds, &beside.extras)?;
         let cursor = self.place(by, self.db.cursor(id, false).await.map_err(internal)?).await?;
@@ -228,7 +235,7 @@ impl Hub {
             profile: session.profile,
             last_line_id: end.map(|p| p.line).unwrap_or_default(),
             harness_session: session.harness_session,
-            permission_mode: kept_mode(&session.harness, &session.permission_mode),
+            permission_mode: mode,
             harness: session.harness,
             bounds: Some(held.bounds),
             extras: beside.extras.clone(),
@@ -407,7 +414,7 @@ impl Hub {
         if session.account == account {
             return done(format!("already under {account}"));
         }
-        let whose = Spender { labels: session.labels.clone(), launched_by: session.launched_by.clone() };
+        let whose = self.spends(&session);
         self.has_room(account, &whose).await?;
         if session.ended_ms.is_some() {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;

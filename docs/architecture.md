@@ -491,13 +491,21 @@ an entity set that follows nodes, sessions, accounts and people.
 - Who calls is found once, by a layer before every call: `activity.rs` from the credential, of a call of either
   control service, and `signed_in` in `admin/` from the page's cookie. Nobody that the hub does not know comes past it. It
   hands on a `Who` (`who.rs`), and `Authz` asks that for everybody whom the call is made for: each has to be allowed
-  (ADR-0110). A client is in its person and asked alone; for an app its owner is asked after it (`Who::chain`), so a grant
+  (ADR-0110). A client is in its person and asked alone; for an app its owner is asked after it, and for a
+  session its app and its person (`Who::chain`), so a grant
   gives nothing that its owner has not on the day. A refusal is recorded as the caller's and says whose right it lacked.
 - Principals: `Person` (the admin page), `Client` (a device, in its person, so it has the
-  person's rights), `App` and `Node`.
+  person's rights), `App`, `Session` and `Node`.
 - An app (`apps.rs`) is a row with an owner and a grant, which an invite makes with its `sa_` credential. Its principal is its id, its name and
   random digits, which no other ever has (`app:notes.3f9c21ab`), so neither its sessions nor its record pass to one of the same name. It has the
   calls of control v2 and not v1. What a person types and has not sent is told to no app.
+- A session is the caller when its node says so: `saarthi-session: <id>` beside the node's own credential (`activity.rs`). It is read of nobody else, and taken only for a session
+  that runs on that node; the answer ends when the session does. Nothing sends it yet (ADR-0110, 4).
+- What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
+  is *in* all above it, so the policies say `resource in principal`, and a deleted one between them breaks nothing. The line is what quotas and numbers count by.
+- A session starts another as it is itself (`Hub::like_itself`): what it does not say is filled in with its own, and what it says otherwise the policies refuse. How deep
+  that is and how many live is asked of them with each start and resume; those on their way are counted too (`line::Starting`).
+- What a session never may, `Resolve` among it, is no action of a session's in the schema: no policy can give it.
 - Whoever is in no role, as the offboarded are, and an app without a credential may nothing (`authz/always.cedar`): what acts for them may run on.
 - The policies are a bootstrap set, built in (`default.cedar`) or from `--policies` and read
   again when that file changes, and stored ones, set by an admin. A change is validated with
@@ -559,7 +567,7 @@ the hub has what waited. What is followed ends with `Again` then and is opened a
 transcript. Of one started without the hub it tells the hub (`Arrival.begun`), which has it launched by the client that came with the machine.
 
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
-kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a
+kept through a resume, and `app:<id>` or `session:<id>`. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
 
 ## 7. The hub's data

@@ -99,6 +99,12 @@ impl Hub {
     ) -> Result<Spender, Status> {
         let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, &plain(cwd));
         all.extend(labels.clone());
-        Ok(Spender { labels: all, launched_by: client.launcher() })
+        let launched_by = if let Who::Session { first, .. } = client { first.clone() } else { client.launcher() };
+        Ok(Spender { labels: all, launched_by })
+    }
+
+    /// Whose a session is, for the count: what one starts is counted as it is itself.
+    pub(crate) fn spends(&self, s: &saarthi_proto::event::v1::Session) -> Spender {
+        Spender { labels: s.labels.clone(), launched_by: self.authz.first_of(s) }
     }
 }

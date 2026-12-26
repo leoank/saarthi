@@ -872,3 +872,400 @@ async fn an_app_is_held_to_its_grant_and_to_its_owner() {
     assert_eq!(all.iter().filter(|a| a.person == "ana" && a.ended_ms > 0 && a.credential.is_empty()).count(), 2);
     h.stop().await;
 }
+
+/// What calls as a session does: its machine, with its own credential, for that session.
+async fn as_session(addr: &str, credential: &str, session: &str) -> saarthi_client::Hub {
+    use tower_service::Service;
+    let hub = tonic::transport::Endpoint::from_shared(format!("http://{addr}")).unwrap().connect_lazy();
+    let bearer: http::HeaderValue = format!("Bearer {credential}").parse().unwrap();
+    let session: http::HeaderValue = session.parse().unwrap();
+    let carry = move |mut r: axum::extract::Request| {
+        let mut hub = hub.clone();
+        r.headers_mut().insert("authorization", bearer.clone());
+        r.headers_mut().insert("saarthi-session", session.clone());
+        async move {
+            std::future::poll_fn(|cx| hub.poll_ready(cx)).await.unwrap();
+            hub.call(r.map(tonic::body::Body::new)).await.unwrap().map(axum::body::Body::new)
+        }
+    };
+    let at = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", at.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(at, axum::Router::new().fallback(carry)).await.unwrap() });
+    saarthi_client::Hub::at(&url, Token::Text("none".into())).unwrap()
+}
+
+/// The ids of the sessions that somebody has in a list, but for the ones that ended.
+async fn listed(hub: &saarthi_client::Hub) -> Vec<String> {
+    let r = ListRequest {
+        filter: Some(Filter { life: Life::Live.into(), ..Default::default() }),
+        limit: 200,
+        ..Default::default()
+    };
+    let all = hub.ask(r, |c, r| async move { c.sessions().list(r).await }).await.unwrap().found;
+    let mut all: Vec<_> = all.into_iter().map(|f| f.session.unwrap().id).collect();
+    all.sort();
+    all
+}
+
+/// The request that comes.
+async fn asked(hub: &saarthi_client::Hub) -> OpenRequest {
+    loop {
+        if let Some(r) = hub.requests(Filter::default()).await.unwrap().pop() {
+            return r;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn sorted(all: &[&str]) -> Vec<String> {
+    let mut all: Vec<_> = all.iter().map(|s| s.to_string()).collect();
+    all.sort();
+    all
+}
+
+/// Nothing of these is told from what is nobody's, whatever is called.
+async fn are_not_there(hub: &saarthi_client::Hub, others: Vec<Of>, words: &[&str]) {
+    let nothing = all(hub, &nobodys(), true).await;
+    are_all(&nothing);
+    let mut wrong = Vec::new();
+    for (n, of) in others.iter().enumerate() {
+        for (call, said) in all(hub, of, true).await {
+            let said = still(&as_nobodys(&said, of));
+            let nobodys = still(&as_nobodys(&nothing[&call], of));
+            if !["Hub.Invited", "Hub.Redeem"].contains(&call.as_str()) && said != nobodys {
+                wrong.push(format!("{call}: another's {n} is told from nobody's:\n   {said}   {nobodys}"));
+            }
+            for word in words.iter().filter(|w| said.contains(**w)) {
+                wrong.push(format!("{call}: another's {n}: {word:?} in {said}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} things:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Ana's own things, as of somebody that acts for her with less than she has.
+impl Hub_ {
+    async fn anas(&self) -> Of {
+        let credentials =
+            self.owner.ask(CredentialsRequest {}, |c, r| async move { c.admin().credentials(r).await }).await.unwrap();
+        Of {
+            session: self.own.clone(),
+            account: "anas".into(),
+            client: "anas-phone".into(),
+            id: credentials.credentials.into_iter().find(|c| c.name == "anas-phone").unwrap().id,
+            label: "mine".into(),
+            ..nobodys()
+        }
+    }
+
+    async fn asks<T>(
+        &self,
+        hub: &saarthi_client::Hub,
+        call: impl AsyncFnOnce(saarthi_client::Calls) -> Result<Response<T>, Status>,
+    ) -> Result<T, Status> {
+        call(hub.calls().unwrap()).await.map(Response::into_inner)
+    }
+
+    fn there(&self, prompt: &str) -> StartRequest {
+        StartRequest {
+            cwd: self.dir.join("ana/work/app").to_string_lossy().into_owned(),
+            prompt: prompt.into(),
+            ..Default::default()
+        }
+    }
+
+    async fn over(&self, id: &str) {
+        self.ana.session(id).wait().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_learns_nothing_of_others_nor_of_its_owners_own() {
+    let h = Hub_::start().await;
+    let token = joins(&h.ana, app_of("ana", "notes", "anabox", &[])).await.1;
+    let app = saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token)).unwrap();
+    let mut others = h.owners().await;
+    others.push(h.anas().await);
+    are_not_there(&app, others, &THEIRS[..17]).await;
+    h.stop().await;
+}
+
+/// What an agent may that starts others: itself, what it started and what that did, and never more by their hand.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_held_to_itself_and_to_what_it_started() {
+    let h = Hub_::start().await;
+    let denied = |r: Result<(), Status>| {
+        let e = r.unwrap_err();
+        assert!(matches!(e.code(), tonic::Code::PermissionDenied | tonic::Code::NotFound), "{e:?}");
+        e.message().to_string()
+    };
+    let a_id = h.own.clone();
+    let a = as_session(&h.addr, &h.node, &a_id).await;
+    let you = a.hello().await.unwrap().you.unwrap();
+    assert_eq!((you.launcher, you.person.as_str()), (format!("session:{a_id}"), "ana"));
+
+    // By a machine's credential alone, and for a session of its that runs.
+    let phone = as_session(&h.addr, &h.phone, &a_id).await;
+    assert_eq!(phone.hello().await.unwrap().you.unwrap().launcher, "client:anas-phone");
+    let mut said = Vec::new();
+    for (credential, id) in
+        [("t-node", a_id.as_str()), (h.node.as_str(), h.theirs.as_str()), (h.node.as_str(), "s_none")]
+    {
+        let e = as_session(&h.addr, credential, id).await.hello().await.map(drop).unwrap_err();
+        said.push(e.to_string());
+    }
+    assert!(said.iter().all(|s| *s == said[0] && s.contains("no session by this id runs")), "{said:?}");
+    let bare = saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(h.node.clone())).unwrap();
+    assert!(matches!(bare.nodes().await, Err(saarthi_client::Failure::Unauthenticated { .. })));
+
+    // It starts another as it is itself.
+    let start = async |by: &saarthi_client::Hub, r: StartRequest| {
+        h.asks(by, async |c| c.sessions().start(r).await).await.map(|s| s.session)
+    };
+    let b_id = start(&a, h.there("one")).await.unwrap();
+    h.over(&b_id).await;
+    let (was, is) = (h.ana.session(&a_id).get().await.unwrap(), h.ana.session(&b_id).get().await.unwrap());
+    assert_eq!(is.launched_by, format!("session:{a_id}"));
+    assert_eq!((&is.node, &is.account, &is.profile, &is.mode), (&was.node, &was.account, &was.profile, &was.mode));
+    // And in nothing else than it is.
+    let bounds = |f: fn(&mut Bounds)| {
+        let mut b = Bounds::default();
+        f(&mut b);
+        Some(b)
+    };
+    let env = HashMap::from([("A".to_string(), "b".to_string())]);
+    for (what, r) in [
+        ("mode", StartRequest { mode: "acceptEdits".into(), ..h.there("no") }),
+        ("account", StartRequest { account: "anas".into(), ..h.there("no") }),
+        ("profile", StartRequest { profile: "box".into(), ..h.there("no") }),
+        ("machine", StartRequest { node: "kestrel".into(), ..h.there("no") }),
+        ("tools", StartRequest { bounds: bounds(|b| b.allowed_tools = vec!["Bash".into()]), ..h.there("no") }),
+        ("lent", StartRequest { extras: Some(Extras { env, ..Default::default() }), ..h.there("no") }),
+    ] {
+        let said = start(&a, r).await;
+        assert!(said.is_err(), "{what}: {said:?}");
+        denied(said.map(drop));
+    }
+    assert_eq!(listed(&a).await, sorted(&[&a_id, &b_id]));
+
+    // What it forbids it hands down.
+    let held = bounds(|b| (b.system_prompt, b.disallowed_tools) = ("be brief".into(), vec!["WebFetch".into()]));
+    let c_id =
+        start(&a, StartRequest { bounds: held.clone(), account: "local".into(), ..h.there("two") }).await.unwrap();
+    h.over(&c_id).await;
+    let c = as_session(&h.addr, &h.node, &c_id).await;
+    let more = bounds(|b| b.disallowed_tools = vec!["WebSearch".into()]);
+    let d_id = start(&c, StartRequest { bounds: more, ..h.there("three") }).await.unwrap();
+    h.over(&d_id).await;
+    let of_d = h.ana.session(&d_id).get().await.unwrap().bounds.unwrap();
+    assert_eq!((of_d.system_prompt.as_str(), of_d.disallowed_tools.len()), ("be brief", 2), "{of_d:?}");
+
+    // The mode is the one that it is in now, by the word that a start takes.
+    let harness = h.ana.session(&b_id).get().await.unwrap().harness_session;
+    let b = as_session(&h.addr, &h.node, &b_id).await;
+    for (is, starts) in [("plan", "plan"), ("default", "manual")] {
+        h.nodes[1].sessions().set_permission_mode(&harness, is).await;
+        common::until(&h.ana.session(&b_id), |s| s.mode == is).await;
+        let id = start(&b, h.there("in a mode")).await.unwrap();
+        h.over(&id).await;
+        let log = std::fs::read_to_string(h.dir.join("ana/log")).unwrap();
+        let line = log.lines().rfind(|l| l.starts_with("started ")).unwrap().to_string();
+        assert!(line.contains(&format!("--permission-mode {starts}")), "{line}");
+        denied(start(&b, StartRequest { mode: "auto".into(), ..h.there("no") }).await.map(drop));
+        h.asks(&b, async |c| c.sessions().kill(KillRequest { session: id.clone() }).await).await.unwrap();
+        common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
+    }
+
+    // Each has itself and what is below it, and none above or beside it.
+    assert_eq!(listed(&a).await, sorted(&[&a_id, &b_id, &c_id, &d_id]));
+    assert_eq!(listed(&c).await, sorted(&[&c_id, &d_id]));
+    let own = Filter { launched_by: "me".into(), ..Default::default() };
+    let own =
+        h.asks(&a, async |c| c.sessions().list(ListRequest { filter: Some(own), ..Default::default() }).await).await;
+    assert_eq!(own.unwrap().found.len(), 2);
+    let beside = Of { session: b_id.clone(), ..h.anas().await };
+    let above = Of { session: a_id.clone(), ..h.anas().await };
+    let mut others = h.owners().await;
+    others.extend([beside, above]);
+    are_not_there(&c, others, &THEIRS[..17]).await;
+
+    // It steers those below it, and itself not.
+    let send = async |by: &saarthi_client::Hub, id: &str, text: &str| {
+        let r = SendRequest { session: id.into(), text: text.into(), ..Default::default() };
+        h.asks(by, async |c| c.sessions().send(r).await).await.map(drop)
+    };
+    denied(send(&a, &a_id, "to itself").await);
+    denied(h.asks(&a, async |c| c.sessions().kill(KillRequest { session: a_id.clone() }).await).await.map(drop));
+    let labels = |id: &str| SetLabelsRequest {
+        sessions: vec![id.into()],
+        set: HashMap::from([("step".into(), "2".into())]),
+        ..Default::default()
+    };
+    for id in [&a_id, &d_id] {
+        h.asks(&a, async |c| c.sessions().set_labels(labels(id)).await).await.unwrap();
+    }
+    // Nobody's request is its to answer, neither its own nor of one below it. What a person typed stays.
+    let typed = SetDraftRequest { session: d_id.clone(), text: "half a tho".into() };
+    h.asks(&h.ana, async |c| c.sessions().set_draft(typed).await).await.unwrap();
+    send(&a, &d_id, "ask it").await.unwrap();
+    let request = asked(&h.ana).await.id;
+    let left = h.asks(&h.ana, async |c| c.sessions().get_draft(GetDraftRequest { session: d_id.clone() }).await).await;
+    assert_eq!(left.unwrap().text, "half a tho");
+    let d = as_session(&h.addr, &h.node, &d_id).await;
+    for by in [&a, &c, &d] {
+        let seen = by.requests(Filter::default()).await.unwrap();
+        assert!(seen.len() == 1 && !seen[0].can_resolve, "{seen:?}");
+        for decision in [resolve_request::Decision::Allow(Allow {}), resolve_request::Decision::Deny(Deny::default())] {
+            let which = Some(resolve_request::Which::Request(request.clone()));
+            let r = ResolveRequest { which, decision: Some(decision) };
+            denied(h.asks(by, async |c| c.requests().resolve(r).await).await.map(drop));
+        }
+    }
+    h.ana.allow(&request).await.unwrap();
+    h.over(&d_id).await;
+    // Nor how those below it go on: their mode, model and account; nor is one deleted.
+    let s = || d_id.clone();
+    let x = a.calls().unwrap();
+    denied(x.sessions().set_mode(SetModeRequest { session: s(), mode: "auto".into() }).await.map(drop));
+    let model = SetModelRequest { session: s(), model: "opus".into(), ..Default::default() };
+    denied(x.sessions().set_model(model).await.map(drop));
+    denied(x.sessions().set_account(SetAccountRequest { session: s(), account: "local".into() }).await.map(drop));
+    let mut open = d.calls().unwrap().watch().watch(WatchRequest::default()).await.unwrap().into_inner();
+    open.message().await.unwrap();
+    h.asks(&a, async |c| c.sessions().kill(KillRequest { session: s() }).await).await.unwrap();
+    common::until(&h.ana.session(&d_id), |s| s.state() == State::Ended).await;
+    let over = async { while let Ok(Some(_)) = open.message().await {} };
+    tokio::time::timeout(Duration::from_secs(20), over).await.unwrap();
+    denied(x.sessions().delete(DeleteRequest { session: s() }).await.map(drop));
+    // One that ended calls no more, and what it had open is over.
+    let gone = as_session(&h.addr, &h.node, &d_id).await;
+    assert!(gone.nodes().await.is_err());
+    // It goes on with one below it, which is as it was; and forks itself.
+    let on = ResumeRequest { session: s(), prompt: "again".into(), ..Default::default() };
+    h.asks(&a, async |c| c.sessions().resume(on).await).await.unwrap();
+    h.over(&d_id).await;
+    let now = h.ana.session(&d_id).get().await.unwrap();
+    assert_eq!((now.launched_by, now.bounds), (format!("session:{c_id}"), Some(of_d)));
+    let from = Some(From { session: a_id.clone(), ..Default::default() });
+    let f_id = start(&a, StartRequest { from, ..h.there("a fork") }).await.unwrap();
+    h.over(&f_id).await;
+    assert_eq!(h.ana.session(&f_id).get().await.unwrap().launched_by, format!("session:{a_id}"));
+
+    // Three deep and no deeper.
+    let e_id = start(&d, h.there("deep")).await.unwrap();
+    h.over(&e_id).await;
+    let e = as_session(&h.addr, &h.node, &e_id).await;
+    denied(start(&e, h.there("too deep")).await.map(drop));
+    // And eight that live, whoever of them starts them, and however many at once.
+    let live = listed(&a).await.len() - 1;
+    let mut many = tokio::task::JoinSet::new();
+    for by in [&a, &b, &c, &d].into_iter().cycle().take(10) {
+        let (by, r) = (by.clone(), h.there("many"));
+        many.spawn(async move { by.ask(r, |c, r| async move { c.sessions().start(r).await }).await.is_ok() });
+    }
+    assert_eq!(many.join_all().await.into_iter().filter(|ok| *ok).count(), 8 - live);
+    assert_eq!(listed(&a).await.len(), 9);
+    // One that ended makes room, for a new one or for itself.
+    h.asks(&a, async |c| c.sessions().kill(KillRequest { session: e_id.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&e_id), |s| s.state() == State::Ended).await;
+    start(&a, h.there("in its place")).await.unwrap();
+    let on = || ResumeRequest { session: e_id.clone(), ..Default::default() };
+    denied(h.asks(&a, async |c| c.sessions().resume(on()).await).await.map(drop));
+    // A person is held to none of that.
+    h.asks(&h.ana, async |c| c.sessions().resume(on()).await).await.unwrap();
+
+    // It knows its machine's name and no more of it, and nothing of accounts.
+    let nodes = a.nodes().await.unwrap();
+    assert_eq!((nodes.len(), nodes[0].name.as_str(), nodes[0].version.as_str()), (1, "anabox", ""));
+    assert!(x.accounts().list(ListAccountsRequest {}).await.unwrap().into_inner().accounts.is_empty());
+
+    // With its person it goes, though its machine is there still and it runs on.
+    let mut watch = x.watch().watch(WatchRequest::default()).await.unwrap().into_inner();
+    let off = OffboardRequest { name: "ana".into() };
+    h.owner.ask(off, |c, r| async move { c.admin().offboard(r).await }).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async { while let Ok(Some(_)) = watch.message().await {} })
+        .await
+        .unwrap();
+    assert!(a.nodes().await.is_err());
+    h.stop().await;
+}
+
+/// A session of an app's is held to the app as well: to its grant, and to its being there.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_apps_session_starts_is_the_apps_too() {
+    let h = Hub_::start().await;
+    let token = joins(&h.ana, app_of("ana", "notes", "anabox", &["anas"])).await.1;
+    let app = saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token)).unwrap();
+    let start = async |by: &saarthi_client::Hub, r: StartRequest| {
+        h.asks(by, async |c| c.sessions().start(r).await).await.map(|s| s.session)
+    };
+    let first = start(&app, StartRequest { node: "anabox".into(), account: "anas".into(), ..h.there("one") }).await;
+    let first = first.unwrap();
+    h.over(&first).await;
+    let its = as_session(&h.addr, &h.node, &first).await;
+    let second = start(&its, h.there("two")).await.unwrap();
+    h.over(&second).await;
+    // The app has both, answers for both and asks on both; ana has them too.
+    assert_eq!(listed(&app).await, sorted(&[&first, &second]));
+    assert!(listed(&h.ana).await.contains(&second));
+    app.session(&second).send("ask it").await.unwrap();
+    let request = asked(&app).await;
+    assert!(request.can_resolve);
+    app.allow(&request.id).await.unwrap();
+    let questions = vec![Question { text: "x?".into(), ..Default::default() }];
+    let ask = AskRequest { session: second.clone(), questions, timeout_s: Some(0), ..Default::default() };
+    h.asks(&app, async |c| c.sessions().ask(ask).await).await.unwrap();
+    // The prompt that the app may not add its session may not either.
+    let bounds = Some(Bounds { system_prompt: "x".into(), ..Default::default() });
+    let e = start(&its, StartRequest { bounds, ..h.there("no") }).await.unwrap_err();
+    assert_eq!(e.code(), tonic::Code::PermissionDenied, "{e:?}");
+    // Nor what is taken from it.
+    let id = apps(&h.ana).await.remove(0);
+    let grant = Some(Grant { accounts: Vec::new(), ..id.grant.unwrap() });
+    let r = SetGrantRequest { id: id.id.clone(), grant };
+    h.asks(&h.ana, async |c| c.admin().set_grant(r).await).await.unwrap();
+    assert_eq!(start(&its, h.there("no")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(listed(&its).await, sorted(&[&first, &second]));
+    // With it they are over.
+    let r = RevokeCredentialRequest { id: id.credential, invited: false };
+    h.asks(&h.ana, async |c| c.admin().revoke_credential(r).await).await.unwrap();
+    assert_eq!(listed(&its).await, Vec::<String>::new());
+    assert_eq!(h.ana.session(&second).get().await.unwrap().launched_by, format!("session:{first}"));
+    h.stop().await;
+}
+
+/// A session runs on at a machine that is there still, for somebody who may less by now, and then nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_may_no_more_than_whom_it_is_for() {
+    let h = Hub_::start().await;
+    let r = OnboardRequest { name: "bea".into(), role: "admin".into() };
+    h.asks(&h.owner, async |c| c.admin().onboard(r).await).await.unwrap();
+    let token = joins(&h.owner, device("bea", "beas-phone")).await.1;
+    let bea = saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token)).unwrap();
+    let on = saarthi_client::On::node("kestrel").dir(h.dir.join("work/merlin").to_string_lossy());
+    let mut hers = bea.start(on).account("osprey").prompt("one").await.unwrap();
+    hers.wait().await.unwrap();
+    let it = as_session(&h.addr, "t-node", hers.id()).await;
+    let start = async || {
+        let cwd = h.dir.join("work/merlin").to_string_lossy().into_owned();
+        h.asks(&it, async |c| c.sessions().start(StartRequest { cwd, ..Default::default() }).await).await
+    };
+    start().await.unwrap();
+    let text = r#"forbid (principal == Saarthi::Person::"bea", action == Saarthi::Action::"Spawn", resource);"#.into();
+    let r = SetPolicyRequest { id: "day".into(), text };
+    h.asks(&h.owner, async |c| c.admin().set_policy(r).await).await.unwrap();
+    let e = start().await.map(drop).unwrap_err();
+    assert!(matches!(why(&e), Some(saarthi_proto::control::v2::failure::Why::Refused(r)) if r.reason.contains("bea")));
+
+    let mut events = it.calls().unwrap().sessions();
+    let r = EventsRequest { session: hers.id().into(), follow: true, ..Default::default() };
+    let mut events = events.events(r).await.unwrap().into_inner();
+    events.message().await.unwrap();
+    let off = OffboardRequest { name: "bea".into() };
+    h.asks(&h.owner, async |c| c.admin().offboard(off).await).await.unwrap();
+    let over = async { while let Ok(Some(_)) = events.message().await {} };
+    tokio::time::timeout(Duration::from_secs(20), over).await.unwrap();
+    assert!(it.nodes().await.unwrap().is_empty() && listed(&it).await.is_empty());
+    assert!(h.owner.session(hers.id()).get().await.unwrap().ended_ms == 0, "it runs on");
+    h.stop().await;
+}

@@ -68,6 +68,8 @@ pub struct Hub {
     pub(crate) invites: Arc<crate::invites::Invites>,
     /// What clients asked for under ids of their own and is being done.
     pub(crate) once: Arc<crate::control::Once>,
+    /// What sessions start now, for how many of theirs live.
+    pub(crate) starting: Arc<crate::line::Starting>,
 }
 
 #[tonic::async_trait]

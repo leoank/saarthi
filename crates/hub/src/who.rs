@@ -26,6 +26,17 @@ pub enum Who {
         /// The row of its credential.
         token: String,
     },
+    /// The agent in a session that runs, whose machine calls for it (ADR-0110). It is held to itself and to what it started,
+    /// then to the app that it is of, if it is of one, and to the person whom it is for.
+    Session {
+        id: String,
+        /// Its machine, by its id.
+        node: String,
+        person: String,
+        app: Option<String>,
+        /// Who launched it, or the first of those above it: for whom what it starts is counted.
+        first: String,
+    },
     /// Whoever can open the hub's own socket, and so could write its record as well (ADR-0109, 6). No policy knows them:
     /// where this is not asked for, they are refused.
     Socket,
@@ -57,7 +68,10 @@ impl Who {
     /// The person whom it is of.
     pub fn person(&self) -> &str {
         match self {
-            Self::Client { person, .. } | Self::Person(person) | Self::App { person, .. } => person,
+            Self::Client { person, .. }
+            | Self::Person(person)
+            | Self::App { person, .. }
+            | Self::Session { person, .. } => person,
             Self::Socket => "",
         }
     }
@@ -68,6 +82,7 @@ impl Who {
             Self::Client { name, .. } => format!("client:{name}"),
             Self::Person(name) => format!("person:{name}"),
             Self::App { id, .. } => format!("app:{id}"),
+            Self::Session { id, .. } => format!("session:{id}"),
             Self::Socket => "hub:socket".into(),
         }
     }
@@ -78,6 +93,7 @@ impl Who {
             Self::Client { name, .. } => uid("Client", name),
             Self::Person(name) => uid("Person", name),
             Self::App { id, .. } => uid("App", id),
+            Self::Session { id, node, .. } => uid("Session", &format!("{node}/{id}")),
             Self::Socket => uid("Hub", "hub"),
         }
     }
@@ -88,12 +104,15 @@ impl Who {
         std::iter::once(self.principal()).chain(self.acts_for())
     }
 
-    /// Whom it acts for beside itself. A client is in its person, whose rights the policies give it by that; an app is in
-    /// nobody.
+    /// Whom it acts for beside itself. A client is in its person, whose rights the policies give it by that; an app and a
+    /// session are in nobody.
     fn acts_for(&self) -> Vec<EntityUid> {
         match self {
             Self::Client { .. } | Self::Person(_) | Self::Socket => Vec::new(),
             Self::App { person, .. } => vec![uid("Person", person)],
+            Self::Session { person, app, .. } => {
+                app.iter().map(|app| uid("App", app)).chain([uid("Person", person)]).collect()
+            }
         }
     }
 }
@@ -104,7 +123,7 @@ impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Client { name, .. } | Self::Person(name) => f.write_str(name),
-            Self::App { .. } => f.write_str(&self.launcher()),
+            Self::App { .. } | Self::Session { .. } => f.write_str(&self.launcher()),
             Self::Socket => f.write_str("the hub's own socket"),
         }
     }
@@ -133,7 +152,18 @@ mod tests {
     fn whoever_calls_is_asked_for_first() {
         let app = Who::App { id: "notes.1".into(), person: "ana".into(), token: String::new() };
         assert_eq!(app.chain().count(), 2);
-        for who in [Who::client("phone", "ana"), Who::Person("ana".into()), app, Who::Socket] {
+        let session = Who::Session {
+            id: "s_1".into(),
+            node: "n".into(),
+            person: "ana".into(),
+            app: Some("notes.1".into()),
+            first: "app:notes.1".into(),
+        };
+        assert_eq!(
+            session.chain().map(|u| u.to_string()).collect::<Vec<_>>()[1..],
+            [r#"Saarthi::App::"notes.1""#, r#"Saarthi::Person::"ana""#]
+        );
+        for who in [Who::client("phone", "ana"), Who::Person("ana".into()), app, session, Who::Socket] {
             assert_eq!(who.chain().next(), Some(who.principal()), "{who:?}");
         }
     }

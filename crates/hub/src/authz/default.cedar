@@ -176,6 +176,57 @@ permit (
 )
 when { principal.grant.extras && principal.grant.nodes.contains(resource) };
 
+// A session reads itself and all below it, and labels them.
+@id("session-reads")
+permit (principal is Saarthi::Session, action in Saarthi::Action::"read", resource is Saarthi::Session)
+when { resource in principal };
+
+@id("session-labels")
+permit (principal is Saarthi::Session, action == Saarthi::Action::"SetLabels", resource is Saarthi::Session)
+when { resource in principal };
+
+// It steers those below it and not itself. It answers no request, of its own or of theirs: those are for people.
+@id("session-steers")
+permit (
+  principal is Saarthi::Session,
+  action in [
+    Saarthi::Action::"Prompt",
+    Saarthi::Action::"Interrupt",
+    Saarthi::Action::"Unqueue",
+    Saarthi::Action::"StopTask",
+    Saarthi::Action::"Kill"
+  ],
+  resource is Saarthi::Session
+)
+when { resource in principal && resource != principal };
+
+// Of itself it is a fork that this lets it make: one that runs is not resumed.
+@id("session-resumes")
+permit (principal is Saarthi::Session, action == Saarthi::Action::"Resume", resource is Saarthi::Session)
+when {
+  resource in principal &&
+  (if principal has account then context has account && context.account == principal.account else !(context has account)) &&
+  (if context has live then context.live < 8 else true)
+};
+
+// It starts another as it is itself: on its machine, in its profile, its mode and its account, and not without end.
+@id("session-spawns")
+permit (principal is Saarthi::Session, action == Saarthi::Action::"Spawn", resource is Saarthi::Node)
+when {
+  resource == principal.node && context.profile == principal.profile && context.mode == principal.mode &&
+  (if principal has account then context has account && context.account == principal.account else !(context has account)) &&
+  context.depth <= 3 && context.live < 8
+};
+
+// What it adds can only hold the other to less.
+@id("session-bounds")
+permit (principal is Saarthi::Session, action in [Saarthi::Action::"AddSystemPrompt", Saarthi::Action::"ForbidTools"], resource is Saarthi::Node)
+when { resource == principal.node };
+
+@id("session-node")
+permit (principal is Saarthi::Session, action == Saarthi::Action::"ViewNode", resource is Saarthi::Node)
+when { resource == principal.node };
+
 // What a node may ask of the hub. A node embedded in an app gets only the app's accounts;
 // another node its owner's and those shared with its owner.
 @id("node-accounts")

@@ -124,6 +124,7 @@ impl Hub {
             live,
             changing: Default::default(),
             once: Default::default(),
+            starting: Default::default(),
             invites: Arc::new(cfg.invites),
             admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),
         })

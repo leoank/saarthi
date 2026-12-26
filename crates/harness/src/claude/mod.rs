@@ -226,6 +226,10 @@ impl Harness for Claude {
         &LAUNCH_MODES
     }
 
+    fn start_of<'a>(&self, mode: &'a str) -> &'a str {
+        if mode == "default" { "manual" } else { mode }
+    }
+
     fn owns(&self, variable: &str) -> bool {
         // Its login and settings are in the home, or on a Mac in the keychain under the user's name, and the sockets
         // it is reached by in a directory of XDG's.
