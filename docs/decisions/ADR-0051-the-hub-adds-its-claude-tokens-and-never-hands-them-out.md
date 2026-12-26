@@ -1,6 +1,6 @@
 # ADR-0051: The hub adds its Claude tokens and never hands them out
 
-Status: accepted; amended by ADR-0108
+Status: accepted; amended by ADR-0108, ADR-0111
 Date: 2026-11-14
 Supersedes: the delivery in ADR-0039 and ADR-0046, and the token holder of ADR-0050 for
 the hub's tokens
