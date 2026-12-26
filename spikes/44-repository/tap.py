@@ -4,11 +4,13 @@ import http.server, json, os, pathlib, re, shutil, socket, ssl, subprocess, sys,
 
 here = pathlib.Path(__file__).resolve().parent
 CLAUDE = os.environ.get("CLAUDE") or re.search(r"exec (/nix/store/\S+/bin/claude) \"\$@\"", open(shutil.which("claude")).read())[1]
-BOX = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))'
+BOX = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))' \
+    '(deny process-exec (literal "/usr/bin/security"))(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))'  # nor the keychain, where a login of this machine's would be
 root = pathlib.Path(tempfile.mkdtemp(prefix="hold.")).resolve()
 TOKEN, STORED = "a-token-that-is-none", "a-stored-token-that-is-none"
 came = {}  # by the name of a place: all that was sent there
 asked = []
+answer = {"behavior": "allow"}  # the person's
 
 
 class Hooks(http.server.BaseHTTPRequestHandler):
@@ -20,7 +22,7 @@ class Hooks(http.server.BaseHTTPRequestHandler):
         asked.append(h["hook_event_name"])
         out = {}
         if h["hook_event_name"] == "PermissionRequest":
-            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}}
+            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": answer}}
         data = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")
