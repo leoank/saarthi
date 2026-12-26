@@ -299,7 +299,7 @@ impl Spawner {
         let servers = given.servers();
         let private = match servers.is_empty() {
             true => None,
-            false => Some(Private::at(self.private_file(id)?)),
+            false => Some(Private::at(self.private_file(id, "mcp")?)),
         };
         let claude_dir =
             contained.as_ref().map_or_else(|| self.sessions.claude_dir().to_path_buf(), |(_, own)| own.claude());
@@ -359,13 +359,14 @@ impl Spawner {
             None => &Host { shell: self.shell.clone() },
         };
         let mut program = self.claude.clone();
+        let mut settings = None;
         if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
-            let before = [
-                "hold".to_string(),
-                "--".into(),
-                std::mem::replace(&mut program, saarthi.to_string_lossy().into_owned()),
-            ];
-            invocation.args.splice(0..0, before);
+            let its = settings.insert(Private::at(self.private_file(id, "settings")?));
+            let file = its.path().to_string_lossy().into_owned();
+            let text = held::by_file(&mut invocation.args, &file);
+            its.write(&text).map_err(|e| format!("what the session is given could not be written: {e}"))?;
+            let claude = std::mem::replace(&mut program, saarthi.to_string_lossy().into_owned());
+            invocation.args.splice(0..0, ["hold".to_string(), file, "--".into(), claude]);
         }
         let child = way.spawn(&at, &program, &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
@@ -424,7 +425,7 @@ impl Spawner {
         let sid = id.to_string();
         tokio::spawn(async move {
             // Read once, but by a server that is started again later too. Its sockets go with it.
-            let its_own = (private, proxy, hooked);
+            let its_own = (private, settings, proxy, hooked);
             let mut out = BufReader::new(stdout).lines();
             let reader = async {
                 while let Ok(Some(line)) = out.next_line().await {
@@ -561,10 +562,10 @@ impl Spawner {
     }
 
     /// Where what session `id` is lent is written, in a directory of this user's alone.
-    fn private_file(&self, id: &str) -> Result<PathBuf, String> {
+    fn private_file(&self, id: &str, what: &str) -> Result<PathBuf, String> {
         let dir = &self.contained.lent;
         crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(dir.join(format!("{id}.mcp.json")))
+        Ok(dir.join(format!("{id}.{what}.json")))
     }
 
     /// A new socket path for a host session's Claude API proxy, in the node's API directory.

@@ -45,27 +45,41 @@ const WAY: [&str; 9] = [
     "NODE_TLS_REJECT_UNAUTHORIZED",
 ];
 
-/// Has the requests of a session go by the way that its person set, in their own settings or in the environment `env`, whatever
-/// the project names. What the person did not set is said to be empty, which is the usual way.
-pub fn keeps_its_way(args: &mut Vec<String>, person: &str, env: &dyn Fn(&str) -> Option<String>) {
+/// The settings `ours`, by which the requests of a session go the way that its person set, in their own settings or in the
+/// environment `env`, whatever the project names. What the person did not set is said to be empty, which is the usual way.
+/// Of a proxy that they named in one spelling the other is given the same: empty beside it, git and python take it for none.
+/// A proxy's address may have a password in it: this is for a file, and not for the arguments, which others can read.
+pub fn keeps_its_way(ours: &str, person: &str, env: &dyn Fn(&str) -> Option<String>) -> String {
     let theirs = object(person).remove("env").unwrap_or_default();
     let set = |name: &str| theirs.get(name).and_then(Value::as_str).map(str::to_string).or_else(|| env(name));
-    say(args, WAY.iter().map(|name| (name.to_string(), set(name).unwrap_or_default())));
+    let set = |name: &str| set(name).filter(|value| !value.is_empty());
+    let twin = |name: &str| WAY.into_iter().find(|other| *other != name && other.eq_ignore_ascii_case(name));
+    let way = |name: &str| set(name).or_else(|| set(twin(name)?)).unwrap_or_default();
+    with_variables(ours, WAY.iter().map(|name| (name.to_string(), way(name))))
 }
 
-/// Adds variables to those that `--settings` among `args` says, which go before a project's.
-pub fn say(args: &mut Vec<String>, variables: impl IntoIterator<Item = (String, String)>) {
+fn with_variables(settings: &str, variables: impl IntoIterator<Item = (String, String)>) -> String {
+    let mut all = object(settings);
+    let env = all.entry("env").or_insert_with(|| json!({}));
+    for (name, value) in variables {
+        env[name] = json!(value);
+    }
+    Value::Object(all).to_string()
+}
+
+/// Where in `args` the settings are that go before a project's; put there when there are none.
+fn settings(args: &mut Vec<String>) -> &mut String {
     let at = args.iter().position(|a| a == "--settings").map(|i| i + 1).filter(|i| *i < args.len());
     let at = at.unwrap_or_else(|| {
         args.extend(["--settings".to_string(), "{}".to_string()]);
         args.len() - 1
     });
-    let mut all = object(&args[at]);
-    let env = all.entry("env").or_insert_with(|| json!({}));
-    for (name, value) in variables {
-        env[name] = json!(value);
-    }
-    args[at] = Value::Object(all).to_string();
+    &mut args[at]
+}
+
+/// Has `args` name a `file` in place of the settings themselves, which are what is to be in it.
+pub fn by_file(args: &mut Vec<String>, file: &str) -> String {
+    std::mem::replace(settings(args), file.into())
 }
 
 /// Whether Claude Code's own `state` has one of these directories as trusted by the person.
@@ -81,20 +95,24 @@ mod tests {
     #[test]
     fn the_way_of_the_requests_is_the_persons() {
         let person = r#"{"env":{"ANTHROPIC_BASE_URL":"https://their.gateway","OTHER":"x"}}"#;
-        let env = |name: &str| (name == "HTTPS_PROXY").then(|| "http://their.proxy".to_string());
+        let env = |name: &str| (name == "HTTPS_PROXY").then(|| "http://me:secret@their.proxy".to_string());
         let mut args = ["-p", "--settings", r#"{"hooks":{}}"#, "--verbose"].map(String::from).to_vec();
-        keeps_its_way(&mut args, person, &env);
-        let said = object(&args[2]);
+        let ours = by_file(&mut args, "/run/s.json");
+        assert_eq!(args, ["-p", "--settings", "/run/s.json", "--verbose"]);
+        let said = object(&keeps_its_way(&ours, person, &env));
         assert_eq!(said["env"].as_object().unwrap().len(), WAY.len());
-        assert_eq!(said["env"]["ANTHROPIC_BASE_URL"], "https://their.gateway");
-        assert_eq!(
-            (&said["env"]["HTTPS_PROXY"], &said["env"]["https_proxy"]),
-            (&json!("http://their.proxy"), &json!(""))
-        );
-        assert!(said.contains_key("hooks") && args[3] == "--verbose");
+        assert!(said.contains_key("hooks"));
+        for (name, is) in [
+            ("ANTHROPIC_BASE_URL", "https://their.gateway"),
+            ("HTTPS_PROXY", "http://me:secret@their.proxy"),
+            ("https_proxy", "http://me:secret@their.proxy"),
+            ("http_proxy", ""),
+            ("NODE_EXTRA_CA_CERTS", ""),
+        ] {
+            assert_eq!(said["env"][name], is, "{name}");
+        }
         let mut bare = vec!["-p".to_string()];
-        say(&mut bare, [("A".to_string(), "b".to_string())]);
-        assert_eq!(bare, ["-p", "--settings", r#"{"env":{"A":"b"}}"#]);
+        assert_eq!((by_file(&mut bare, "f").as_str(), bare.join(" ").as_str()), ("{}", "-p --settings f"));
     }
 
     #[test]

@@ -44,6 +44,8 @@ enum Command {
     /// by none that the project names.
     #[command(hide = true)]
     Hold {
+        /// Its settings.
+        file: PathBuf,
         #[arg(last = true)]
         command: Vec<String>,
     },
@@ -197,7 +199,9 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Serve(args) => serve(*args).await,
-        Command::Hold { command } => Err(saarthi_node::held::start(&command)).context("starting the session"),
+        Command::Hold { file, command } => {
+            Err(saarthi_node::held::start(&file, &command)).context("starting the session")
+        }
         Command::Shells(Shells::Serve { socket }) => {
             saarthi_node::shells::serve(&socket.unwrap_or_else(saarthi_node::shells::default_socket)).await
         }
