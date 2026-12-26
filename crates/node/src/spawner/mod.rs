@@ -395,7 +395,7 @@ impl Spawner {
             let dir = &self.contained.lent;
             crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
+        let mut private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
         if contained.is_some() {
             let its: Vec<_> =
                 invocation.env.iter().filter(|(k, _)| !at.env.iter().any(|(n, _)| n == k)).cloned().collect();
@@ -417,7 +417,11 @@ impl Spawner {
         }
         let mut program = self.program(&*harness).to_string();
         if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
-            let before = ["hold".to_string(), "--".into(), std::mem::replace(&mut program, text(saarthi))];
+            let file = self.contained.lent.join(format!("{id}.settings.json"));
+            crate::sockets::private_dir(&self.contained.lent).map_err(|e| format!("{}: {e}", file.display()))?;
+            private.push(lent(&(file.clone(), held::by_file(&mut invocation.args, &text(&file))))?);
+            let claude = std::mem::replace(&mut program, text(saarthi));
+            let before = ["hold".to_string(), text(&file), "--".into(), claude];
             invocation.args.splice(0..0, before);
         }
         let child = way.spawn(&at, &program, &invocation.args).await?;

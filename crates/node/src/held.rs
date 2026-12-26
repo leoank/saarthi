@@ -1,7 +1,8 @@
 //! A session of Claude Code under this machine's own login, kept from sending that login where a repository says. Started without
 //! a terminal Claude Code asks nobody whether the directory is trusted, and an address or a proxy in the project's settings
-//! had the credential ([[EXP-20261226-pd5shb]]). The login shell starts `saarthi-node hold -- claude …`, which sees all that the
-//! person set for their own programs, repeats that by `--settings`, which goes before the project's, and becomes claude.
+//! had the credential ([[EXP-20261226-pd5shb]]). The login shell starts `saarthi-node hold <file> -- claude …`, which sees all that
+//! the person set for their own programs, repeats that in the file that `--settings` names, which goes before the project's, and
+//! becomes claude. The file is this user's alone, as such an address may have a password in it.
 //!
 //! It closes that way and no other: on the host a hook of the project's runs as the person, and can read the login itself.
 
@@ -12,12 +13,11 @@ use std::process::Command;
 
 use saarthi_harness::claude::held;
 
-/// Becomes `command`, or says why not.
-pub fn start(command: &[String]) -> io::Error {
+/// Becomes `command`, whose settings are in `file`, or says why not.
+pub fn start(file: &Path, command: &[String]) -> io::Error {
     let Some((program, args)) = command.split_first() else {
         return io::Error::new(io::ErrorKind::InvalidInput, "nothing to start");
     };
-    let mut args = args.to_vec();
     let var = |name: &str| std::env::var(name).ok();
     let cwd = std::env::current_dir().unwrap_or_default();
     let home = PathBuf::from(var("HOME").unwrap_or_default());
@@ -29,7 +29,13 @@ pub fn start(command: &[String]) -> io::Error {
     let read = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
     // A project that its person trusts may name the way, as one of a team that has a gateway of its own does.
     if !held::is_trusted(&read(state), &places(&cwd)) {
-        held::keeps_its_way(&mut args, &read(config.join("settings.json")), &var);
+        let person = read(config.join("settings.json"));
+        // Written over and not anew, so that it stays this user's alone.
+        let kept = std::fs::read_to_string(file)
+            .and_then(|ours| std::fs::write(file, held::keeps_its_way(&ours, &person, &var)));
+        if let Err(e) = kept {
+            return io::Error::new(e.kind(), format!("{}: {e}", file.display()));
+        }
     }
     Command::new(program).args(args).exec()
 }
