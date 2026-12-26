@@ -752,8 +752,10 @@ is done once keeps its request id while nobody has said what came of it, so the 
 first and not done twice: a prompt for as long as it stands on its line (`Draft.goes`), a start or a resume for ten
 minutes (`Connection.once`).
 
-**The command line.** `saarthi tui` does everything through the core, over one connection. `saarthi ctl` is a
-command per call, for scripts. `saarthi connect` and `saarthi cp` are ssh and scp through the
+**The command line.** `saarthi tui` does everything through the core, over one connection. The verbs
+(`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
+for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. `saarthi ctl` is a
+command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
 
 What the TUI looks like is in one file, `tui/theme.rs` (ADR-0106): a style for each meaning over the generated
@@ -941,7 +943,7 @@ The hub:
 
 Clients and releases:
 
-- The command line prints for people: no JSON, and no MCP server for agents.
+- An agent that uses `saarthi mcp` is to the hub the client whose token it has: what it is kept from there is the server's own doing, until sessions are callers (ADR-0110).
 - No licence, tagged release or published binary; the APK is built by hand, for arm64 only.
 - yajna does not serve `changes` yet, so the app shows no *Changes*.
 - saarthi, sandhi and nitya each have a copy of the tailnet crate (ADR-0098, proposed).

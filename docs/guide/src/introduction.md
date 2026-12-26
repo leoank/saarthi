@@ -37,7 +37,8 @@ buzzes, and you can answer from the notification without opening a laptop.
   (5-hour, 7-day and the 7-day Fable limit) as charts per machine.
 - **Usage.** Tokens, time and estimated cost per turn and per session, and
   [statistics](using/statistics.md) by project, account, model or machine.
-- **From a terminal too.** [`saarthi tui`](using/tui.md) does what the app does, and
+- **From a terminal too.** [`saarthi tui`](using/tui.md) does what the app does,
+  [`saarthi start`](using/verbs.md) and its like do it from a script or for an agent, and
   [`saarthi connect`](using/connect.md) is a shell on any of your machines through the hub.
 - **For your own apps.** An [app](building/apps.md) can start sessions through the hub and
   collect what they did.

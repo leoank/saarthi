@@ -422,7 +422,7 @@ fn many(s: &str) -> Result<f64, String> {
 }
 
 /// A `key=value` label.
-fn label(s: &str) -> Result<(String, String), String> {
+pub fn label(s: &str) -> Result<(String, String), String> {
     let (k, v) = s.split_once('=').ok_or("a label is key=value")?;
     Ok((k.to_string(), v.to_string()))
 }

@@ -8,6 +8,7 @@ mod run;
 #[cfg(test)]
 mod tests;
 
-pub use args::Ctl;
+pub use args::{Ctl, label, since_ms};
 pub use config::{Config, config_path};
+pub use print::quota_line;
 pub use run::run;
