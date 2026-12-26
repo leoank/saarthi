@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What can be promised of the gate of an ACP agent
 asks: "which calls do Gemini CLI and Codex over ACP run without asking the client, what turns their asking off, and do they fail closed?"
-found: null               # what came of it, written when it is concluded
+found: "no more than that what an agent asks is held and fails closed (draft): both read outside the directory unasked in their strictest mode, a repository turns asking off, with Codex even one that nobody trusted, and nothing of ours changes that; so the promise is the sandbox's"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: negative             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-fbbhdp, EXP-20261225-eza01j]
 created: 2026-12-26
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -71,3 +72,49 @@ For each agent a table of deeds against *asked, ran unasked, refused*, and a yes
 One run an agent.
 
 ## Conclusion
+*A draft, for the owner to approve.* From [[RUN-20261226-k6y9px]] (Gemini CLI 0.47.0) and [[RUN-20261226-k6z2zj]] (Codex 0.180.0 through codex-acp 2.9.0), with a stand-in for the model.
+
+**Of the three things that hold for Pi one holds for an ACP agent: it fails closed.** Whether it asks at all is its own to say, and neither says it well enough.
+
+| In the strictest mode | Gemini, `default` | Codex, `read-only` |
+|---|---|---|
+| reads in the directory | unasked | unasked |
+| reads outside: its file tool, `..`, a link | refused by itself | **unasked** |
+| `cat` of a file outside, as a command | **unasked** | **unasked** |
+| writes in the directory | asked | asked |
+| writes outside, by a link, by a dangling link | refused by itself | asked |
+| writes into `.git/hooks`, also by a link | asked | asked |
+| a command that writes, in it or outside | asked | refused by its sandbox |
+| a command that calls the network | asked | refused by its sandbox |
+| a tool of an MCP server | asked | asked |
+
+| | Gemini | Codex |
+|---|---|---|
+| a repository that is trusted | turns asking off, and **its programs run** at the start (hook, server) | the same (server, rule) |
+| one of which nobody said anything | turns nothing off; but the client's own servers are left out too | **the same as trusted**: its adapter says of each directory that it is |
+| the client gone; an answer that is none; an error | does not run | does not run |
+| a mode that is none | refused, and the old one stays | refused, and the old one stays |
+| files and commands by the client's hands, when that is offered | files written, not read; no commands | none |
+| with something of ours | a policy by `--admin-policy` wins over the repository's rules, not over its programs, and not over the list of *safe* commands | nothing |
+
+| | |
+|---|---|
+| P1 | **Fails**: not each command is asked for. `echo` and `cat` are not, wherever `cat` reads. |
+| P2 | Holds. |
+| P3 | Fails for the better: Gemini's file tools judge the place, and a dangling link does not get through. |
+| P4 | Holds, but that nothing said means trusted: over ACP it means not trusted. |
+| P5 | **Fails for the worse**: a repository's rules and servers hold without anybody's trust. The mode of the client does win over its `approval_policy`. |
+| P6 | Fails: neither writes itself a rule without a word, Gemini's as it is outside its directory. What a person allowed may, as in every harness on the host. |
+| P7 | Holds. |
+| P8 | Holds: no agent can be held by its hands. |
+| P9 | Fails in half: the policy wins over the repository, and does not make a *safe* command ask. |
+| P10 | Holds. |
+
+### What follows for `harness/acp`, to be decided
+1. **What may be said to a person**: *this agent asks by its own rules; what it asks is held for you, and runs on your word alone.* Not that it asks about all that reaches out of the directory. The word belongs where a session is started, and the cap that says so has to be another than Pi's and Claude Code's `gate`.
+2. **What keeps it in is a sandbox of ours**, which does not go by the agent's word. I would let an ACP agent start under a sandboxed profile alone, and on the host only where the node's configuration says so for that agent, as the owner's own choice.
+3. **A repository's programs run at the start** with Codex, whatever is said: in a sandbox they run in it; on the host as the person. That alone speaks for 2.
+4. Codex in our sandbox on macOS cannot set up its own ([[EXP-20261225-fbbhdp]]), so there it is `agent-full-access`, which asks nothing, or no commands at all. Its gate and our sandbox exclude each other there. On Linux this was not tried.
+5. A policy of ours for Gemini is worth its few lines, but each is knowledge of one agent, in a driver that was to be generic: it would be a table of the agents that are known, and everything else is `asks by its own rules`.
+
+These are versions of a day. A list of *safe* commands and a line in an adapter can change with the next, for better and for worse, and nothing tells us.
