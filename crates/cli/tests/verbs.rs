@@ -422,6 +422,18 @@ async fn a_verb_whose_reader_has_gone_keeps_its_code_and_does_not_panic() {
         // What would go on for good ends.
         assert_eq!(unheard(&["watch"], errors_too), Some(0));
     }
+    // Also when its reader goes while nothing happens.
+    let mut c = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+    let mut child = c.args(["watch", "--json"]).stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    assert!(lines.any(|l| l.unwrap().contains("\"ready\"")));
+    drop(lines);
+    let ended = (0..1500).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        child.try_wait().unwrap().is_some()
+    });
+    let _ = child.kill();
+    assert!(ended && child.wait().unwrap().code() == Some(0), "it watches for nobody");
     #[cfg(target_os = "linux")]
     {
         let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
@@ -565,9 +577,18 @@ impl Mcp {
 async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
     let laptop = Laptop::start().await;
     let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
-    let started = || {
-        let log = std::fs::read_to_string(laptop.home.join("log")).unwrap();
-        log.lines().rfind(|l| l.starts_with("started")).unwrap().to_string()
+    // The line of the `n`th claude, which writes it some time after its start is answered.
+    let started = |n: usize| {
+        for _ in 0..1500 {
+            let log = std::fs::read_to_string(laptop.home.join("log")).unwrap_or_default();
+            if let Some((line, _)) =
+                log.split_inclusive('\n').filter(|l| l.starts_with("started")).nth(n).and_then(|l| l.split_once('\n'))
+            {
+                return line.to_string();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("claude {n} never started")
     };
     let start = |more: Value| {
         let mut args = json!({"node": "laptop", "dir": dir});
@@ -575,11 +596,11 @@ async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
         args
     };
     let mut mcp = Mcp::start(&laptop, &["--name", "job"]);
-    for mode in [json!(null), json!(""), json!(" "), json!("manual"), json!("default")] {
+    for (n, mode) in [json!(null), json!(""), json!(" "), json!("manual"), json!("default")].into_iter().enumerate() {
         let more = json!({"mode": mode, "account": "", "profile": "", "model": ""});
         let (s, failed) = mcp.calls("start", start(more));
         assert!(!failed, "{mode}: {s}");
-        assert!(started().contains("--permission-mode manual"), "{mode}: {}", started());
+        assert!(started(n).contains("--permission-mode manual"), "{mode}: {}", started(n));
     }
     for mode in ["acceptEdits", "plan", "dontAsk"] {
         assert!(!mcp.calls("start", start(json!({"mode": mode}))).1, "{mode}");

@@ -9,6 +9,7 @@ mod run;
 pub use args::Verb;
 use std::io::{ErrorKind, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use saarthi_client::Failure;
 use serde::Serialize;
@@ -101,6 +102,19 @@ impl Out {
     /// Whether nobody reads it any more: what would go on for good ends.
     fn unread(self) -> bool {
         GONE.load(Ordering::Relaxed)
+    }
+
+    /// Until nobody reads it any more, which a write alone would tell only when there is something to say.
+    async fn left(self) {
+        while !self.unread() {
+            // macOS says so only to one who asks for it.
+            let mut fd = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLHUP, revents: 0 };
+            // SAFETY: one descriptor, for as long as the call, which does not wait.
+            if unsafe { libc::poll(&mut fd, 1, 0) } > 0 && fd.revents & (libc::POLLERR | libc::POLLHUP) != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     }
 
     /// Beside it, for a person who looks on.

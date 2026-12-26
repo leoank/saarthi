@@ -920,10 +920,13 @@ pub(super) async fn sessions(hub: &Hub, of: v2::Filter, most: usize) -> Result<(
 async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
     let mut names = HashMap::new();
     let mut watch = hub.watch(of);
-    while let Some(change) = watch.next().await {
-        if out.unread() {
-            break;
-        }
+    let mut left = std::pin::pin!(out.left());
+    loop {
+        let change = tokio::select! {
+            change = watch.next() => change,
+            () = &mut left => break,
+        };
+        let Some(change) = change else { break };
         let form = match change? {
             Change::Node(n) => {
                 names.insert(n.id.clone(), n.name.clone());
