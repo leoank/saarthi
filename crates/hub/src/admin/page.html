@@ -280,6 +280,26 @@
   </form>
 </dialog>
 
+<dialog id="dlg-quota">
+  <form>
+    <div class="head"><h2 id="quota-title">a quota</h2></div>
+    <input type="hidden" name="id"><input type="hidden" name="account">
+    <fieldset class="field"><legend>whom it counts</legend>
+      <label class="line"><input type="radio" name="whom" value="project"><span>a project</span><select name="project" aria-label="which project"></select></label>
+      <label class="line"><input type="radio" name="whom" value="without"><span class="full">sessions without a project</span></label>
+      <label class="line"><input type="radio" name="whom" value="client"><span>what a client starts</span><select name="client" aria-label="which client"></select></label>
+      <label class="line"><input type="radio" name="whom" value="label"><span>another label</span><input name="label" autocomplete="off" placeholder="team=red, or team for none" aria-label="which label"></label>
+    </fieldset>
+    <div class="field"><span>how much</span><div class="how-much"><input name="most" type="number" min="0.1" step="any" required aria-label="how much"><select name="period" aria-label="of what"></select></div></div>
+    <fieldset class="field"><legend>when it is used up</legend>
+      <label class="line"><input type="radio" name="then" value="refuse" checked><span class="full">refuse new sessions and requests</span></label>
+      <label class="line"><input type="radio" name="then" value="warn"><span class="full">only warn, and go on</span></label>
+    </fieldset>
+    <p id="quota-says" aria-live="polite"></p>
+    <div class="actions-row"><button type="button" id="quota-remove" class="btn prompt end">remove</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="quota-does">set it</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlg-secret">
   <div class="head"><h2 id="secret-title"></h2></div>
   <p id="secret-what"></p>

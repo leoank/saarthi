@@ -182,6 +182,10 @@ $ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    
 $ saarthi ctl remove-quota q_5aaa627b47f0
 ```
 
+On the hub's page an account's row, opened, has its quotas: *set a quota*, *change* and *remove* are an admin's. Over them stands which projects the
+account's week went to. What was used elsewhere, or by requests of no session that the hub knows, is said as such, and an account without a quota has none of this,
+as nothing is counted there. Somebody who sees the account and sets no quotas on it reads the names of their own sessions' projects, and one sum for the rest.
+
 - **Percent** is of the account's own 5-hour or 7-day window. The hub reads in each answer how much of it is used, and gives each rise
   to the sessions that worked meanwhile, by what their answers would cost. Anthropic says whole percents, so this comes late by
   up to one, and a quota under 5 is held only roughly. What the same account is used for elsewhere at that moment is

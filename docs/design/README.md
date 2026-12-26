@@ -715,6 +715,9 @@ every badge and button. The owner chose its list, its buttons and its settings i
   row has the dial for its five hours, the only place on the hub, with the seven days and a week's worth.
 - **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under
   it is the rest, and what can be done.
+- **An account's quotas** stand in its opened row, when it has any: the week as one bar of the whole window, cut into the projects that it went to, the most first, each
+  named under it with its percent. What is no project's is named as what it is, in `rule-strong`: *elsewhere*, *no session the hub knows*, *sessions you do not see*. Under it each quota on a
+  line, the nearest to its end first, with a bar that is full at its own limit and a mark there: `run`, from four fifths on `attention`, used up `bad` with a cross and the word.
 - **All cells of a row stand on one line**, the name's. What stands under the name (a role, a person) is as
   high with it as the badge beside them.
 - **Settings**: who is here, the four themes as pictures, the system's choice, the Hindi and where it

@@ -1374,6 +1374,145 @@ summary {
 
 /* ---- a dialog: the page behind it is dimmed to 28% */
 
+/* An account's quotas (ADR-0111): the week by project, then each quota with a bar of its own */
+.quotas {
+  margin-bottom: 28px;
+}
+.quotas .cap {
+  display: flex;
+  gap: 24px;
+  margin: 20px 0 12px;
+  color: var(--theme-text-dim);
+}
+.quotas .cap:first-child {
+  margin-top: 0;
+}
+.quotas .cap span:last-child {
+  margin-left: auto;
+}
+.quotas .cap b,
+.quotas .key b,
+.quota .much b {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.quotas p {
+  margin: 12px 0 0;
+  color: var(--theme-text-dim);
+}
+.quotas .mix {
+  display: flex;
+  height: 12px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--theme-rule-strong);
+}
+.quotas .mix i {
+  box-sizing: border-box;
+  border-right: 2px solid var(--theme-ground);
+}
+.quotas .key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  color: var(--theme-text-soft);
+}
+.quotas .key span {
+  overflow-wrap: anywhere;
+}
+.quotas .key i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+}
+.quotas .key b {
+  margin-left: 8px;
+}
+.quota {
+  display: grid;
+  grid-template-columns: minmax(0, 23ch) minmax(100px, 1fr) 19ch minmax(0, 22ch) 76px;
+  gap: 0 20px;
+  align-items: baseline;
+  min-height: 48px;
+  color: var(--theme-text-soft);
+}
+.quota > * {
+  min-width: 0;
+}
+.quota .whom {
+  color: var(--theme-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.quota .whom small {
+  margin-left: 12px;
+  color: var(--theme-text-dim);
+  font: inherit;
+  font-weight: 400;
+}
+.quota svg {
+  display: block;
+  width: 100%;
+  height: 20px;
+  align-self: start;
+  overflow: visible;
+}
+.quota .much {
+  text-align: right;
+  white-space: nowrap;
+}
+.quota .state {
+  color: var(--theme-text-dim);
+}
+.quota .state.attention {
+  color: var(--theme-attention);
+}
+.quota .state.bad {
+  color: var(--theme-bad);
+}
+.quota .state i {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px -3px 0;
+  background: currentColor;
+  mask: var(--sign-fail) center / 16px 16px no-repeat;
+}
+.quota .btn {
+  justify-self: end;
+  margin: -4px 0;
+}
+#dlg-quota {
+  width: min(620px, 94vw);
+}
+#dlg-quota .line {
+  display: grid;
+  grid-template-columns: 22px 1fr 1.3fr;
+  gap: 0 8px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--theme-text-soft);
+}
+#dlg-quota .line.on {
+  color: var(--theme-text);
+}
+#dlg-quota .line [type="radio"] {
+  margin: 0 0 0 3px;
+}
+#dlg-quota .line .full {
+  grid-column: 2 / -1;
+}
+#dlg-quota .how-much {
+  display: grid;
+  grid-template-columns: 10ch 1fr;
+  gap: 12px;
+}
+#quota-says {
+  padding-top: 16px;
+  border-top: 1px solid var(--theme-rule);
+  color: var(--theme-text);
+}
+
 dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
@@ -1665,6 +1804,32 @@ dialog .hint {
   }
   .list strong {
     width: 13ch;
+  }
+  .quota {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 16px;
+    padding-bottom: 20px;
+  }
+  .quota svg {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+  .quota .state {
+    order: 2;
+  }
+  .quota .btn,
+  .quota > span:empty {
+    order: 3;
+  }
+  .quotas .cap {
+    flex-wrap: wrap;
+    gap: 0 24px;
+  }
+  #dlg-quota .line {
+    grid-template-columns: 22px 1fr;
+  }
+  #dlg-quota .line > :nth-child(3) {
+    grid-column: 2;
   }
   .gate {
     align-content: start;
