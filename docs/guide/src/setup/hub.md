@@ -337,8 +337,8 @@ It starts another **as it is itself**: on its machine, in its profile, its mode,
 8 below the same first session live at once, and they stand 3 deep. A request of any of them is yours to answer. What it starts is counted by the
 [quotas](#quotas) for whoever launched the first, and has its labels that a quota goes by. Those it changes on nothing, neither on itself. Whatever its person may not, and its app if it is of one, it may not either.
 
-Nothing calls the hub so yet: until a session has a socket of its own, an agent on the host that uses `saarthi` calls as [the machine's client](node.md#the-machines-own-socket),
-with all that that may. In a policy it is `Saarthi::Session::"<node id>/<session id>"`, and `resource in principal` is itself and all below it.
+An agent calls so by [the session's own socket](../using/verbs.md#in-a-session), where `saarthi` goes by itself. On the host nothing holds it there: it can go by [the machine's](node.md#the-machines-own-socket),
+and is then the machine's client, with all that that may. In a [sandbox](sandboxes.md) it cannot. In a policy it is `Saarthi::Session::"<node id>/<session id>"`, and `resource in principal` is itself and all below it.
 
 ### Policies of your own
 

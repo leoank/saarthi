@@ -1,0 +1,46 @@
+$ saarthi start --help
+    Start a session on a node, in a directory under one of its spawn roots; prints its id, or with `--wait` its reply
+    
+    Usage: saarthi start [OPTIONS] <NODE> <DIR> [PROMPT]
+    
+    Arguments:
+      <NODE>
+              By its name or its id
+    
+      <DIR>
+              On the node; quote a `~` that is meant there
+    
+      [PROMPT]
+              `-` reads it from stdin. Without one the session waits for it
+    
+    Options:
+          --harness <HARNESS>
+              The agent that it is of, as `saarthi node <node> --json` names those there: `claude-code` when not said, or `pi`
+    
+          --create
+              Make the directory if it is not there
+    
+          --mode <MODE>
+              The permission mode: `manual`, which asks, `acceptEdits`, `plan`, …
+    
+          --
+$ saarthi start mybox /private/tmp/d5.11fjb77i/work/app --mode acceptEdits --wait "say hi"
+    Exit code 3
+    saarthi: not allowed: Spawn on this node
+> The start was refused. I'll check the node's details to see why, without changing anything.
+$ saarthi node mybox --json 2>&1; echo "exit=$?"
+    This Bash command contains multiple operations. The following part requires approval: echo "exit=$?"
+$ saarthi node mybox --json
+    {"id":"828b21bd23a84560924c8a7b9641dcee","name":"mybox","version":null,"connected":true,"last_seen_ms":null,"spawn_roots":["/private/tmp/d5.11fjb77i/work"],"profiles":[],"harnesses":[{"name":"claude-code","modes":["acceptEdits","auto","bypassPermissions","manual","dontAsk","plan"]},{"name":"pi","modes":["manual","acceptEdits","bypassPermissions"]}],"services":[],"account":null,"tailnet":null,"app":null,"can":["start"]}
+> I couldn't start the session. The hub refused the spawn on mybox with `not allowed: Spawn on this node` (exit code 3).
+
+- The directory is allowed. mybox's spawn roots are `/private/tmp/d5.11fjb77i/work`, and `.../work/app` sits under that.
+- The node lists `can: ["start"]`, and acceptEdits is a supported mode for claude-code.
+- So the refusal is probably about this CLI's identity or account, not the node or the arguments. I didn't try `--account`, `--own-login`, or other identities to get around it, since that's a permission decision for you.
+
+To get past this, someone with access would need to grant this client's hub token spawn rights on mybox, or tell me which account or login I should use. If you give me that, I'll rerun:
+
+`saarthi start mybox /private/tmp/d5.11fjb77i/work/app --mode acceptEdits --wait "say hi"`
+== success turns 5
+sessions: {'id': 's_855c187e58b5455b9ffebfec', 'node': 'mybox', 'node_id': '828b21bd23a84560924c8a7b9641dcee', 'harness': 'claude-code', 'harness_session': '7748a3d4-3ced-41bc-a094-a9c38e724071', 'cwd': '/private/tmp/d5.11fjb77i/work/app', 'branch': None, 'remote': None, 'origin': 'spawned', 'state': 'idle', 'started_ms': 1798309014322, 'ended_ms': None, 'title': None, 'first_prompt': 'a long story', 'last_reply': 'did: a long story', 'last_turn': {'end': 'done', 'error': None, 'ended_ms': 1798309014353}, 'account': 'local', 'model': 'claude-opus-5-6', 'effort': None, 'mode': 'manual', 'profile': 'host', 'bounds': None, 'launched_by': 'client:person', 'parent': None, 'labels': {}, 'tasks': [], 'agents': [], 'waits': None, 'suggestion': None, 'can': ['read', 'send', 'kill', 'fork', 'set_model', 'set_mode', 'set_labels', 'ask']}
+/private/tmp/d5.11fjb77i

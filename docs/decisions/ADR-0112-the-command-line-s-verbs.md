@@ -39,7 +39,7 @@ Of a held call that line has the first line, and says how much more there is; `l
 - Nothing in it touches policies, people, tokens, accounts or quotas, or ends, deletes or labels a session.
 - A fork that somebody makes of one of its sessions does not get its label from the hub: an owner who works with the same token would have it steered by the agent.
 
-**What is open until a session is a caller of its own** (ADR-0110; D4 and D5): the hub cannot tell an agent's calls from its owner's. All but the first and the last are the server's own manners. An agent with a shell on the host reads the token's file and runs `saarthi allow`. What holds today is a client of its own with policies, and a sandbox that has neither the file nor the hub.
+**What was open until a session was a caller of its own**, which it is since 2026-12-26 by its own socket (ADR-0110, *As built in the node*), and is open still for an agent outside a session: the hub cannot tell an agent's calls from its owner's. All but the first and the last are the server's own manners. An agent with a shell on the host reads the token's file and runs `saarthi allow`. What holds today is a client of its own with policies, and a sandbox that has neither the file nor the hub.
 
 ## Alternatives considered
 - **`ctl` made over into the verbs**: one set of names, and every script of the owner's to be changed on the day.

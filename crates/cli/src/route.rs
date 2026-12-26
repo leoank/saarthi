@@ -40,8 +40,22 @@ impl Route {
     /// A gRPC channel to the hub.
     pub async fn channel(&self) -> Result<Channel> {
         if let Via::Socket(path) = &self.via {
-            let there = tokio::net::UnixStream::connect(path).await;
-            there.with_context(|| format!("no node of this machine answers on {}", path.display()))?;
+            let mut there = tokio::net::UnixStream::connect(path).await;
+            // Under `saarthi run` a program may be up a moment before the node has its session's socket.
+            for _ in 0..20 {
+                if !matches!(&there, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                there = tokio::net::UnixStream::connect(path).await;
+            }
+            there.with_context(|| {
+                format!(
+                    "no node of this machine answers on {}: the session whose socket it is has ended, or the node does not \
+                     run. Nothing was done",
+                    path.display()
+                )
+            })?;
             return Ok(saarthi_client::over_socket(path));
         }
         let endpoint = saarthi_client::endpoint(&self.address)?;

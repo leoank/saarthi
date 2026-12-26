@@ -148,7 +148,7 @@ impl Holder {
         // Nothing of a session the holder was started from leaks into the shell.
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy();
-            if Claude.marks_child(&name) {
+            if Claude.marks_child(&name) || name == crate::own_socket::VARIABLE {
                 cmd.env_remove(name.as_ref());
             }
         }

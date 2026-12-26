@@ -144,6 +144,7 @@ pub struct Hub {
 /// `$SAARTHI_TOKEN_FILE`. Where that is not set it is the hub of this machine's node, through the socket
 /// `$SAARTHI_SOCKET` or else the node's own: as the owner of the machine, who does no admin work there, or as the client
 /// whose token `$SAARTHI_TOKEN_FILE` has. A token that is given and not good is never made up for by the machine's.
+/// In a session that a node runs, that socket is the session's own, and the client is the session.
 pub async fn connect() -> Result<Hub, Failure> {
     let var = |name: &str| std::env::var_os(name);
     let invalid = |message: String| Failure::Invalid { message };

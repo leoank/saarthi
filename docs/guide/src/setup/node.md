@@ -58,8 +58,9 @@ The node of a machine that joined answers on a socket, `run/control.sock` in its
 there. `saarthi whoami` says when it was that way.
 
 - **Whoever is your user on that machine is you at the hub**, for all but admin work. The socket is for your user alone, and that is all that it can tell: a program that you start, an agent
-  too, is as good as you there. **A session that runs on the host is such a program.** It can start and steer your sessions on every machine, open a terminal where a node offers one, and allow its own held
-  call. To hold a session to less, run it [in a sandbox](sandboxes.md): from there neither the socket nor the machine's identity is in reach, whatever the profile grants.
+  too, is as good as you there. **A session that runs on the host is such a program.** What it calls with `saarthi` goes by [a socket of its own](../using/verbs.md#in-a-session) and is held to itself and
+  what it started, but nothing keeps it there: an agent that leaves `SAARTHI_SOCKET` out of a command, or names the machine's socket, can start and steer your sessions on every machine, open a terminal
+  where a node offers one, and allow its own held call. To hold a session to less, run it [in a sandbox](sandboxes.md): from there neither the socket nor the machine's identity is in reach, whatever the profile grants.
 - **No admin work and no invite goes over it**, whoever's credential comes with the call: no people, credentials, policies, refusals, quotas or label rules to be set. That is done on the hub's page, or by a client of your own
   with `--hub` and `--token-file`.
 - **What you give goes first**: `--hub`, `--token-file` or `--direct`, and their variables; then the socket that `SAARTHI_SOCKET` names; then a token file in `ctl.toml`; then the

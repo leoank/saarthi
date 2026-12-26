@@ -26,7 +26,8 @@ Three things are kept apart, and a profile may have the one without the other:
 | sees your other programs | yes | their arguments **and their environment** | no |
 | leaves programs running when it is killed | those that made a session of their own | the same | no |
 | your own Claude Code: its login, `~/.claude.json`, its conversations | reaches them | the first two never; of `~/.claude` only what the profile names in it | the same |
-| saarthi's own files and sockets, [the machine's own](node.md#the-machines-own-socket) too | reaches them, **and so acts as you at the hub**, but for admin work | does not, whatever the profile grants | the same |
+| saarthi's own files and sockets, [the machine's own](node.md#the-machines-own-socket) and other sessions' too | reaches them, **and so acts as you at the hub**, but for admin work | does not, whatever the profile grants | the same |
+| calls the hub with `saarthi`, when that is on the profile's `path` | as [the session](../using/verbs.md#in-a-session), unless it goes round that as said above | as the session, and in no other way | the same |
 
 In plain words:
 

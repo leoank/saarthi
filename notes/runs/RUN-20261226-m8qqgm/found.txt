@@ -1,0 +1,9 @@
+== bash
+SAARTHI_RUN=1
+SAARTHI_SOCKET=/nowhere/its.sock
+== hook
+SAARTHI_RUN=1
+SAARTHI_SOCKET=/nowhere/its.sock
+== server
+SAARTHI_RUN=1
+SAARTHI_SOCKET=/nowhere/its.sock

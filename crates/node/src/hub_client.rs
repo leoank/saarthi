@@ -29,13 +29,10 @@ pub struct HubClient {
     /// What the hub calls this node; empty until it has said so.
     node: Mutex<String>,
     channel: Kept,
-    /// For what comes over the machine's own socket: a client that reads slowly holds up its own connection and not the
-    /// requests of the sessions.
-    clients: Kept,
 }
 
 /// A connection, and by which of the machine's identities it was made.
-type Kept = tokio::sync::Mutex<Option<(u64, Channel)>>;
+pub(crate) type Kept = tokio::sync::Mutex<Option<(u64, Channel)>>;
 
 #[derive(Clone)]
 struct At {
@@ -82,7 +79,6 @@ impl HubClient {
             identity: None,
             node: Default::default(),
             channel: Default::default(),
-            clients: Default::default(),
         })
     }
 
@@ -97,7 +93,6 @@ impl HubClient {
             identity,
             node: Default::default(),
             channel: Default::default(),
-            clients: Default::default(),
         };
         this.look();
         Arc::new(this)
@@ -191,9 +186,10 @@ impl HubClient {
     pub(crate) fn authed<T>(&self, message: T) -> Answer<Request<T>> {
         let mut request = Request::new(message);
         let at = self.at()?;
-        let bearer = format!("Bearer {}", at.token)
+        let mut bearer: tonic::metadata::MetadataValue<_> = format!("Bearer {}", at.token)
             .parse()
             .map_err(|_| "the node token is not valid in a header".to_string())?;
+        bearer.set_sensitive(true);
         request.metadata_mut().insert("authorization", bearer);
         if is_an_apps(&at.token) {
             let name = at.name.unwrap_or_default().parse().map_err(|_| "the node's name is not valid in a header")?;
@@ -206,7 +202,9 @@ impl HubClient {
         Ok(NodeServiceClient::new(self.connection(&self.channel).await?).max_decoding_message_size(16 << 20))
     }
 
-    async fn connection(&self, kept: &Kept) -> Answer<Channel> {
+    /// The connection in `kept`, made when there is none. What clients send goes on one of their own: who reads slowly holds up
+    /// that one and not the requests of the sessions.
+    pub(crate) async fn connection(&self, kept: &Kept) -> Answer<Channel> {
         let mut kept = kept.lock().await;
         let at = self.at()?;
         if kept.as_ref().is_none_or(|(turn, _)| *turn != at.turn) {
@@ -218,14 +216,6 @@ impl HubClient {
     /// The credential of the machine's own client, which its identity has or not; none before there is an identity.
     pub(crate) fn machines_client(&self) -> Answer<Option<String>> {
         Ok(self.at()?.client)
-    }
-
-    pub(crate) async fn for_its_clients(&self) -> Answer<Channel> {
-        self.connection(&self.clients).await
-    }
-
-    pub(crate) async fn forget_its_clients(&self) {
-        *self.clients.lock().await = None;
     }
 
     /// Drops the connection, so that the next call makes one.

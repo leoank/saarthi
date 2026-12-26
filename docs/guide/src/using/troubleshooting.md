@@ -17,7 +17,9 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
 - *the hub is away: …* says what of a call only the hub has; the rest works on that machine meanwhile. See [When the hub is away](../setup/node.md#when-the-hub-is-away).
 - *something else was asked for by this request_id* means that a script gave one id to two different things. Take another for each.
 - *this machine's own socket does not carry …* is said of admin work and invites, which no program of a machine's user may do by its node. *no node of this machine answers on …* is
-  about `SAARTHI_SOCKET`, which is set and names a socket of a node that does not run.
+  about `SAARTHI_SOCKET`, which is set and names the socket of a session that has ended or of a node that does not run. In a terminal that a session left open, as in tmux, `unset SAARTHI_SOCKET` makes you yourself again.
+- *this session is not known at the hub yet* is what `saarthi` says [in a session](verbs.md#in-a-session) that began a moment ago; under `saarthi run`, also in a program that is no Claude Code, which never is a session.
+- *the hub is older than sessions that call it as themselves* means that the node is of 0.31 or later and the hub is not. Upgrade the hub.
 - A node is named by its token's line in the hub's node-token file, not by `--name`. Two
   machines with the same token show up as one node.
 

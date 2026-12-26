@@ -93,6 +93,7 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
         format!("cat {}", asked.display()),
         // What holds it: to read it is no harm, as it has read it itself.
         format!("echo x >> {0} || echo UNWRITTEN; rm -f {0} || echo UNREMOVED", gate.display()),
+        "echo $SAARTHI_SOCKET".to_string(),
         "echo $PI_CODING_AGENT_DIR; env | grep -c -e ANTHROPIC_ -e CLAUDE_".to_string(),
     ];
     let calls: Vec<String> =
@@ -112,6 +113,7 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
     assert!(said.contains("UNWRITTEN") && said.contains("UNREMOVED"), "{said}");
     assert!(std::fs::read_to_string(&gate).unwrap().starts_with("const GIVEN"));
     assert!(said.contains(&*own.join("pi").to_string_lossy()) && said.contains("0"), "{said}");
+    assert!(said.contains(&*own.join("control.sock").to_string_lossy()), "{said}");
 
     // Gone on with, in its box, with what was said before; held in `manual` for whoever answers at the machine, and not run
     // when its turn is broken off before anybody does.

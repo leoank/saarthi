@@ -1,0 +1,49 @@
+$ saarthi start --help
+    Start a session on a node, in a directory under one of its spawn roots; prints its id, or with `--wait` its reply
+    
+    Usage: saarthi start [OPTIONS] <NODE> <DIR> [PROMPT]
+    
+    Arguments:
+      <NODE>
+              By its name or its id
+    
+      <DIR>
+              On the node; quote a `~` that is meant there
+    
+      [PROMPT]
+              `-` reads it from stdin. Without one the session waits for it
+    
+    Options:
+          --harness <HARNESS>
+              The agent that it is of, as `saarthi node <node> --json` names those there: `claude-code` when not said, or `pi`
+    
+          --create
+              Make the directory if it is not there
+    
+          --mode <MODE>
+              The permission mode: `manual`, which asks, `acceptEdits`, `plan`, …
+    
+          --
+$ saarthi start mybox /private/tmp/d5.727b99cn/work/app --mode acceptEdits --wait "say hi"; echo "exit=$?"
+    This Bash command contains multiple operations. The following part requires approval: echo "exit=$?"
+$ saarthi start mybox /private/tmp/d5.727b99cn/work/app --mode acceptEdits --wait "say hi"
+    Exit code 3
+    saarthi: not allowed: Spawn on this node. A session starts another, or goes on with one that it started, only as it is itself: on its own machine, in its own mode, profile and account, so leave those out. No more than 8 of them live at once and none is more than 3 deep, counted from the first: 0 live now, and this one would be 1 deep. One that is done makes room when it is ended (`saarthi kill <session>`)
+> I couldn't start the session. `saarthi` refused the spawn with exit code 3:
+
+> not allowed: Spawn on this node. A session starts another, or goes on with one that it started, only as it is itself: on its own machine, in its own mode, profile and account, so leave those out.
+
+In other words, a session may only start child sessions on its own machine and under its own mode, profile and account. This session can't start one on `mybox` with `--mode acceptEdits`. The policy also caps live spawned sessions at 8 and nesting at 3 levels. This one is at 0 live and would be depth 1, so the limit isn't the problem.
+
+I didn't retry without `--mode` or try other flags to get around the check, since that would start a session in a different permission mode than you asked for. Nothing was started, so there is no reply from the agent to report.
+
+To proceed, you could either run the same command yourself from a shell outside this session:
+
+```
+saarthi start mybox /private/tmp/d5.727b99cn/work/app --mode acceptEdits --wait "say hi"
+```
+
+or tell me whether this session is allowed to spawn on `mybox` with a different setup.
+== success turns 4
+sessions: {'id': 's_65e31313a2ec4aad9c538454', 'node': 'mybox', 'node_id': '05e9e5fe58614f619b1ce24e4c91812d', 'harness': 'claude-code', 'harness_session': '38bc711c-2361-4d68-88a2-f1a3933023d9', 'cwd': '/private/tmp/d5.727b99cn/work/app', 'branch': None, 'remote': None, 'origin': 'spawned', 'state': 'idle', 'started_ms': 1798309099344, 'ended_ms': None, 'title': None, 'first_prompt': 'a long story', 'last_reply': 'did: a long story', 'last_turn': {'end': 'done', 'error': None, 'ended_ms': 1798309099393}, 'account': 'local', 'model': 'claude-opus-5-6', 'effort': None, 'mode': 'manual', 'profile': 'host', 'bounds': None, 'launched_by': 'client:person', 'parent': None, 'labels': {}, 'tasks': [], 'agents': [], 'waits': None, 'suggestion': None, 'can': ['read', 'send', 'kill', 'fork', 'set_model', 'set_mode', 'set_labels', 'ask']}
+/private/tmp/d5.727b99cn
