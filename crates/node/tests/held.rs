@@ -48,6 +48,7 @@ fn an_own_login_goes_where_its_person_says_and_not_where_the_repository_does() {
         assert_eq!(env[none], "", "{none}");
     }
     assert_eq!(said["disableAllHooks"], false);
+    assert!(env["SAARTHI_SOCKET"].as_str().unwrap().contains("/session-"), "{env}");
     assert!(said["hooks"].is_object());
     let known = Session::start(&world, &node, "plain", "trusted");
     assert!(settings(&known.work)["env"]["ANTHROPIC_BASE_URL"].is_null(), "a trusted one may");

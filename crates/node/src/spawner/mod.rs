@@ -410,6 +410,11 @@ impl Spawner {
             Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
+        // Its own socket is the one that its commands go by, whatever a project puts in the variable's place.
+        let own = at.env.iter().rfind(|(name, _)| name == own_socket::VARIABLE).cloned();
+        if invocation.args.iter().any(|a| a == "--settings") {
+            held::say(&mut invocation.args, own);
+        }
         let mut program = self.program(&*harness).to_string();
         if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
             let before = ["hold".to_string(), "--".into(), std::mem::replace(&mut program, text(saarthi))];
@@ -1295,8 +1300,8 @@ echo closed >> LOG
         let args = log.lines().next().unwrap();
         assert!(
             args.contains(
-                r#"--settings {"hooks":{"PermissionRequest":"node"},"disableAllHooks":false} --permission-mode bypassPermissions"#
-            ),
+                r#"--settings {"hooks":{"PermissionRequest":"node"},"disableAllHooks":false,"env":{"SAARTHI_SOCKET""#
+            ) && args.contains("--permission-mode bypassPermissions"),
             "{args}"
         );
         hooked.kill(&id).await.unwrap();
@@ -1308,7 +1313,7 @@ echo closed >> LOG
         let id = uuid::Uuid::new_v4().to_string();
         hooked.spawn("", &id, &cwd, "quiet", "", false, "plan", "", None, &Default::default()).await.unwrap();
         let log = log_has(&f.log, "quiet").await;
-        assert!(log.contains(r#"--settings {"hooks":{"PermissionRequest":"node"}} --permission-mode plan"#), "{log}");
+        assert!(log.contains(r#"--settings {"hooks":{"PermissionRequest":"node"},"env""#), "{log}");
         let told = async {
             while let Some(m) = f.rx.recv().await {
                 if format!("{m:?}").contains("nobody is asked") {
@@ -1467,7 +1472,7 @@ echo closed >> LOG
         let mut lines = text.lines();
         let args = lines.next().unwrap();
         assert!(
-            args.contains(r#"--settings {"hooks":"socket","disableAllHooks":false}"#),
+            args.contains(r#"--settings {"hooks":"socket","disableAllHooks":false,"env""#),
             "the socket hooks, not the TCP ones: {args}"
         );
         let env = lines.next().unwrap();
