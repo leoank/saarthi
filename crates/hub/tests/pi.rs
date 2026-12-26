@@ -170,7 +170,7 @@ async fn a_turn_goes_from_a_client_to_pi_and_back_and_its_calls_by_a_person() {
         .await
         .unwrap();
     let Waited::Asked(r) = soon(s.wait_or_asked()).await.unwrap() else { panic!("it ran without a word") };
-    assert_eq!(r.tool_name, "bash");
+    assert_eq!((r.tool_name.as_str(), r.call.unwrap().what.as_str()), ("bash", "echo hi > made; echo it is made"));
     assert!(r.input_json.contains("echo hi > made") && !made(&laptop.work(), "made"));
     laptop.client().allow(&r.id).await.unwrap();
     let turn = soon(s.wait()).await.unwrap();
@@ -614,5 +614,35 @@ async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
         let e = soon(laptop.starts("do: say no").into_future()).await.map(|_| ()).unwrap_err();
         assert!(e.to_string().contains("this node runs no sessions of pi"), "{e}");
     }
+    laptop.stop().await;
+}
+
+/// What Pi wrote while no node was there, as after one that was killed, is read by the next.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_pi_wrote_while_no_node_ran_comes_with_the_next() {
+    let mut laptop = Laptop::start().await;
+    let mut s = soon(laptop.starts("do: say heard").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    laptop.node.take().unwrap().stop().await;
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Ended).await;
+    let its = s.get().await.unwrap().harness_session;
+    let sessions = std::fs::read_dir(laptop.home.join("pi/agent/sessions")).unwrap().flatten();
+    let file = sessions.map(|d| d.path().join(format!("{its}.jsonl"))).find(|f| f.exists()).unwrap();
+    let last: serde_json::Value =
+        serde_json::from_str(std::fs::read_to_string(&file).unwrap().lines().last().unwrap()).unwrap();
+    let line = serde_json::json!({"type": "message", "id": "0abc0abc", "parentId": last["id"],
+        "timestamp": "2026-12-26T12:00:00.000Z", "message": {"role": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-6",
+        "content": [{"type": "text", "text": "said to nobody"}], "stopReason": "stop"}});
+    let mut text = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+    std::io::Write::write_all(&mut text, format!("{line}\n").as_bytes()).unwrap();
+    laptop.node_starts().await;
+    soon(async {
+        while !s.items().all().await.unwrap().iter().any(|i| i.text == "said to nobody") {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    let is = s.get().await.unwrap();
+    assert_eq!((is.harness.as_str(), is.state()), ("pi", saarthi_client::v2::State::Ended));
     laptop.stop().await;
 }

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::claude::facts as common;
-use crate::fact::{Body, Fact, Item, Mark, Message, Reason, Role, Sender, Tool, ToolStatus, Usage};
+use crate::fact::{Body, Call, Fact, Item, Mark, Message, Reason, Role, Sender, Tool, ToolStatus, Usage};
 use crate::{ParseState, Record};
 
 /// How much of a result is shown.
@@ -47,6 +47,26 @@ pub(super) fn shown(tool: &str, input: &Value) -> Tool {
         shown.name = tool.into();
     }
     shown
+}
+
+/// All of a call for whoever is to allow it; of a tool that is not Pi's own every input by its name.
+pub(super) fn asks(tool: &str, input: &Value) -> Call {
+    let (what, shown): (_, &[&str]) = match tool {
+        "bash" => ("command", &[]),
+        "edit" => ("path", &["edits"]),
+        "write" => ("path", &["content"]),
+        "read" | "ls" => ("path", &[]),
+        "grep" | "find" => ("pattern", &[]),
+        _ => return Call::of(input, "", &[], ""),
+    };
+    let mut call = Call::of(input, what, shown, "");
+    call.changes = !shown.is_empty();
+    // In seconds.
+    call.timeout_ms = input["timeout"].as_u64().filter(|_| tool == "bash").map(|s| s.saturating_mul(1000));
+    if call.timeout_ms.is_some() {
+        call.others.retain(|(name, _)| name != "timeout");
+    }
+    call
 }
 
 fn usage(id: &str, m: &Value, model: &str, u: &Value) -> Body {

@@ -170,6 +170,19 @@ mod tests {
     }
 
     #[test]
+    fn a_held_call_is_told_of_with_all_that_it_is_given() {
+        let c = facts::asks("bash", &json!({"command": "ls\nrm x", "timeout": 5, "later": true}));
+        assert_eq!(
+            (c.what.as_str(), c.timeout_ms, c.others),
+            ("ls\nrm x", Some(5000), vec![("later".into(), "true".into())])
+        );
+        let c = facts::asks("edit", &json!({"path": "a", "edits": []}));
+        assert!(c.changes && c.others.is_empty() && c.what == "a");
+        let c = facts::asks("mcp__notes__add", &json!({"text": "x"}));
+        assert_eq!((c.what.as_str(), c.others), ("", vec![("text".into(), "x".into())]));
+    }
+
+    #[test]
     fn a_conversation_is_written_under_another_id_and_directory_and_told_so() {
         let to = Place { session: "new".into(), cwd: "/there".into(), ..Default::default() };
         let lines =

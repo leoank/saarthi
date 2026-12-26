@@ -80,6 +80,10 @@ impl Harness for Pi {
         ask.into_iter().chain(Some(l.prompt.to_string()).filter(|p| !p.is_empty())).collect::<Vec<_>>().join("\n\n")
     }
 
+    fn asks(&self, tool: &str, input: &Value) -> fact::Call {
+        facts::asks(tool, input)
+    }
+
     /// A tool by its whole name: Pi knows no rules on what a call says.
     fn is_rule(&self, rule: &str) -> bool {
         rule.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
