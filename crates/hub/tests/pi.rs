@@ -111,7 +111,7 @@ impl Laptop {
             claude: home.join("claude").to_string_lossy().into_owned(),
             spawn_roots: vec![home.join("work")],
             tuning: Tuning { shell: home.join("sh"), transcript_poll: Duration::from_millis(20), ..Default::default() },
-            machine: Some(Machine { pi: home.join("pi/pi").to_string_lossy().into_owned(), ..Machine::of(&home) }),
+            machine: Some(Machine { pi: home.join("pi/pi").to_string_lossy().into_owned(), ..Machine::of(home) }),
             ..Options::new("test-node", home.join("state"))
         };
         self.node = Some(Node::start(opts).await.unwrap());
