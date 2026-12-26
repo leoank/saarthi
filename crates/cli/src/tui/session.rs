@@ -16,10 +16,10 @@ use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind};
 use saarthi_core::vocabulary::{self, SessionState, session_state, state_sign, verb};
-use saarthi_core::{Agent, AgentState, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult};
+use saarthi_core::{Agent, AgentState, AskedKind, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use super::state::{Mode, Question, Screen};
+use super::state::{Asked, Mode, Question, Screen};
 use super::theme::{self as t, Ink};
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
@@ -821,22 +821,59 @@ fn pane(
     out
 }
 
-/// All of what is to be allowed. Where it takes more than `room` lines it says how many are not there, so that nobody allows
-/// what they were not told of.
-fn asked_to_allow(p: &PendingInfo, width: usize, room: usize) -> Vec<Line<'static>> {
-    let what = saarthi_core::lists::pending_whole(p);
-    // What moves the cursor or writes over a line is seen.
-    let seen = |c: char| if c.is_control() && c != '\n' { c.escape_default().collect() } else { c.to_string() };
-    let what: String = what.replace('\t', "    ").chars().map(seen).collect();
-    let mut lines = wrap_in(&[(what, t::strong())], width, Span::raw(""), Span::raw(""));
-    let room = room.max(3);
-    if lines.len() > room {
-        let (first, last) = (room / 2, (room - 1) / 2);
-        let more = lines.len() - first - last;
-        let said = format!("… {more} more lines are not shown here: saarthi ctl pending has all");
-        lines.splice(first..first + more, [Line::from(Span::styled(t::cut(&said, width), t::asks()))]);
+/// All of what is to be allowed, wrapped: what it is, line by line, and what else it is given.
+fn asked_to_allow(p: &PendingInfo, width: usize) -> Vec<Line<'static>> {
+    let mut out = Vec::new();
+    let mut say = |lead: String, style: Style, text: String, ink: Style| {
+        let pad = " ".repeat(lead.width());
+        out.extend(wrap_in(&[(text, ink)], width, Span::styled(lead, style), Span::raw(pad)));
+    };
+    if p.sandbox_off {
+        say("× ".into(), t::bad(), "its sandbox is off for this command".into(), t::bad());
     }
-    lines
+    let outside = if p.sandbox_off { " without its sandbox" } else { "" };
+    let tool = saarthi_core::asked::visible(&p.tool_name).0;
+    say(String::new(), t::strong(), format!("Allow {tool}{outside}?"), t::strong());
+    let lines = saarthi_core::asked::asked(p);
+    let digits = lines.iter().map(|l| l.number).max().unwrap_or(0).to_string().len();
+    for l in lines {
+        match l.kind {
+            // A line that is only wrapped has no number, and so is not taken for one of its own.
+            AskedKind::What if l.number > 0 => say(format!("{:>digits$} ", l.number), t::dim(), l.text, t::text()),
+            AskedKind::What | AskedKind::Path => say("  ".into(), t::dim(), l.text, t::text()),
+            AskedKind::Added => say("+ ".into(), t::added(), l.text, t::added()),
+            AskedKind::Removed => say("− ".into(), t::removed(), l.text, t::removed()),
+            AskedKind::Input => say(format!("  {}: ", l.name), t::soft(), l.text, t::text()),
+            AskedKind::Note => say("  ".into(), t::dim(), l.text, t::asks()),
+            AskedKind::About => say("  Claude: ".into(), t::dim(), format!("“{}”", l.text), t::dim()),
+        }
+    }
+    out
+}
+
+/// As much of it as there is `room` for, from where it was read to. Its end has to be in view before it is allowed; till then
+/// the last line says how many are not.
+fn read_to_allow(sc: &Screen, id: &str, lines: Vec<Line<'static>>, width: usize, room: usize) -> Vec<Line<'static>> {
+    let mut read = sc.asked.borrow_mut();
+    if read.id != id {
+        *read = Asked { id: id.into(), ..Default::default() };
+    }
+    let (all, room) = (lines.len(), room.max(3));
+    if all <= room {
+        (read.top, read.page, read.seen) = (0, room, true);
+        return lines;
+    }
+    read.page = room - 1;
+    read.top = read.top.min(all - read.page);
+    let under = all - read.top - read.page;
+    read.seen |= under == 0;
+    let mut out: Vec<Line<'static>> = lines.into_iter().skip(read.top).take(read.page).collect();
+    let said = match under {
+        0 => "that is all of it · pgup goes back".to_string(),
+        n => format!("{n} more line{} · pgdn goes on", if n == 1 { "" } else { "s" }),
+    };
+    out.push(Line::from(Span::styled(t::cut(&said, width), if under == 0 { t::dim() } else { t::asks() })));
+    out
 }
 
 /// The pane at the bottom: the prompt being typed, or a request of the session's waiting for an answer.
@@ -884,12 +921,16 @@ fn input_box(
         return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let mut lines = asked_to_allow(p, inner, room.saturating_sub(6));
+        let mut lines = read_to_allow(sc, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6));
+        let seen = sc.asked.borrow().seen;
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
-            let text = Span::styled(*text, if on { t::strong() } else { t::text() });
-            lines.push(t::pick(on, Line::from(vec![number(k, on), text]), inner));
+            let (text, ink) = match k == 0 && !seen {
+                true => ("Yes, once the rest was seen", t::dim()),
+                false => (*text, if on { t::strong() } else { t::text() }),
+            };
+            lines.push(t::pick(on, Line::from(vec![number(k, on), Span::styled(text, ink)]), inner));
         }
         return pane(t::NEEDS_YOU, Span::raw(""), t::asks_rule(), lines, true, width);
     }
@@ -1363,32 +1404,43 @@ mod tests {
     }
 
     #[test]
-    fn all_of_a_command_is_seen_before_it_is_allowed_or_how_much_is_not() {
-        let asked = |tool: &str, summary: &str, input: serde_json::Value, room| {
-            let p = PendingInfo {
-                node_id: String::new(),
-                id: String::new(),
-                session_id: String::new(),
-                tool_name: tool.into(),
-                summary: summary.into(),
-                tool_input_json: input.to_string(),
-                question: false,
-                questions: Vec::new(),
-                created_ms: 0,
-            };
-            text(&asked_to_allow(&p, 40, room))
+    fn all_of_a_command_is_seen_before_it_is_allowed() {
+        let bash = |command: &str| PendingInfo {
+            id: "p".into(),
+            tool_name: "Bash".into(),
+            kind: ToolKind::Shell,
+            summary: command.into(),
+            ..Default::default()
         };
-        let asks = |command: &str, room| asked("Bash", command, serde_json::json!({ "command": command }), room);
-        assert_eq!(asks("git status\nrm -rf ~/work\n", 10), ["Bash  git status", "rm -rf ~/work"]);
-        let long: Vec<String> = (0..50).map(|n| format!("echo {n}")).collect();
-        let seen = asks(&long.join("\n"), 9);
-        assert_eq!((seen.len(), seen[0].as_str(), seen[8].as_str()), (9, "Bash  echo 0", "echo 49"));
-        assert!(seen[4].starts_with("… 42 more lines are not shown"), "{seen:?}");
-        let input = serde_json::json!({"body": "all of it", "n": 2, "url": "http://x"});
-        assert_eq!(asked("send", "http://x", input, 10), ["send  http://x", "body: all of it", "n: 2"]);
-        // One long line is as many of the pane, and what would write over it is seen.
-        assert_eq!(asks(&"x".repeat(90), 10).concat().matches('x').count(), 90);
-        assert_eq!(asks("make\u{1b}[2K\rls", 10), ["Bash  make\\u{1b}[2K\\rls"]);
+        let asks = |p: &PendingInfo| text(&asked_to_allow(p, 40));
+        assert_eq!(asks(&bash("ls")), ["Allow Bash?", "  ls"]);
+        assert_eq!(asks(&bash("git status\nrm -rf ~/work\n")), ["Allow Bash?", "1 git status", "2 rm -rf ~/work"]);
+        let off = PendingInfo { sandbox_off: true, about: "Look".into(), ..bash("ls") };
+        let off = asks(&off);
+        assert!(off[0].contains("sandbox is off") && off[1] == "Allow Bash without its sandbox?", "{off:?}");
+        assert_eq!(off[3], "  Claude: “Look”");
+        // One long line is as many of the pane, none of them with a number of its own.
+        assert_eq!(asks(&bash(&"x".repeat(90))).concat().matches('x').count(), 90);
+
+        let sc = Screen::default();
+        let long: Vec<String> = (1..=30).map(|n| format!("echo {n}")).collect();
+        let p = bash(&long.join("\n"));
+        let draw = |room| text(&read_to_allow(&sc, &p.id, asked_to_allow(&p, 40), 40, room));
+        let first = draw(11);
+        assert_eq!((first.len(), first[10].as_str()), (11, "21 more lines · pgdn goes on"));
+        assert!(!sc.asked.borrow().seen);
+        sc.asked.borrow_mut().top = 9;
+        assert_eq!(draw(11)[1], "10 echo 10");
+        sc.asked.borrow_mut().top = 99;
+        let last = draw(11);
+        assert_eq!((last[9].as_str(), last[10].as_str()), ("30 echo 30", "that is all of it · pgup goes back"));
+        assert!(sc.asked.borrow().seen, "and it stays so when one goes back");
+        sc.asked.borrow_mut().top = 0;
+        draw(11);
+        assert!(sc.asked.borrow().seen);
+        // Another is another.
+        read_to_allow(&sc, "q", asked_to_allow(&p, 40), 40, 11);
+        assert!(!sc.asked.borrow().seen);
     }
 
     #[test]

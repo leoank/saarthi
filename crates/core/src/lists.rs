@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use crate::{HistoryItem, PendingInfo, Question, SessionInfo};
+use crate::{AskedKind, HistoryItem, PendingInfo, Question, SessionInfo};
 
 /// The `launcher` that means the client itself, whose own launcher name the hub says later.
 pub const YOU: &str = "you";
@@ -303,36 +303,32 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
         .collect()
 }
 
-/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`. Of one with more lines it says how many
-/// before anything else, as it may be allowed from there: `Bash, 3 lines  git status`.
+/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`. What is not in the line is said before what
+/// is: `Bash without its sandbox, 3 lines  git status`.
+#[uniffi::export]
 pub fn pending_line(p: &PendingInfo) -> String {
-    let what = if p.summary.is_empty() { &p.tool_input_json } else { &p.summary };
-    let more = match what.trim_end().lines().count() {
-        0 | 1 => String::new(),
-        n => format!(", {n} lines"),
-    };
-    let name = if p.question { "Question" } else { &p.tool_name };
-    format!("{name}{more}  {}", what.lines().next().unwrap_or_default())
-}
-
-/// All that a call is made with, for whoever is asked to allow it: what it is about, and every other input under it by its
-/// name.
-pub fn pending_whole(p: &PendingInfo) -> String {
-    let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-    if p.summary.is_empty() {
-        return format!("{}  {}", p.tool_name, p.tool_input_json);
+    if p.question {
+        return format!("Question  {}", p.summary.lines().next().unwrap_or_default());
     }
-    let mut whole = format!("{}  {}", p.tool_name, p.summary.trim_end());
-    let mut said = false;
-    for (name, value) in input.as_object().into_iter().flatten() {
-        if !said && value.as_str() == Some(&p.summary) {
-            said = true;
-            continue;
+    let lines = crate::asked::asked(p);
+    let count = |kinds: &[AskedKind]| lines.iter().filter(|l| kinds.contains(&l.kind)).count();
+    let first =
+        lines.first().map(|l| if l.name.is_empty() { l.text.clone() } else { format!("{}: {}", l.name, l.text) });
+    let mut name = crate::asked::visible(&p.tool_name).0;
+    if p.sandbox_off {
+        name += " without its sandbox";
+    }
+    let mut more = |n: usize, what: &str| {
+        if n > 0 {
+            name += &format!(", {n} {what}{}", if n == 1 { "" } else { "s" });
         }
-        let value = value.as_str().map_or_else(|| value.to_string(), |v| v.trim_end().to_string());
-        whole += &format!("\n{name}: {value}");
-    }
-    whole
+    };
+    let command = count(&[AskedKind::What]);
+    more(if command > 1 { command } else { 0 }, "line");
+    more(count(&[AskedKind::Added, AskedKind::Removed]), "line");
+    let inputs = count(&[AskedKind::Input]);
+    more(if p.summary.is_empty() { inputs.saturating_sub(1) } else { inputs }, "more input");
+    format!("{name}  {}", first.unwrap_or_default())
 }
 
 /// An option chosen by its number, as typed in the prompt box: the single question of `p`
@@ -453,22 +449,15 @@ mod tests {
             (qs[0].options.clone(), qs[0].descriptions.clone()),
             (vec!["A".to_string(), "B".into()], vec!["first".to_string(), String::new()])
         );
-        let p = PendingInfo {
-            node_id: String::new(),
-            id: String::new(),
-            session_id: String::new(),
-            tool_name: String::new(),
-            tool_input_json: input.into(),
-            question: true,
-            questions: qs,
-            summary: "Which?".into(),
-            created_ms: 0,
-        };
+        let p = PendingInfo { question: true, questions: qs, summary: "Which?".into(), ..Default::default() };
         assert_eq!(pending_line(&p), "Question  Which?");
-        let bash =
-            PendingInfo { tool_name: "Bash".into(), question: false, summary: "git push\nmore".into(), ..p.clone() };
+        let bash = PendingInfo { tool_name: "Bash".into(), summary: "git push\nmore".into(), ..Default::default() };
         assert_eq!(pending_line(&bash), "Bash, 2 lines  git push");
-        assert_eq!(pending_line(&PendingInfo { summary: "git push\n".into(), ..bash }), "Bash  git push");
+        let one = PendingInfo { summary: "git push\n".into(), sandbox_off: true, ..bash };
+        assert_eq!(pending_line(&one), "Bash without its sandbox  git push");
+        let inputs = [("to", "crew"), ("body", "x")].map(|(n, v)| crate::CallInput { name: n.into(), value: v.into() });
+        let mcp = PendingInfo { tool_name: "mcp__a__b".into(), inputs: inputs.to_vec(), ..Default::default() };
+        assert_eq!(pending_line(&mcp), "mcp__a__b, 1 more input  to: crew");
         assert_eq!(typed_answer(&p, "2."), Some(HashMap::from([("Which?".to_string(), vec!["B".to_string()])])));
         assert_eq!(
             typed_answer(&p, "neither"),

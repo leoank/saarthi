@@ -43,9 +43,11 @@ it is there again with the reason. What has just come under your finger takes no
 that a second tap does not allow the next request unread. What you have chosen or written for a
 request stays with it while you look elsewhere, when you fold the phone, and when Android ends the app meanwhile.
 
-You are asked about all that the call is made with. A call that is made outside the agent's own sandbox says so in a notification and in `saarthi ls requests`. The app shows a command whole; the terminal UI shows it with the call's other
-inputs, and says how many lines are not there when they do not fit; in a list it says of how many lines a command is
-(`Bash, 3 lines`); and a notification that has not all of it says so first. `saarthi ctl pending` prints everything.
+You are asked about all that the call is made with. A call that is made outside the agent's own sandbox says so in a notification and in `saarthi ls requests`. **In the terminal UI
+you can say yes only once the end of the call was in view**: while there is more, the box says how many lines, PgDn goes on, and so does
+Enter. *No* never waits. From the list `a` allows a call that its row has all of, and opens the session of any other; the row says what it has not
+(`Bash, 3 lines`). The app shows a command whole. A notification that has not all of it says so first. What does not show by itself, such as an escape or
+a sign that turns the writing round, is written out: `\u{1b}`. `saarthi ctl pending` prints everything.
 
 ## Questions
 

@@ -26,7 +26,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("↑↓, j k", "move between requests and sessions"),
             ("⏎", "open the session (a request: its session, where the box asks it)"),
-            ("a / d", "allow or answer, or deny, the request (or the session's first)"),
+            (
+                "a / d",
+                "allow or answer, or deny, the request (or the session's first); one that is longer than its row is opened",
+            ),
             ("p", "send the session a prompt"),
             ("i / x", "interrupt it / end it (asks first)"),
             ("L", "label it: key=value sets one, -key takes it off"),

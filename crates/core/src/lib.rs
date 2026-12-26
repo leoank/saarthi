@@ -4,6 +4,7 @@
 //! streams typed, and turns events into a conversation.
 
 pub mod agents;
+pub mod asked;
 pub mod conversation;
 mod demo;
 pub mod draft;
@@ -23,6 +24,7 @@ mod types;
 pub mod vocabulary;
 
 pub use agents::{Agent, AgentState};
+pub use asked::{AskedKind, AskedLine, CallInput};
 pub use conversation::{
     ContextUsage, Conversation, Item, Message, ModelInUse, ModelTotals, QueuedPrompt, Role, Sender, ToolKind,
     ToolResult, model_label,

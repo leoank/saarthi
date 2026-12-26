@@ -1,6 +1,6 @@
 //! A session open full screen: where the person is in it, its box, and what is switched from there.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 
 use saarthi_core::models::ModelChoice;
@@ -43,6 +43,8 @@ pub struct Screen {
     pub open_question: Option<Vec<Question>>,
     /// In a request's box: 0 allow (or answer), 1 deny.
     pub choice: usize,
+    /// How far what is to be allowed was read. The drawing keeps it.
+    pub asked: RefCell<Asked>,
     /// What the session's stream last said: the model and effort it replies with, how full
     /// its context is (used, window), what it has cost, and the prompts the node holds for it.
     pub model: Option<(String, String)>,
@@ -52,6 +54,16 @@ pub struct Screen {
     /// The session's agents, and of those the one whose conversation this is, when it is not the session's.
     pub agents: Vec<Agent>,
     pub agent: Option<String>,
+}
+
+/// Of a request that waits to be allowed: which it is, its first line in the box, how many the box has, and whether its end was
+/// in there once.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Asked {
+    pub id: String,
+    pub top: usize,
+    pub page: usize,
+    pub seen: bool,
 }
 
 impl State {
@@ -155,10 +167,28 @@ impl State {
             let n = questions.len();
             return answer(node, String::new(), questions, 0, 0, vec![BTreeSet::new(); n], vec![String::new(); n], key);
         }
+        if let Some(id) = &asked
+            && matches!(key, Key::PageUp | Key::PageDown)
+        {
+            // The drawing stops it at the end.
+            let read = &mut *self.screen.as_ref().unwrap().asked.borrow_mut();
+            if read.id == *id && (key == Key::PageDown && !read.seen || read.top > 0) {
+                let page = read.page.max(2) - 1;
+                read.top = if key == Key::PageDown { read.top + page } else { read.top.saturating_sub(page) };
+                return (Mode::Normal, None);
+            }
+        }
         if let Some(id) = asked
             && matches!(key, Key::Up | Key::Down | Key::Enter | Key::Char('1' | '2' | 'y' | 'n'))
         {
             let sc = self.screen.as_mut().unwrap();
+            // What has not been in view is not allowed: the key goes on to it.
+            let yes = matches!(key, Key::Char('1' | 'y')) || key == Key::Enter && sc.choice.min(1) == 0;
+            let read = sc.asked.get_mut();
+            if yes && (read.id != id || !read.seen) {
+                read.top += read.page.max(2) - 1;
+                return (Mode::Normal, None);
+            }
             let choice = match key {
                 Key::Up | Key::Down => {
                     sc.choice = 1 - sc.choice.min(1);

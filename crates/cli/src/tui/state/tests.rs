@@ -41,11 +41,13 @@ fn pending(id: &str, input: &str) -> PendingInfo {
         id: id.into(),
         session_id: "s1".into(),
         tool_name: "Bash".into(),
+        kind: saarthi_core::ToolKind::Shell,
         summary: command.unwrap_or_default(),
         tool_input_json: input.into(),
         question: !questions.is_empty(),
         questions,
         created_ms: 1,
+        ..Default::default()
     }
 }
 
@@ -700,6 +702,10 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
                              {"question":"Also?","multiSelect":true,"options":[{"label":"X"},{"label":"Y"},{"label":"Z"}]}]}"#;
     s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
     s.row = 1;
+    // Its row had not all of it, or none was drawn yet: it is read first.
+    let opened = Some(Action::Open { node: "a".into(), session: "s1".into() });
+    assert_eq!(s.key(Key::Char('a')), opened);
+    s.shown_whole.borrow_mut().insert("p1".into());
     assert_eq!(s.key(Key::Char('a')), Some(Action::Allow { node: "a".into(), pending: "p1".into() }));
     s.key(Key::Char('d'));
     for c in "not that".chars() {
@@ -1030,4 +1036,29 @@ fn an_answer_or_a_denial_that_was_not_taken_stands_where_it_was_given() {
     let sent = s.key(Key::Enter).unwrap();
     s.not_taken(&sent, "the node is away".into());
     assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "not that"), "{:?}", s.mode());
+}
+
+#[test]
+fn what_was_not_in_view_is_not_allowed_from_the_session_either() {
+    let mut s = state();
+    s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
+    s.open("a", "s1", 3);
+    let allow = Some(Action::Allow { node: "a".into(), pending: "p1".into() });
+    let read = |s: &State| s.screen.as_ref().unwrap().asked.borrow().clone();
+    let asked = Asked { id: "p1".into(), page: 10, ..Default::default() };
+    // Nothing of it was drawn yet, or another was.
+    assert_eq!(s.key(Key::Enter), None);
+    s.screen.as_ref().unwrap().asked.replace(asked.clone());
+    for key in [Key::Enter, Key::Char('1'), Key::Char('y'), Key::PageDown] {
+        assert_eq!(s.key(key), None);
+    }
+    assert_eq!(read(&s).top, 36);
+    s.key(Key::PageUp);
+    assert_eq!(read(&s).top, 27);
+    // To deny waits for nothing.
+    s.key(Key::Char('2'));
+    assert!(matches!(s.mode(), Mode::Input { purpose: Purpose::Deny { .. }, .. }));
+    s.key(Key::Esc);
+    s.screen.as_ref().unwrap().asked.replace(Asked { seen: true, ..asked });
+    assert_eq!(s.key(Key::Enter), allow);
 }

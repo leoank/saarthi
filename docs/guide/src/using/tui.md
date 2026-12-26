@@ -244,7 +244,7 @@ at once.
 |---|---|---|
 | Agents | ↑↓ | move between requests and sessions |
 | | Enter | open the session (a request: its session, where the box asks it) |
-| | `a`, `d` | allow or answer, or deny, the request (on a session, its first) |
+| | `a`, `d` | allow or answer, or deny, the request (on a session, its first); one that its row has not all of is opened, to be read |
 | | `p` | send the session a prompt; one that was not taken is there again, with the reason, and so are the forms of a new session (`n`), a resume and a fork |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
@@ -275,7 +275,7 @@ at once.
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
 | | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
-| | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude) |
+| | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude); while there is more of it than the box has, PgDn and PgUp read it, and Yes waits for its end |
 | | `?` (box empty) | the keys; typed into the box when it has text |
 | | Esc | back to the dashboard; Ctrl-Q quits |
 | History | ↑↓, PgUp PgDn | move; past the last loads older sessions |
