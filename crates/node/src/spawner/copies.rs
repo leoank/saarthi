@@ -458,6 +458,11 @@ impl Spawner {
             .as_ref()
             .map(|_| profile.and_then(Profile::shared).unwrap_or_else(|| self.sessions.claude_dir().to_path_buf()));
         let last = |(path, _): &(PathBuf, String)| crate::transcript::last_kept(harness.records()?, path).ok();
+        // The hub waits for the last line, which nobody else may send.
+        if let Some((path, _)) = here.clone() {
+            let (sessions, profiles) = (self.sessions.clone(), self.claude_dirs());
+            tokio::spawn(async move { sessions.read_late(&path, &profiles).await });
+        }
         ForFork {
             memory: if no_memory { Vec::new() } else { self.read_memory(own, config.as_deref()) },
             last_line: here.as_ref().and_then(last).unwrap_or_default(),

@@ -470,11 +470,17 @@ async fn a_fork_of_what_has_not_come_yet_is_told_to_come_again() {
     std::fs::write(&transcript, format!("{line}\n")).unwrap();
     let _again = start("t-node", &claude_a).await;
     linked(&mut c, true).await;
-    let e = c.fork(req(fork)).await.unwrap_err();
+    let e = c.fork(req(fork.clone())).await.unwrap_err();
     assert!(
         matches!(why(&e), Some(Why::Away(a)) if a.node == "test-node") && e.message().contains("on its way"),
         "{e:?}"
     );
+
+    // Its claude outlived the node that was killed, and says the rest after the next one has looked for what it missed.
+    let more = r#"{"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"s1","cwd":"CWD","message":{"role":"assistant","content":"y"}}"#;
+    std::fs::write(&transcript, format!("{line}\n{}\n", more.replace("CWD", &cwd))).unwrap();
+    let r = c.fork(req(fork)).await.unwrap().into_inner();
+    assert!(r.ok && !r.note.contains("missing"), "{r:?}");
     hub.stop();
 }
 

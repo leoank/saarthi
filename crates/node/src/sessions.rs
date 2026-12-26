@@ -783,6 +783,21 @@ impl Sessions {
         }
     }
 
+    /// Reads what a transcript has got since [`Self::catch_up`] looked, of a session that this run of the node did not
+    /// have: its claude outlives a node that was killed, and says to the end what it was at.
+    pub(crate) async fn read_late(&self, file: &Path, profiles: &[(String, PathBuf)]) {
+        if std::fs::metadata(file).is_ok_and(|m| m.len() <= self.outbox.acked_to(file)) {
+            return;
+        }
+        if let Some(entry) = self.entries.lock().await.get_mut(&own(file)) {
+            if !entry.session.from_records || entry.tail.as_ref().is_some_and(|t| !t.task.is_finished()) {
+                return;
+            }
+            entry.tail = None;
+        }
+        self.read_out(file, profiles).await;
+    }
+
     /// Reads the transcript of a session that is over to its end, unless it is followed.
     async fn read_out(&self, file: &Path, profiles: &[(String, PathBuf)]) {
         let (harness, path) = (self.harness().clone(), file.to_path_buf());
