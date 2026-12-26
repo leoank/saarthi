@@ -671,6 +671,7 @@ the usage of the session's agents and each of them whole when something of it is
 items: those are streamed by naming the agent. What
 a client may offer for a session, an interrupt, another mode or model, a fork, is what `Session.caps`
 says, and never how the session was started; a session `migrate-v1` moved has them by the harness too.
+
 Any other call of a client's, and of the admin page, is done to its end too when its caller hangs up (`activity.rs`,
 `to_its_end`): what it writes down it then tells of and holds the hub to. Those that only wait, `Wait`, `AwaitTurn` and `Ask`,
 end with who waits, and a node's own calls with the node.

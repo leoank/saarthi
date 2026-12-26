@@ -1274,14 +1274,15 @@ async fn what_a_caller_that_hangs_up_asked_for_is_told_of_and_in_force_or_not_th
             u32::from(stored != refused);
         // A watcher hears of it when it comes to it: with another policy it looks at everything anew.
         for look in 0.. {
-            let h = heard.lock().unwrap();
-            let heard = [
-                ("labels are not as told", labels == h.labels),
-                ("a draft is not as told", draft == h.draft),
-                ("a machine's account is not as told", account == h.account),
-                ("a deleted session never left", there != h.left.contains(&gone)),
-            ];
-            drop(h);
+            let heard = {
+                let h = heard.lock().unwrap();
+                [
+                    ("labels are not as told", labels == h.labels),
+                    ("a draft is not as told", draft == h.draft),
+                    ("a machine's account is not as told", account == h.account),
+                    ("a deleted session never left", there != h.left.contains(&gone)),
+                ]
+            };
             if look < 100 && heard.iter().any(|(_, right)| !right) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
