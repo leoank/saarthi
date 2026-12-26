@@ -20,9 +20,9 @@ pub enum Row {
 }
 
 impl State {
-    /// Nodes, connected first then by name.
+    /// Nodes, connected first then by name, but for those whose way in is over.
     pub fn sorted_nodes(&self) -> Vec<&NodeInfo> {
-        let mut nodes: Vec<&NodeInfo> = self.live.nodes.values().collect();
+        let mut nodes: Vec<&NodeInfo> = self.live.nodes.values().filter(|n| !n.over).collect();
         nodes.sort_by(|a, b| b.connected.cmp(&a.connected).then(a.name.cmp(&b.name)));
         nodes
     }

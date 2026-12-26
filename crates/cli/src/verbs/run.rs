@@ -873,7 +873,7 @@ async fn answer(hub: &Hub, args: args::Answer) -> Result<(), Broken> {
 fn applies(args: &args::Ls) -> Result<(), Broken> {
     let of = &args.of;
     let sessions_only = [
-        ("--all", args.all),
+        ("--all", args.all && args.what != What::Nodes),
         ("--ended", args.ended),
         ("--text", args.text.is_some()),
         ("--limit", args.limit.is_some()),
@@ -887,7 +887,7 @@ fn applies(args: &args::Ls) -> Result<(), Broken> {
     let (what, none) = match args.what {
         What::Sessions => return Ok(()),
         What::Requests => ("requests", &sessions_only[..]),
-        What::Nodes => ("nodes", &[sessions_only, by_session].concat()[..]),
+        What::Nodes => ("nodes", &[&sessions_only[..], &by_session].concat()[..]),
     };
     match none.iter().find(|(_, given)| *given) {
         Some((flag, _)) => Err(Broken::usage(format!("{flag} picks among sessions, and not among {what}"))),
@@ -898,7 +898,7 @@ fn applies(args: &args::Ls) -> Result<(), Broken> {
 async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
     match args.what {
         What::Nodes => {
-            for n in hub.nodes().await? {
+            for n in hub.nodes().await?.into_iter().filter(|n| args.all || !n.over) {
                 let form = forms::Node::from(n);
                 out.say(&form, || node_line(&form));
             }
@@ -1113,6 +1113,7 @@ fn about_text(a: &forms::About) -> String {
         ("started by", s.launched_by.as_deref()),
         ("labels", Some(labels.as_str())),
         ("last turn", end.as_deref()),
+        false if n.over => format!("{}  {version}  revoked{seen}", n.name),
         ("transcript", a.transcript.as_deref()),
         ("pid", pid.as_deref()),
         ("you may", Some(can.as_str())),

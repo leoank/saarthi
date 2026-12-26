@@ -53,6 +53,7 @@ impl Hub {
         };
         Node {
             connected,
+            over: !connected && self.has_no_way_in(&row.name),
             last_seen_ms: row.last_seen_ms,
             spawn_roots,
             profiles: profiles.into_iter().map(profile).collect(),

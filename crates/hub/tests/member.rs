@@ -1584,6 +1584,10 @@ async fn a_way_in_that_is_over_says_so_to_whom_it_was_alone() {
     for made_up in ["sc_made-up", "", &near] {
         assert_eq!(told(made_up).await, "unknown client token");
     }
+    // It is not away for others, but over, whatever ran there.
+    let nodes = h.owner.nodes().await.unwrap();
+    let is = |name: &str| nodes.iter().find(|n| n.name == name).map(|n| n.over).unwrap();
+    assert!(is("anabox") && !is("kestrel"));
     // Her machine says it too, to whoever sits at it.
     let own = saarthi_client::over_socket(&h.dir.join("ana/state/run/control.sock"));
     let own = saarthi_client::Hub::over(own, Token::None);

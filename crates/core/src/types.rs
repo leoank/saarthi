@@ -41,6 +41,8 @@ pub struct NodeInfo {
     /// The app it is embedded in, `client:<name>`, as the hub records it (phase item 16);
     /// empty for a person's machine.
     pub app: String,
+    /// Its way in to the hub is over: it is not away, and not among the machines that there are.
+    pub over: bool,
 }
 
 /// A shell a node's holder keeps (ADR-0078), to attach to again.
@@ -545,6 +547,7 @@ pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
     let windows = a.windows.unwrap_or_default().windows;
     let window = |name: &str| windows.iter().find(|w| w.name == name);
     let (five, seven) = (window("five_hour"), window("seven_day"));
+        over: n.over,
     ClaudeTokenInfo {
         person: a.person,
         first_seen_ms: a.first_seen_ms,

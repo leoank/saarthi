@@ -7287,6 +7287,9 @@ pub struct Profile {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
+    /// Its way in to the hub was revoked, or whoever it is of is no more on it: it is not away, and will not be back by itself.
+    #[prost(bool, tag = "15")]
+    pub over: bool,
     pub description: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub sandboxed: bool,

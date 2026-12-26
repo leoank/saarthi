@@ -446,7 +446,7 @@ pub struct Of {
 pub struct Ls {
     #[arg(value_enum, default_value = "sessions")]
     pub what: What,
-    /// The ended sessions too.
+    /// The ended sessions too; of the nodes, those whose way in to the hub is over.
     #[arg(long)]
     pub all: bool,
     /// The ended sessions alone.

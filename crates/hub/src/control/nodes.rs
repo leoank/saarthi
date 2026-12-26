@@ -37,6 +37,14 @@ impl Hub {
         }
     }
 
+    /// Whether a node of this name could not link: its credential is over, or the app's whose own it is.
+    pub(crate) fn has_no_way_in(&self, name: &str) -> bool {
+        match crate::apps::of_node(name) {
+            Some(app) => !self.app_tokens.names().iter().any(|a| a == app),
+            None => !self.node_tokens.names().iter().any(|n| n == name),
+        }
+    }
+
     /// Those a client may see.
     pub(crate) async fn nodes_for(&self, client: &Who) -> Result<Vec<NodeRow>, Status> {
         let mut nodes = self.db.nodes().await.map_err(internal)?;

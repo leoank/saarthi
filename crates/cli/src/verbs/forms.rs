@@ -86,7 +86,7 @@ forms! {
     Draft { session: String, text: String, updated_ms: Option<i64>, by: Said, }
     Answers { request: Said, answers: BTreeMap<String, Vec<String>>, }
     Node {
-        id: String, name: String, version: Said, connected: bool, last_seen_ms: Option<i64>, spawn_roots: Vec<String>,
+        id: String, name: String, version: Said, connected: bool, over: bool, last_seen_ms: Option<i64>, spawn_roots: Vec<String>,
         profiles: Vec<Profile>, harnesses: Vec<Harness>, services: Vec<String>, account: Said, tailnet: Said, app: Said,
         can: Vec<String>,
     }
@@ -383,6 +383,7 @@ impl From<v2::Node> for Node {
             version: some(&n.version),
             connected: n.connected,
             last_seen_ms: when(n.last_seen_ms),
+            over: n.over,
             spawn_roots: n.spawn_roots,
             profiles: n
                 .profiles

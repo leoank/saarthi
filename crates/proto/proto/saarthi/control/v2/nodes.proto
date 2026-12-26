@@ -43,6 +43,8 @@ message Node {
   string tailnet_peer = 12;     // who that tailnet said it was: recorded, not checked
   string app = 13;              // the app it is embedded in, as a launcher; empty for a machine
   repeated NodeAct can = 14;
+  // Its way in to the hub was revoked, or whoever it is of is no more on it: it is not away, and will not be back by itself.
+  bool over = 15;
 }
 
 message Profile {

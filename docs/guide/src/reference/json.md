@@ -147,11 +147,12 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**node**: `ls nodes` and `node`. `account` is the one its sessions run under when none is picked, `local` its own login.
+**node**: `ls nodes` and `node`. `account` is the one its sessions run under when none is picked, `local` its own login. With `over` its way in to the hub was
+revoked: `ls nodes --all` alone has it.
 
 ```json
 {
-  "id": "34c8448e45f342e285d99386e9882fb5", "name": "laptop", "version": "0.31.0", "connected": true,
+  "id": "34c8448e45f342e285d99386e9882fb5", "name": "laptop", "version": "0.31.0", "connected": true, "over": false,
   "last_seen_ms": 1798270899120, "spawn_roots": ["/Users/me/workspace"],
   "profiles": [{"name": "sandbox", "description": "Confined", "sandboxed": true, "network": "allowlist", "nix": false, "audit": false}],
   "harnesses": [{"name": "claude-code", "modes": ["manual", "acceptEdits", "plan"]}], "services": ["notebook"],
