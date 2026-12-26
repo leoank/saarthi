@@ -58,6 +58,8 @@
             abiVersions = [ "arm64-v8a" ];
           };
           sdk = "${android.androidsdk}/libexec/android-sdk";
+          # The Pi that the tests run: nixpkgs' own is older than what the node takes. On a machine it is the user's.
+          pi = (import ./spikes/35-pi/tools.nix { inherit system; }).pi;
           rustAndroid = pkgs.rust-bin.stable.latest.default.override {
             extensions = [ "rust-src" "clippy" "rustfmt" ];
             targets = [ "aarch64-linux-android" ];
@@ -208,6 +210,7 @@
               ./docs/guide/src/setup/new-record.md
               ./docs/guide/src/reference/json.md
               ./docs/guide/src/using/verbs.md
+              ./spikes/35-pi/model.py
               ./android/app/src/main/res/values/tokens.xml
               ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
             ];
@@ -327,6 +330,7 @@
             # The shell holder's screen (ADR-0078), linked into the node.
             LIBGHOSTTY_VT = "${libghostty-vt}";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
+            SAARTHI_TEST_PI = lib.getExe pi;
           };
 
           # How the design is drawn and checked (docs/design/README.md): `nix run .#design -- check`,
@@ -486,11 +490,12 @@
             CARGO_PROFILE = "dev";
             cargoArtifacts = devDeps;
             cargoTestExtraArgs = "--workspace --no-fail-fast";
+            SAARTHI_TEST_PI = lib.getExe pi;
             # protoc for the test that the committed proto code is current, curl for the
             # stand-in claude that posts hooks (example_app.rs). On macOS a session's
             # background shells are seen to end by lsof, which the sandbox's PATH lacks. git, as a
             # fork says how its directory stands. jq, as the guide's examples for scripts are run.
-            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf pkgs.curl pkgs.git pkgs.jq ]
+            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf pkgs.curl pkgs.git pkgs.jq pkgs.python3 ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             # On Linux the tests' files are kept in memory: the hub commits event by event, and
             # with a disk's fsync for each the tests of a backlog measure the disk. A command
