@@ -1,0 +1,20 @@
+is it a rule? (allow network-outbound (target same-sandbox))                                                                 0 
+is it a rule? (allow network-outbound (require-all (remote tcp4 "localhost:*") (process-attribute is-sandboxed)))            0 
+is it a rule? (allow network-inbound (target same-sandbox))                                                                  0 
+is it a rule? (allow network-outbound (remote tcp4 "localhost:20000-20010"))                                                 65 sandbox-exec: invalid port in network address
+proxy alone                          {"server :0": "EPERM", "on 0.0.0.0": "EPERM", "on a named port": "EPERM", "proxy": "REACHED", "another's port": "EPERM"}
++ bind and inbound                   {"server :0": "starts, own client EPERM", "on 0.0.0.0": "starts, own client EPERM", "on a named port": "starts, own client EPERM", "proxy": "REACHED", "another's port": "EPERM"}
++ outbound by its own local port?    {"server :0": "works", "on 0.0.0.0": "works", "on a named port": "works", "proxy": "REACHED", "another's port": "REACHED"}
++ outbound to all of loopback        {"server :0": "works", "on 0.0.0.0": "works", "on a named port": "works", "proxy": "REACHED", "another's port": "REACHED"}
++ outbound, target same-sandbox      {"server :0": "starts, own client EPERM", "on 0.0.0.0": "starts, own client EPERM", "on a named port": "starts, own client EPERM", "proxy": "REACHED", "another's port": "EPERM"}
++ outbound same-sandbox, tcp4        {"server :0": "starts, own client EPERM", "on 0.0.0.0": "starts, own client EPERM", "on a named port": "starts, own client EPERM", "proxy": "EPERM", "another's port": "EPERM"}
++ outbound to all but same-sandbox's {"server :0": "starts, own client EPERM", "on 0.0.0.0": "starts, own client EPERM", "on a named port": "starts, own client EPERM", "proxy": "REACHED", "another's port": "EPERM"}
++ all of it, inbound from localhost  {"server :0": "EPERM", "on 0.0.0.0": "EPERM", "on a named port": "EPERM", "proxy": "REACHED", "another's port": "REACHED"}
++ one named port                     {"server :0": "EPERM", "on 0.0.0.0": "EPERM", "on a named port": "works", "proxy": "REACHED", "another's port": "EPERM"}
++ one named port, bind on any        {"server :0": "starts, own client EPERM", "on 0.0.0.0": "starts, own client EPERM", "on a named port": "works", "proxy": "REACHED", "another's port": "EPERM"}
++ bind and inbound                   from outside by 127.0.0.1: inside
++ bind and inbound                   from outside by the machine's other address: inside
++ all of it, inbound from localhost  from outside by 127.0.0.1: ECONNREFUSED
++ all of it, inbound from localhost  from outside by the machine's other address: ECONNREFUSED
++ one named port                     from outside by 127.0.0.1: inside
++ one named port                     from outside by the machine's other address: inside
