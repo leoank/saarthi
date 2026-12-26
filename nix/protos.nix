@@ -3,12 +3,10 @@
 let
   # The last released tag. Moved to a new tag by the commit after it; release.yml refuses a tag while this names
   # another than the one before it.
-  released = "v0.29.4";
-  hash = "sha256-c06nuVN273DZCRfAheQ5m9tN1QbXwGHuLBbF++53CDY=";
-  # What the next release breaks on purpose, by directory; emptied when `released` moves. Now the cut-over of 0.30.0
-  # (docs/cleanup-plan.md, section 13): events and the node's link are v2, and control v1 speaks of both. The v2 packages
-  # are in no release yet, so nothing holds them.
-  broken = [ "saarthi/control/v1" "saarthi/event/v1" "saarthi/node/v1" ];
+  released = "v0.30.0";
+  hash = "sha256-UrHDQRO4i6RNFrC6GEBdb9vkkPGiXjJehjAygItDAEg=";
+  # What the next release breaks on purpose, by directory; emptied when `released` moves.
+  broken = [ ];
   before = pkgs.fetchgit {
     url = "https://github.com/leoank/saarthi";
     rev = "refs/tags/${released}";
