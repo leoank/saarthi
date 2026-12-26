@@ -1129,6 +1129,35 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     for id in [&a_id, &d_id] {
         h.asks(&a, async |c| c.sessions().set_labels(labels(id)).await).await.unwrap();
     }
+    // But none that a quota goes by: it would leave its own for another's, or for none.
+    let whom = Some(quota::Whom::Label(quota::OfLabel { key: "mine".into(), value: Some("yes".into()) }));
+    let day = quota::Period::Day.into();
+    let q = Quota { account: "anas".into(), whom, period: day, most: 1e9, ..Default::default() };
+    h.asks(&h.owner, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
+    let mine = |value: &str| HashMap::from([("mine".to_string(), value.to_string())]);
+    for id in [&a_id, &d_id] {
+        for (set, remove) in [(mine("no"), vec![]), (HashMap::new(), vec!["mine".to_string()])] {
+            // That one has none of it, so taking it off changes nothing.
+            let changes = id == &a_id || remove.is_empty();
+            let r = SetLabelsRequest { sessions: vec![id.clone()], set, remove };
+            let said = h.asks(&a, async |c| c.sessions().set_labels(r).await).await.map(drop);
+            assert_eq!(said.is_err(), changes, "{said:?}");
+            if changes {
+                assert!(denied(said).contains("the label mine"));
+            }
+        }
+    }
+    let same = SetLabelsRequest { sessions: vec![a_id.clone()], set: mine("yes"), ..Default::default() };
+    h.asks(&a, async |c| c.sessions().set_labels(same).await).await.unwrap();
+    assert!(denied(start(&a, StartRequest { labels: mine("no"), ..h.there("no") }).await.map(drop)).contains("mine"));
+    let id = start(&a, h.there("filed")).await.unwrap();
+    h.over(&id).await;
+    assert_eq!(h.ana.session(&id).get().await.unwrap().labels["mine"].value, "yes");
+    h.asks(&a, async |c| c.sessions().kill(KillRequest { session: id.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
+    let other = SetLabelsRequest { sessions: vec![a_id.clone()], set: mine("no"), ..Default::default() };
+    h.asks(&h.ana, async |c| c.sessions().set_labels(other).await).await.unwrap();
+
     // Nobody's request is its to answer, neither its own nor of one below it. What a person typed stays.
     let typed = SetDraftRequest { session: d_id.clone(), text: "half a tho".into() };
     h.asks(&h.ana, async |c| c.sessions().set_draft(typed).await).await.unwrap();

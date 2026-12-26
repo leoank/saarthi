@@ -229,6 +229,18 @@ impl Hub {
         let Who::Session { id, .. } = client else { return Ok(None) };
         let k = self.found(client, id).await?;
         let (own, bounds) = (k.session, k.held.bounds);
+        // It is in the quotas that this one is in, by the labels that they go by. A fork has those of what it is made from.
+        let from = match &r.from {
+            Some(from) => self.found(client, &from.session).await?.session.labels,
+            None => own.labels.clone(),
+        };
+        for key in self.quotas.labels() {
+            match (r.labels.get(&key), from.get(&key)) {
+                (None, Some(its)) => drop(r.labels.insert(key, its.clone())),
+                (None, None) => {}
+                (said, its) => self.may_label(client, &key, its, said)?,
+            }
+        }
         let harness = if r.harness.is_empty() { &own.harness } else { &r.harness };
         if *harness != own.harness {
             return Err(Status::permission_denied("a session starts another in the harness that it runs in itself"));
@@ -378,7 +390,7 @@ impl sessions_server::Sessions for Hub {
         let what = hash(&same, json!([labels, lent(&r.extras)]));
         let act = |by: Attempt| async move {
             let prompted = !r.prompt.is_empty();
-            let begun = match r.from.take() {
+            let begun = match r.from.clone() {
                 None => hub.start_new(&who, &by, r).await,
                 Some(from) => hub.start_from(&who, &by, from, r).await,
             };

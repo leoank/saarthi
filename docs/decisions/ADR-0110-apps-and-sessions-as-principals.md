@@ -53,7 +53,7 @@ at the same time are refused, the second one, so that an app started twice hears
 | | To itself | To those below it | To others |
 |---|---|---|---|
 | read: events, `Wait`, `List` | yes | yes | no |
-| label | yes | yes | no |
+| label, but by none that a quota goes by | yes | yes | no |
 | interrupt, kill, stop a task, unqueue | no | yes | no |
 | prompt | no | yes; one in `plan` only those in `plan` | no |
 | resume, fork | fork | as a prompt, on the account it has | no |

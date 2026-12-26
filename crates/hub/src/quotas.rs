@@ -570,6 +570,13 @@ impl Quotas {
         out
     }
 
+    /// The labels, by their keys, that some quota goes by.
+    pub fn labels(&self) -> std::collections::BTreeSet<String> {
+        let all = self.counted.lock().expect("not poisoned");
+        let of = |q: &Quota| if let Whom::Label(key, _) = &q.whom { Some(key.clone()) } else { None };
+        all.values().flat_map(|c| &c.quotas).filter_map(of).collect()
+    }
+
     /// Whether the answers of an account are counted.
     pub fn counts(&self, account: &str) -> bool {
         self.counted.lock().expect("not poisoned").contains_key(account)

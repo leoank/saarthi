@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use saarthi_proto::control::v2::{Spent, failure::Why};
+use saarthi_proto::control::v2::{Refused, Spent, failure::Why};
 use saarthi_proto::failure::fail;
 use serde_json::json;
 use tonic::Status;
@@ -101,6 +101,23 @@ impl Hub {
         all.extend(labels.clone());
         let launched_by = if let Who::Session { first, .. } = client { first.clone() } else { client.launcher() };
         Ok(Spender { labels: all, launched_by })
+    }
+
+    /// Whether `client` may have `is` in place of `was` for a session's label. A session changes none that a quota goes by,
+    /// or it would take itself, or what it starts, out of one and into another's.
+    pub(crate) fn may_label(
+        &self,
+        client: &Who,
+        key: &str,
+        was: Option<&String>,
+        is: Option<&String>,
+    ) -> Result<(), Status> {
+        if !matches!(client, Who::Session { .. }) || was == is || !self.quotas.labels().contains(key) {
+            return Ok(());
+        }
+        let reason = format!("a quota goes by the label {key}");
+        let refused = Refused { action: "SetLabels".into(), resource: key.into(), reason: reason.clone() };
+        Err(fail(format!("{reason}: a session does not change it, on itself or on another"), Why::Refused(refused)))
     }
 
     /// Whose a session is, for the count: what one starts is counted as it is itself.

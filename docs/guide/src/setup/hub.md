@@ -197,7 +197,7 @@ $ saarthi ctl remove-quota q_5aaa627b47f0
   `saarthi run`, the window's title says it. Claude itself shows only that it is still working. After nine and a half
   minutes the request is refused, and you send the prompt again.
 - A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may
-  so take it out of one. What a deleted session used stays used.
+  so take it out of one; [an agent](#what-an-agent-may-that-starts-others) may not. What a deleted session used stays used.
 - The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an
   account counts from what the transcripts have told of the last 32 days. When there are answers that the hub cannot read,
   they go through, and `saarthi ctl quotas` says how many they are.
@@ -301,7 +301,7 @@ A session that another started stands below it. To the hub the agent in a sessio
 
 It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden. At most
 8 below the same first session live at once, and they stand 3 deep. A request of any of them is yours to answer. What it starts is counted by the
-[quotas](#quotas) for whoever launched the first. Whatever its person may not, and its app if it is of one, it may not either.
+[quotas](#quotas) for whoever launched the first, and has its labels that a quota goes by. Those it changes on nothing, neither on itself. Whatever its person may not, and its app if it is of one, it may not either.
 
 Nothing calls the hub so yet: until a session has a socket of its own, an agent on the host that uses `saarthi` calls as [the machine's client](node.md#the-machines-own-socket),
 with all that that may. In a policy it is `Saarthi::Session::"<node id>/<session id>"`, and `resource in principal` is itself and all below it.

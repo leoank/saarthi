@@ -40,7 +40,7 @@ An account with an API key has no window, so a percent on it is refused when it 
 - A fork is a session of its own: under its parent's labels, launched by who forked it. What it reads of its parent is not counted again.
 - A resume stays the session of who launched it, whoever goes on with it.
 - An account switched midway: each answer counts on the account that served it. What was used of the first stays used, and coming back finds it so.
-- Labels count as they are now, as in the statistics. **So whoever may change a session's label may take it out of a quota.** A deleted session keeps, for the count, the labels it had last.
+- Labels count as they are now, as in the statistics. **So whoever may change a session's label may take it out of a quota**, but for a session itself (ADR-0110): that changes no label by which some quota goes, on itself or below it, and what it starts has its own of those. By a quota that is set later, a session counts for the label that it has then. A deleted session keeps, for the count, the labels it had last.
 - A request of no known session (a program at a terminal, before its first hook) counts under *without*, and for no client. A usage probe looks the same to the hub and is held with them; the windows are then as an answer last said.
 
 **3. The relay counts**, and only for an account that has a quota. Answers of any other account pass unread, as ADR-0092 has it.
