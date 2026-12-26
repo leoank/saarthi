@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 use crate::accounts::Windows;
 use crate::db::Db;
+use crate::live::{Live, News};
 use crate::node_service::now_ms;
 use crate::spent::{Reader, Usage, Window};
 
@@ -244,8 +245,8 @@ struct Counted {
     waiting: BTreeMap<u64, Waiting>,
     /// When each session was last let in, by the count of all.
     let_in: HashMap<String, u64>,
-    /// The places of those that hung up while they waited, for the same request again: whose, and when they went.
-    left: Vec<(u64, String, [u8; 32], Instant)>,
+    /// The places of those that hung up while they waited, for the same request again.
+    left: Vec<Left>,
     freed: Arc<Notify>,
     /// No two things happen at the same time, so that they are read again in the order they had.
     clock_ms: i64,
@@ -255,8 +256,26 @@ struct Counted {
 
 struct Waiting {
     session: String,
-    /// The quotas that it needs room in.
+    since_ms: i64,
+    /// The quotas that it needs room in, and the one that has none for it now.
     of: Vec<String>,
+    at: String,
+}
+
+struct Left {
+    n: u64,
+    session: String,
+    asked: [u8; 32],
+    since_ms: i64,
+    at: Instant,
+}
+
+/// For what a session waits, and since when.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Waits {
+    pub quota: String,
+    pub account: String,
+    pub since_ms: i64,
 }
 
 /// Whether one more answer may go.
@@ -370,6 +389,8 @@ pub struct Quotas {
     tickets: std::sync::atomic::AtomicU64,
     /// The turn of each session that last said that it waits.
     noticed: Mutex<HashMap<String, u64>>,
+    /// Is told of each session that begins to wait, and that waits no more.
+    live: Arc<Live>,
 }
 
 /// What the relay is about to pass on.
@@ -394,25 +415,28 @@ struct Ticket<'a> {
 impl Drop for Ticket<'_> {
     fn drop(&mut self) {
         if let Some(c) = self.of.counted.lock().expect("not poisoned").get_mut(self.account) {
-            c.waiting.remove(&self.n);
-            c.left.retain(|(.., at)| at.elapsed() < PLACE_KEPT);
-            if !self.served {
-                c.left.push((self.n, self.session.into(), self.asked, Instant::now()));
+            let was = c.waiting.remove(&self.n);
+            c.left.retain(|l| l.at.elapsed() < PLACE_KEPT);
+            if let Some(Waiting { since_ms, .. }) = was.filter(|_| !self.served) {
+                let (session, asked) = (self.session.to_string(), self.asked);
+                c.left.push(Left { n: self.n, session, asked, since_ms, at: Instant::now() });
             }
             c.freed.notify_waiters();
         }
+        self.of.tell(self.session);
     }
 }
 
 impl Quotas {
     /// Those of the record, with all that was used.
-    pub async fn load(db: Db) -> Result<Arc<Self>> {
+    pub async fn load(db: Db, live: Arc<Live>) -> Result<Arc<Self>> {
         let this = Self {
             db,
             counted: Default::default(),
             changing: Default::default(),
             tickets: Default::default(),
             noticed: Default::default(),
+            live,
         };
         let mut accounts: Vec<String> = this.db.quotas().await?.into_iter().map(|q| q.account).collect();
         accounts.sort();
@@ -499,6 +523,21 @@ impl Quotas {
 
     pub async fn get(&self, id: &str) -> Result<Option<Quota>> {
         Ok(self.db.quotas().await?.into_iter().find(|q| q.id == id))
+    }
+
+    /// The session waits now, or does no more.
+    fn tell(&self, session: &str) {
+        if !session.is_empty() {
+            self.live.tell(News::Waits(session.into()));
+        }
+    }
+
+    /// For what a session waits now, by the earliest of its requests.
+    pub fn waits(&self, session: &str) -> Option<Waits> {
+        let all = self.counted.lock().expect("not poisoned");
+        let its = all.iter().flat_map(|(account, c)| c.waiting.values().map(move |w| (account, w)));
+        let (account, w) = its.filter(|(_, w)| w.session == session).min_by_key(|(_, w)| w.since_ms)?;
+        Some(Waits { quota: w.at.clone(), account: account.clone(), since_ms: w.since_ms })
     }
 
     /// Whether a session has not said yet of this turn that it waits.
@@ -597,14 +636,22 @@ impl Quotas {
                             let asked: [u8; 32] = sha2::Sha256::digest(ask.body).into();
                             let me = all.get(ask.session).cloned().unwrap_or_default();
                             let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
-                            c.left.retain(|(.., at)| at.elapsed() < PLACE_KEPT);
-                            let again = c.left.iter().position(|(_, s, a, _)| s == ask.session && *a == asked);
-                            let n = again.map(|i| c.left.remove(i).0);
-                            let n =
-                                n.unwrap_or_else(|| self.tickets.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-                            c.waiting.insert(n, Waiting { session: ask.session.into(), of: of.collect() });
+                            let of = of.collect();
+                            c.left.retain(|l| l.at.elapsed() < PLACE_KEPT);
+                            let again = c.left.iter().position(|l| l.session == ask.session && l.asked == asked);
+                            let (n, since_ms) = match again.map(|i| c.left.remove(i)) {
+                                Some(l) => (l.n, l.since_ms),
+                                None => (self.tickets.fetch_add(1, std::sync::atomic::Ordering::Relaxed), now_ms()),
+                            };
+                            let waiting = Waiting { session: ask.session.into(), since_ms, of, at: String::new() };
+                            c.waiting.insert(n, waiting);
                             let (account, session) = (ask.account, ask.session);
                             ticket = Some(Ticket { of: self, account, session, asked, n, served: false });
+                        }
+                        let waiting = ticket.as_ref().and_then(|t| c.waiting.get_mut(&t.n));
+                        if let Some(w) = waiting.filter(|w| w.at != stand.quota.id) {
+                            w.at.clone_from(&stand.quota.id);
+                            self.tell(ask.session);
                         }
                         stand
                     }
@@ -1007,6 +1054,10 @@ mod tests {
     use super::*;
     use saarthi_proto::event::v1::Session;
 
+    async fn load(db: Db) -> Result<Arc<Quotas>> {
+        Quotas::load(db, Live::new()).await
+    }
+
     async fn db(dir: &tempfile::TempDir) -> Db {
         Db::open(&dir.path().join("hub.db")).await.unwrap()
     }
@@ -1111,7 +1162,7 @@ mod tests {
         for (id, of) in [("a1", "a"), ("a2", "a"), ("b1", "b")] {
             session(&db, id, of).await;
         }
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 1000.0)).await.unwrap();
         let mut all = tokio::task::JoinSet::new();
         for n in 0..200u64 {
@@ -1135,7 +1186,7 @@ mod tests {
         assert!(done.iter().any(|(_, went)| !went), "it was used up");
         let now = used(&q, "a").await;
         assert!((1000.0..1100.0).contains(&now), "{now}");
-        assert_eq!(used(&Quotas::load(db).await.unwrap(), "a").await, now);
+        assert_eq!(used(&load(db).await.unwrap(), "a").await, now);
     }
 
     #[tokio::test]
@@ -1144,7 +1195,7 @@ mod tests {
         let db = db(&dir).await;
         session(&db, "a1", "a").await;
         session(&db, "b1", "b").await;
-        let q = Quotas::load(db).await.unwrap();
+        let q = load(db).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 150.0)).await.unwrap();
         let first = enter(&q, "a1").await.unwrap();
         let (mut second, mut third) = (Box::pin(enter(&q, "a1")), Box::pin(enter(&q, "a1")));
@@ -1175,7 +1226,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = db(&dir).await;
         session(&db, "a1", "a").await;
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         assert!(
             q.enter(Ask { account: "work", session: "a1", body: b"", most: 1 }, |_| ())
                 .await
@@ -1207,7 +1258,7 @@ mod tests {
         let db = db(&dir).await;
         let node = session(&db, "a1", "a").await;
         session(&db, "b1", "b").await;
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         for (id, whom) in [("a", project("a")), ("b", project("b")), ("none", Whom::Label("project".into(), None))] {
             q.set(&quota(id, whom, Period::SevenDay, 50.0)).await.unwrap();
         }
@@ -1230,14 +1281,14 @@ mod tests {
         for (is, wanted) in is.iter().zip([6.0, 2.0, 1.0]) {
             assert!((is - wanted).abs() < 1e-9, "{is} for {wanted}");
         }
-        assert_eq!(all(&Quotas::load(db.clone()).await.unwrap()).await, is);
+        assert_eq!(all(&load(db.clone()).await.unwrap()).await, is);
         let over =
             Session { id: "a1".into(), harness: "h".into(), started_ms: 1, ended_ms: Some(2), ..Default::default() };
         db.store_session(&node, &over).await.unwrap();
         db.delete_session(&node, "a1", 5).await.unwrap();
         assert!(db.session(&node, "a1").await.unwrap().is_none());
         assert_eq!(all(&q).await, is);
-        assert_eq!(all(&Quotas::load(db).await.unwrap()).await, is);
+        assert_eq!(all(&load(db).await.unwrap()).await, is);
     }
 
     /// What a hub that is killed had begun to pass on counts as far as it had said.
@@ -1246,7 +1297,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = db(&dir).await;
         session(&db, "a1", "a").await;
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 1000.0)).await.unwrap();
         let mut p = enter(&q, "a1").await.unwrap();
         p.head(true, stream, None).await;
@@ -1254,7 +1305,7 @@ mod tests {
         assert_eq!(used(&q, "a").await, 70.0, "it is known while it is under way");
         // Nobody says that it is over.
         std::mem::forget(p);
-        assert_eq!(used(&Quotas::load(db).await.unwrap(), "a").await, 70.0);
+        assert_eq!(used(&load(db).await.unwrap(), "a").await, 70.0);
     }
 
     /// Ten that the agents of one session ask for do not go before the one of another; and each session's go in the
@@ -1265,7 +1316,7 @@ mod tests {
         let db = db(&dir).await;
         session(&db, "agents", "a").await;
         session(&db, "mine", "a").await;
-        let q = Quotas::load(db).await.unwrap();
+        let q = load(db).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 150.0)).await.unwrap();
         let first = enter(&q, "agents").await.unwrap();
         let (gone, mut went) = tokio::sync::mpsc::unbounded_channel();
@@ -1300,7 +1351,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = db(&dir).await;
         session(&db, "a1", "a").await;
-        let q = Quotas::load(db).await.unwrap();
+        let q = load(db).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 150.0)).await.unwrap();
         let ask = |body: &'static [u8]| {
             let q = q.clone();
@@ -1336,7 +1387,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = db(&dir).await;
         let node = session(&db, "a1", "a").await;
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 100_000.0)).await.unwrap();
         for (id, encoding) in [("req_hung", ""), ("req_strange", "br"), ("req_whole", "")] {
             let mut p = enter(&q, "a1").await.unwrap();
@@ -1373,7 +1424,7 @@ mod tests {
             q.settle().await.unwrap();
             assert_eq!((used(&q, "a").await, q.unread()), (397.0, Vec::new()));
         }
-        let next = Quotas::load(db).await.unwrap();
+        let next = load(db).await.unwrap();
         next.settle().await.unwrap();
         assert_eq!((used(&next, "a").await, next.unread()), (397.0, Vec::new()));
     }
@@ -1401,7 +1452,7 @@ mod tests {
         told("m1", 5000, "work").await;
         told("m2", 4000, "home").await;
         told("m3", 40 * 24 * 3_600_000, "work").await;
-        let q = Quotas::load(db.clone()).await.unwrap();
+        let q = load(db.clone()).await.unwrap();
         let a = quota("a", project("a"), Period::Month, 100_000.0);
         // Not in the first seconds of a month, when what was told is of the one before.
         q.set(&a).await.unwrap();

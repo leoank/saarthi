@@ -112,7 +112,9 @@ impl Hub {
         let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
         let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state, asked);
         let s = k.session;
+        let waits = self.quotas.waits(&s.id);
         Session {
+            waits: waits.map(|w| session::Turns { quota: w.quota, account: w.account, since_ms: w.since_ms }),
             state: state.into(),
             can,
             caps,

@@ -3302,6 +3302,23 @@ pub struct Session {
     /// At work in it (ADR-0104). With the turn over, IDLE, it goes on when they are done.
     #[prost(message, repeated, tag = "29")]
     pub agents: ::prost::alloc::vec::Vec<super::super::event::v2::Agent>,
+    /// Absent unless a request of its waits for its turn at a quota (ADR-0111). It is BUSY then, and goes on by itself.
+    #[prost(message, optional, tag = "30")]
+    pub waits: ::core::option::Option<session::Turns>,
+}
+/// Nested message and enum types in `Session`.
+pub mod session {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Turns {
+        /// its id
+        #[prost(string, tag = "1")]
+        pub quota: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub account: ::prost::alloc::string::String,
+        /// the earliest of its requests that wait
+        #[prost(int64, tag = "3")]
+        pub since_ms: i64,
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LastTurn {

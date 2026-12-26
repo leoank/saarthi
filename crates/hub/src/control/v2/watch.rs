@@ -202,7 +202,7 @@ impl Watcher {
                 }
                 _ => Ok(()),
             },
-            News::Gone(id) => self.look(&id).await,
+            News::Gone(id) | News::Waits(id) => self.look(&id).await,
             News::Rights => self.all(Some(false), Vec::new()).await,
             News::Mark(mark) => {
                 self.at.send_replace(mark);
