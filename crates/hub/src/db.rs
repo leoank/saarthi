@@ -305,6 +305,8 @@ impl Db {
                prompt_suggestion = excluded.prompt_suggestion,
                launched_by = CASE WHEN launched_by = '' THEN excluded.launched_by ELSE launched_by END,
                labels = CASE WHEN launched_by = '' THEN excluded.labels ELSE labels END,
+               bounds = CASE WHEN launched_by = '' THEN excluded.bounds ELSE bounds END,
+               lent = CASE WHEN launched_by = '' THEN excluded.lent ELSE lent END,
                background_tasks = excluded.background_tasks, at_dialog = excluded.at_dialog,
                work = iif(excluded.ended_ms IS NULL, work, ''), waits = waits AND excluded.ended_ms IS NULL,
                caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
@@ -1222,6 +1224,26 @@ mod tests {
         assert_eq!(ids(map(&[("job", "1234"), ("app/run.id", "7")])).await, ["a"]);
         assert_eq!(ids(map(&[("job", "1234"), ("app/run.id", "8")])).await, Vec::<String>::new());
         assert_eq!(ids(map(&[("nope", "")])).await, Vec::<String>::new());
+    }
+
+    /// Of a session whose node was killed as it began, the lines come before anybody says that it is there. It is held to what
+    /// it was started with all the same, and resumed so.
+    #[tokio::test]
+    async fn what_a_session_is_held_to_is_kept_though_its_lines_come_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("mac", "0.1.0", 1).await.unwrap();
+        let bounds = Bounds { disallowed_tools: vec!["WebFetch".into()], ..Default::default() };
+        let held = Held { bounds: bounds.clone(), lent: vec!["TOKEN".into()] };
+        db.record_launch(&node, "s", "client:app", &Default::default(), &held, &Default::default()).await.unwrap();
+        let line =
+            json!({"type": "user", "timestamp": "2026-12-26T00:00:00Z", "message": {"role": "user", "content": "x"}});
+        put(&db, &node, "s", "l1", line).await;
+        let s = Session { id: "s".into(), harness: "claude-code".into(), cwd: "/w".into(), ..Default::default() };
+        db.store_session(&node, &s).await.unwrap();
+        let (is, lent): (Vec<u8>, String) =
+            sqlx::query_as("SELECT bounds, lent FROM sessions WHERE id = 's'").fetch_one(&db.pool).await.unwrap();
+        assert_eq!((Bounds::decode(&*is).unwrap(), lent.as_str()), (bounds, r#"["TOKEN"]"#));
     }
 
     /// What is asked for each session a node tells of, each time a client looks or an old one is looked for, reads by an
