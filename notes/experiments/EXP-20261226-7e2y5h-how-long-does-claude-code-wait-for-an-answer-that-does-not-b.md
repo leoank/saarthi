@@ -26,8 +26,14 @@ Written before any request was held. Known: ADR-0051 found that a hub gone in th
 - P3. One held for four minutes and then answered ends its turn as any other, with one request in all.
 - P4. A terminal shows the spinner with its running time all along and no word of what it waits for.
 
+Added on 2026-12-26 after the first run and before the second, as the owner takes turns only where the session shows that it waits:
+- P5. The second request has the same body as the first, byte for byte.
+- P6. Claude sets the terminal's title itself, at the start of a turn and again and again while it works. So a title that somebody else sets once is written over within seconds, and one that is to stay has to be set after each of claude's.
+
 ## Plan
 `spikes/39-refusal/case.py` with a new way, `held<seconds>`: the stand-in takes the main session's request and sends nothing for so long, then answers. In the same sandbox, with no login and no request that leaves the machine. Four sessions of the installed program: `held240` and `held3000`, headless and at a terminal; the last two are followed for 25 minutes.
+
+Then one more session at a terminal, `held200`, with the title sequences (OSC 0 and 2) noted as they come and a hash of each request's body.
 
 ## Success criteria
 Waiting is good enough when a wait of two minutes ends as if nothing had been, and what is given up is asked for again by itself. Otherwise the hub has to answer before claude gives up, or must not let anybody wait.
