@@ -2,14 +2,14 @@
 //! config directory, its scratch and its home, and the two sockets by which it reaches the node.
 //!
 //! Whatever is in it may have been put there by the session, a link to somewhere else too, and the node is not
-//! confined: what the node does there goes through [`Own::make`], [`Own::has`] and [`open`]. Nor is what it says of itself taken for
+//! confined: what the node does there goes through [`Own::make`], [`Own::has`], [`open`] and [`list`]. Nor is what it says of itself taken for
 //! true: which directory it may work in is written beside it ([`Own::began`]), and a transcript there is its own or nobody's
 //! ([`may_hold`]).
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use saarthi_harness::{Files, Records};
@@ -59,10 +59,39 @@ pub fn of(path: &Path) -> Option<&Path> {
 /// a session changes what is in its directory while it runs: so of one there it is the open file that has to lie there. Nor
 /// is anything but a file read, which could keep the node waiting.
 pub fn open(path: &Path) -> std::io::Result<File> {
-    let Some(own) = of(path) else { return File::open(path) };
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
-    let inside = file.metadata()?.is_file() && lies_at(&file)?.starts_with(own.canonicalize()?);
+    match of(path) {
+        Some(own) => open_in(own, path),
+        None => File::open(path),
+    }
+}
+
+/// The same of a directory that sandboxed sessions write in, as the memory of a project, and is no one's own.
+pub fn open_in(dir: &Path, path: &Path) -> std::io::Result<File> {
+    lying_in(dir, std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?)
+}
+
+/// Writes a whole file there: nothing is in it before it is known where it lies.
+pub fn write_in(dir: &Path, path: &Path, content: &str) -> std::io::Result<()> {
+    // Through a link it would make a file elsewhere before that is seen.
+    let mut open = std::fs::OpenOptions::new();
+    open.write(true).create(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    let mut file = lying_in(dir, open.open(path)?)?;
+    file.set_len(0)?;
+    std::io::Write::write_all(&mut file, content.as_bytes())
+}
+
+/// An open file, if it is one and lies in `dir`. Of one that has another name too nobody can say where that is.
+fn lying_in(dir: &Path, file: File) -> std::io::Result<File> {
+    let about = file.metadata()?;
+    let inside = about.is_file() && about.nlink() <= 1 && lies_at(&file)?.starts_with(dir.canonicalize()?);
     inside.then_some(file).ok_or_else(|| std::io::Error::other("it leads out of the sandbox's own directory"))
+}
+
+/// The files in a directory; in a session's own none where that is a link out of it.
+pub fn list(dir: &Path) -> Vec<PathBuf> {
+    let out = of(dir).is_some_and(|own| !crate::fork::within(own, dir));
+    let all = (!out).then(|| std::fs::read_dir(dir).ok()).flatten();
+    all.into_iter().flatten().flatten().map(|e| e.path()).collect()
 }
 
 /// Where an open file is.
@@ -92,13 +121,28 @@ fn a_file_in_a_sessions_own_directory_is_opened_where_it_lies() {
     std::fs::write(own.join("claude/its"), "i").unwrap();
     symlink(&key, &link).unwrap();
     symlink(dir.path(), own.join("up")).unwrap();
+    std::fs::hard_link(&key, own.join("claude/hard")).unwrap();
     let c = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
     // SAFETY: a path with its end.
     assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
     assert!(open(&own.join("claude/its")).is_ok() && open(&key).is_ok());
-    for bad in [link, pipe, own.join("up/key"), own.join("claude/../../../../key"), own.join("claude")] {
+    for bad in [
+        link,
+        pipe,
+        own.join("claude/hard"),
+        own.join("up/key"),
+        own.join("claude/../../../../key"),
+        own.join("claude"),
+    ] {
         assert!(open(&bad).is_err(), "{}", bad.display());
     }
+    // What is to be written is written nowhere else either, and the file there keeps what it has.
+    for bad in ["claude/link", "claude/hard", "up/key"] {
+        assert!(write_in(&own, &own.join(bad), "x").is_err(), "{bad}");
+    }
+    assert_eq!(std::fs::read_to_string(&key).unwrap(), "k");
+    write_in(&own, &own.join("claude/its"), "").unwrap();
+    assert_eq!((list(&own.join("claude")).len(), list(&own.join("up")).len()), (4, 0));
     // A link to it of the user's own making, as where the state directory is on another disk.
     symlink(dir.path().join("box"), dir.path().join("too")).unwrap();
     assert!(open(&dir.path().join("too/s/0a1b2c3d4e5f4789/claude/its")).is_ok());

@@ -57,7 +57,8 @@ profile, where it is today (`<state_dir>/claude/projects/<project>/memory`), and
 The old directory of a profile is still read, so its sessions stay in history; one that is resumed is moved to its own.
 
 What the node reads there it opens first, and then looks where the open file lies: a name that was looked at can be another file by then, as a link put in its place, or a name with `..` past a directory that is made only later. A file that a
-session names as the output of a shell of its is read only there too.
+session names as the output of a shell of its is read only there too. A file with a second name is not read, as nobody can say whose it is; nor is a pipe or a device. This holds for its transcript, its agents' lines and
+their small files, the output of its shells and what a hook of it names; and for the memory that its profile's sessions share, which a fork carries and is written the same way.
 
 Nor is what a session writes of itself taken for true. The directory that it was started in, and under which profile, is written beside its own, and it goes on there, whatever its transcript or a
 hook says; else it could have itself resumed with another project to write in. A transcript that does not have its session's name is nobody's.

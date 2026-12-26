@@ -152,10 +152,11 @@ pub fn is_record(records: &dyn Records, raw: &str, id: &str) -> bool {
 pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
     use std::io::BufRead;
     let records = harness.records()?;
-    let meta = std::fs::metadata(path).ok()?;
-    let ended_ms = crate::disk::written_ms(path)?;
+    let file = crate::containment::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let ended_ms = meta.modified().ok().and_then(crate::disk::ms)?;
     let id = path.file_stem()?.to_str()?.to_string();
-    let lines = std::io::BufReader::new(crate::containment::open(path).ok()?).lines();
+    let lines = std::io::BufReader::new(file).lines();
     let cwd = lines.take(200).map_while(Result::ok).find_map(|raw| records.cwd(&raw))?;
     Some(Session {
         harness_session: id.clone(),
@@ -195,10 +196,8 @@ pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn
             Err(_) => false,
         }
     };
-    let beside = |file: &Path| {
-        let dir = records.beside(file).and_then(|dir| std::fs::read_dir(dir).ok());
-        dir.into_iter().flatten().flatten().map(|e| e.path())
-    };
+    let beside =
+        |file: &Path| records.beside(file).map(|dir| crate::containment::list(&dir)).unwrap_or_default().into_iter();
     // An agent's lines, or the small file about it.
     let of_agent = |path: PathBuf| match records.agent_of(&path) {
         Some(_) => files.get(&path).is_none_or(|has| *has == 0),
@@ -406,11 +405,8 @@ impl Tailer {
         let harness = self.state.harness.clone();
         let Some(records) = harness.records() else { return };
         let mut paths = vec![self.transcript.clone()];
-        if let Some(beside) = records.beside(&self.transcript)
-            && let Ok(mut dir) = tokio::fs::read_dir(beside).await
-        {
-            while let Ok(Some(entry)) = dir.next_entry().await {
-                let path = entry.path();
+        if let Some(beside) = records.beside(&self.transcript) {
+            for path in crate::containment::list(&beside) {
                 if path.extension().is_some_and(|e| e == "jsonl") {
                     paths.push(path);
                 } else if let Some(id) = records.agent_of(&path).filter(|id| !self.state.agents.contains(id)) {

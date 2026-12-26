@@ -436,6 +436,65 @@ async fn a_session_carries_its_title_and_branch_from_its_transcript() {
     hub.stop();
 }
 
+/// A session in a sandbox may put a link in its own directory to what it cannot read. Followed by the node, which can, it
+/// would be on the hub as the session's own lines, and come back to it with a resume, which writes there what the hub has.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_link_in_a_sandboxed_sessions_directory_leads_to_does_not_come_back_to_it() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", &dir.path().join(".claude"), Duration::from_secs(30)).await;
+    let line = |uuid: &str, text: &str| {
+        let message = serde_json::json!({"role": "user", "content": text});
+        serde_json::json!({"type": "user", "uuid": uuid, "message": message}).to_string() + "\n"
+    };
+    let anothers = dir.path().join("another.jsonl");
+    std::fs::write(&anothers, line("x1", "a secret of another") + &line("x2", "and more of it")).unwrap();
+    let id = "0a1b2c3d-4e5f-4789-8abc-def012345678";
+    let config = dir.path().join("box/s/0a1b2c3d4e5f4789/claude");
+    let own = saarthi_node::sessions::transcript_path(&config, "/w", id);
+    let beside = own.with_extension("");
+    std::fs::create_dir_all(beside.join("subagents")).unwrap();
+    std::fs::write(&own, line("o1", "its own")).unwrap();
+    let harness = node.sessions.harness().clone();
+    node.sessions.add_spawned(harness, id, std::process::id(), "/w", &config, "", "", "", true).await;
+
+    let api = saarthi_node::hub_client::HubClient::new(format!("http://{addr}").into(), "t-node".into());
+    let on_the_hub = async || {
+        let mut copy = Vec::new();
+        let _ = api.transcript_of(&node.outbox.ids().id(id), &mut copy).await;
+        String::from_utf8(copy).unwrap()
+    };
+    let has = async |text: &str| {
+        for _ in 0..500 {
+            if on_the_hub().await.contains(text) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the hub never had {text:?}");
+    };
+    has("its own").await;
+    // An agent's lines, by a link and by another name of the same file; the folder of them; and the transcript itself.
+    symlink(&anothers, beside.join("subagents/agent-a.jsonl")).unwrap();
+    std::fs::hard_link(&anothers, beside.join("subagents/agent-b.jsonl")).unwrap();
+    std::fs::write(beside.join("subagents/agent-c.jsonl"), line("c1", "of its own agent")).unwrap();
+    has("of its own agent").await;
+    std::fs::remove_dir_all(beside.join("subagents")).unwrap();
+    std::fs::rename(&anothers, dir.path().join("agent-d.jsonl")).unwrap();
+    symlink(dir.path(), beside.join("subagents")).unwrap();
+    std::fs::remove_file(&own).unwrap();
+    symlink(dir.path().join("agent-d.jsonl"), &own).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // It is read still, once it is a file of its own again.
+    std::fs::remove_file(&own).unwrap();
+    std::fs::write(&own, line("o1", "its own") + &line("o2", "and it goes on")).unwrap();
+    has("and it goes on").await;
+    let all = on_the_hub().await;
+    assert!(!all.contains("another") && !all.contains("more of it"), "{all}");
+    hub.stop();
+}
+
 /// Both are killed as the node has begun a session and told nobody: it finds the session again by its transcript, which
 /// says neither whose account it ran under nor in what. The start's own record does, for a session and for a fork of it,
 /// so whoever goes on with it is asked for nothing.
