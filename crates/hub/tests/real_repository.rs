@@ -12,7 +12,7 @@ use std::time::Duration;
 use common::HubProc;
 use saarthi_client::{On, Waited};
 use saarthi_node::containment::Profiles;
-use saarthi_node::node::{Hub, Machine, Node, Options};
+use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
 use serde_json::json;
 
 struct Model(Child);
@@ -100,20 +100,14 @@ async fn what_a_repository_does_on_the_host_and_in_a_sandbox() {
     let opts = Options {
         hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
         claude: "claude".into(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![home.join("work")],
-        user_claude: home.join(".claude"),
-        transcript_poll: Duration::from_millis(20),
         profiles: Profiles::parse(&profiles, &home).unwrap(),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
         machine: Some(Machine {
-            home: home.clone(),
-            claude_dir: home.join(".claude"),
-            claude_json: home.join(".claude.json"),
             registry_every: Duration::from_secs(60),
             wrapper_socket: dir.path().join("w/node.sock"),
-            terminal: false,
             shells_socket: dir.path().join("shells.sock"),
-            usage: None,
+            ..Machine::of(&home)
         }),
         ..Options::new("test-node", state)
     };
