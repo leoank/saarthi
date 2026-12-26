@@ -179,7 +179,9 @@ async fn a_machine_goes_on_without_its_hub_and_the_hub_has_all_of_it_after() {
     assert_eq!((you.launcher.as_str(), you.person.as_str()), ("client:box", "owner"));
 
     // What was held is held still, and is answered here.
-    assert_eq!(own.requests(Default::default()).await.unwrap().iter().map(|r| &r.id).collect::<Vec<_>>(), [&held]);
+    let open = own.requests(Default::default()).await.unwrap();
+    assert_eq!(open.iter().map(|r| &r.id).collect::<Vec<_>>(), [&held]);
+    assert_eq!(open[0].call.as_ref().unwrap().what, "make");
     own.allow(&held).await.unwrap();
     assert_eq!(reply(&mut one).await, "did: ask to make");
     match own.allow(&held).await {

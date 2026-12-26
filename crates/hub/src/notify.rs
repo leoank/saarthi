@@ -23,7 +23,7 @@ use saarthi_harness::fact::Call;
 use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
 use serde_json::{Value, json};
 
-use crate::authz::Authz;
+use crate::authz::{Authz, OWNER};
 use crate::db::Db;
 use crate::node_service::now_ms;
 
@@ -33,6 +33,8 @@ const BODY_CHARS: usize = 200;
 pub struct Notifier {
     off: Vec<String>,
     client: reqwest::Client,
+    /// For the endpoints of whoever is no admin.
+    outward: reqwest::Client,
     topic_url: Option<String>,
     db: Db,
     /// How long a held request waits before its alert, which goes out only if it is still
@@ -82,6 +84,7 @@ impl Notifier {
     pub fn new(topic_url: Option<String>, db: Db, off: Vec<String>) -> Self {
         Self {
             client: reqwest::Client::new(),
+            outward: outward(),
             topic_url,
             db,
             off,
@@ -93,7 +96,7 @@ impl Notifier {
         }
     }
 
-    /// Sends a message about a session only to whom the policies let hear of it.
+    /// Sends a message only to whom the policies let hear of what it is about.
     pub fn heard_by(mut self, authz: std::sync::Arc<Authz>) -> Self {
         self.authz = Some(authz);
         self
@@ -170,7 +173,11 @@ impl Notifier {
     /// Rate-limit alerts from a health sample, each sent once whichever node reports it.
     pub async fn health(&self, node: &str, node_id: &str, h: &HealthSample) {
         let now = now_ms();
-        for (key, m) in for_usage(node, node_id, &h.metrics, now / 1000) {
+        // The machines of one person may have one login, and each tells of its windows. Another person's say nothing of it.
+        let person = self.authz.as_ref().map(|a| a.owner_of(&format!("nodeid:{node_id}"))).filter(|p| p != OWNER);
+        for (key, mut m) in for_usage(node, node_id, &h.metrics, now / 1000) {
+            let key = person.as_ref().map_or(key.clone(), |p| format!("{p}:{key}"));
+            m.push["key"] = json!(key);
             match self.db.claim_usage_alert(&key, node_id, now).await {
                 Ok(true) => self.send(m),
                 Ok(false) => {}
@@ -214,7 +221,8 @@ impl Notifier {
         let body = m.push.to_string();
         let _ = self.live.send(std::sync::Arc::new(body.clone()));
         let topic = self.topic_url.clone().filter(|_| self.hears(None, &m.push));
-        let (client, db, authz) = (self.client.clone(), self.db.clone(), self.authz.clone());
+        let (client, outward) = (self.client.clone(), self.outward.clone());
+        let (db, authz) = (self.db.clone(), self.authz.clone());
         // A client holding the stream has it there; its endpoints would only repeat it.
         let skip: Vec<String> = self.holding.lock().expect("the holders' lock").keys().cloned().collect();
         tokio::spawn(async move {
@@ -234,8 +242,9 @@ impl Notifier {
             let endpoints = db.push_endpoints_by_client().await.unwrap_or_default();
             let endpoints =
                 endpoints.into_iter().filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
-            for (endpoint, _) in endpoints {
-                match client.post(&endpoint).body(body.clone()).send().await {
+            for (endpoint, to) in endpoints {
+                let by = if authz.as_ref().is_none_or(|a| a.is_admin(&to)) { &client } else { &outward };
+                match by.post(&endpoint).body(body.clone()).send().await {
                     Ok(r) if r.status() == 404 || r.status() == 410 => {
                         tracing::info!(%endpoint, "push endpoint gone; forgetting it");
                         let _ = db.remove_push_endpoint(&endpoint).await;
@@ -251,11 +260,42 @@ impl Notifier {
     }
 }
 
-fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
-    match (authz, push["node_id"].as_str(), push["session_id"].as_str()) {
-        (Some(authz), Some(node), Some(session)) => authz.notifies(client, node, session),
-        _ => true,
+/// What the pushes go out by to whoever is no admin. They name where to and have a say in what is sent, so it goes to no
+/// service of the hub's own machine, by whatever name, and is led nowhere else.
+fn outward() -> reqwest::Client {
+    struct Outward;
+    impl reqwest::dns::Resolve for Outward {
+        fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            Box::pin(async move {
+                let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
+                let found: Vec<_> = found.filter(|a| !is_here(a.ip())).collect();
+                if found.is_empty() {
+                    return Err("it is this machine itself".into());
+                }
+                Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+            })
+        }
     }
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    client.dns_resolver(std::sync::Arc::new(Outward)).build().expect("a client")
+}
+
+/// Whether an endpoint is on the hub's own machine by what it says; what its name says is known as it is sent to.
+pub(crate) fn names_this_machine(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default().trim_start_matches('[').trim_end_matches(']');
+    host.parse().is_ok_and(is_here)
+}
+
+/// An address of the machine itself, or of its link alone, where clouds have their secrets.
+fn is_here(ip: std::net::IpAddr) -> bool {
+    match ip.to_canonical() {
+        std::net::IpAddr::V4(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_link_local(),
+        std::net::IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_unicast_link_local(),
+    }
+}
+
+fn hears(authz: Option<&Authz>, client: Option<&str>, push: &Value) -> bool {
+    authz.is_none_or(|authz| authz.notifies(client, push))
 }
 
 /// All of a call that a person is to allow, in its harness's words where that is not known here.
@@ -489,6 +529,28 @@ fn clip(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_members_push_goes_to_nothing_on_the_hubs_machine() {
+        let heard = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = heard.local_addr().unwrap().port();
+        for (host, here) in [
+            ("127.0.0.1", true),
+            ("2130706433", true),
+            ("0.0.0.0", true),
+            ("[::1]", true),
+            ("[::ffff:127.0.0.1]", true),
+            ("169.254.169.254", true),
+            ("100.64.0.7", false),
+            ("push.example.org", false),
+        ] {
+            let url = reqwest::Url::parse(&format!("http://{host}:{port}/up")).unwrap();
+            assert_eq!(names_this_machine(&url), here, "{host}");
+        }
+        assert!(outward().post(format!("http://localhost:{port}/up")).send().await.is_err());
+        let came = tokio::time::timeout(std::time::Duration::from_millis(200), heard.accept()).await;
+        assert!(came.is_err(), "it was reached by its name");
+    }
 
     fn pending(kind: PendingKind, tool: &str, input: &str) -> PendingRequest {
         PendingRequest {

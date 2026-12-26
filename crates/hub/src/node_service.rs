@@ -32,6 +32,7 @@ use crate::live::{Live, Offers, Serving, ToNode};
 use crate::notify::Notifier;
 use crate::record::{Arrival, Stored, is_its_own_fault};
 use crate::tokens::Tokens;
+use crate::who::Who;
 
 /// The hub's state, shared by the node and the control service.
 #[derive(Clone)]
@@ -111,12 +112,15 @@ impl NodeService for Hub {
         if name.is_empty() {
             return Ok(Response::new(AccountReply { account: None, model: String::new() }));
         }
-        if self.accounts.get(&name).is_none() {
-            return Err(Status::not_found(format!("the hub has no account named {name}")));
-        }
-        // Which accounts this node may run under (phase item 9).
+        // Which accounts this node may run under (phase item 9). Another is not there for it.
         let node_id = self.registered(&node).await?;
-        self.authz.check_node(&node_id, "GetAccount", crate::authz::Res::Account(&name), serde_json::json!({}))?;
+        let none = || Status::not_found(format!("the hub has no account named {name}"));
+        self.accounts.get(&name).ok_or_else(none)?;
+        let may =
+            self.authz.check_node(&node_id, "GetAccount", crate::authz::Res::Account(&name), serde_json::json!({}));
+        // To a machine whose person knows of it that is a refusal, which says what to change.
+        let person = Who::Person(self.authz.owner_of(&format!("nodeid:{node_id}")));
+        may.map_err(|e| if self.views_account(&person, &name) { e } else { none() })?;
         let model = self.db.account_model(&name).await.map_err(|e| Status::internal(format!("{e:#}")))?;
         tracing::info!(%node, account = %name, %model, "named an account for a terminal session");
         Ok(Response::new(AccountReply { account: Some(Account { name }), model }))
@@ -228,6 +232,17 @@ impl NodeService for Hub {
 }
 
 impl Hub {
+    /// The account that a node says a session runs under, unless it is one that the node may not use: by its word alone the
+    /// session would be counted, and its windows told, as another person's.
+    fn of_its_own(&self, node_id: &str, account: String) -> String {
+        let used = crate::authz::Res::Account(&account);
+        if self.accounts.get(&account).is_none() || self.authz.node_may(node_id, "UseAccount", used) {
+            return account;
+        }
+        tracing::warn!(%node_id, %account, "a node says that a session runs under an account that it may not use");
+        String::new()
+    }
+
     fn tokens_name(&self, auth: &str) -> Option<String> {
         self.node_tokens.name_for(auth)
     }
@@ -305,6 +320,7 @@ async fn serve_node(
     db.set_node_tailnet(&node_id, &tailnet, &peer).await?;
     let mut names = Vec::new();
     for s in &mut register.sessions {
+        s.account = hub.of_its_own(&node_id, std::mem::take(&mut s.account));
         let taken = async {
             let name = rename(db, &node_id, s).await?;
             db.store_session(&node_id, s).await?;
@@ -426,6 +442,7 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
     let db = &hub.db;
     match what {
         Body::Session(mut s) => {
+            s.account = hub.of_its_own(node_id, s.account);
             if let Some((old, name)) = rename(db, node_id, &mut s).await? {
                 renamed.0.insert(old, name.id.clone());
                 send(tx, hub_message::Body::SessionName(name)).await?;

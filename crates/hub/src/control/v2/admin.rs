@@ -18,10 +18,12 @@ impl Hub {
     pub(crate) async fn may_revoke(&self, who: &Who, id: &str) -> Result<(), Status> {
         let (kind, _, holder) = people::token_owner(&self.db, id).await?;
         let own = kind == people::Kind::Client || holder == who.person();
-        match own {
+        let may = match own {
             true => self.authz.check(who, "ManageClients", Res::Person(&holder), json!({})),
             false => self.may_admin(who, "ManageTokens"),
-        }
+        };
+        // Another's is not there for them, in the words for one that is not.
+        may.map_err(|_| Status::not_found("no such token"))
     }
 }
 

@@ -71,6 +71,19 @@ impl Watcher {
         self.to.send(Ok(Update { body: Some(body) })).await.map_err(|_| None)
     }
 
+    /// The newest session that the client may see. The newest of all would tell it how many others begin.
+    async fn mark(&self) -> Result<String, Over> {
+        let mut before = i64::MAX;
+        loop {
+            let some = self.hub.db.sessions_before(before).await.map_err(internal)?;
+            let Some((last, _)) = some.last() else { return Ok("0".into()) };
+            before = *last;
+            if let Some((_, s)) = some.iter().find(|(_, s)| self.hub.sees(&self.client, s)) {
+                return Ok(s.id.clone());
+            }
+        }
+    }
+
     /// Every node the client may see. One that it might before has left.
     async fn all_nodes(&mut self) -> Result<(), Over> {
         let rows = self.hub.nodes_for(&self.client).await?;
@@ -234,10 +247,13 @@ impl watch_server::Watch for Hub {
             let mut watcher = Watcher { hub, client, filter, shown, nodes, known, to, at };
             let watch = async {
                 // Read first, so that one that begins meanwhile is after it.
-                let mark = watcher.hub.db.newest_session().await.map_err(internal)?.to_string();
-                let since = match since.parse() {
-                    Ok(since) => watcher.hub.db.sessions_after(since).await.map_err(internal)?,
-                    Err(_) => Vec::new(),
+                let mark = watcher.mark().await?;
+                let since = match since.as_str() {
+                    "" => Vec::new(),
+                    since => {
+                        let all = watcher.hub.db.sessions_after(since).await.map_err(internal)?;
+                        all.into_iter().filter(|s| watcher.hub.sees(&watcher.client, s)).map(|s| s.id).collect()
+                    }
                 };
                 watcher.all(begins_with, since).await?;
                 watcher.say(Body::Ready(Ready { mark })).await?;
