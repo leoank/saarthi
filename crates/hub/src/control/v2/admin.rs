@@ -4,6 +4,7 @@ use serde_json::json;
 use tonic::{Request, Response, Status};
 
 use crate::authz::Res;
+use crate::invites::{For, Made, Wanted};
 use crate::node_service::{Hub, now_ms};
 use crate::people;
 use crate::who::Who;
@@ -11,6 +12,16 @@ use crate::who::Who;
 impl Hub {
     fn may_admin(&self, client: &Who, action: &str) -> Result<(), Status> {
         self.authz.check(client, action, Res::Hub, json!({}))
+    }
+
+    /// Whether somebody may revoke a credential: a person's own are theirs, a machine's that they added too.
+    pub(crate) async fn may_revoke(&self, who: &Who, id: &str) -> Result<(), Status> {
+        let (kind, _, holder) = people::token_owner(&self.db, id).await?;
+        let own = kind == people::Kind::Client || holder == who.person();
+        match own {
+            true => self.authz.check(who, "ManageClients", Res::Person(&holder), json!({})),
+            false => self.may_admin(who, "ManageTokens"),
+        }
     }
 }
 
@@ -53,12 +64,43 @@ impl Admin for Hub {
     }
 
     async fn invite(&self, request: Request<InviteRequest>) -> Result<Response<InviteResponse>, Status> {
-        let client = self.client(&request)?;
-        let Some(invite_request::Kind::Person(person)) = request.into_inner().kind else {
-            return Err(Status::invalid_argument("name who the invite is for"));
+        use invite_request::Kind;
+        let who = self.client(&request)?;
+        let r = request.into_inner();
+        let mut wanted = Wanted {
+            kind: For::Client,
+            person: String::new(),
+            name: String::new(),
+            device: String::new(),
+            replace: false,
+            for_ms: i64::from(r.minutes) * 60_000,
+            tailnet: r.tailnet,
+            address: r.address,
         };
-        let (link, expires_ms) = Hub::invite(self, &client, &person).await?;
-        Ok(Response::new(InviteResponse { link, expires_ms }))
+        match r.kind {
+            Some(Kind::Person(person)) => {
+                let (link, expires_ms) = Hub::invite(self, &who, &person).await?;
+                return Ok(Response::new(InviteResponse { link, expires_ms, id: String::new() }));
+            }
+            Some(Kind::Client(d)) => (wanted.person, wanted.name, wanted.device) = (d.person, d.name, d.device),
+            Some(Kind::Machine(m)) => {
+                (wanted.kind, wanted.person, wanted.name, wanted.replace) = (For::Machine, m.person, m.name, m.replace);
+            }
+            None => return Err(Status::invalid_argument("name who the invite is for")),
+        }
+        let Made { id, link, expires_ms } = self.make_invite(&who, wanted).await?;
+        Ok(Response::new(InviteResponse { link, expires_ms, id }))
+    }
+
+    async fn invites(&self, request: Request<InvitesRequest>) -> Result<Response<InvitesResponse>, Status> {
+        let invites = self.invites_for(&self.client(&request)?).await?;
+        Ok(Response::new(InvitesResponse { invites }))
+    }
+
+    async fn withdraw(&self, request: Request<WithdrawRequest>) -> Result<Response<WithdrawResponse>, Status> {
+        let who = self.client(&request)?;
+        self.withdraw_invite(&who, &request.into_inner().id).await?;
+        Ok(Response::new(WithdrawResponse {}))
     }
 
     async fn credentials(&self, request: Request<CredentialsRequest>) -> Result<Response<CredentialsResponse>, Status> {
@@ -75,6 +117,9 @@ impl Admin for Hub {
             revoked_ms: c.revoked_ms.unwrap_or_default(),
             revoked_by: c.revoked_by.unwrap_or_default(),
             device: c.device,
+            invite: c.invite,
+            machine: c.machine,
+            waits: c.waits,
         };
         let credentials = people::credentials(self).await?.into_iter().map(credential).collect();
         Ok(Response::new(CredentialsResponse { credentials }))
@@ -85,16 +130,10 @@ impl Admin for Hub {
         request: Request<RevokeCredentialRequest>,
     ) -> Result<Response<RevokeCredentialResponse>, Status> {
         let client = self.client(&request)?;
-        let id = request.into_inner().id;
-        // A person's own clients are theirs.
-        match people::token_owner(&self.db, &id).await? {
-            (people::Kind::Client, _, holder) => {
-                self.authz.check(&client, "ManageClients", Res::Person(&holder), json!({}))?;
-            }
-            (people::Kind::Node, ..) => self.may_admin(&client, "ManageTokens")?,
-        }
-        people::revoke_token(self, &id, &client.principal().to_string()).await?;
-        Ok(Response::new(RevokeCredentialResponse {}))
+        let RevokeCredentialRequest { id, invited } = request.into_inner();
+        self.may_revoke(&client, &id).await?;
+        let left = people::revoke_token(self, &id, invited, &client.recorded()).await?;
+        Ok(Response::new(RevokeCredentialResponse { left }))
     }
 
     async fn add_account(&self, request: Request<AddAccountRequest>) -> Result<Response<AddAccountResponse>, Status> {
@@ -128,7 +167,7 @@ impl Admin for Hub {
             updated_by: p.updated_by,
         };
         let stored = self.stored_policies().await?.into_iter().map(policy).collect();
-        Ok(Response::new(PoliciesResponse { bootstrap, bootstrap_source, stored }))
+        Ok(Response::new(PoliciesResponse { always: crate::authz::ALWAYS.into(), bootstrap, bootstrap_source, stored }))
     }
 
     async fn set_policy(&self, request: Request<SetPolicyRequest>) -> Result<Response<SetPolicyResponse>, Status> {

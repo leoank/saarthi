@@ -17,7 +17,9 @@ use bytes::Bytes;
 use http_body::{Body, Frame, SizeHint};
 
 use crate::db::Db;
-use crate::tokens::Tokens;
+use crate::node_service::Hub;
+use crate::people::Kind;
+use crate::tokens::Holder;
 use crate::who::Who;
 
 const HOUR_MS: i64 = 3_600_000;
@@ -26,7 +28,7 @@ pub const KEPT_MS: i64 = 30 * 24 * HOUR_MS;
 
 /// Where a call came from: a tailnet peer, or an address on the host's network.
 #[derive(Clone)]
-enum From {
+pub(crate) enum From {
     Unknown,
     Tcp(std::net::IpAddr),
     Tailnet(saarthi_tailnet::Remote),
@@ -55,6 +57,16 @@ pub struct Activity {
     peers: tokio::sync::Mutex<HashMap<String, String>>,
     /// The ids of the tokens revoked while the hub runs, which open calls watch for theirs.
     revoked: tokio::sync::watch::Sender<HashSet<String>>,
+}
+
+impl From {
+    fn of<B>(request: &http::Request<B>) -> Self {
+        if let Some(remote) = request.extensions().get::<saarthi_tailnet::Remote>() {
+            return Self::Tailnet(remote.clone());
+        }
+        let tcp = request.extensions().get::<tonic::transport::server::TcpConnectInfo>();
+        tcp.and_then(|c| c.remote_addr()).map_or(Self::Unknown, |a| Self::Tcp(a.ip()))
+    }
 }
 
 impl Activity {
@@ -169,7 +181,7 @@ impl Activity {
     }
 
     /// `host (login) on <tailnet>` for a tailnet peer, the IP address for the host's network.
-    async fn address(&self, from: &From) -> String {
+    pub(crate) async fn address(&self, from: &From) -> String {
         match from {
             From::Unknown => String::new(),
             From::Tcp(ip) => ip.to_string(),
@@ -209,27 +221,27 @@ pub(crate) fn unknown_client() -> tonic::Status {
     tonic::Status::unauthenticated("unknown client token")
 }
 
+/// The calls that nobody is known by yet, as whoever makes them is to join (ADR-0109).
+const OPEN: [&str; 2] = ["/saarthi.control.v2.Hub/Invited", "/saarthi.control.v2.Hub/Redeem"];
+
 /// The layer before every call, for `tonic::transport::Server::builder().layer(..)`: it finds who calls, once, notes the
-/// call and hands [`Who`] on with it. A client that the hub does not know comes no further.
+/// call and hands [`Who`] on with it. A client that the hub does not know comes no further, but to take an invite.
 #[derive(Clone)]
-pub struct Layer {
-    pub activity: Arc<Activity>,
-    pub nodes: Arc<Tokens>,
-    pub clients: Arc<Tokens>,
-}
+pub struct Layer(pub Hub);
 
 impl Layer {
-    /// Who calls, for a call whose token the hub knows: as it is noted, `node:<name>` or `client:<name>`, the token's
-    /// id and, of a client, for what is done for it.
-    fn caller<B>(&self, request: &http::Request<B>) -> Option<(String, String, Option<Who>)> {
+    /// Who calls, for a call whose token the hub knows: as it is noted, `node:<name>` or `client:<name>`, the token
+    /// and, of a client, for what is done for it.
+    fn caller<B>(&self, request: &http::Request<B>) -> Option<(String, Holder, Option<Who>)> {
         let auth = request.headers().get("authorization")?.to_str().ok()?;
         if request.uri().path().starts_with(NODES) {
-            let holder = self.nodes.holder(auth)?;
-            return Some((format!("node:{}", holder.name), holder.id, None));
+            let holder = self.0.node_tokens.holder(auth)?;
+            return Some((format!("node:{}", holder.name), holder, None));
         }
-        let holder = self.clients.holder(auth)?;
-        let who = Who::client(&holder.name, &holder.person);
-        Some((who.launcher(), holder.id, Some(who)))
+        let holder = self.0.client_tokens.holder(auth)?;
+        let (name, person, token) = (holder.name.clone(), holder.person.clone(), holder.id.clone());
+        let who = Who::Client { name, person, token };
+        Some((who.launcher(), holder, Some(who)))
     }
 }
 
@@ -260,9 +272,10 @@ type Answer<E> = Pin<Box<dyn Future<Output = Result<http::Response<tonic::body::
 
 impl<S, B> tower_service::Service<http::Request<B>> for Noted<S>
 where
-    S: tower_service::Service<http::Request<B>, Response = http::Response<tonic::body::Body>>,
+    S: tower_service::Service<http::Request<B>, Response = http::Response<tonic::body::Body>> + Clone + Send + 'static,
     S::Future: Send + 'static,
     S::Error: Send + 'static,
+    B: Send + 'static,
 {
     type Response = http::Response<tonic::body::Body>;
     type Error = S::Error;
@@ -273,32 +286,43 @@ where
     }
 
     fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
-        let Some((principal, token, who)) = self.layer.caller(&request) else {
+        let from = From::of(&request);
+        if OPEN.contains(&request.uri().path()) {
+            request.extensions_mut().insert(from);
+            return Box::pin(to_its_end(self.inner.call(request)));
+        }
+        let Some((principal, holder, who)) = self.layer.caller(&request) else {
             return match request.uri().path().starts_with(NODES) {
                 true => Box::pin(self.inner.call(request)),
                 false => Box::pin(std::future::ready(Ok(unknown_client().into_http()))),
             };
         };
+        let kind = if who.is_some() { Kind::Client } else { Kind::Node };
         if let Some(who) = who {
             request.extensions_mut().insert(who);
         }
         let method = request.uri().path().rsplit('/').next().unwrap_or_default().to_string();
-        let from = if let Some(remote) = request.extensions().get::<saarthi_tailnet::Remote>() {
-            From::Tailnet(remote.clone())
-        } else if let Some(ip) =
-            request.extensions().get::<tonic::transport::server::TcpConnectInfo>().and_then(|c| c.remote_addr())
-        {
-            From::Tcp(ip.ip())
-        } else {
-            From::Unknown
-        };
-        let activity = self.layer.activity.clone();
+        let activity = self.layer.0.activity.clone();
         activity.start(&principal, &method, from, crate::node_service::now_ms());
-        let revoked = activity.revoked(token);
+        let revoked = activity.revoked(holder.id.clone());
         let open = Open { activity, principal };
         let wholly = is_done_wholly(request.uri().path());
-        let answer = self.inner.call(request);
-        let answer = if wholly { Box::pin(to_its_end(answer)) } else { Box::pin(answer) as Answer<S::Error> };
+        let answer: Answer<S::Error> = if holder.waits {
+            // The one that is ready to be called; what is left in its place is made ready for the next.
+            let next = self.inner.clone();
+            let mut inner = std::mem::replace(&mut self.inner, next);
+            let hub = self.layer.0.clone();
+            Box::pin(async move {
+                let taken = to_its_end(async move { hub.takes_over(kind, &holder.id).await }).await;
+                match taken {
+                    Ok(()) => inner.call(request).await,
+                    Err(status) => Ok(status.into_http()),
+                }
+            })
+        } else {
+            Box::pin(self.inner.call(request))
+        };
+        let answer: Answer<S::Error> = if wholly { Box::pin(to_its_end(answer)) } else { answer };
         Box::pin(async move {
             let response = answer.await?;
             Ok(response.map(|body| tonic::body::Body::new(Guarded { body, revoked, ended: false, _open: open })))
@@ -383,16 +407,14 @@ mod tests {
     #[tokio::test]
     async fn a_call_is_its_node_or_client_by_the_service_and_the_token() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-        let layer = Layer {
-            activity: Activity::new(db),
-            nodes: Arc::new(Tokens::parse("laptop t-node\n").unwrap()),
-            clients: Arc::new(Tokens::parse("phone t-phone\n").unwrap()),
-        };
+        let tokens = |line: &str| crate::tokens::Tokens::parse(line).unwrap();
+        let db = dir.path().join("hub.db");
+        let cfg = crate::config::Config::new(db, tokens("laptop t-node\n"), tokens("phone t-phone\n"));
+        let layer = Layer(Hub::build(cfg).await.unwrap());
         let call = |path: &str, token: &str| {
             let r =
                 http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
-            layer.caller(&r)
+            layer.caller(&r).map(|(noted, holder, who)| (noted, holder.id, who.map(|w| w.launcher())))
         };
         let named = |p: &str, token: &str, who| {
             Some((p.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16]), who))
@@ -400,7 +422,7 @@ mod tests {
         assert_eq!(call("/saarthi.node.v2.NodeService/Link", "t-node"), named("node:laptop", "t-node", None));
         assert_eq!(
             call("/saarthi.control.v1.ControlService/Watch", "t-phone"),
-            named("client:phone", "t-phone", Some(Who::client("phone", "owner")))
+            named("client:phone", "t-phone", Some("client:phone".to_string()))
         );
         // A token of the other kind, or none the hub knows, is nobody's call.
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);

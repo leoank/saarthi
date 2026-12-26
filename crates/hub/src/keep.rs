@@ -179,6 +179,7 @@ impl Db {
             ("DELETE FROM requests WHERE closed_ms < ?1", PAST_DAYS),
             ("DELETE FROM sent_prompts WHERE time_ms < ?1", PAST_DAYS),
             ("DELETE FROM asked WHERE asked_ms < ?1", 1),
+            ("DELETE FROM invites WHERE used_ms IS NULL AND expires_ms < ?1", PAST_DAYS),
         ] {
             sqlx::query(sql).bind(now_ms - days * DAY_MS).execute(&mut *tx).await?;
         }

@@ -6,6 +6,44 @@ package saarthi.control.v2;
 service Hub {
   // The first call of a connection.
   rpc Hello(HelloRequest) returns (HelloResponse);
+  // The two calls that take no credential (ADR-0109): what an invite is for, which does not spend it, and taking it. A
+  // code that is not good, whatever it was before, is NOT_FOUND in the same words.
+  rpc Invited(InvitedRequest) returns (InvitedResponse);
+  rpc Redeem(RedeemRequest) returns (RedeemResponse);
+}
+
+message InvitedRequest {
+  string code = 1;
+}
+
+message InvitedResponse {
+  Kind kind = 1;
+  string person = 2;            // whose the device will be
+  string name = 3;              // what it will be called; empty: as whoever joins says
+  string hub = 4;               // the hub's name, for the person who is to say yes
+  int64 expires_ms = 5;
+  bool replaces = 6;            // it takes the place of the machine that has the name
+
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_CLIENT = 1;            // a phone, a laptop, a program: one secret
+    KIND_MACHINE = 2;           // a node and its person's client there: two
+  }
+}
+
+// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, and sends the SHA-256 of its text in
+// lower hex. The same request again is answered as it was for as long as the invite is good.
+message RedeemRequest {
+  string code = 1;
+  string name = 2;              // where the invite names none
+  string client_hash = 3;
+  string node_hash = 4;         // a machine's alone
+}
+
+message RedeemResponse {
+  string name = 1;
+  string person = 2;
+  string hub = 3;
 }
 
 message HelloRequest {

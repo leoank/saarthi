@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
+use saarthi_node::identity::Identity;
 use saarthi_tailnet::{AuthKey, Options, Tailnet};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -72,7 +73,11 @@ pub async fn serve(authkey_file: Option<PathBuf>) -> Result<()> {
     }
     let identity = dir.join("cli-tailnet");
     let joined_before = std::fs::read_dir(&identity).map(|mut d| d.next().is_some()).unwrap_or(false);
-    let authkey = authkey_file.filter(|f| f.exists()).map(AuthKey::File);
+    // A file of its own, or who this machine is, which has the key among the rest.
+    let authkey = authkey_file.filter(|f| f.exists()).and_then(|f| match Identity::load(&f) {
+        Ok(Some(own)) => own.tailnet_key.map(AuthKey::Value),
+        _ => Some(AuthKey::File(f)),
+    });
     if !joined_before && authkey.is_none() {
         bail!(
             "the CLI has not joined the hub's tailnet yet and has no auth key: set `tailnet_authkey_file` in ctl.toml, or use --direct"

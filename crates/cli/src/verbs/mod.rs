@@ -114,7 +114,7 @@ fn failed(json: bool, why: forms::Why) {
 pub fn misread(e: clap::Error) -> ! {
     use clap::error::ErrorKind::*;
     let mut words = std::env::args().skip(1);
-    let others = ["tui", "ctl", "run", "connect", "cp", "agent", "why"];
+    let others = ["tui", "ctl", "run", "connect", "cp", "agent", "why", "join", "invite"];
     let other = words.next().is_none_or(|w| others.contains(&&*w));
     if other || matches!(e.kind(), DisplayHelp | DisplayVersion | DisplayHelpOnMissingArgumentOrSubcommand) {
         e.exit();
@@ -134,6 +134,8 @@ mod tests {
     /// The calls of control v2, each by its verb; or why it has none.
     const CALLS: &[(&str, &str)] = &[
         ("Hub.Hello", "whoami"),
+        ("Hub.Invited", "join"),
+        ("Hub.Redeem", "join"),
         ("Sessions.Start", "start"),
         ("Sessions.Resume", "resume"),
         ("Sessions.Send", "send"),
@@ -178,6 +180,7 @@ mod tests {
         ("Labels.DeleteRule", "none: `ctl delete-label-rule` has it"),
         ("Notifications.Subscribe", "none: a phone's"),
         ("Notifications.RegisterPush", "none: a phone's"),
+        ("Admin.Invite", "invite"),
         ("Admin.", "none: the admin page has them, and `ctl` some, until `saarthi admin` does"),
     ];
 

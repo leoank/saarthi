@@ -61,6 +61,8 @@ pub struct Hub {
     /// Held while it is changed who may what, a policy, a person, a token or an account, from what is looked at for it
     /// to what is in force: what the hub holds itself to is not of another change than what its record says.
     pub(crate) changing: Arc<tokio::sync::Mutex<()>>,
+    /// What its invites say, and who tries their codes.
+    pub(crate) invites: Arc<crate::invites::Invites>,
     /// What clients asked for under ids of their own and is being done.
     pub(crate) once: Arc<crate::control::Once>,
 }

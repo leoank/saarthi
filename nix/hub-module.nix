@@ -98,13 +98,43 @@ in
     };
 
     nodeTokensFile = lib.mkOption {
-      type = lib.types.path;
-      description = "File of `<node name> <token>` lines, readable by the service user.";
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        File of `<node name> <token>` lines, readable by the service user. Null: machines
+        join by invites alone.
+      '';
     };
 
     clientTokensFile = lib.mkOption {
-      type = lib.types.path;
-      description = "File of `<client name> <token>` lines, readable by the service user.";
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        File of `<client name> <token>` lines, readable by the service user. Null: clients
+        join by invites alone. The first is made on this machine:
+        `sudo -u saarthi-hub saarthi-hub invite client`.
+      '';
+    };
+
+    address = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "http://saarthi-hub:7700";
+      description = ''
+        Where nodes and clients reach this hub, as its invites say it. Null: its name on the
+        tailnet it serves on, or `listen` when that is an address.
+      '';
+    };
+
+    inviteAuthKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "/run/agenix/saarthiInviteTailnetKey";
+      description = ''
+        File with a tailnet's auth key that an invite carries when whoever makes it asks for
+        that, readable by the service user. The key outlives the invite, so give one whose
+        tag reaches the hub's port and nothing else.
+      '';
     };
 
     policiesFile = lib.mkOption {
@@ -308,10 +338,22 @@ in
             cfg.listen
             "--db"
             "${cfg.dataDir}/hub.db"
+          ]
+          ++ lib.optionals (cfg.nodeTokensFile != null) [
             "--node-tokens"
             (toString cfg.nodeTokensFile)
+          ]
+          ++ lib.optionals (cfg.clientTokensFile != null) [
             "--client-tokens"
             (toString cfg.clientTokensFile)
+          ]
+          ++ lib.optionals (cfg.address != null) [
+            "--address"
+            cfg.address
+          ]
+          ++ lib.optionals (cfg.inviteAuthKeyFile != null) [
+            "--invite-authkey-file"
+            (toString cfg.inviteAuthKeyFile)
           ]
           ++ lib.optionals (cfg.policiesFile != null) [
             "--policies"

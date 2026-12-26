@@ -5,7 +5,7 @@ use std::io::IsTerminal;
 use std::time::Duration;
 
 use saarthi_client::facts::{ToolStatus, fact::Body};
-use saarthi_client::{Change, Failure, Hub, On, Session, Token, Waited, new_id, question, v2};
+use saarthi_client::{Change, Failure, Hub, On, Session, Waited, new_id, question, v2};
 use saarthi_core::format::{ago, amount, date, span};
 use saarthi_node::outbox::now_ms;
 
@@ -13,15 +13,13 @@ use super::args::{self, To, Until, Verb, Waits, What, With};
 use super::forms::{self, cursor, done, place};
 use super::{Broken, Did, Out, code, mcp};
 
-/// The hub that the flags name, else `ctl.toml`.
+/// The hub that the flags name, else `ctl.toml`, else the one that this machine joined.
 pub(super) async fn hub(args: crate::HubArgs) -> Result<Hub, Broken> {
-    let path = crate::ctl::config_path().ok_or_else(|| Broken::usage("HOME is not set"))?;
-    let (route, token) = crate::ctl::Config::load(&path)
-        .and_then(|c| c.resolve(args.hub, args.token_file, args.direct, &path))
-        .map_err(|e| Broken::usage(format!("{e:#}")))?;
+    let (route, token) =
+        crate::to_the_hub(args.hub, args.token_file, args.direct).map_err(|e| Broken::usage(format!("{e:#}")))?;
     let channel = route.channel().await;
     let channel = channel.map_err(|e| Broken::from(Failure::Unreached { message: format!("{e:#}") }))?;
-    Ok(Hub::over(channel, Token::File(token)))
+    Ok(Hub::over(channel, token))
 }
 
 fn text(given: String) -> Result<String, Broken> {

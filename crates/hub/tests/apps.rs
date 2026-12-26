@@ -409,7 +409,7 @@ async fn a_token_that_is_revoked_ends_a_watch_and_one_in_a_file_is_read_again() 
     let phone = Hub::at(&format!("http://{}", fleet.addr), "t-phone").unwrap();
     let all = phone.ask(v2::CredentialsRequest {}, |c, r| async move { c.admin().credentials(r).await }).await.unwrap();
     let id = all.credentials.into_iter().find(|c| c.name == "test-client").unwrap().id;
-    let revoke = v2::RevokeCredentialRequest { id };
+    let revoke = v2::RevokeCredentialRequest { id, invited: false };
     phone.ask(revoke, |c, r| async move { c.admin().revoke_credential(r).await }).await.unwrap();
     let end = loop {
         match within(watch.next()).await.expect("it ended without a word") {

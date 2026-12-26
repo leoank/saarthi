@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
 use saarthi_node::containment::Profiles;
+use saarthi_node::identity;
 use saarthi_node::link::HubAddr;
 use saarthi_node::node::{self, HOOK_TIMEOUT_SECS};
 use saarthi_node::{hooks, spawner, usage, wrapper};
@@ -78,13 +79,18 @@ struct Serve {
     registry_secs: u64,
     #[arg(long, default_value_t = 500)]
     transcript_poll_ms: u64,
-    /// The hub's node service, `http://host:port`. Without it everything goes to stdout as
-    /// JSON lines.
+    /// The hub's node service, `http://host:port`. Without it the machine is who its identity says; until it has one
+    /// everything goes to stdout as JSON lines, and waits.
     #[arg(long, requires = "token_file")]
     hub: Option<String>,
     /// A file holding this node's pre-shared hub token.
     #[arg(long)]
     token_file: Option<PathBuf>,
+    /// Who this machine is, where a secrets manager puts it (ADR-0109): used where it lies, and read again when it
+    /// changes. Without it, and without `--hub`, that is `identity.toml` in the state directory, which `saarthi join`
+    /// writes; the node waits for it.
+    #[arg(long, conflicts_with = "hub")]
+    identity_file: Option<PathBuf>,
     /// Reach the hub through a tailnet identity of the node's own instead of the host's
     /// network (ADR-0048); `--hub` then names the hub as on that tailnet,
     /// `http://saarthi-hub:7700`.
@@ -233,7 +239,7 @@ async fn serve(args: Serve) -> Result<()> {
         }),
         None => Default::default(),
     };
-    let tokens = args.token_file.iter().chain(&args.tailnet_authkey_file).cloned().collect();
+    let mut tokens: Vec<_> = args.token_file.iter().chain(&args.tailnet_authkey_file).cloned().collect();
     let hub = match (args.hub, args.token_file) {
         (Some(hub), Some(token_file)) => {
             let token = std::fs::read_to_string(&token_file)
@@ -261,10 +267,19 @@ async fn serve(args: Serve) -> Result<()> {
         url: args.claude_usage_url.clone(),
         every: Duration::from_secs(args.claude_usage_secs),
     });
+    let state_dir = args.state_dir.unwrap_or_else(|| home.join(".local/state/saarthi"));
+    let joined = state_dir.join(identity::FILE);
+    if joined.exists() && (hub.is_some() || args.identity_file.is_some()) {
+        let instead = if hub.is_some() { "--hub and --token-file" } else { "--identity-file" };
+        tracing::warn!(file = %joined.display(), "this machine has joined by an invite too, and goes by {instead}");
+    }
+    // No sandbox may read them, used or not.
+    tokens.extend([joined.clone(), state_dir.join(identity::JOINING)]);
     let opts = node::Options {
         hub,
+        identity: Some(args.identity_file.unwrap_or(joined)),
         name: args.name.or_else(sysinfo::System::host_name).unwrap_or_else(|| "node".to_string()),
-        state_dir: args.state_dir.unwrap_or_else(|| home.join(".local/state/saarthi")),
+        state_dir,
         hook_addr: args.hook_addr,
         claude: args.claude,
         shell: spawner::login_shell(),

@@ -1529,6 +1529,12 @@ session is in the hub's record once it is back.
 *After C7 and C8*, and after they are drawn:
 8. D2's screens: the page's, on what C8 left of it, and the app's *join*, on C7's core. C7 leaves *Add a hub* as it is, to be made once.
 9. The rest of D7: lists narrowed, sharing, entities removed, and the owner's name last, as each table before it may add a column to rename.
+   With it what goes by a name that can be used twice (found on 2026-12-26, building the invites):
+   - a machine or a client handed on to another person. Since then a name that was another's is refused, as what a client launched,
+     and what a machine has on the record, is its person's by that name; so under its old name it can go to nobody else.
+   - a person's name after they were offboarded. Whoever is onboarded under it has their sessions, labels and quotas, which is meant for
+     one who comes back and wrong for a namesake: onboarding such a name has to ask which it is.
+   - an app and a session as principals (D4): by an id that is never given twice, and the name beside it to be read.
 10. D8, whose module options 3 brings and which writes the three pages of the guide; ADR-0110's table is for them.
 
 **What the screens have to say.** None is drawn. Each needs a round of `docs/design` first.
@@ -1536,7 +1542,7 @@ session is in the hub's record once it is back.
 | Screen | Says | Asks |
 |---|---|---|
 | The hub's page: *Invite* (from *People*, *Clients*, *Nodes*, *Apps*) | the four kinds, each in a line; for whom; that it is good for ten minutes and once | the kind, the person, a name; for an app its grant; whether the tailnet's key goes in, with the word that it outlives the invite |
-| The hub's page: the invite made | the QR, the link to copy, a clock that runs down, `saarthi join <link>` for a machine; then **who took it**: name, address, when | withdraw; another |
+| The hub's page: the invite made | the QR, the link to copy, a clock that runs down, `saarthi join` for a machine, which asks for the link; then **who took it**: name, address, when | withdraw; another |
 | The hub's page: a phone's pairing | the same, from one button *Pair a phone* at *Clients*, two taps from signing in | nothing but the name |
 | The hub's page: invites | the open ones, and the last that were used, by whom made | withdraw |
 | The hub's page: an app | its grant in words, what its owner has lost of it, its sessions and its node, its last call; that the profile `host` is the machine's user | change the grant; revoke |

@@ -18,6 +18,7 @@ pub mod health;
 pub mod heard;
 pub mod hooks;
 pub mod hub_client;
+pub mod identity;
 pub mod ids;
 pub mod link;
 pub mod node;

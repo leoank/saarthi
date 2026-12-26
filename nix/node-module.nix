@@ -32,10 +32,18 @@ let
   args = [
     "${cfg.package}/bin/saarthi-node"
     "serve"
+  ]
+  ++ lib.optionals (cfg.hub != null) [
     "--hub"
     cfg.hub
     "--token-file"
     cfg.tokenFile
+  ]
+  ++ lib.optionals (cfg.identityFile != null) [
+    "--identity-file"
+    cfg.identityFile
+  ]
+  ++ [
     "--hook-addr"
     cfg.hookAddr
   ]
@@ -104,17 +112,35 @@ in
     };
 
     hub = lib.mkOption {
-      type = lib.types.str;
+      type = lib.types.nullOr lib.types.str;
+      default = null;
       example = "http://hub:7700";
-      description = "The hub's node service, `http://host:port`.";
+      description = ''
+        The hub's node service, `http://host:port`, with `tokenFile`. Null: the machine is who
+        its identity says, from `identityFile` or, when that is null too, from `saarthi join`,
+        which the node waits for.
+      '';
     };
 
     tokenFile = lib.mkOption {
-      type = lib.types.str;
+      type = lib.types.nullOr lib.types.str;
+      default = null;
       example = "/run/agenix/saarthiNodeToken";
       description = ''
-        File holding this node's pre-shared hub token. On Darwin give a fixed path: launchd
-        does not expand the per-user temporary directory agenix defaults to.
+        File holding this node's pre-shared hub token, with `hub`. On Darwin give a fixed path:
+        launchd does not expand the per-user temporary directory agenix defaults to.
+      '';
+    };
+
+    identityFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/run/agenix/saarthiIdentity";
+      description = ''
+        Who this machine is, one secret in place of `hub`, `tokenFile` and the tailnet's key:
+        what `saarthi invite machine <name> --identity` prints (ADR-0109). The node reads it
+        where it lies, and again when it changes, and `saarthi` on this machine goes by it too.
+        A fixed path on Darwin, as for `tokenFile`.
       '';
     };
 
@@ -341,7 +367,27 @@ in
 
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
-      { home.packages = [ cfg.package ]; }
+      {
+        home.packages = [ cfg.package ];
+        assertions = [
+          {
+            assertion = (cfg.hub == null) == (cfg.tokenFile == null);
+            message = "services.saarthi-node: `hub` and `tokenFile` go together";
+          }
+          {
+            assertion = cfg.hub == null || cfg.identityFile == null;
+            message = "services.saarthi-node: `identityFile` is in place of `hub` and `tokenFile`";
+          }
+          {
+            assertion = cfg.hub != null || !cfg.tailnet.enable;
+            message = "services.saarthi-node: `tailnet` goes with `hub`; an identity has the tailnet's key in it";
+          }
+        ];
+      }
+
+      (lib.mkIf (cfg.identityFile != null) {
+        home.sessionVariables.SAARTHI_IDENTITY_FILE = cfg.identityFile;
+      })
 
       # Every event the daemon handles, an HTTP hook to its endpoint. The 600 s timeout is
       # the default of `saarthi-node hooks` and the one the daemon gives the sessions it

@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use crate::accounts::Accounts;
 use crate::authz::{Authz, DEFAULT_POLICIES};
 use crate::db::Db;
+use crate::invites::Invites;
 use crate::live::Live;
 use crate::node_service::Hub;
 use crate::notify::Notifier;
@@ -32,6 +33,8 @@ pub struct Config {
     pub upstream: String,
     /// The admin page's origin, when the hub serves one.
     pub admin_origin: Option<reqwest::Url>,
+    /// How the hub is called to whoever joins, where it is reached, and the file with its tailnet's key to hand out.
+    pub invites: Invites,
 }
 
 impl Config {
@@ -48,6 +51,7 @@ impl Config {
             quiet: None,
             upstream: crate::claude_api::UPSTREAM.into(),
             admin_origin: None,
+            invites: Invites::new("saarthi-hub".into(), None, None),
         }
     }
 }
@@ -116,6 +120,7 @@ impl Hub {
             live,
             changing: Default::default(),
             once: Default::default(),
+            invites: Arc::new(cfg.invites),
             admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),
         })
     }

@@ -809,3 +809,41 @@ async fn two_changes_of_who_may_what_at_once_leave_the_record_and_the_rule_as_on
     }
     assert!(wrong.values().all(|n| *n == 0), "of 100 each: {wrong:#?}");
 }
+
+/// Invites are made on the page: the owner's of a machine, whose link is told once, listed and taken back; and a member's
+/// own.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_makes_lists_and_takes_back_invites() {
+    let Setup { dir: _dir, hub, origin, mut c, mut page } = setup(None).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut page, &link, &origin).await;
+    let ask = json!({"kind": "machine", "person": "owner", "name": "box", "address": "http://hub:7700"});
+    let (status, made) = page.post("/api/invites", ask).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    assert!(made["link"].as_str().unwrap().contains("&kind=machine&code=si_"));
+    let (status, said) = page.post("/api/invites", json!({"kind": "client", "person": "owner"})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "this hub was not told where it is reached: {said}");
+    let (_, all) = page.get("/api/invites").await;
+    let one = &all["invites"][0];
+    assert_eq!((one["state"].as_str(), one["by"].as_str()), (Some("open"), Some("Saarthi::Person::\"owner\"")));
+    assert!(!all.to_string().contains("si_"), "the code is told once");
+    let (status, _) = page.post(&format!("/api/invites/{}/withdraw", one["id"].as_str().unwrap()), json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, all) = page.get("/api/invites").await;
+    assert_eq!(all["invites"][0]["state"], "withdrawn");
+    // One is open as a passkey of its maker is removed, and that may have been a lost one.
+    let (_, made) = page.post("/api/people/owner/link", json!({})).await;
+    let mut other = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    enrol_with(&mut other, made["link"].as_str().unwrap(), &origin).await;
+    let ask = json!({"kind": "client", "person": "owner", "address": "http://hub:7700"});
+    page.post("/api/invites", ask).await;
+    let (_, me) = page.get("/api/me").await;
+    let lost = me["passkeys"][1]["id"].as_str().unwrap();
+    let (status, _) = page.call(reqwest::Method::DELETE, &format!("/api/passkeys/{lost}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, all) = page.get("/api/invites").await;
+    assert_eq!(all["invites"][0]["state"], "withdrawn");
+    let (_, policies) = page.get("/api/policies").await;
+    assert!(policies["always"].as_str().unwrap().contains("a-machines-client"));
+    drop(hub);
+}
