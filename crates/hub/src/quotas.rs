@@ -17,7 +17,7 @@ use crate::accounts::Windows;
 use crate::db::Db;
 use crate::live::{Live, News};
 use crate::node_service::now_ms;
-use crate::spent::{Reader, Usage, Window};
+use crate::spent::{Heard, Reader, Usage, Window};
 
 const FIVE_HOURS_S: i64 = 5 * 3600;
 const SEVEN_DAYS_S: i64 = 7 * 24 * 3600;
@@ -42,6 +42,9 @@ const WAITS_MOST: Duration = Duration::from_secs(570);
 /// How often the transcripts are asked about the answers that did not say all of themselves, and how old one may be.
 const SETTLES: Duration = Duration::from_secs(30);
 const SETTLED_MS: i64 = 24 * 3600 * 1000;
+
+/// In `spent.told`, of an answer that the relay heard: a window in its headers is less than it was, and is to be taken so.
+const FELL: i64 = 2;
 
 /// How long what was used is of any quota's: a month, and a day.
 const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
@@ -321,7 +324,11 @@ impl Counted {
         self.clock_ms
     }
 
-    fn says(&mut self, w: &Windows) {
+    /// An answer to a request that was sent then says so of the windows. Comes back with what is taken for true of it, and
+    /// whether one of them is less than it was.
+    fn says(&mut self, mut w: Windows, sent_ms: i64) -> (Windows, bool) {
+        let at_ms = self.tick();
+        let mut fell = false;
         for (i, (pct, resets_s, length_s)) in [
             (w.five_hour_pct, w.five_hour_resets_s, FIVE_HOURS_S),
             (w.seven_day_pct, w.seven_day_resets_s, SEVEN_DAYS_S),
@@ -329,9 +336,38 @@ impl Counted {
         .into_iter()
         .enumerate()
         {
-            if let Some(pct) = pct {
-                self.windows[i].says(pct, resets_s, length_s);
+            let Some(pct) = pct else { continue };
+            match self.windows[i].says(pct, resets_s, length_s, sent_ms, at_ms) {
+                Heard::Is => {}
+                Heard::Fell if i == 0 => (fell, w.five_hour_pct) = (true, Some(self.windows[i].pct)),
+                Heard::Fell => (fell, w.seven_day_pct) = (true, Some(self.windows[i].pct)),
+                Heard::No if i == 0 => (w.five_hour_pct, w.five_hour_resets_s) = (None, None),
+                Heard::No => (w.seven_day_pct, w.seven_day_resets_s) = (None, None),
             }
+        }
+        if fell {
+            // There is room again.
+            self.freed.notify_waiters();
+        }
+        (w, fell)
+    }
+
+    /// The same of a row of the record, on which there is only what was taken for true.
+    fn said(&mut self, w: &Windows, fell: bool, at_ms: i64) {
+        for (i, (pct, resets_s, length_s)) in [
+            (w.five_hour_pct, w.five_hour_resets_s, FIVE_HOURS_S),
+            (w.seven_day_pct, w.seven_day_resets_s, SEVEN_DAYS_S),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Some(pct) = pct else { continue };
+            if fell && pct < self.windows[i].pct {
+                self.windows[i].falls_to(pct, at_ms);
+            }
+            // What is less and not marked, as a transcript may tell it, was overtaken.
+            let sent_ms = self.windows[i].heard_ms;
+            self.windows[i].says(pct, resets_s, length_s, sent_ms, at_ms);
         }
     }
 
@@ -687,6 +723,7 @@ impl Quotas {
                         let way = UnderWay { session, said: 0.0, may_come: tokens, heard: Instant::now() };
                         c.under_way.insert(id, way);
                         c.let_in.insert(ask.session.into(), id + 1);
+                        let sent_ms = c.tick();
                         drop(counted);
                         if let Some(ticket) = &mut ticket {
                             ticket.served = true;
@@ -697,6 +734,7 @@ impl Quotas {
                             session: ask.session.into(),
                             id,
                             most: ask.most,
+                            sent_ms,
                             row: Spent { id: (uuid::Uuid::new_v4().as_u128() >> 65) as i64, ..Default::default() },
                             reader: None,
                             costs: false,
@@ -756,6 +794,8 @@ struct Spent {
     began_ms: i64,
     ended_ms: Option<i64>,
     windows: Option<Windows>,
+    /// One of them is less than it was.
+    fell: bool,
     usage: Usage,
     unread: bool,
     whole: bool,
@@ -769,6 +809,7 @@ pub struct Passing {
     session: String,
     id: u64,
     most: u64,
+    sent_ms: i64,
     row: Spent,
     reader: Option<Reader>,
     /// The API took the request, so it costs something.
@@ -786,19 +827,25 @@ impl Passing {
         let (kind, encoding) = (of("content-type"), of("content-encoding"));
         self.row.request_id = of("request-id");
         (self.costs, self.reader) = (took, Some(Reader::new(&kind, &encoding)));
-        self.row.windows = windows.clone();
-        self.row.began_ms = self
-            .with(|c| {
-                if let Some(w) = &windows {
-                    c.says(w);
-                }
-                if let Some(u) = c.under_way.get_mut(&self.id) {
-                    u.heard = Instant::now();
-                }
-                c.tick()
-            })
-            .unwrap_or_else(now_ms);
-        if windows.is_some() {
+        let has_windows = windows.is_some();
+        let (id, sent_ms) = (self.id, self.sent_ms);
+        let heard = self.with(|c| {
+            let said = windows.map(|w| c.says(w, sent_ms));
+            if let Some(u) = c.under_way.get_mut(&id) {
+                u.heard = Instant::now();
+            }
+            (said, c.tick())
+        });
+        if let Some((said, at_ms)) = heard {
+            self.row.began_ms = at_ms;
+            (self.row.windows, self.row.fell) = said.map_or((None, false), |(w, fell)| (Some(w), fell));
+        } else {
+            self.row.began_ms = now_ms();
+        }
+        if self.row.fell {
+            tracing::info!(account = %self.account, "the provider gave some of the account's window back");
+        }
+        if has_windows {
             self.write().await;
         }
     }
@@ -992,8 +1039,8 @@ impl Db {
         let w = s.windows.clone().unwrap_or_default();
         sqlx::query(
             "INSERT INTO spent (id, account, session_id, model, began_ms, ended_ms, input, output, cache_read, cache_write,
-                 cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s, told)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT (id) DO UPDATE SET model = excluded.model, ended_ms = excluded.ended_ms, input = excluded.input,
                  output = excluded.output, cache_read = excluded.cache_read, cache_write = excluded.cache_write,
                  cache_write_1h = excluded.cache_write_1h, unread = excluded.unread, whole = excluded.whole
@@ -1017,6 +1064,8 @@ impl Db {
         .bind(w.five_hour_resets_s)
         .bind(w.seven_day_pct)
         .bind(w.seven_day_resets_s)
+        // Of the relay's own rows the column has no other use: there a window fell.
+        .bind(if s.fell { FELL } else { 0 })
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -1084,13 +1133,14 @@ impl Db {
             let r = &rows[i];
             c.clock_ms = at;
             if !ended {
-                c.says(&Windows {
+                let w = Windows {
                     time_ms: at,
                     five_hour_pct: r.get("five_hour_pct"),
                     five_hour_resets_s: r.get("five_hour_resets_s"),
                     seven_day_pct: r.get("seven_day_pct"),
                     seven_day_resets_s: r.get("seven_day_resets_s"),
-                });
+                };
+                c.said(&w, r.get::<i64, _>("told") == FELL, at);
                 continue;
             }
             c.unread += r.get::<u32, _>("unread");
@@ -1384,7 +1434,31 @@ mod tests {
         for (is, wanted) in is.iter().zip([6.0, 2.0, 1.0]) {
             assert!((is - wanted).abs() < 1e-9, "{is} for {wanted}");
         }
+        let q = load(db.clone()).await.unwrap();
+        assert_eq!(all(&q).await, is);
+        // Two rows that say less and are not marked are no fall.
+        for i in 0..2 {
+            let row = Spent { id: 900 + i, began_ms: now_ms() + i, windows: says(1.0), ..Default::default() };
+            db.write_spent("work", "", &row).await.unwrap();
+        }
         assert_eq!(all(&load(db.clone()).await.unwrap()).await, is);
+        // The provider gives back two thirds. One answer is not believed; the second is, by who asks after it too.
+        answer(enter(&q, "").await.unwrap(), 0, 0, says(3.0)).await;
+        assert_eq!(all(&q).await, is);
+        let late = enter(&q, "").await.unwrap();
+        answer(enter(&q, "").await.unwrap(), 0, 0, says(3.25)).await;
+        let is = all(&q).await;
+        for (is, wanted) in is.iter().zip([1.5, 0.5, 0.25]) {
+            assert!((is - wanted).abs() < 1e-9, "{is} for {wanted}");
+        }
+        // What was sent before the fall says nothing of now, also when it is read off the record.
+        answer(late, 0, 0, says(13.0)).await;
+        assert_eq!(all(&q).await, is);
+        let q = load(db.clone()).await.unwrap();
+        assert_eq!(all(&q).await, is);
+        let [week] = &q.windows(now_ms()).await.unwrap()[..] else { panic!() };
+        let parts = week.sessions.iter().map(|(_, _, p)| p).sum::<f64>() + week.elsewhere;
+        assert!((week.used - 3.25).abs() < 1e-9 && (parts - week.used).abs() < 1e-9, "{week:?}");
         let over =
             Session { id: "a1".into(), harness: "h".into(), started_ms: 1, ended_ms: Some(2), ..Default::default() };
         db.store_session(&node, &over).await.unwrap();

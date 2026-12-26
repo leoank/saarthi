@@ -458,7 +458,9 @@ request id, which the transcript names too (ADR-0092); switch times are the fall
 client launched so many points of an account's window, or so many fresh tokens a day, week or month. Of an account that has
 one, and of no other, the relay reads a copy of each answer: it undoes its gzip, takes the usage out of its events and
 writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
-last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
+last one, by their worth at list prices, and with none beside it to nobody (`Window`). Less than before is an answer that was
+overtaken, unless its request was sent after the higher number was heard: when two such answers in a row say less, the
+provider gave some back, and every share falls by the same part. All that asks at once is let in one
 after the other, each with what may still come of those under way; one that has room only without them waits for one to
 end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in
 `Session.waits`, read off the tickets as it is asked for (`Quotas::waits`, `News::Waits`), after five seconds in its conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
