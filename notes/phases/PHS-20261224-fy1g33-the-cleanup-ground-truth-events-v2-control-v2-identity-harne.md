@@ -178,6 +178,8 @@ plan's.
   The owner's answers, 2026-12-25: the Nix daemon stays under `open`; of a session that ended, `home/`
   and `tmp/` go after 30 days and `claude/` stays; that secrets in the environment can be read on macOS
   is accepted, and the guide says so; where the sockets cannot be guarded the session is refused.
+  And on 2026-12-26, to what follows from it: on Linux no sandbox is granted the whole home, only
+  directories in it, and on macOS a sandbox has IPv4 alone.
 - [ ] F8. `egress/`: rules, the proxy, refusals as notices, `saarthi why`
 - [ ] F9. Modules, the threat model in the guide, profiles for the Linux nodes in neusis (edits only)
 
