@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What a repository runs when a session is started in it
 asks: "started as the node starts it, which of a repository's own settings does Claude Code follow before anybody trusted it, and which turn asking off?"
-found: null               # what came of it, written when it is concluded
+found: "headless, a repository that nobody trusted runs its hooks, its key helper and its MCP servers, and names the address that the credential of the machine's own login goes to; its rules and its bypass are not followed (draft)"
 project: PRJ-0001
-status: active
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: negative
 influenced_by: [EXP-20261226-k665r3, EXP-20261225-5g9x6m]
 created: 2026-12-26
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -51,4 +52,20 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft, on [[RUN-20261226-pgbnmr]]. Claude Code 2.1.354 on macOS, headless, mode `manual`, in directories that nobody trusted. The control was asked about.
+
+| | Predicted | Found |
+|---|---|---|
+| P1 a hook of the project's | runs | **runs** |
+| P2, P8 a rule that allows a tool | followed; then not | not followed until the directory is trusted; the person's own is |
+| P3 its mode | none beside the flag | so; without the flag `bypassPermissions` is not followed and `acceptEdits` is |
+| P4 the program of its `.mcp.json` | not by that alone | **wrong: runs by that alone** |
+| P5 `disableAllHooks` | ours are off, the call refused | so, and nobody is told |
+| P6 its variables in a command | reach it | not answered: the call was asked about and refused, as its rule was not followed |
+| P7 the address of the requests | cannot be moved | **wrong: it moves them, with the credential**, beside an address of ours too |
+| P9, P10 the same under an account of the hub's | by the socket; the socket could be moved | by our socket whatever the project says: better than predicted |
+| P11 `--setting-sources user` | stops all but `.mcp.json`; `CLAUDE.md` unsure | stops all of it, `.mcp.json` too; `CLAUDE.md` is not read any more |
+
+A key helper of the project's runs too, which no prediction was about. The credential was one of the environment; a stored login was not tried here. Claude Code says of `-p` that the question for trust is skipped, and to use it in directories that one trusts.
+
+What it means: whoever has a session started in a repository gives that repository their user, on the host. What can be done about it is asked in a further experiment.
