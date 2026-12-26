@@ -11,6 +11,7 @@ use super::internal;
 use crate::authz::{Refusal, Res, Trial};
 use crate::live::News;
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// Hours of calls that are shown, ending with the current one.
 const CALL_HOURS: usize = 7 * 24;
@@ -39,14 +40,14 @@ pub(crate) struct Caller {
 
 impl Hub {
     /// The refusals the policies made, newest first and older than `before`; at most `limit`, 0 for 100.
-    pub(crate) async fn refusals(&self, client: &str, before: i64, limit: u32) -> Result<Vec<(i64, Refusal)>, Status> {
+    pub(crate) async fn refusals(&self, client: &Who, before: i64, limit: u32) -> Result<Vec<(i64, Refusal)>, Status> {
         self.authz.check(client, "ViewAudit", Res::Hub, json!({}))?;
         let limit = if limit == 0 { 100 } else { limit.min(1000) };
         self.db.refusals(before, limit.into()).await.map_err(internal)
     }
 
     /// A single-use link that registers a passkey of `person`'s on the admin page (ADR-0082).
-    pub(crate) async fn invite(&self, client: &str, person: &str) -> Result<(String, i64), Status> {
+    pub(crate) async fn invite(&self, client: &Who, person: &str) -> Result<(String, i64), Status> {
         self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
         let Some(origin) = &self.admin_origin else {
             return Err(Status::failed_precondition(
@@ -60,7 +61,7 @@ impl Hub {
                 crate::authz::OWNER
             )));
         }
-        let by = format!("Saarthi::Client::\"{client}\"");
+        let by = client.principal().to_string();
         let made = crate::admin::enrol(&self.db, origin, person, &by).await.map_err(internal)?;
         tracing::info!(%client, %person, "admin enrolment link made");
         Ok(made)

@@ -23,6 +23,8 @@ use saarthi_proto::failure::fail;
 use serde_json::{Value, json};
 use tonic::Status;
 
+use crate::who::Who;
+
 /// The schema every request and policy is checked against.
 pub const SCHEMA: &str = include_str!("saarthi.cedarschema");
 /// The policies the hub starts with.
@@ -73,7 +75,7 @@ impl Res<'_> {
     }
 }
 
-fn uid(kind: &str, id: &str) -> EntityUid {
+pub(crate) fn uid(kind: &str, id: &str) -> EntityUid {
     EntityUid::from_type_name_and_id(
         format!("Saarthi::{kind}").parse().expect("a schema type"),
         id.parse().expect("an id"),
@@ -183,25 +185,15 @@ impl Authz {
         Ok(this)
     }
 
-    /// Whether `client` may do `action` on `res` in `context`; a refusal says which action
-    /// on what kind of thing, and is logged.
-    pub fn check(&self, client: &str, action: &str, res: Res, context: Value) -> Result<(), Status> {
-        self.check_as(uid("Client", client), action, res, context)
+    /// Whether `who` may do `action` on `res` in `context`, and everybody whom they do it for: the first that may
+    /// not is named. A refusal says which action on what kind of thing, and is logged.
+    pub fn check(&self, who: &Who, action: &str, res: Res, context: Value) -> Result<(), Status> {
+        who.chain().try_for_each(|one| self.check_as(one, action, res, context.clone()))
     }
 
-    /// The same for a node, by its hub id, asking the hub for something (phase item 9).
+    /// The same for a node, by its hub id, asking the hub for something of its own (phase item 9).
     pub fn check_node(&self, node: &str, action: &str, res: Res, context: Value) -> Result<(), Status> {
         self.check_as(uid("Node", node), action, res, context)
-    }
-
-    /// The same for a person signed in to the admin page (ADR-0082, phase item 18).
-    pub fn check_person(&self, person: &str, action: &str, res: Res, context: Value) -> Result<(), Status> {
-        self.check_as(uid("Person", person), action, res, context)
-    }
-
-    /// [`Self::check_person`] as a yes or no, for what the admin page offers: not logged.
-    pub fn allows_person(&self, person: &str, action: &str, res: Res, context: Value) -> bool {
-        self.decide(uid("Person", person), action, res, context).unwrap_or(false)
     }
 
     /// Whether the hub knows `name` as a person: the owner, or one onboarded and not
@@ -299,9 +291,9 @@ impl Authz {
         });
     }
 
-    /// [`Self::check`] as a yes or no, for filtering a list: a refusal there is not logged.
-    pub fn allows(&self, client: &str, action: &str, res: Res, context: Value) -> bool {
-        self.decide(uid("Client", client), action, res, context).unwrap_or(false)
+    /// [`Self::check`] as a yes or no, for what is listed or offered: a refusal there is not logged.
+    pub fn allows(&self, who: &Who, action: &str, res: Res, context: Value) -> bool {
+        who.chain().all(|one| self.decide(one, action, res, context.clone()).unwrap_or(false))
     }
 
     /// Whether a notification about a session reaches `client`, or with `None` the owner,
@@ -674,6 +666,11 @@ mod tests {
         a
     }
 
+    /// The caller that a device called so is.
+    fn who(name: &str) -> Who {
+        Who::client(name, OWNER)
+    }
+
     #[test]
     fn the_defaults_and_schema_validate() {
         let schema = Schema::from_str(SCHEMA).unwrap();
@@ -701,35 +698,35 @@ mod tests {
             "DeleteSession",
             "SetLabels",
         ] {
-            a.check("phone", action, session, json!({})).unwrap();
+            a.check(&who("phone"), action, session, json!({})).unwrap();
         }
-        a.check("ctl", "Resume", session, account_context("work")).unwrap();
-        a.check("ctl", "Resume", session, account_context("")).unwrap();
-        a.check("ctl", "SwitchAccount", session, account_context("work")).unwrap();
+        a.check(&who("ctl"), "Resume", session, account_context("work")).unwrap();
+        a.check(&who("ctl"), "Resume", session, account_context("")).unwrap();
+        a.check(&who("ctl"), "SwitchAccount", session, account_context("work")).unwrap();
         for action in ["ViewNode", "GetHealth", "SetKeepAwake", "ServiceRequest", "Terminal", "ListShells", "Exec"] {
-            a.check("phone", action, Res::Node("n1"), json!({})).unwrap();
+            a.check(&who("phone"), action, Res::Node("n1"), json!({})).unwrap();
         }
-        a.check("phone", "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "")).unwrap();
-        a.check("phone", "Spawn", Res::Node("n1"), spawn_context("n1", "sandbox", "", "opus")).unwrap();
-        a.check("phone", "SetDefaultAccount", Res::Node("n1"), account_context("work")).unwrap();
-        a.check("phone", "SetDefaultAccount", Res::Node("n1"), account_context("")).unwrap();
-        a.check("phone", "KillShell", Res::Shell { node: "n1", id: "sh1" }, json!({})).unwrap();
+        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "work", "")).unwrap();
+        a.check(&who("phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "sandbox", "", "opus")).unwrap();
+        a.check(&who("phone"), "SetDefaultAccount", Res::Node("n1"), account_context("work")).unwrap();
+        a.check(&who("phone"), "SetDefaultAccount", Res::Node("n1"), account_context("")).unwrap();
+        a.check(&who("phone"), "KillShell", Res::Shell { node: "n1", id: "sh1" }, json!({})).unwrap();
         for action in ["ViewAccount", "SetAccountExpiry", "SetAccountModel"] {
-            a.check("phone", action, Res::Account("work"), json!({})).unwrap();
+            a.check(&who("phone"), action, Res::Account("work"), json!({})).unwrap();
         }
         for action in ["RegisterPush", "Notifications"] {
-            a.check("phone", action, Res::Hub, json!({})).unwrap();
+            a.check(&who("phone"), action, Res::Hub, json!({})).unwrap();
         }
     }
 
     #[test]
     fn a_principal_the_hub_does_not_know_is_refused() {
         let a = authz();
-        let e = a.check("stranger", "ViewSession", Res::Session { node: "n1", id: "s1" }, json!({})).unwrap_err();
+        let e = a.check(&who("stranger"), "ViewSession", Res::Session { node: "n1", id: "s1" }, json!({})).unwrap_err();
         assert_eq!(e.code(), tonic::Code::PermissionDenied);
         assert_eq!(e.message(), "not allowed: ViewSession on this session");
         // An action the schema does not have is refused too, not an error.
-        assert!(!a.allows("phone", "Nonsense", Res::Hub, json!({})));
+        assert!(!a.allows(&who("phone"), "Nonsense", Res::Hub, json!({})));
     }
 
     #[test]
@@ -744,11 +741,11 @@ mod tests {
         let mut s = Session { id: "s1".into(), launched_by: "client:phone".into(), ..Default::default() };
         a.set_session("n1", &s).unwrap();
         let res = Res::Session { node: "n1", id: "s1" };
-        assert!(a.allows("phone", "Kill", res, json!({})));
+        assert!(a.allows(&who("phone"), "Kill", res, json!({})));
         s.labels.insert("keep".into(), "true".into());
         a.set_session("n1", &s).unwrap();
-        assert!(!a.allows("phone", "Kill", res, json!({})));
-        assert!(a.allows("phone", "Prompt", res, json!({})));
+        assert!(!a.allows(&who("phone"), "Kill", res, json!({})));
+        assert!(a.allows(&who("phone"), "Prompt", res, json!({})));
     }
 
     /// Phase item 10: an app's sessions answered by the app alone and kept off the owner's
@@ -771,17 +768,17 @@ mod tests {
             a.set_session("n1", &Session { id: id.into(), launched_by: by.into(), ..Default::default() }).unwrap();
         }
         let ci = Res::Session { node: "n1", id: "s2" };
-        assert!(a.allows("phone", "Resolve", ci, json!({})));
+        assert!(a.allows(&who("phone"), "Resolve", ci, json!({})));
         assert!(a.notifies(Some("phone"), "n1", "s2") && a.notifies(None, "n1", "s2"));
 
         a.set_stored(vec![("ci".into(), app.into())]).unwrap();
-        assert!(!a.allows("phone", "Resolve", ci, json!({})));
-        assert!(a.allows("ci", "Resolve", ci, json!({})));
+        assert!(!a.allows(&who("phone"), "Resolve", ci, json!({})));
+        assert!(a.allows(&who("ci"), "Resolve", ci, json!({})));
         assert!(!a.notifies(Some("phone"), "n1", "s2") && !a.notifies(None, "n1", "s2"));
         assert!(a.notifies(Some("ci"), "n1", "s2"));
         // Still a session the phone reads, and the phone's own as before.
-        assert!(a.allows("phone", "ViewSession", ci, json!({})));
-        assert!(a.allows("phone", "Resolve", Res::Session { node: "n1", id: "s1" }, json!({})));
+        assert!(a.allows(&who("phone"), "ViewSession", ci, json!({})));
+        assert!(a.allows(&who("phone"), "Resolve", Res::Session { node: "n1", id: "s1" }, json!({})));
         assert!(a.notifies(Some("phone"), "n1", "s1") && a.notifies(None, "n1", "s1"));
     }
 
@@ -798,9 +795,9 @@ mod tests {
         s.labels.insert("hidden".into(), "true".into());
         a.set_session("n1", &s).unwrap();
         let res = Res::Session { node: "n1", id: "s1" };
-        assert!(!a.allows("phone", "ViewSession", res, json!({})));
-        assert!(!a.allows("phone", "StreamSession", res, json!({})));
-        assert!(a.allows("phone", "Kill", res, json!({})));
+        assert!(!a.allows(&who("phone"), "ViewSession", res, json!({})));
+        assert!(!a.allows(&who("phone"), "StreamSession", res, json!({})));
+        assert!(a.allows(&who("phone"), "Kill", res, json!({})));
     }
 
     /// A policy written before there was such a right gives none of them.
@@ -812,14 +809,14 @@ mod tests {
         let a = Authz::new(&format!("{DEFAULT_POLICIES}\n{shared}"), ["phone"], []).unwrap();
         a.set_node("n1", &[]).unwrap();
         a.upsert(vec![ent("Client", "guest", json!({"kind": "device"}), &[])]).unwrap();
-        assert!(a.allows("guest", "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
+        assert!(a.allows(&who("guest"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
         for right in ["AddSystemPrompt", "AllowTools", "ForbidTools", "LendVariables", "LendServers"] {
-            assert!(!a.allows("guest", right, Res::Node("n1"), json!({})), "{right}");
-            assert!(a.allows("phone", right, Res::Node("n1"), json!({})), "{right}");
+            assert!(!a.allows(&who("guest"), right, Res::Node("n1"), json!({})), "{right}");
+            assert!(a.allows(&who("phone"), right, Res::Node("n1"), json!({})), "{right}");
         }
         let all = r#"permit (principal, action in Saarthi::Action::"beside", resource);"#;
         a.set_stored(vec![("all".into(), all.into())]).unwrap();
-        assert!(a.allows("guest", "AllowTools", Res::Node("n1"), json!({})));
+        assert!(a.allows(&who("guest"), "AllowTools", Res::Node("n1"), json!({})));
     }
 
     #[test]
@@ -843,44 +840,44 @@ mod tests {
         .unwrap();
         let owners = Res::Session { node: "n1", id: "s1" };
         let hers = Res::Session { node: "n2", id: "s2" };
-        assert!(!a.allows("ana-phone", "ViewSession", owners, json!({})));
-        assert!(a.allows("ana-phone", "ViewSession", hers, json!({})));
-        assert!(a.allows("ana-phone", "Prompt", hers, json!({})));
-        assert!(!a.allows("ana-phone", "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
+        assert!(!a.allows(&who("ana-phone"), "ViewSession", owners, json!({})));
+        assert!(a.allows(&who("ana-phone"), "ViewSession", hers, json!({})));
+        assert!(a.allows(&who("ana-phone"), "Prompt", hers, json!({})));
+        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n1"), spawn_context("n1", "", "", "")));
         // Her own node's login is hers to spawn under; the owner's Claude account is not.
-        assert!(a.allows("ana-phone", "Spawn", Res::Node("n2"), spawn_context("n2", "", "", "")));
-        assert!(!a.allows("ana-phone", "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "")));
+        assert!(a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "", "")));
+        assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "")));
         // Nor may she move her session onto it (ADR-0086).
-        assert!(!a.allows("ana-phone", "SwitchAccount", hers, account_context("work")));
-        assert!(a.allows("mo-tv", "ViewSession", owners, json!({})));
-        assert!(a.allows("mo-tv", "StreamSession", hers, json!({})));
+        assert!(!a.allows(&who("ana-phone"), "SwitchAccount", hers, account_context("work")));
+        assert!(a.allows(&who("mo-tv"), "ViewSession", owners, json!({})));
+        assert!(a.allows(&who("mo-tv"), "StreamSession", hers, json!({})));
         // Reading is not carrying on: a monitor may not resume, so not fork (ADR-0087).
-        assert!(!a.allows("mo-tv", "Resume", owners, account_context("work")));
-        assert!(!a.allows("ana-phone", "Resume", owners, account_context("")));
-        assert!(!a.allows("mo-tv", "Kill", owners, json!({})));
-        assert!(!a.allows("mo-tv", "Terminal", Res::Node("n1"), json!({})));
+        assert!(!a.allows(&who("mo-tv"), "Resume", owners, account_context("work")));
+        assert!(!a.allows(&who("ana-phone"), "Resume", owners, account_context("")));
+        assert!(!a.allows(&who("mo-tv"), "Kill", owners, json!({})));
+        assert!(!a.allows(&who("mo-tv"), "Terminal", Res::Node("n1"), json!({})));
     }
 
     #[test]
     fn stored_policies_apply_at_once_and_one_that_does_not_fit_changes_nothing() {
         let a = authz();
         let node = Res::Node("n1");
-        assert!(a.allows("phone", "ListShells", node, json!({})));
+        assert!(a.allows(&who("phone"), "ListShells", node, json!({})));
         let no_shells = r#"forbid (principal, action == Saarthi::Action::"ListShells", resource);"#;
         a.set_stored(vec![("no-shells".into(), no_shells.into())]).unwrap();
-        assert!(!a.allows("phone", "ListShells", node, json!({})));
+        assert!(!a.allows(&who("phone"), "ListShells", node, json!({})));
         let bad = r#"forbid (principal, action, resource) when { resource.nope };"#;
         let e = a.set_stored(vec![("no-shells".into(), no_shells.into()), ("bad".into(), bad.into())]).unwrap_err();
         assert!(format!("{e:#}").starts_with("policy bad:"), "{e:#}");
         // Still the set before.
-        assert!(!a.allows("phone", "ListShells", node, json!({})));
-        assert!(a.allows("phone", "Prompt", Res::Session { node: "n1", id: "s1" }, json!({})));
+        assert!(!a.allows(&who("phone"), "ListShells", node, json!({})));
+        assert!(a.allows(&who("phone"), "Prompt", Res::Session { node: "n1", id: "s1" }, json!({})));
         a.set_stored(Vec::new()).unwrap();
-        assert!(a.allows("phone", "ListShells", node, json!({})));
+        assert!(a.allows(&who("phone"), "ListShells", node, json!({})));
         // A bootstrap set without the admin's permit allows only what it says.
         a.set_bootstrap(r#"permit (principal, action == Saarthi::Action::"ViewNode", resource);"#, "test").unwrap();
-        assert!(a.allows("phone", "ViewNode", node, json!({})));
-        assert!(!a.allows("phone", "ListShells", node, json!({})));
+        assert!(a.allows(&who("phone"), "ViewNode", node, json!({})));
+        assert!(!a.allows(&who("phone"), "ListShells", node, json!({})));
         assert_eq!(a.bootstrap().1, "test");
     }
 
@@ -905,7 +902,7 @@ mod tests {
         a.set_account("personal").unwrap();
         let old = r#"forbid (principal, action in [Saarthi::Action::"SetClaudeTokenExpiry", Saarthi::Action::"SetClaudeTokenModel"], resource)
             when { resource is Saarthi::ClaudeAccount && resource == Saarthi::ClaudeAccount::"personal" };"#;
-        let may = |a: &Authz| a.allows("phone", "SetAccountExpiry", Res::Account("personal"), json!({}));
+        let may = |a: &Authz| a.allows(&who("phone"), "SetAccountExpiry", Res::Account("personal"), json!({}));
         assert!(may(&a));
         a.set_stored(vec![("old".into(), old.into())]).unwrap();
         assert!(!may(&a));
@@ -943,7 +940,7 @@ mod tests {
         assert_eq!(then.reasons, [("no-kill".to_string(), "#1".to_string())]);
         assert!(kill(&draft, "ctl").allowed);
         // Nothing was put in force by trying.
-        assert!(a.allows("phone", "Kill", Res::Session { node: "n1", id: "s1" }, json!({})));
+        assert!(a.allows(&who("phone"), "Kill", Res::Session { node: "n1", id: "s1" }, json!({})));
         // A draft that does not fit the schema, or a request that does not, is an error.
         let bad =
             [("bad".to_string(), "permit (principal, action, resource) when { resource.nope == 1 };".to_string())];

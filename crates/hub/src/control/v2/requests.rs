@@ -11,6 +11,7 @@ use super::{done, internal};
 use crate::control::requests::{Decision, taken};
 use crate::db::Asked;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 fn answers(a: Answers) -> v1::Answers {
     let picks = |(question, p): (String, Picks)| (question, v1::AnswerValue { values: p.values });
@@ -21,7 +22,7 @@ impl Hub {
     /// An open request as `client` is told of it, of a session of the harness called so.
     pub(super) fn request_for(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         harness: &str,
         p: PendingRequest,

@@ -24,6 +24,7 @@ use super::{Decision, internal};
 use crate::db::{Db, Known};
 use crate::live::News;
 use crate::node_service::{Hub, now_ms, tell};
+use crate::who::Who;
 
 /// How long a question stays when its asker does not say.
 const OPEN: Duration = Duration::from_secs(24 * 3600);
@@ -64,9 +65,9 @@ async fn through<T: Send + 'static>(f: impl Future<Output = Result<T, Status>> +
 
 impl Hub {
     /// Whether a client may put questions on a session: it launched it, and the policies let it.
-    pub(crate) fn may_ask(&self, client: &str, k: &Known) -> Result<(), Status> {
+    pub(crate) fn may_ask(&self, client: &Who, k: &Known) -> Result<(), Status> {
         let s = &k.session;
-        if s.launched_by != format!("client:{client}") {
+        if s.launched_by != client.launcher() {
             let why =
                 Refused { action: "Ask".into(), resource: s.id.clone(), reason: "it was launched by another".into() };
             return Err(fail("only who launched a session asks people on it", Why::Refused(why)));
@@ -79,20 +80,20 @@ impl Hub {
     /// `within` is over: the question's id, and what became of it by then.
     pub(crate) async fn put(
         &self,
-        client: &str,
+        client: &Who,
         k: &Known,
         request: &str,
         questions: &[Question],
         within: Duration,
         open: Option<Duration>,
     ) -> Result<(String, Asked), Status> {
-        let id = name(client, request);
+        let id = name(&client.to_string(), request);
         // Before it is looked at, so that no answer falls between.
         let mut news = self.live.subscribe();
         self.close_overdue(now_ms()).await?;
         if self.db.request(&id).await.map_err(internal)?.is_none() {
             let (hub, client, k, id, questions) =
-                (self.clone(), client.to_string(), k.clone(), id.clone(), questions.to_vec());
+                (self.clone(), client.clone(), k.clone(), id.clone(), questions.to_vec());
             through(async move { hub.open(&client, &k, &id, &questions, open.unwrap_or(OPEN)).await }).await?;
         }
         let until = tokio::time::Instant::now() + within;
@@ -137,7 +138,7 @@ impl Hub {
 
     async fn open(
         &self,
-        client: &str,
+        client: &Who,
         k: &Known,
         id: &str,
         questions: &[Question],
@@ -166,7 +167,7 @@ impl Hub {
                 "{MOST} questions are open on the session: wait for an answer, or withdraw one"
             )));
         }
-        let (asked_by, closes_ms) = (format!("client:{client}"), now + open.as_millis() as i64);
+        let (asked_by, closes_ms) = (client.launcher(), now + open.as_millis() as i64);
         let by = (asked_by.as_str(), closes_ms);
         let stored = self.db.asked_by(node, session, now, request, by).await.map_err(internal)?;
         // Two calls at once: the other has put it.
@@ -184,7 +185,7 @@ impl Hub {
             tool_input_json: input.to_string(),
             created_ms: now,
         };
-        self.notifier.pending(&self.node_name(node).await?, node, &p, client);
+        self.notifier.pending(&self.node_name(node).await?, node, &p, &client.to_string());
         let on = PendingOnNode { node_id: node.clone(), request: Some(p) };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::Pending(on)) });
         Ok(())
@@ -193,7 +194,7 @@ impl Hub {
     /// Decides a question that an app put; none for any other request.
     pub(super) async fn decide_asked(
         &self,
-        client: &str,
+        client: &Who,
         id: &str,
         decision: &Option<Decision>,
     ) -> Result<Option<CommandResult>, Status> {
@@ -218,14 +219,14 @@ impl Hub {
     }
 
     /// Takes a question back, as its asker alone may.
-    pub(crate) async fn withdraw(&self, client: &str, id: &str) -> Result<(), Status> {
+    pub(crate) async fn withdraw(&self, client: &Who, id: &str) -> Result<(), Status> {
         let Some(held) = self.db.held_here(id).await.map_err(internal)? else {
             return Err(match self.db.request(id).await.map_err(internal)?.and_then(|r| r.closed) {
                 Some(closed) => taken(closed),
                 None => Status::failed_precondition("only a question that an app put is withdrawn"),
             });
         };
-        if held.asked_by != format!("client:{client}") {
+        if held.asked_by != client.launcher() {
             let why = Refused { action: "Ask".into(), resource: id.into(), reason: "another asked it".into() };
             return Err(fail("only who asked a question withdraws it", Why::Refused(why)));
         }

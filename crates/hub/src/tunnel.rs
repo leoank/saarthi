@@ -19,6 +19,7 @@ use tonic::{Status, Streaming};
 
 use crate::authz::Res;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 pub type ToNodeStream = ReceiverStream<Result<TunnelDown, Status>>;
 
@@ -73,7 +74,7 @@ impl Drop for Opened {
 /// the node is there goes to it then.
 pub async fn open(
     hub: &Hub,
-    client: &str,
+    client: &Who,
     node: &str,
     mut what: What,
     mut down: impl Stream<Item = Result<tunnel_down::Body, Status>> + Send + Unpin + 'static,
@@ -98,7 +99,7 @@ pub async fn open(
     let (tx, rx) = mpsc::channel(32);
     let news = hub.live.subscribe();
     let (from_node, to_client) = hub.away(node, hub.live.open_tunnel(node, what, rx).await).await?;
-    let lost = hub.clone().until_lost(news, client.into(), action, node.into(), String::new());
+    let lost = hub.clone().until_lost(news, client.clone(), action, node.into(), String::new());
     let watch = tokio::spawn(async move {
         let refused = lost.await;
         // It ends with that, and so does what was opened.

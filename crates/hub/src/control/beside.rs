@@ -12,6 +12,7 @@ use tonic::Status;
 use crate::authz::Res;
 use crate::db::Held;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// What comes with a start or a fork.
 #[derive(Default)]
@@ -48,7 +49,7 @@ impl Hub {
     /// Whether a client may start a session on a node held to `is` instead of `was`, and lend it `extras`.
     pub(crate) fn may_hold(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         is: &Bounds,
         was: &Bounds,
@@ -72,7 +73,7 @@ impl Hub {
 
     /// Whether a client may have what is kept in a mode go on in another on a node. Out of it the tools that run
     /// without asking are not all that do, so that is as much as allowing others.
-    pub(crate) fn may_change_mode(&self, client: &str, node: &str, s: &Session, mode: &str) -> Result<(), Status> {
+    pub(crate) fn may_change_mode(&self, client: &Who, node: &str, s: &Session, mode: &str) -> Result<(), Status> {
         if leaves(s, mode) { self.authz.check(client, "AllowTools", Res::Node(node), json!({})) } else { Ok(()) }
     }
 }

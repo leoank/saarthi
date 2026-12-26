@@ -6,14 +6,10 @@ use tonic::{Request, Response, Status};
 use crate::authz::Res;
 use crate::node_service::{Hub, now_ms};
 use crate::people;
-
-/// How the record names a client that changed something.
-fn by(client: &str) -> String {
-    format!("Saarthi::Client::\"{client}\"")
-}
+use crate::who::Who;
 
 impl Hub {
-    fn may_admin(&self, client: &str, action: &str) -> Result<(), Status> {
+    fn may_admin(&self, client: &Who, action: &str) -> Result<(), Status> {
         self.authz.check(client, action, Res::Hub, json!({}))
     }
 }
@@ -41,7 +37,7 @@ impl Admin for Hub {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManagePeople")?;
         let r = request.into_inner();
-        people::onboard(self, &r.name, &r.role, &by(&client)).await?;
+        people::onboard(self, &r.name, &r.role, &client.principal().to_string()).await?;
         Ok(Response::new(OnboardResponse {}))
     }
 
@@ -49,10 +45,10 @@ impl Admin for Hub {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManagePeople")?;
         let name = request.into_inner().name;
-        if name == self.person(&client) {
+        if name == client.person() {
             return Err(Status::failed_precondition("you cannot offboard yourself"));
         }
-        people::offboard(self, &name, &by(&client)).await?;
+        people::offboard(self, &name, &client.principal().to_string()).await?;
         Ok(Response::new(OffboardResponse {}))
     }
 
@@ -97,7 +93,7 @@ impl Admin for Hub {
             }
             (people::Kind::Node, ..) => self.may_admin(&client, "ManageTokens")?,
         }
-        people::revoke_token(self, &id, &by(&client)).await?;
+        people::revoke_token(self, &id, &client.principal().to_string()).await?;
         Ok(Response::new(RevokeCredentialResponse {}))
     }
 
@@ -108,7 +104,7 @@ impl Admin for Hub {
         if !["", "anthropic"].contains(&r.provider.as_str()) {
             return Err(super::unsupported("provider", "this hub takes accounts of `anthropic` alone"));
         }
-        crate::accounts::add(self, &r.name, &r.secret, &r.person, &by(&client)).await?;
+        crate::accounts::add(self, &r.name, &r.secret, &r.person, &client.principal().to_string()).await?;
         Ok(Response::new(AddAccountResponse {}))
     }
 
@@ -118,7 +114,7 @@ impl Admin for Hub {
     ) -> Result<Response<RevokeAccountResponse>, Status> {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManageTokens")?;
-        crate::accounts::revoke(self, &request.into_inner().name, &by(&client)).await?;
+        crate::accounts::revoke(self, &request.into_inner().name, &client.principal().to_string()).await?;
         Ok(Response::new(RevokeAccountResponse {}))
     }
 
@@ -139,7 +135,7 @@ impl Admin for Hub {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManagePolicies")?;
         let r = request.into_inner();
-        self.store_policy(&r.id, &r.text, &client).await?;
+        self.store_policy(&r.id, &r.text, &client.to_string()).await?;
         Ok(Response::new(SetPolicyResponse {}))
     }
 
@@ -149,7 +145,7 @@ impl Admin for Hub {
     ) -> Result<Response<DeletePolicyResponse>, Status> {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManagePolicies")?;
-        self.remove_policy(&request.into_inner().id, &client).await?;
+        self.remove_policy(&request.into_inner().id, &client.to_string()).await?;
         Ok(Response::new(DeletePolicyResponse {}))
     }
 

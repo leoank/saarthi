@@ -480,6 +480,10 @@ person's tokens and accounts and removes their passkeys and sign-ins; their sess
 asks for itself, is a Cedar request against a schema (`saarthi.cedarschema`), a policy set and
 an entity set that follows nodes, sessions, accounts and people.
 
+- Who calls is found once, by a layer before every call: `activity.rs` from the credential, of a call of either
+  control service, and `signed_in` in `admin/` from the page's cookie. Nobody that the hub does not know comes past it. It
+  hands on a `Who` (`who.rs`), and `Authz` asks that for everybody whom the call is made for: each has to be allowed
+  (ADR-0110). Today that is the caller alone.
 - Principals: `Person` (the admin page), `Client` (a device, in its person, so it has the
   person's rights) and `Node`.
 - The policies are a bootstrap set, built in (`default.cedar`) or from `--policies` and read
