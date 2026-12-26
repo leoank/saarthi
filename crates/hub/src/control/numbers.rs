@@ -37,6 +37,9 @@ impl Hub {
     pub(crate) async fn accounts_now(&self, names: &[String]) -> Result<Vec<Account>, Status> {
         let mut all = self.db.accounts(names).await.map_err(internal)?;
         for a in &mut all {
+            if a.person.is_empty() {
+                a.person = self.authz.owner().into();
+            }
             a.windows = self.quotas.as_counted(&a.name, a.windows.take(), now_ms());
         }
         Ok(all)

@@ -31,6 +31,8 @@ pub struct Config {
     pub quiet: Option<(Duration, Duration)>,
     /// Where nodes' Claude API requests are relayed to.
     pub upstream: String,
+    /// What its first person is called from now on; none for what they are called.
+    pub owner: Option<String>,
     /// The admin page's origin, when the hub serves one.
     pub admin_origin: Option<reqwest::Url>,
     /// How the hub is called to whoever joins, where it is reached, and the file with its tailnet's key to hand out.
@@ -46,6 +48,7 @@ impl Config {
             accounts: Accounts::default(),
             secrets_key: None,
             policies: None,
+            owner: None,
             ntfy: None,
             no_notify: Vec::new(),
             quiet: None,
@@ -75,7 +78,11 @@ impl Hub {
         let db = Db::open(&cfg.db).await?;
         // Who may do what (ADR-0081): the default policies, the owner with every client in the
         // client-token file as a device of theirs, and every node, session and account recorded.
-        let authz = Authz::new(
+        let (owner, was) = crate::owner::named(&db, cfg.owner.as_deref()).await?;
+        client_tokens.belong_to(&owner);
+        node_tokens.belong_to(&owner);
+        let authz = Authz::of(
+            &owner,
             DEFAULT_POLICIES,
             client_tokens.names().iter().map(String::as_str),
             accounts.names().iter().map(String::as_str),
@@ -92,6 +99,9 @@ impl Hub {
         tracing::info!(names = ?accounts, "accounts");
         authz.fill(&db).await?;
         if let Some((text, source)) = &cfg.policies {
+            if was != owner && !authz.is_person(&was) {
+                crate::owner::is_not_named(text, source, &was)?;
+            }
             authz.set_bootstrap(text, source)?;
         }
         // A stored policy that no longer fits keeps the hub from starting rather than going

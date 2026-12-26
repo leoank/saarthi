@@ -505,6 +505,9 @@ open.
 files. The admin page onboards others as `admin`, `member` or `monitor`. Offboarding revokes a
 person's tokens and accounts and removes their passkeys and sign-ins; their sessions stay.
 
+**The owner's name** (`owner.rs`). The first person is `owner` until the hub is started with `--owner`. Another name is written into every row of theirs in one transaction before
+anything is read, stored policies and what was refused among them; the columns are in one list, and a test fails when a migration adds one that the list lacks.
+
 **Policy** (`authz/`, ADR-0081, [[EXP-20261126-f3e5a9]]). Each control call, and what a node
 asks for itself, is a Cedar request against a schema (`saarthi.cedarschema`), a policy set and
 an entity set that follows nodes, sessions, accounts and people.
@@ -628,6 +631,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `refused` | The words that the hub refused a session with at a quota, and which quota that was: a turn or an agent that fails with them says it (`at_quota`), also when the hub began anew in between |
 | `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
+| `owner` | What the hub's first person is called, and was before |
 | `people` | People besides the owner, with their role |
 | `shares` | With whom an account is shared beside its owner (ADR-0113) |
 | `apps` | Apps: name, owner, grant, and who said it last (ADR-0110). None is ever deleted, as its id is given once |
@@ -1010,7 +1014,6 @@ Identity:
 - Nodes cannot be shared (`shared_with` is always empty), and the `History` and
   `ReportSession` actions are never checked.
 - Policy is decided row by row over every session ever recorded, all of them in memory.
-- The first person is always called `owner`.
 
 Confinement:
 

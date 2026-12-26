@@ -77,6 +77,11 @@ impl Tokens {
         Ok(Self { by_hash: RwLock::new(by_hash) })
     }
 
+    /// A file's lines are the owner's, by what they are called.
+    pub(crate) fn belong_to(&self, owner: &str) {
+        self.by_hash.write().unwrap().values_mut().for_each(|h| h.person = owner.into());
+    }
+
     /// Who an `authorization` header value of `Bearer <token>` is.
     pub fn holder(&self, authorization: &str) -> Option<Holder> {
         let token = authorization.strip_prefix("Bearer ")?;

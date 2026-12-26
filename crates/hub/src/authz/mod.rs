@@ -32,7 +32,7 @@ pub const SCHEMA: &str = include_str!("saarthi.cedarschema");
 pub const DEFAULT_POLICIES: &str = include_str!("default.cedar");
 /// The hub's own, which hold whatever the others are.
 pub const ALWAYS: &str = include_str!("always.cedar");
-/// The one person the hub knows until people are onboarded (ADR-0082).
+/// What the one person is called whom the hub knows until others are onboarded (ADR-0082), unless it is told.
 pub const OWNER: &str = "owner";
 
 /// What a request is about.
@@ -109,6 +109,7 @@ pub fn account_context(account: &str) -> Value {
 }
 
 pub struct Authz {
+    owner: String,
     schema: Schema,
     policies: RwLock<Arc<PolicySet>>,
     /// Where the policies in force come from (phase item 8): the bootstrap text (a file, or
@@ -160,12 +161,23 @@ impl Authz {
         clients: impl IntoIterator<Item = &'a str>,
         accounts: impl IntoIterator<Item = &'a str>,
     ) -> Result<Self> {
+        Self::of(OWNER, policies, clients, accounts)
+    }
+
+    /// The same of an owner who is called otherwise.
+    pub fn of<'a>(
+        owner: &str,
+        policies: &str,
+        clients: impl IntoIterator<Item = &'a str>,
+        accounts: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self> {
         let schema = Schema::from_str(SCHEMA).map_err(|e| anyhow!("the authorization schema: {e:?}"))?;
         // The schema's actions and their groups (`read`, `operate`) are entities too: without
         // them a policy on a group matches nothing.
         let actions = Entities::from_entities(std::iter::empty(), Some(&schema))
             .map_err(|e| anyhow!("the schema's actions: {e}"))?;
         let this = Self {
+            owner: owner.into(),
             policies: RwLock::new(Arc::new(validated(&schema, &format!("{ALWAYS}\n{policies}"))?)),
             sources: std::sync::Mutex::new((policies.to_string(), Vec::new())),
             bootstrap_source: std::sync::Mutex::new("built in".into()),
@@ -182,11 +194,11 @@ impl Authz {
             ent("Role", "admin", json!({}), &[]),
             ent("Role", "member", json!({}), &[]),
             ent("Role", "monitor", json!({}), &[]),
-            ent("Person", OWNER, json!({"name": OWNER}), &[("Role", "admin")]),
+            ent("Person", owner, json!({"name": owner}), &[("Role", "admin")]),
             ent("Hub", "hub", json!({}), &[]),
         ])?;
         this.upsert(
-            clients.into_iter().map(|c| ent("Client", c, json!({"kind": "device"}), &[("Person", OWNER)])).collect(),
+            clients.into_iter().map(|c| ent("Client", c, json!({"kind": "device"}), &[("Person", owner)])).collect(),
         )?;
         for a in accounts {
             this.set_account(a)?;
@@ -208,6 +220,11 @@ impl Authz {
     /// [`Self::check_node`] as a yes or no.
     pub(crate) fn node_may(&self, node: &str, action: &str, res: Res) -> bool {
         self.decide(uid("Node", node), action, res, json!({})).unwrap_or(false)
+    }
+
+    /// What the hub's first person is called.
+    pub fn owner(&self) -> &str {
+        &self.owner
     }
 
     /// Whether the hub knows `name` as a person: the owner, or one onboarded and not
@@ -292,7 +309,7 @@ impl Authz {
         let owner = owners.get(&s.launched_by).or_else(|| owners.get(&format!("nodeid:{node}")));
         let owner = s.launched_by.strip_prefix("person:").map(str::to_string).or_else(|| owner.cloned());
         Line {
-            person: owner.unwrap_or_else(|| OWNER.to_string()),
+            person: owner.unwrap_or_else(|| self.owner.clone()),
             app: s.launched_by.strip_prefix("app:").map(str::to_string),
             above: Vec::new(),
             launcher: s.launched_by.clone(),
@@ -323,7 +340,7 @@ impl Authz {
     /// The person holding `key` (`client:<name>`, `node:<name>`, `nodeid:<id>`), else the
     /// owner.
     pub(crate) fn owner_of(&self, key: &str) -> String {
-        self.owners.read().unwrap().get(key).cloned().unwrap_or_else(|| OWNER.to_string())
+        self.owners.read().unwrap().get(key).cloned().unwrap_or_else(|| self.owner.clone())
     }
 
     /// Whether `one` may, who is the caller, `principal`, or whom that acts for.
@@ -405,7 +422,7 @@ impl Authz {
     }
 
     pub(crate) fn notifies_of(&self, client: Option<&str>, push: &Value, holds: &[String]) -> bool {
-        let who = client.map_or_else(|| Who::Person(OWNER.into()), |name| self.by_name(name));
+        let who = client.map_or_else(|| Who::Person(self.owner.clone()), |name| self.by_name(name));
         let of = |key: &str| push[key].as_str().filter(|name| !name.is_empty());
         let (action, on) = match (of("node_id"), of("session_id"), of("account")) {
             (Some(node), Some(id), _) => ("Notify", Res::Session { node, id }),
@@ -708,7 +725,7 @@ impl Authz {
     }
 
     pub fn set_account(&self, name: &str) -> Result<()> {
-        self.set_account_of(name, OWNER, &[])
+        self.set_account_of(name, &self.owner, &[])
     }
 
     /// An account of a person's (phase item 20), and whom it is shared with.

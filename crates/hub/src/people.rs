@@ -15,7 +15,6 @@ use serde::Serialize;
 use sqlx::Row;
 use tonic::Status;
 
-use crate::authz::OWNER;
 use crate::db::Db;
 use crate::live::News;
 use crate::node_service::{Hub, now_ms};
@@ -234,13 +233,13 @@ pub(crate) fn internal(e: impl std::fmt::Display) -> Status {
 
 /// A person the hub knows and who still holds anything: the owner, or one onboarded and not
 /// offboarded.
-pub(crate) async fn active_person(db: &Db, name: &str) -> Result<bool, Status> {
-    if name == OWNER {
+pub(crate) async fn active_person(hub: &Hub, name: &str) -> Result<bool, Status> {
+    if name == hub.authz.owner() {
         return Ok(true);
     }
     let row = sqlx::query("SELECT 1 FROM people WHERE name = ?1 AND offboarded_ms IS NULL")
         .bind(name)
-        .fetch_optional(&db.pool)
+        .fetch_optional(&hub.db.pool)
         .await
         .map_err(internal)?;
     Ok(row.is_some())
@@ -259,7 +258,7 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
         return Err(Status::invalid_argument("the role is admin, member or monitor"));
     }
     let _changing = hub.changing.lock().await;
-    if active_person(&hub.db, name).await? {
+    if active_person(hub, name).await? {
         return Err(conflict(format!("{name} is already a person here")));
     }
     sqlx::query(
@@ -282,11 +281,11 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
 /// Claude accounts no longer relayed, their passkeys, sign-ins and unused links gone. Their
 /// sessions stay in history under them. The owner cannot be offboarded.
 pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
-    if name == OWNER {
+    if name == hub.authz.owner() {
         return Err(Status::failed_precondition("the owner cannot be offboarded"));
     }
     let _changing = hub.changing.lock().await;
-    if !active_person(&hub.db, name).await? {
+    if !active_person(hub, name).await? {
         return Err(Status::not_found(format!("no person {name}")));
     }
     let now = now_ms();
@@ -371,14 +370,14 @@ pub async fn add_token(
     }
     check_device(kind, device)?;
     let _changing = hub.changing.lock().await;
-    if !active_person(&hub.db, person).await? {
+    if !active_person(hub, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
     let tokens = tokens_of(hub, kind);
     if tokens.names().iter().any(|n| n == name) {
         return Err(conflict(format!("a {} named {name} has a token: rotate or revoke it", kind.as_str())));
     }
-    not_anothers(&hub.db, kind, name, person).await?;
+    not_anothers(hub, kind, name, person).await?;
     if !app.is_empty() && !hub.client_tokens.names().iter().any(|n| n == app) {
         return Err(Status::not_found(format!("no client {app} for the node to be in")));
     }
@@ -387,13 +386,13 @@ pub async fn add_token(
 
 /// Refuses a name that somebody else held before: what a client launched is its person's by its name, and a machine keeps by
 /// its name all that it has on the record.
-pub(crate) async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) -> Result<(), Status> {
+pub(crate) async fn not_anothers(hub: &Hub, kind: Kind, name: &str, person: &str) -> Result<(), Status> {
     let last: Option<String> = sqlx::query_scalar(
         "SELECT person FROM tokens WHERE kind = ?1 AND name = ?2 ORDER BY created_ms DESC, rowid DESC LIMIT 1",
     )
     .bind(kind.as_str())
     .bind(name)
-    .fetch_optional(&db.pool)
+    .fetch_optional(&hub.db.pool)
     .await
     .map_err(internal)?;
     // Of a line that is gone from a token file, which was the owner's, only what it did says that it was there.
@@ -402,8 +401,8 @@ pub(crate) async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) 
         (None, Kind::Client) => {
             sqlx::query_scalar("SELECT ?2 FROM sessions WHERE launched_by = 'client:' || ?1 LIMIT 1")
                 .bind(name)
-                .bind(OWNER)
-                .fetch_optional(&db.pool)
+                .bind(hub.authz.owner())
+                .fetch_optional(&hub.db.pool)
                 .await
                 .map_err(internal)?
         }
@@ -411,8 +410,8 @@ pub(crate) async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) 
         (None, Kind::App) => None,
         (None, Kind::Node) => sqlx::query_scalar("SELECT ?2 FROM nodes WHERE name = ?1")
             .bind(name)
-            .bind(OWNER)
-            .fetch_optional(&db.pool)
+            .bind(hub.authz.owner())
+            .fetch_optional(&hub.db.pool)
             .await
             .map_err(internal)?,
     };
@@ -529,7 +528,7 @@ pub async fn token_owner(db: &Db, id: &str) -> Result<(Kind, String, String), St
 /// as what they call their devices is no business of others.
 pub(crate) fn as_told(hub: &Hub, who: &crate::who::Who, by: String) -> String {
     let client = by.strip_prefix("Saarthi::Client::\"").and_then(|c| c.strip_suffix('"'));
-    let Some(person) = client.map(|c| hub.client_tokens.person_of(c).unwrap_or_else(|| crate::authz::OWNER.into()))
+    let Some(person) = client.map(|c| hub.client_tokens.person_of(c).unwrap_or_else(|| hub.authz.owner().into()))
     else {
         return by;
     };
@@ -627,7 +626,7 @@ pub async fn people(hub: &Hub) -> Result<Vec<Person>, Status> {
                UNION ALL SELECT name, role, 0, created_ms, created_by, offboarded_ms, offboarded_by FROM people) p
          ORDER BY owner DESC, name",
     )
-    .bind(OWNER)
+    .bind(hub.authz.owner())
     .fetch_all(&hub.db.pool)
     .await
     .map_err(internal)?;

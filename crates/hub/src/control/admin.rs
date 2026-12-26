@@ -48,6 +48,11 @@ impl Hub {
 
     /// A single-use link that registers a passkey of `person`'s on the admin page (ADR-0082).
     pub(crate) async fn invite(&self, client: &Who, person: &str) -> Result<(String, i64), Status> {
+        let person = match (person, client) {
+            ("", Who::Socket) => self.authz.owner(),
+            ("", _) => client.person(),
+            _ => person,
+        };
         if *client != Who::Socket {
             self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
         }
@@ -60,7 +65,7 @@ impl Hub {
         if !self.authz.is_person(person) {
             return Err(Status::not_found(format!(
                 "no person {person:?}: the hub knows only {:?} until people are onboarded",
-                crate::authz::OWNER
+                self.authz.owner()
             )));
         }
         let by = client.recorded();
@@ -92,7 +97,7 @@ impl Hub {
         let caller = |launcher: String, person: Option<String>| {
             let (last_ms, last_call, address) = last.get(&launcher).cloned().unwrap_or_default();
             Caller {
-                person: person.unwrap_or_else(|| crate::authz::OWNER.to_string()),
+                person: person.unwrap_or_else(|| self.authz.owner().to_string()),
                 last_ms,
                 last_call,
                 address,

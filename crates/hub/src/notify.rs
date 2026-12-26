@@ -23,7 +23,7 @@ use saarthi_harness::fact::Call;
 use saarthi_proto::event::v1::{HealthSample, Metric, PendingKind, PendingRequest, Session};
 use serde_json::{Value, json};
 
-use crate::authz::{Authz, OWNER};
+use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::now_ms;
 
@@ -180,7 +180,8 @@ impl Notifier {
     pub async fn health(&self, node: &str, node_id: &str, h: &HealthSample) {
         let now = now_ms();
         // The machines of one person may have one login, and each tells of its windows. Another person's say nothing of it.
-        let person = self.authz.as_ref().map(|a| a.owner_of(&format!("nodeid:{node_id}"))).filter(|p| p != OWNER);
+        let person = self.authz.as_ref().map(|a| (a.owner_of(&format!("nodeid:{node_id}")), a.owner()));
+        let person = person.filter(|(p, owner)| p != owner).map(|(p, _)| p);
         for (key, mut m) in for_usage(node, node_id, &h.metrics, now / 1000) {
             let key = person.as_ref().map_or(key.clone(), |p| format!("{p}:{key}"));
             m.push["key"] = json!(key);

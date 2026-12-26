@@ -15,7 +15,7 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 use tonic::Status;
 
-use crate::authz::{Authz, OWNER};
+use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
 use crate::people::{SecretsKey, active_person, conflict, internal};
@@ -47,7 +47,7 @@ pub struct Account {
     pub name: String,
     pub provider: String,
     pub kind: String,
-    /// Whose it is.
+    /// Whose it is; of the file's, on the record, nobody's, which is the owner's.
     pub person: String,
     pub first_seen_ms: i64,
     pub expires_ms: i64,
@@ -222,7 +222,7 @@ pub(crate) async fn tell(db: &Db, authz: &Authz, name: &str) -> Result<()> {
     .fetch_all(&db.pool)
     .await?;
     for (name, person, with) in rows {
-        let person = if person.is_empty() { OWNER.into() } else { person };
+        let person = if person.is_empty() { authz.owner().into() } else { person };
         authz.set_account_of(&name, &person, &serde_json::from_str::<Vec<String>>(&with)?)?;
     }
     Ok(())
@@ -245,7 +245,7 @@ pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &
         if hub.authz.owner_of(&format!("account:{name}")) == person {
             return Err(Status::invalid_argument(format!("{name} is {person}'s own")));
         }
-        if !active_person(&hub.db, person).await? {
+        if !active_person(hub, person).await? {
             return Err(Status::not_found(format!("no person {person}")));
         }
         sqlx::query("INSERT OR IGNORE INTO shares (account, person, since_ms, by) VALUES (?1, ?2, ?3, ?4)")
@@ -266,12 +266,11 @@ pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &
 fn account(r: &SqliteRow) -> Account {
     let first_seen_ms: i64 = r.get("first_seen_ms");
     let set: Option<i64> = r.get("expires_ms");
-    let person: String = r.get("person");
     Account {
         name: r.get("name"),
         provider: r.get("provider"),
         kind: r.get("kind"),
-        person: if person.is_empty() { OWNER.into() } else { person },
+        person: r.get("person"),
         first_seen_ms,
         expires_ms: set.unwrap_or(first_seen_ms + LIFETIME_MS),
         expiry_set: set.is_some(),
@@ -455,7 +454,7 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
         return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
     }
     let _changing = hub.changing.lock().await;
-    if !active_person(&hub.db, person).await? {
+    if !active_person(hub, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
     if hub.accounts.get(name).is_some() {
@@ -520,7 +519,7 @@ pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
         let file =
             if live { hub.accounts.is_the_files(&a.name) } else { r.get::<Option<i64>, _>("added_ms").is_none() };
         json!({
-            "name": a.name, "person": if file { OWNER.to_string() } else { a.person }, "bootstrap": file,
+            "name": a.name, "person": if file { hub.authz.owner().to_string() } else { a.person }, "bootstrap": file,
             "created_ms": r.get::<Option<i64>, _>("added_ms").filter(|_| !file),
             "created_by": r.get::<Option<String>, _>("added_by").filter(|_| !file),
             "revoked_ms": r.get::<Option<i64>, _>("revoked_ms").filter(|_| !live),
@@ -558,7 +557,7 @@ mod tests {
         db.sync_accounts(&fp("work", "aaaa"), 2_000).await.unwrap();
         let t = &db.accounts(&["work".into(), "gone".into()]).await.unwrap()[0];
         assert_eq!((t.first_seen_ms, t.expires_ms), (1_000, 1_000 + LIFETIME_MS));
-        assert_eq!((t.provider.as_str(), t.kind.as_str(), t.person.as_str()), ("anthropic", "oauth-token", OWNER));
+        assert_eq!((t.provider.as_str(), t.kind.as_str(), t.person.as_str()), ("anthropic", "oauth-token", ""));
 
         let due = 1_000 + LIFETIME_MS - REMIND_MS;
         assert!(!db.claim_expiry_reminder("work", due - 1).await.unwrap(), "not yet");

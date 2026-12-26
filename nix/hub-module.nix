@@ -137,6 +137,17 @@ in
       '';
     };
 
+    owner = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9_-]+");
+      default = null;
+      example = "maya";
+      description = ''
+        What the hub's first person is called, who is its admin. Null: as they are called
+        already, `owner` on a new hub. Another name is written into all that is theirs at
+        the next start.
+      '';
+    };
+
     policiesFile = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
@@ -354,6 +365,10 @@ in
           ++ lib.optionals (cfg.inviteAuthKeyFile != null) [
             "--invite-authkey-file"
             (toString cfg.inviteAuthKeyFile)
+          ]
+          ++ lib.optionals (cfg.owner != null) [
+            "--owner"
+            cfg.owner
           ]
           ++ lib.optionals (cfg.policiesFile != null) [
             "--policies"

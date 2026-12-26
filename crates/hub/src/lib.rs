@@ -22,6 +22,7 @@ pub mod live;
 pub mod migrate;
 pub mod node_service;
 pub mod notify;
+mod owner;
 pub mod people;
 pub mod quotas;
 pub mod record;

@@ -94,13 +94,14 @@ struct Invite {
 enum What {
     /// A passkey for the admin page.
     Person {
-        /// `owner`, or somebody onboarded.
+        /// Somebody onboarded; the owner unless it is said.
+        #[arg(default_value = "", hide_default_value = true)]
         person: String,
     },
     /// A phone, a laptop or a program.
     Client {
-        /// Whose it is.
-        #[arg(long, default_value = saarthi_hub::authz::OWNER)]
+        /// Whose it is; the owner's unless it is said.
+        #[arg(long, default_value = "", hide_default_value = true)]
         person: String,
         /// What it is called; else whoever joins says it.
         #[arg(long)]
@@ -109,7 +110,8 @@ enum What {
     /// A machine: its node, and its person's client there.
     Machine {
         name: String,
-        #[arg(long, default_value = saarthi_hub::authz::OWNER)]
+        /// Whose it is; the owner's unless it is said.
+        #[arg(long, default_value = "", hide_default_value = true)]
         person: String,
         /// In place of the machine of this name, whose credentials end when the new ones are first used.
         #[arg(long)]
@@ -184,6 +186,10 @@ struct Serve {
     /// alone, the first by `saarthi-hub invite`.
     #[arg(long)]
     client_tokens: Option<PathBuf>,
+    /// What the hub's first person is called, who is its admin: `owner` until it is said. Another name than before is written
+    /// into all that is theirs, once; without this it stays as it is.
+    #[arg(long, value_name = "NAME")]
+    owner: Option<String>,
     /// Where nodes and clients reach this hub, `http://saarthi-hub:7700`, as its invites say it. Unless it is given that is
     /// its name on the tailnet it serves on, or the address it listens on when that is one.
     #[arg(long)]
@@ -296,6 +302,7 @@ async fn main() -> Result<()> {
     let address = cli.address.clone().or_else(|| (!cli.tailnets.is_empty()).then(on_a_tailnet));
     let address =
         address.or_else(|| (!ip.is_loopback() && !ip.is_unspecified()).then(|| format!("http://{}", cli.listen)));
+    cfg.owner = cli.owner.clone();
     cfg.invites = Invites::new(cli.tailnet_hostname.clone(), address, cli.invite_authkey_file.clone());
     if let Some(path) = &cli.accounts {
         // A bad file costs its accounts, not the hub: sessions run under each node's
@@ -466,7 +473,7 @@ mod tests {
         assert!(parse("saarthi-hub").is_err());
         let c = parse("saarthi-hub invite machine box --replace --for 24h --db a").unwrap();
         let Some(Task::Invite(i)) = c.task else { panic!() };
-        assert!(matches!(i.what, What::Machine { name, person, replace: true } if name == "box" && person == "owner"));
+        assert!(matches!(i.what, What::Machine { name, person, replace: true } if name == "box" && person.is_empty()));
         assert_eq!((i.minutes, i.db), (Some(1440), "a".into()));
         for bad in ["25h", "0", "x", "4294967295h"] {
             assert!(parse(&format!("saarthi-hub invite person owner --for {bad}")).is_err(), "{bad}");

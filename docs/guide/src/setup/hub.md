@@ -40,6 +40,7 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 | `--listen` | Where nodes and clients connect. Default `127.0.0.1:7700`, reachable only from the same machine. Use the machine's tailnet address, or `0.0.0.0:7700` with the port closed in every firewall except to the tailnet. |
 | `--db` | The SQLite database. Back it up like any other SQLite file; it is the hub's whole record. |
 | `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. Either can be left out: then machines, or clients, join by invites alone. |
+| `--owner <name>` | What the hub's first person is called, its admin: you. `owner` until you say it. Another name is written into all that is yours at the next start, your passkeys, sign-ins and stored policies with it, and stays without the flag. It must be nobody's who is or was on the hub. A `--policies` file that names you as before keeps the hub from starting, and it says the line. The NixOS module's `owner`. |
 | `--address` | Where nodes and clients reach this hub, as its invites say it. Without it that is the hub's name on its own tailnet, or `--listen` when that is an address of one machine. |
 | `--invite-authkey-file` | A file with a tailnet's auth key, which an invite carries when you ask for that, for whoever is on no network that has the hub. It outlives the invite: give a key whose tag reaches the hub's port and nothing else. |
 | `--accounts` | The accounts file; `--claude-tokens` until 0.29, which still works. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
@@ -58,7 +59,7 @@ while it runs:
 $ sudo -u saarthi-hub saarthi-hub invite client --name laptop --db /var/lib/saarthi-hub/hub.db
 saarthi://join?v=2&hub=http%3A%2F%2Fsaarthi-hub%3A7700&kind=client&code=si_…
 good once, for 10 minutes
-$ sudo -u saarthi-hub saarthi-hub invite person owner        # a passkey for the admin page, good for a day
+$ sudo -u saarthi-hub saarthi-hub invite person              # a passkey for the admin page, good for a day
 ```
 
 It is also the way back in when you have lost all of yours. `invite machine <name>` invites a machine: its node and your
@@ -278,7 +279,7 @@ Every call a client makes is checked by the hub against
 account) and how (a spawn's launch profile and account). A list or the live updates show
 only what the asker may read.
 
-The hub starts knowing one person, you (`owner`), as its admin: every client in the
+The hub starts knowing one person, you, as its admin, called `owner` unless you start it with `--owner`: every client in the
 client-token file is a device of yours, and every node and Claude account is yours, so
 every client may do everything, as before. Other people are onboarded from the admin page
 (below), each in a role: `admin` (everything), `member` (their own sessions, nodes, Claude
@@ -580,7 +581,8 @@ have `member-use` for it. A file from before lacks it, and then every session of
 so in a line at its start, *the policies have no `member-use`*. Copy that policy, and `member-share`, `session-…` and `app-…` if you want what they are for, from
 [`default.cedar`](https://github.com/leoank/saarthi/blob/main/crates/hub/src/authz/default.cedar). Without such a file there is nothing to do.
 
-**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. With the hub stopped, as the user it runs as:
+**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. If you gave yourself a name, start 0.31 once
+more with `--owner owner` first: 0.30 knows you by that alone. With the hub stopped, as the user it runs as:
 
 ```console
 $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'

@@ -50,6 +50,7 @@ let
     nodeTokensFile = null;
     clientTokensFile = null;
     address = "http://hub:7700";
+    owner = "maya";
     inviteAuthKeyFile = "/run/agenix/i";
   };
   hubTailnet = hub {
@@ -83,12 +84,14 @@ let
           tokens = lib.hasInfix "-tokens" e;
           address = lib.hasInfix "--address http://hub:7700" e;
           key = lib.hasInfix "--invite-authkey-file /run/agenix/i" e;
-          none = lib.hasInfix "--address" (exec hubBase);
+          owner = lib.hasInfix "--owner maya" e;
+          none = lib.hasInfix "--address" (exec hubBase) || lib.hasInfix "--owner" (exec hubBase);
         };
       expected = {
         tokens = false;
         address = true;
         key = true;
+        owner = true;
         none = false;
       };
     };

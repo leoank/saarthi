@@ -175,7 +175,11 @@ fn is_hash(text: &str) -> bool {
 
 impl Hub {
     /// Makes an invite. It takes who may manage the clients of the person that it is for: themselves, or an admin.
-    pub(crate) async fn make_invite(&self, who: &Who, w: Wanted) -> Result<Made, Status> {
+    pub(crate) async fn make_invite(&self, who: &Who, mut w: Wanted) -> Result<Made, Status> {
+        // Nobody named is whoever asks; at the hub's own machine the owner.
+        if w.person.is_empty() {
+            w.person = if *who == Who::Socket { self.authz.owner() } else { who.person() }.into();
+        }
         if *who != Who::Socket {
             self.authz.check(who, "ManageClients", Res::Person(&w.person), json!({}))?;
         }
@@ -216,7 +220,7 @@ impl Hub {
             })?),
         };
         let _changing = self.changing.lock().await;
-        if !active_person(&self.db, &w.person).await? {
+        if !active_person(self, &w.person).await? {
             return Err(Status::not_found(format!("no person {}", w.person)));
         }
         if !w.name.is_empty() {
@@ -281,7 +285,7 @@ impl Hub {
             if held.is_some_and(|(_, h)| !replace || h.person != person) {
                 return Err(conflict(format!("there is a {} called {name} already", kind.as_str())));
             }
-            not_anothers(&self.db, *kind, name, person).await?;
+            not_anothers(self, *kind, name, person).await?;
         }
         Ok(())
     }
