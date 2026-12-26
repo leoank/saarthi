@@ -9,6 +9,7 @@ use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer,
 mod agents;
 mod defaults;
 pub mod facts;
+pub mod held;
 pub mod hooks;
 mod keys;
 pub mod past;
