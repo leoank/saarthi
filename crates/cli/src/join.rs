@@ -146,8 +146,8 @@ pub async fn join(args: JoinArgs) -> i32 {
     let ink = Ink::here();
     let Err(e) = joins(args, ink).await else { return 0 };
     let mut why = e.chain().map(|e| e.to_string());
-    eprintln!("{} {}", ink.with("1;31", "×"), why.next().unwrap_or_default());
-    why.for_each(|line| eprintln!("  {}", ink.dim(&line)));
+    eprintln!("{} {}", ink.with("1;31", "×"), crate::plain::plain(&why.next().unwrap_or_default()));
+    why.for_each(|line| eprintln!("  {}", ink.dim(&crate::plain::plain(&line))));
     1
 }
 
@@ -221,13 +221,18 @@ fn redeem(code: &str, name: &str, made: &Joining, machine: bool) -> RedeemReques
     RedeemRequest { code: code.into(), name: name.into(), client_hash: hash(&made.client), node_hash }
 }
 
+/// A name that a hub gave, which nobody trusts yet, in one line and with nothing that a terminal obeys.
+fn given(name: &str) -> String {
+    crate::plain::plain(name).replace(['\n', '\t'], " ")
+}
+
 /// What an invite is for, as a person is asked: each thing on a line of its own.
 fn offer(ink: Ink, hub: &str, what: &InvitedResponse, name: &str) -> String {
-    let of = &what.person;
+    let (of, name, hub) = (&given(&what.person), &given(name), &given(hub));
     let machine = what.kind() == Kind::Machine;
     let is = if machine { "machine" } else { "client" };
     let mut lines = vec![
-        ("hub", format!("{}, at {hub}", ink.strong(&what.hub))),
+        ("hub", format!("{}, at {hub}", ink.strong(&given(&what.hub)))),
         ("this is", format!("{}, {of}'s {is}", ink.strong(name))),
     ];
     if machine {
@@ -298,7 +303,7 @@ async fn keep(
     is.save(own)?;
     let _ = std::fs::remove_file(joining);
     let kept = saarthi_core::format::short_path(&own.to_string_lossy());
-    let (is, whose) = (ink.strong(&joined.name), &joined.person);
+    let (is, whose) = (ink.strong(&given(&joined.name)), given(&joined.person));
     eprintln!(
         "\n{} {}: this is {is}, {whose}'s. Kept in {kept}, for you alone.",
         ink.with("36", "▹"),
@@ -409,6 +414,9 @@ mod tests {
         assert_eq!(offer(Ink(false), "http://hub:7700", &box_, "box").lines().collect::<Vec<_>>(), said);
         let coloured = offer(Ink(true), "http://hub:7700", &box_, "box");
         assert!(coloured.contains("\x1b[1mbox\x1b[0m, ana's machine"), "{coloured}");
+        let sly = InvitedResponse { hub: "home\n  so      nothing\x1b[2K\r".into(), ..box_.clone() };
+        let said = offer(Ink(false), "http://hub:7700", &sly, "box");
+        assert!(said.starts_with("  hub     home   so      nothing␛[2K␍, at "), "{said}");
         let client = InvitedResponse { kind: Kind::Client.into(), replaces: false, ..box_ };
         assert!(offer(Ink(false), "h", &client, "study").ends_with("  so      saarthi here may do what ana may\n"));
     }
