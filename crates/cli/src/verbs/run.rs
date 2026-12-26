@@ -1,15 +1,17 @@
 //! What each verb does.
 
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::io::IsTerminal;
-use std::time::Duration;
+use std::io::{IsTerminal, Write};
+use std::time::{Duration, Instant};
 
 use saarthi_client::facts::{ToolStatus, fact::Body};
 use saarthi_client::{Change, Failure, Hub, On, Session, Waited, new_id, question, v2};
 use saarthi_core::format::{ago, amount, date, span};
 use saarthi_node::outbox::now_ms;
+use tonic::transport::Uri;
 
-use super::args::{self, To, Until, Verb, Waits, What, With};
+use super::args::{self, To, Until, Verb, Waits, What, With, said};
 use super::forms::{self, cursor, done, place};
 use super::{Broken, Did, Out, code, mcp};
 
@@ -17,6 +19,12 @@ use super::{Broken, Did, Out, code, mcp};
 pub(super) async fn hub(args: crate::HubArgs) -> Result<Hub, Broken> {
     let (route, token) =
         crate::to_the_hub(args.hub, args.token_file, args.direct).map_err(|e| Broken::usage(format!("{e:#}")))?;
+    let whole = |u: &Uri| matches!(u.scheme_str(), Some("http" | "https")) && u.host().is_some_and(|h| !h.is_empty());
+    // By this machine's node there is no address to go by, and it may be told in words.
+    let by_node = matches!(route.via, crate::route::Via::Socket(_));
+    if !by_node && !route.address.trim().parse::<Uri>().is_ok_and(|u| whole(&u)) {
+        return Err(Broken::usage(format!("{:?} is no address of a hub: write http://<host>:<port>", route.address)));
+    }
     let channel = route.channel().await;
     let channel = channel.map_err(|e| Broken::from(Failure::Unreached { message: format!("{e:#}") }))?;
     Ok(Hub::over(channel, token))
@@ -34,10 +42,31 @@ pub(super) async fn names(hub: &Hub) -> Result<HashMap<String, String>, Failure>
     Ok(hub.nodes().await?.into_iter().map(|n| (n.id, n.name)).collect())
 }
 
-pub(super) fn filter(of: args::Of) -> v2::Filter {
+/// A prompt, if there is one to send; and whether there is a turn to wait for.
+fn prompted(given: Option<String>, waits: &Waits) -> Result<Option<String>, Broken> {
+    let prompt = given.map(text).transpose()?;
+    if prompt.as_ref().is_some_and(|p| p.trim().is_empty()) {
+        return Err(Broken::usage("the prompt is empty: leave it out for a session that waits for one"));
+    }
+    if prompt.is_none() && waits.any() {
+        return Err(Broken::usage("there is no prompt, and so no turn to wait for"));
+    }
+    Ok(prompt)
+}
+
+/// A directory as the sessions in it know it: from the top, and by no link of this machine's.
+fn dir(given: String, out: Out) -> String {
+    let real = std::fs::canonicalize(&given).map_or(given.clone(), |p| p.to_string_lossy().into_owned());
+    if real != given {
+        out.beside(&format!("{given} is {real} here"));
+    }
+    real
+}
+
+fn filter(of: args::Of, out: Out) -> v2::Filter {
     v2::Filter {
         node: of.node.unwrap_or_default(),
-        cwd: of.dir.unwrap_or_default(),
+        cwd: said(of.dir).map(|d| dir(d, out)).unwrap_or_default(),
         launched_by: of.by.unwrap_or_default(),
         labels: of.labels.into_iter().collect(),
         ..Default::default()
@@ -69,13 +98,13 @@ impl Verb {
         }
         match self {
             Self::Start(With { args, to }) => {
-                let prompt = args.prompt.map(text).transpose()?;
+                let prompt = prompted(args.prompt, &args.how.waits)?;
                 let (hub, out) = at(to).await?;
                 let (start, waits) = how(hub.start(On::node(args.node).dir(args.dir)), prompt, args.how);
                 begun(out, start.await?, waits).await
             }
             Self::Fork(With { args, to }) => {
-                let prompt = args.prompt.map(text).transpose()?;
+                let prompt = prompted(args.prompt, &args.how.waits)?;
                 let (hub, out) = at(to).await?;
                 let (mut start, waits) = how(hub.session(args.session).fork(), prompt, args.how);
                 if let [node, dir] = &args.to[..] {
@@ -90,7 +119,7 @@ impl Verb {
                 begun(out, start.await?, waits).await
             }
             Self::Resume(With { args, to }) => {
-                let prompt = args.prompt.map(text).transpose()?;
+                let prompt = prompted(args.prompt, &args.waits)?;
                 let (hub, out) = at(to).await?;
                 let mut s = hub.session(args.session);
                 let mut resume = s.resume().prompt(prompt.unwrap_or_default());
@@ -100,7 +129,7 @@ impl Verb {
                 if let Some(a) = args.account.pick() {
                     resume = resume.account(a);
                 }
-                if let Some(m) = args.model {
+                if let Some(m) = said(args.model) {
                     resume = resume.model(m);
                 }
                 resume.await?;
@@ -108,6 +137,9 @@ impl Verb {
             }
             Self::Send(With { args, to }) => {
                 let prompt = text(args.prompt)?;
+                if prompt.trim().is_empty() && args.attach.is_empty() {
+                    return Err(Broken::usage("the prompt is empty"));
+                }
                 let mut pictures = Vec::new();
                 for file in &args.attach {
                     let data = std::fs::read(file).map_err(|e| Broken::usage(format!("{}: {e}", file.display())))?;
@@ -187,8 +219,17 @@ impl Verb {
                 over(out, "")
             }
             Self::Set(With { args, to }) => {
+                let mode = said(args.mode).map(|m| if m == "manual" { "default".into() } else { m });
+                let change = args::Set { mode, model: said(args.model), effort: said(args.effort), ..args };
+                if change.mode.is_none()
+                    && change.model.is_none()
+                    && change.effort.is_none()
+                    && !change.account.is_said()
+                {
+                    return Err(Broken::usage("say what to change: what was given is empty"));
+                }
                 let (hub, out) = at(to).await?;
-                set(out, &hub, args).await
+                set(out, &hub, change).await
             }
             Self::Label(With { args, to }) => {
                 let (set, sessions): (Vec<_>, Vec<_>) = args.what.into_iter().partition(|w| w.contains('='));
@@ -233,11 +274,18 @@ impl Verb {
             }
             Self::Ask(With { args, to }) => {
                 let (hub, out) = at(to).await?;
-                let id = args.request_id.unwrap_or_else(new_id);
-                let ask = hub.session(args.session).ask([question(args.question, args.options)]).request_id(&id);
+                let (id, session) = (args.request_id.unwrap_or_else(new_id), args.session);
+                let ask = hub.session(&session).ask([question(args.question, args.options)]).request_id(&id);
                 let asked = ask.await?;
-                let Some(got) = within(args.timeout, asked.answered()).await else {
-                    let mut e = Broken::new("timeout", "nobody has answered yet", code::TIME_OVER);
+                let away = Cell::new(None);
+                let answered = async {
+                    tokio::select! {
+                        got = asked.answered() => got,
+                        never = tells(out, hub.session(&session), false, &away) => never,
+                    }
+                };
+                let Some(got) = within(args.timeout, answered).await else {
+                    let mut e = time_over(&away, "nobody has answered yet".into());
                     e.why.request_id = Some(id);
                     return Err(e);
                 };
@@ -261,18 +309,19 @@ impl Verb {
                 over(out, "")
             }
             Self::Ls(With { args, to }) => {
+                applies(&args)?;
                 let (hub, out) = at(to).await?;
                 ls(out, &hub, args).await
             }
             Self::Watch(With { args, to }) => {
                 let (hub, out) = at(to).await?;
-                watch(out, &hub, filter(args)).await
+                watch(out, &hub, filter(args, out)).await
             }
             Self::Stats(With { args, to }) => {
                 let since_ms = since(&args.since)?;
                 let (group_by, label) = group(&args.group)?;
                 let (hub, out) = at(to).await?;
-                let filter = Some(filter(args.of));
+                let filter = Some(filter(args.of, out));
                 let ask = v2::StatsRequest { filter, since_ms, group_by: group_by.into(), label, ..Default::default() };
                 let r = hub.ask(ask, |c, r| async move { c.stats().query(r).await }).await?;
                 let head = format!(
@@ -386,16 +435,16 @@ fn how(mut start: saarthi_client::Start, prompt: Option<String>, how: args::How)
     if how.create {
         start = start.create();
     }
-    if let Some(m) = how.mode {
-        start = start.mode(m);
+    if let Some(m) = said(how.mode) {
+        start = start.mode(forms::mode(&m));
     }
-    if let Some(m) = how.model {
+    if let Some(m) = said(how.model) {
         start = start.model(m);
     }
     if let Some(a) = how.account.pick() {
         start = start.account(a);
     }
-    if let Some(p) = how.profile {
+    if let Some(p) = said(how.profile) {
         start = start.profile(p);
     }
     if let Some(id) = how.request_id {
@@ -438,25 +487,41 @@ async fn within<T>(seconds: Option<u64>, what: impl Future<Output = T>) -> Optio
     }
 }
 
+/// The time is over, and how it stood then: of a hub that is not heard nobody can say.
+fn time_over(away: &Cell<Option<Instant>>, stands: String) -> Broken {
+    let words = match away.get() {
+        Some(since) => format!("no answer in time: the hub has not been heard for {} s", since.elapsed().as_secs()),
+        None => stands,
+    };
+    Broken::new("timeout", words, code::TIME_OVER)
+}
+
 async fn waits(out: Out, s: &mut Session, of: Waits) -> Did {
+    let away = Cell::new(None);
     let waited = match of.until {
-        Some(Until::Request) => within(of.timeout, s.wait_or_asked()).await,
+        Some(Until::Request) => {
+            let looks = s.clone();
+            let turn = async {
+                tokio::select! {
+                    came = s.wait_or_asked() => came,
+                    never = tells(out, looks, false, &away) => never,
+                }
+            };
+            within(of.timeout, turn).await
+        }
         _ => {
             let looks = s.clone();
             let turn = async {
                 tokio::select! {
                     turn = s.wait() => turn.map(Waited::Turn),
-                    never = tells(out, looks) => never,
+                    never = tells(out, looks, true, &away) => never,
                 }
             };
             within(of.timeout, turn).await
         }
     };
     match waited {
-        None => {
-            let words = format!("{} is still at it", s.id());
-            Err(Broken::new("timeout", words, code::TIME_OVER).of(s))
-        }
+        None => Err(time_over(&away, format!("{} is still at it", s.id())).of(s)),
         Some(Err(e)) => Err(Broken::from(e).of(s)),
         Some(Ok(Waited::Turn(t))) => {
             let (end, agents) = (t.end, t.agents);
@@ -480,29 +545,53 @@ async fn waits(out: Out, s: &mut Session, of: Waits) -> Did {
     }
 }
 
-/// While a turn is waited for: says each time that the session waits for a person, and for what. It does not end.
-async fn tells(out: Out, s: Session) -> Result<Waited, Failure> {
+/// While something is waited for: says that the hub is not heard, and when it is again; and, of `requests`, each time that the
+/// session waits for a person, and for what. It does not end.
+async fn tells<T>(out: Out, s: Session, requests: bool, away: &Cell<Option<Instant>>) -> Result<T, Failure> {
     let mut watch = s.hub().watch(v2::Filter { session: s.id().into(), ..Default::default() });
     let mut told = std::collections::HashSet::new();
     while let Some(Ok(change)) = watch.next().await {
-        if let Change::Request(r) = change
-            && told.insert(r.id.clone())
-        {
-            out.beside(&waits_for(&r.into()));
+        match change {
+            Change::Request(r) if requests && told.insert(r.id.clone()) => out.beside(&waits_for(&r.into())),
+            Change::Away(why) => {
+                away.set(Some(Instant::now()));
+                out.beside(&format!("{why}; it is waited for"));
+            }
+            Change::Ready if away.take().is_some() => out.beside("the hub is back"),
+            _ => {}
         }
     }
     std::future::pending().await
 }
 
-/// `waits for a person: Bash: make deploy (saarthi allow r_1)`.
+/// At most so much of a line that is not all there is.
+const LINE: usize = 200;
+
+/// The first line, and how much more there is.
+fn first_line(text: &str) -> (String, String) {
+    let line = text.lines().next().unwrap_or_default();
+    let shown: String = line.chars().take(LINE).collect();
+    let (chars, lines) = (line.chars().count() - shown.chars().count(), text.lines().count().saturating_sub(1));
+    let some = |n: usize, what: &str| (n > 0).then(|| format!("{n} more {what}{}", if n == 1 { "" } else { "s" }));
+    let more: Vec<_> = some(chars, "character").into_iter().chain(some(lines, "line")).collect();
+    (shown, more.join(" and "))
+}
+
+/// `waits for a person: Bash: make deploy (saarthi allow r_1)`. What is not all of it says so: it is allowed whole.
 fn waits_for(r: &forms::Request) -> String {
     if let Some(q) = r.questions.first() {
         let more = if r.questions.len() > 1 { format!(" and {} more", r.questions.len() - 1) } else { String::new() };
         return format!("waits for a person: {}{more} (saarthi answer {} …)", q.text, r.id);
     }
-    let tool = r.tool.as_deref().unwrap_or("a call");
-    let input = r.input.as_ref().map(|i| format!(": {i}")).unwrap_or_default();
-    format!("waits for a person: {tool}{input} (saarthi allow {})", r.id)
+    let outside = if r.sandbox_off == Some(true) { " without its sandbox" } else { "" };
+    let tool = r.tool.as_deref().unwrap_or("a call").to_string() + outside;
+    match first_line(&r.whole()) {
+        (line, _) if line.is_empty() => format!("waits for a person: {tool} (saarthi allow {})", r.id),
+        (line, more) if more.is_empty() => format!("waits for a person: {tool}: {line} (saarthi allow {})", r.id),
+        (line, more) => {
+            format!("waits for a person: {tool}: {line} … and {more}: saarthi ls requests (saarthi allow {})", r.id)
+        }
+    }
 }
 
 fn over(out: Out, note: &str) -> Did {
@@ -515,7 +604,7 @@ fn sure(session: &str) -> Result<(), Broken> {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return Err(Broken::usage("this deletes it for good: say --yes, as there is no terminal to ask at"));
     }
-    eprint!("Delete {session} from the hub for good? [y/N] ");
+    let _ = write!(std::io::stderr(), "Delete {} from the hub for good? [y/N] ", crate::plain::plain(session));
     let mut said = String::new();
     let _ = std::io::stdin().read_line(&mut said);
     match said.trim() {
@@ -543,6 +632,9 @@ async fn show(out: Out, s: &Session, args: args::Show, after: Option<v2::Cursor>
     }
     let mut events = read.follow();
     while let Some(e) = events.next().await {
+        if out.unread() {
+            break;
+        }
         let e = e?;
         let at = events.place().clone();
         for f in e.facts {
@@ -722,6 +814,32 @@ async fn answer(hub: &Hub, args: args::Answer) -> Result<(), Broken> {
     Ok(hub.answer(&args.request, answers).await?)
 }
 
+/// Whether what `ls` was given to pick by picks among those: passed over, it would seem that these are all.
+fn applies(args: &args::Ls) -> Result<(), Broken> {
+    let of = &args.of;
+    let sessions_only = [
+        ("--all", args.all),
+        ("--ended", args.ended),
+        ("--text", args.text.is_some()),
+        ("--limit", args.limit.is_some()),
+    ];
+    let by_session = [
+        ("--node", of.node.is_some()),
+        ("--dir", of.dir.is_some()),
+        ("--by", of.by.is_some()),
+        ("--label", !of.labels.is_empty()),
+    ];
+    let (what, none) = match args.what {
+        What::Sessions => return Ok(()),
+        What::Requests => ("requests", &sessions_only[..]),
+        What::Nodes => ("nodes", &[sessions_only, by_session].concat()[..]),
+    };
+    match none.iter().find(|(_, given)| *given) {
+        Some((flag, _)) => Err(Broken::usage(format!("{flag} picks among sessions, and not among {what}"))),
+        None => Ok(()),
+    }
+}
+
 async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
     match args.what {
         What::Nodes => {
@@ -731,11 +849,13 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
             }
         }
         What::Requests => {
-            for r in hub.requests(filter(args.of)).await? {
+            for r in hub.requests(filter(args.of, out)).await? {
                 let form = forms::Request::from(r);
-                let what = form.questions.first().map(|q| q.text.clone()).or(form.input.clone()).unwrap_or_default();
-                let tool = form.tool.clone().unwrap_or_default();
-                out.say(&form, || format!("{}  {}  {tool}  {what}", form.id, form.session));
+                let asked: Vec<_> = form.questions.iter().map(|q| q.text.as_str()).collect();
+                let what = if asked.is_empty() { form.whole() } else { asked.join("\n") };
+                let outside = if form.sandbox_off == Some(true) { " without its sandbox" } else { "" };
+                let tool = form.tool.clone().unwrap_or_default() + outside;
+                out.say(&form, || format!("{}  {}  {tool}  {}", form.id, form.session, what.replace('\n', "\n    ")));
             }
         }
         What::Sessions => {
@@ -745,8 +865,8 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
                 (_, true) => v2::Life::Both,
                 _ => v2::Life::Live,
             };
-            let text = args.text.unwrap_or_default();
-            let of = v2::Filter { life: life.into(), text, ..filter(args.of) };
+            let text = said(args.text).unwrap_or_default();
+            let of = v2::Filter { life: life.into(), text, ..filter(args.of, out) };
             let most = args.limit.unwrap_or(if ever { 50 } else { usize::MAX });
             let names = names(hub).await?;
             let (all, more) = sessions(hub, of, most).await?;
@@ -784,6 +904,9 @@ async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
     let mut names = HashMap::new();
     let mut watch = hub.watch(of);
     while let Some(change) = watch.next().await {
+        if out.unread() {
+            break;
+        }
         let form = match change? {
             Change::Node(n) => {
                 names.insert(n.id.clone(), n.name.clone());
@@ -803,6 +926,10 @@ async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
             // Of a later library: there is no word for it here yet.
             _ => continue,
         };
+        if let (forms::Change::Away(why), false) = (&form, out.json) {
+            out.beside(&format!("away     {why}"));
+            continue;
+        }
         out.say(&form, || match &form {
             forms::Change::Node(n) => format!("node     {}", node_line(n)),
             forms::Change::NodeLeft(id) => format!("node     {id}  is out of sight"),
@@ -815,7 +942,7 @@ async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
             }
             forms::Change::Draft(_) => String::new(),
             forms::Change::Ready(_) => "ready".into(),
-            forms::Change::Away(why) => format!("away     {why}"),
+            forms::Change::Away(_) => String::new(),
         });
     }
     Ok(code::DONE)

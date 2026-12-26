@@ -25,6 +25,28 @@ message OpenRequest {
   // The tool's whole name in the harness, with the server that it is of: "mcp__saarthi__send", where
   // `tool.name` is "send". Since revision 2; empty from an older hub.
   string tool_name = 9;
+  // Since revision 3; absent from an older hub, which leaves all of it to `input_json`.
+  Call call = 10;
+}
+
+// What whoever allows a call decides by, with no word of its harness's to be known. `tool` has the change that an edit
+// would make, and the text that a file would have, in its `detail`.
+message Call {
+  // Whole, every line of it: the command, the file, the address. Empty for a tool whose inputs the harness does not know,
+  // as an MCP server's: then `others` has all of them.
+  string what = 1;
+  // What else it is given, that neither `what` nor `tool` says. An app that knows the name of one may say it in words, and
+  // shows the others as they are.
+  repeated Input others = 2;
+  // What the agent says of it: its own words, and nothing that runs.
+  string about = 3;
+  // It is made outside the agent's own sandbox.
+  bool sandbox_off = 4;
+}
+
+message Input {
+  string name = 1;              // as the harness has it
+  string value = 2;             // a text as it is, anything else as JSON
 }
 
 message ListRequestsRequest {

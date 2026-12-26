@@ -183,7 +183,8 @@ message Cursor {
 
 message StartRequest {
   // The caller's own, random. A second call with it is answered as the first was and starts
-  // nothing, for a day. Without one, a start whose answer is lost has to be looked for.
+  // nothing, for a day; with something else asked it is INVALID_ARGUMENT. Without one, a start whose answer is lost has to
+  // be looked for.
   string request_id = 1;
   string node = 2;              // by id or name; empty: the caller's own machine, a fork's parent's
   string cwd = 3;               // under one of the node's spawn roots; empty: a fork's parent's

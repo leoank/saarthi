@@ -7,8 +7,13 @@ mod mcp;
 mod run;
 
 pub use args::Verb;
+use std::io::{ErrorKind, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use saarthi_client::Failure;
 use serde::Serialize;
+
+use crate::plain::plain;
 
 /// The exit codes, which the guide lists.
 pub mod code {
@@ -63,6 +68,9 @@ impl Broken {
     }
 }
 
+/// Whoever read what is printed has gone, as `head` does.
+static GONE: AtomicBool = AtomicBool::new(false);
+
 /// Where a verb says what came of it.
 #[derive(Clone, Copy)]
 struct Out {
@@ -72,21 +80,33 @@ struct Out {
 impl Out {
     /// The object, or for a person the line; nothing when that is empty.
     fn say(self, form: &impl Serialize, line: impl FnOnce() -> String) {
-        use std::io::Write;
         let text = match self.json {
-            true => serde_json::to_string(form).expect("it has text for keys"),
-            false => line(),
+            true => forms::json(form),
+            false => plain(&line()).into_owned(),
         };
-        if !text.is_empty() && writeln!(std::io::stdout(), "{text}").is_err() {
-            // Whoever read it has gone, as `head` does.
-            std::process::exit(code::DONE);
+        if text.is_empty() || self.unread() {
+            return;
         }
+        match writeln!(std::io::stdout(), "{text}") {
+            Ok(()) => {}
+            // What was asked is done all the same, or not, and the code says it.
+            Err(e) if e.kind() == ErrorKind::BrokenPipe => GONE.store(true, Ordering::Relaxed),
+            Err(e) => {
+                self.beside(&format!("saarthi: what came of it could not be written: {e}"));
+                std::process::exit(code::CANNOT)
+            }
+        }
+    }
+
+    /// Whether nobody reads it any more: what would go on for good ends.
+    fn unread(self) -> bool {
+        GONE.load(Ordering::Relaxed)
     }
 
     /// Beside it, for a person who looks on.
     fn beside(self, words: &str) {
         if !words.is_empty() {
-            eprintln!("{words}");
+            let _ = writeln!(std::io::stderr(), "{}", plain(words));
         }
     }
 }
@@ -104,9 +124,10 @@ pub async fn run(verb: Verb) -> i32 {
 }
 
 fn failed(json: bool, why: forms::Why) {
-    eprintln!("saarthi: {}", why.message);
+    let out = Out { json };
+    out.beside(&format!("saarthi: {}", why.message));
     if json {
-        Out { json }.say(&forms::Failed { error: why }, String::new);
+        out.say(&forms::Failed { error: why }, String::new);
     }
 }
 

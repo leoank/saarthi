@@ -158,7 +158,8 @@ async fn what_is_asked_for_is_done_once_though_its_answer_is_lost() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_was_lost_with_its_node_is_a_session_that_is_over() {
     let mut fleet = Fleet::start().await;
-    let by = |hub: &Hub| hub.start(fleet.on()).account("work").prompt("begin").label("job", "9").request_id("job 9");
+    let on = fleet.on();
+    let by = |hub: &Hub| hub.start(on.clone()).account("work").prompt("begin").label("job", "9").request_id("job 9");
     let id = by(&fleet.client()).await.unwrap().id().to_string();
     within(fleet.client().session(&id).wait()).await.unwrap();
     fleet.node.take().unwrap().stop().await;
@@ -172,7 +173,7 @@ async fn a_start_that_was_lost_with_its_node_is_a_session_that_is_over() {
     fleet.hub_starts();
     fleet.node = Some(common::node_of(&fleet.dir, &fleet.addr).await);
     linked(&fleet.client()).await;
-    let mut s = fleet.client().start(fleet.on()).account("work").prompt("begin").request_id("job 9").await.unwrap();
+    let mut s = by(&fleet.client()).await.unwrap();
     assert_eq!(s.id(), id);
     assert_eq!(within(s.wait()).await.unwrap().end, Reason::Ended);
     let is = s.get().await.unwrap();

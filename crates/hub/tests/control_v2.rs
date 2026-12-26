@@ -460,12 +460,16 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
     }
     let [third, second, first] = &all[..] else { unreachable!() };
     // Forked at its last turn, into the same place, under labels of its own beside its parent's.
+    // What says that an agent started it does not go to whoever forks it.
+    let set = SetLabelsRequest { sessions: vec![second.clone()], set: labels(&[("mcp", "agent")]), remove: vec![] };
+    c.set_labels(req(set)).await.unwrap();
     let from = Some(From { session: second.clone(), ..Default::default() });
     let r = StartRequest { from, labels: labels(&[("job", "3"), ("kind", "try")]), ..Default::default() };
     let r = c.start(req(StartRequest { prompt: "differently".into(), ..r })).await.unwrap().into_inner();
     let fork = until(&mut c, &r.session, |s| s.last_reply == "did: differently").await;
     assert_eq!((fork.cwd, &fork.parent), (m.at("work/other"), second));
     assert_eq!((fork.labels["job"].value.as_str(), fork.labels["kind"].value.as_str()), ("3", "try"));
+    assert!(!fork.labels.contains_key("mcp"), "{:?}", fork.labels);
     let got = c.get(req(GetRequest { session: r.session.clone() })).await.unwrap().into_inner();
     assert_eq!(got.lineage.unwrap().at.unwrap().seq, seq(&r.cursor));
     c.kill(req(KillRequest { session: first.clone() })).await.unwrap();

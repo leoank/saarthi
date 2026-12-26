@@ -7,6 +7,16 @@ use clap::{Args, Subcommand, ValueEnum};
 use crate::HubArgs;
 use crate::ctl::label;
 
+/// What names a thing: an empty one, as of a variable that was never set, is a mistake.
+fn id(s: &str) -> Result<String, String> {
+    if s.trim().is_empty() { Err("it is empty".into()) } else { Ok(s.into()) }
+}
+
+/// What may be left out: empty, it was not said.
+pub fn said(s: Option<String>) -> Option<String> {
+    s.filter(|s| !s.trim().is_empty())
+}
+
 /// What every verb takes beside its own.
 #[derive(Args)]
 pub struct To {
@@ -105,9 +115,13 @@ pub struct Account {
 }
 
 impl Account {
+    pub fn is_said(&self) -> bool {
+        self.own_login || self.account.as_ref().is_some_and(|a| !a.trim().is_empty())
+    }
+
     /// None: as it is, or the usual one.
     pub fn pick(self) -> Option<String> {
-        if self.own_login { Some("local".into()) } else { self.account }
+        if self.own_login { Some("local".into()) } else { said(self.account) }
     }
 }
 
@@ -145,7 +159,7 @@ pub struct How {
     /// Make the directory if it is not there.
     #[arg(long)]
     pub create: bool,
-    /// The permission mode: `manual`, `acceptEdits`, `plan`, …
+    /// The permission mode: `manual`, which asks, `acceptEdits`, `plan`, …
     #[arg(long)]
     pub mode: Option<String>,
     #[arg(long)]
@@ -168,7 +182,7 @@ pub struct How {
     #[arg(long = "forbid-tool", value_name = "RULE")]
     pub forbid_tools: Vec<String>,
     /// The same id again, within a day, is the same session and starts no other.
-    #[arg(long)]
+    #[arg(long, value_parser = id)]
     pub request_id: Option<String>,
     #[command(flatten)]
     pub waits: Waits,
@@ -177,8 +191,10 @@ pub struct How {
 #[derive(Args)]
 pub struct Start {
     /// By its name or its id.
+    #[arg(value_parser = id)]
     pub node: String,
     /// On the node; quote a `~` that is meant there.
+    #[arg(value_parser = id)]
     pub dir: String,
     /// `-` reads it from stdin. Without one the session waits for it.
     pub prompt: Option<String>,
@@ -188,11 +204,12 @@ pub struct Start {
 
 #[derive(Args)]
 pub struct Send {
+    #[arg(value_parser = id)]
     pub session: String,
     /// `-` reads it from stdin.
     pub prompt: String,
-    /// Once the session is idle.
-    #[arg(long)]
+    /// Once the session is idle. Not with `--wait`, as nobody can say yet which turn will be that prompt's.
+    #[arg(long, conflicts_with_all = ["wait", "until", "timeout"])]
     pub queue: bool,
     /// In place of what the session does now.
     #[arg(long, conflicts_with = "queue")]
@@ -201,7 +218,7 @@ pub struct Send {
     #[arg(long, value_name = "FILE")]
     pub attach: Vec<PathBuf>,
     /// The same id again, within a day, is the same prompt and sends no other.
-    #[arg(long)]
+    #[arg(long, value_parser = id)]
     pub request_id: Option<String>,
     #[command(flatten)]
     pub waits: Waits,
@@ -209,6 +226,7 @@ pub struct Send {
 
 #[derive(Args)]
 pub struct Wait {
+    #[arg(value_parser = id)]
     pub session: String,
     /// The `cursor` that a verb printed with `--json`: the first turn that is over after it.
     #[arg(long, value_name = "CURSOR")]
@@ -223,6 +241,7 @@ pub struct Wait {
 
 #[derive(Args)]
 pub struct Resume {
+    #[arg(value_parser = id)]
     pub session: String,
     /// `-` reads it from stdin. Without one the session waits for it.
     pub prompt: Option<String>,
@@ -231,7 +250,7 @@ pub struct Resume {
     #[command(flatten)]
     pub account: Account,
     /// As for `start`.
-    #[arg(long)]
+    #[arg(long, value_parser = id)]
     pub request_id: Option<String>,
     #[command(flatten)]
     pub waits: Waits,
@@ -239,6 +258,7 @@ pub struct Resume {
 
 #[derive(Args)]
 pub struct Fork {
+    #[arg(value_parser = id)]
     pub session: String,
     /// `-` reads it from stdin. Without one the session waits for it.
     pub prompt: Option<String>,
@@ -257,6 +277,7 @@ pub struct Fork {
 
 #[derive(Args)]
 pub struct Show {
+    #[arg(value_parser = id)]
     pub session: String,
     /// Only what the last so many lines of its transcript say.
     #[arg(long, value_name = "N")]
@@ -274,11 +295,13 @@ pub struct Show {
 
 #[derive(Args)]
 pub struct One {
+    #[arg(value_parser = id)]
     pub session: String,
 }
 
 #[derive(Args)]
 pub struct Rm {
+    #[arg(value_parser = id)]
     pub session: String,
     /// Do not ask. Needed where there is no terminal to ask at.
     #[arg(long)]
@@ -288,6 +311,7 @@ pub struct Rm {
 #[derive(Args)]
 #[command(group = clap::ArgGroup::new("change").required(true).multiple(true).args(["model", "effort", "mode", "account", "own_login"]))]
 pub struct Set {
+    #[arg(value_parser = id)]
     pub session: String,
     #[arg(long)]
     pub model: Option<String>,
@@ -312,6 +336,7 @@ pub struct Label {
 
 #[derive(Args)]
 pub struct Unqueue {
+    #[arg(value_parser = id)]
     pub session: String,
     /// The prompt's id, as `send --queue --json` gives it in `queued`.
     pub id: String,
@@ -322,6 +347,7 @@ pub struct Unqueue {
 
 #[derive(Args)]
 pub struct Tasks {
+    #[arg(value_parser = id)]
     pub session: String,
     pub id: Option<String>,
     /// Stop it.
@@ -331,6 +357,7 @@ pub struct Tasks {
 
 #[derive(Args)]
 pub struct Draft {
+    #[arg(value_parser = id)]
     pub session: String,
     /// `-` reads it from stdin.
     pub text: Option<String>,
@@ -340,6 +367,7 @@ pub struct Draft {
 
 #[derive(Args)]
 pub struct Ask {
+    #[arg(value_parser = id)]
     pub session: String,
     pub question: String,
     #[arg(required = true)]
@@ -348,19 +376,21 @@ pub struct Ask {
     /// `--request-id` waits on.
     #[arg(long)]
     pub timeout: Option<u64>,
-    #[arg(long)]
+    #[arg(long, value_parser = id)]
     pub request_id: Option<String>,
 }
 
 #[derive(Args)]
 pub struct Request {
     /// Its id, as `ls requests` prints it.
+    #[arg(value_parser = id)]
     pub request: String,
 }
 
 #[derive(Args)]
 pub struct Deny {
     /// Its id, as `ls requests` prints it.
+    #[arg(value_parser = id)]
     pub request: String,
     #[arg(default_value = "")]
     pub message: String,
@@ -369,6 +399,7 @@ pub struct Deny {
 #[derive(Args)]
 pub struct Answer {
     /// The request's id; or a session's, for a question that stands at its terminal, with `--question`.
+    #[arg(value_parser = id)]
     pub request: String,
     /// One for each question, in their order: an option's label, or words of your own.
     #[arg(required_unless_present = "questions")]
@@ -397,7 +428,7 @@ pub struct Of {
     /// Only on this node.
     #[arg(long)]
     pub node: Option<String>,
-    /// Only in this directory and under it.
+    /// Only in this directory and under it. A link on this machine is followed, as sessions know their directories without.
     #[arg(long)]
     pub dir: Option<String>,
     /// Only those that this launched: `client:phone`, `node:` for every one started at a machine, `me`.
@@ -456,6 +487,7 @@ pub struct Labels {
 #[derive(Args)]
 #[command(group = clap::ArgGroup::new("one").args(["health", "shells", "keep_awake", "account", "own_login"]))]
 pub struct Node {
+    #[arg(value_parser = id)]
     pub node: String,
     /// Its measurements, each as it was taken, since so long ago: `10m`, `2h`.
     #[arg(long, value_name = "SINCE", num_args = 0..=1, default_missing_value = "10m")]
@@ -466,7 +498,7 @@ pub struct Node {
     #[arg(long, value_parser = ["on", "off"])]
     pub keep_awake: Option<String>,
     /// Its sessions run under this account of the hub's when none is picked.
-    #[arg(long)]
+    #[arg(long, value_parser = id)]
     pub account: Option<String>,
     /// They run under its own login.
     #[arg(long)]
@@ -485,7 +517,10 @@ pub struct Mcp {
     /// Offer `allow` and `deny` too. An agent may then let a call go on that is held for you.
     #[arg(long)]
     pub decide: bool,
-    /// Let sessions start in the mode `bypassPermissions`, in which nothing is asked.
+    /// Let sessions start in the mode `auto`, in which the agent's own judgement stands in for most of your answers.
+    #[arg(long)]
+    pub auto: bool,
+    /// Let sessions start in the mode `bypassPermissions`, in which nothing is asked, and in `auto`.
     #[arg(long)]
     pub bypass: bool,
     /// Every session starts in this launch profile, as a sandbox, and in no other.

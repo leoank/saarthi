@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
-use super::args::Mcp;
+use super::args::{Mcp, said};
 use super::{Broken, Did, code, forms, run};
 
 /// Those of the protocol that this speaks, the newest first: in all of them its few messages are the same.
@@ -31,6 +31,12 @@ const LONGEST: u64 = 3600;
 /// Of a text that a tool wrote or was given: a file that was read whole would fill the reader's context.
 const MOST: usize = 2000;
 
+/// Of what the session said, which is why it is read.
+const MOST_SAID: usize = 20_000;
+
+/// How long the hub may take to say that it is there.
+const HEARS: Duration = Duration::from_secs(5);
+
 struct Server {
     hub: Hub,
     /// Its sessions' label; none when it sees all.
@@ -39,6 +45,7 @@ struct Server {
     /// Who it is to the hub.
     launcher: String,
     decide: bool,
+    auto: bool,
     bypass: bool,
     profile: Option<String>,
 }
@@ -59,27 +66,33 @@ pub async fn serve(args: Mcp) -> Did {
         name,
         launcher,
         decide: args.decide,
+        auto: args.auto,
         bypass: args.bypass,
-        profile: args.profile,
+        profile: said(args.profile),
     });
     let (tx, mut rx) = mpsc::channel::<Value>(16);
     let writes = tokio::spawn(async move {
         let mut out = tokio::io::stdout();
         while let Some(m) = rx.recv().await {
-            let line = format!("{m}\n");
+            let line = forms::json(&m) + "\n";
             if out.write_all(line.as_bytes()).await.is_err() || out.flush().await.is_err() {
                 return;
             }
         }
     });
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let (mut stdin, mut line) = (BufReader::new(tokio::io::stdin()), Vec::new());
     // The calls at work, by the ids they came with: a wait may be long, and is called off.
     let mut calls: HashMap<String, tokio::task::AbortHandle> = HashMap::new();
-    while let Ok(Some(line)) = lines.next_line().await {
-        if line.trim().is_empty() {
+    loop {
+        line.clear();
+        // Read as bytes: a line that is no text is no reason to stop.
+        if !stdin.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+            break;
+        }
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        let Ok(m) = serde_json::from_str::<Value>(&line) else {
+        let Ok(m) = serde_json::from_slice::<Value>(&line) else {
             let _ =
                 tx.send(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "no JSON"}})).await;
             continue;
@@ -137,6 +150,7 @@ struct Start {
     model: Option<String>,
     account: Option<String>,
     profile: Option<String>,
+    request_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +160,7 @@ struct Send {
     prompt: String,
     #[serde(default)]
     when: When,
+    request_id: Option<String>,
 }
 
 #[derive(Default, Deserialize, PartialEq)]
@@ -260,12 +275,8 @@ impl Server {
         };
         let text = |about: &str| json!({"type": "string", "description": about});
         let session = || text("Its id, s_…");
-        let mode = match self.bypass {
-            true => "The permission mode, as manual, acceptEdits, plan; manual when not given",
-            false => {
-                "The permission mode, as manual, acceptEdits, plan; manual when not given. bypassPermissions is not offered"
-            }
-        };
+        let mode = format!("The permission mode: {}; manual, which asks, when not given", self.modes().join(", "));
+        let again = || text("An id of your own for this call: made again with it within a day, it is done once");
         let profile = match &self.profile {
             Some(p) => format!("The launch profile: {p}, and no other"),
             None => "A launch profile of the node's, as a sandbox".into(),
@@ -291,15 +302,17 @@ impl Server {
                     "dir": text("On the node, under one of its spawn_roots"),
                     "prompt": text("What it is to do; without one it waits for `send`"),
                     "create": {"type": "boolean", "description": "Make the directory if it is not there"},
-                    "mode": text(mode),
+                    "mode": text(&mode),
                     "model": text("As opus, sonnet; the account's when not given"),
                     "account": text("One of the hub's accounts; the node's when not given"),
                     "profile": text(&profile),
+                    "request_id": again(),
                 }),
             ),
             tool(
                 "send",
-                "Sends a prompt to a session. Answers at once with a cursor for `wait`.",
+                "Sends a prompt to a session. Answers at once with a cursor for `wait`. A queued prompt has none: `wait` cannot tell \
+                 which turn will be its, and gives the next that is over.",
                 false,
                 &["session", "prompt"],
                 json!({
@@ -309,6 +322,7 @@ impl Server {
                         "type": "string", "enum": ["now", "queued", "interrupt"],
                         "description": "now: one at work takes it at its next step; queued: once it is idle; interrupt: in place of what it does",
                     },
+                    "request_id": again(),
                 }),
             ),
             tool(
@@ -325,7 +339,10 @@ impl Server {
             ),
             tool(
                 "show",
-                "What was said and done in a session, the latest last. Long texts are cut.",
+                &format!(
+                    "What was said and done in a session, the latest last. What a tool took and gave is cut at {MOST} characters, \
+                     and what was said at {MOST_SAID}: a cut text ends with how much more there is."
+                ),
                 true,
                 &["session"],
                 json!({
@@ -360,8 +377,13 @@ impl Server {
             "start" => self.start(of(args)?).await,
             "send" => {
                 let args: Send = of(args)?;
+                filled("prompt", Some(&args.prompt))?;
+                filled("request_id", args.request_id.as_ref())?;
                 let mut s = self.session(&args.session).await?;
-                let send = s.send(args.prompt);
+                let mut send = s.send(args.prompt);
+                if let Some(id) = args.request_id {
+                    send = send.request_id(id);
+                }
                 let sent = match args.when {
                     When::Now => send,
                     When::Queued => send.queued(),
@@ -370,21 +392,22 @@ impl Server {
                 .await?;
                 Ok(json!(forms::Sent {
                     session: s.id().into(),
-                    queued: sent.queued,
                     note: forms::some(&sent.note),
-                    cursor: forms::cursor(s.place()),
+                    // It is of now, before that prompt has a turn.
+                    cursor: forms::cursor(s.place()).filter(|_| sent.queued.is_none()),
+                    queued: sent.queued,
                 }))
             }
             "wait" => self.wait(of(args)?).await,
             "show" => {
                 let args: Show = of(args)?;
                 let mut read = self.session(&args.session).await?.events().last(args.last.unwrap_or(20));
-                if let Some(a) = args.agent {
+                if let Some(a) = said(args.agent) {
                     read = read.agent(a);
                 }
                 let all = run::items(read).await?;
                 let items: Vec<_> = all.into_iter().map(|(i, time, at)| short(forms::item(i, time, &at))).collect();
-                Ok(json!({"items": items}))
+                Ok(json!(forms::Items { items }))
             }
             "interrupt" => {
                 let args: One = of(args)?;
@@ -402,6 +425,14 @@ impl Server {
             }
             _ => unreachable!("it is one of the tools"),
         }
+    }
+
+    /// The permission modes in which it starts sessions: none that asks less than a person expects, but by their own word.
+    fn modes(&self) -> Vec<&'static str> {
+        let mut modes = vec!["manual", "acceptEdits", "plan", "dontAsk"];
+        modes.extend((self.auto || self.bypass).then_some("auto"));
+        modes.extend(self.bypass.then_some("bypassPermissions"));
+        modes
     }
 
     /// Which sessions it is held to.
@@ -442,39 +473,47 @@ impl Server {
     async fn ls(&self, args: Ls) -> Result<Value, Broken> {
         Ok(match args.what {
             What::Nodes => {
-                let all: Vec<_> = self.hub.nodes().await?.into_iter().map(forms::Node::from).collect();
-                json!({"nodes": all})
+                let nodes = self.hub.nodes().await?.into_iter().map(Into::into).collect();
+                json!(forms::Nodes { nodes })
             }
             What::Requests => {
-                let all = self.hub.requests(self.filter()).await?;
-                json!({"requests": all.into_iter().map(forms::Request::from).collect::<Vec<_>>()})
+                let requests = self.hub.requests(self.filter()).await?.into_iter().map(Into::into).collect();
+                json!(forms::Requests { requests })
             }
             What::Sessions => {
                 let life = if args.all { v2::Life::Both } else { v2::Life::Live };
                 let of = v2::Filter { life: life.into(), ..self.filter() };
                 let names = run::names(&self.hub).await?;
                 let (all, more) = run::sessions(&self.hub, of, 50).await?;
-                let all: Vec<_> = all
+                let sessions = all
                     .into_iter()
                     .map(|s| {
                         let node = names.get(&s.node).cloned();
                         forms::session(s, node.as_deref())
                     })
                     .collect();
-                json!({"sessions": all, "more": more})
+                json!(forms::Sessions { sessions, more })
             }
         })
     }
 
     async fn start(&self, args: Start) -> Result<Value, Broken> {
         // What is not said would be its person's own setting, which may be the one that asks for nothing.
-        let mode = args.mode.unwrap_or("manual".into());
-        if mode == "bypassPermissions" && !self.bypass {
+        let mode = said(args.mode).map_or("manual".into(), |m| forms::mode(&m));
+        if !self.modes().contains(&mode.as_str()) {
+            let flag = match mode.as_str() {
+                "auto" => ", unless whoever set this server up starts it with --auto",
+                "bypassPermissions" => ", unless whoever set this server up starts it with --bypass",
+                _ => "",
+            };
             let message =
-                "bypassPermissions is not offered here, unless whoever set this server up starts it with --bypass";
+                format!("the mode {mode} is not offered here{flag}: it is one of {}", self.modes().join(", "));
             return Err(Broken::new("refused", message, code::REFUSED));
         }
-        if let (Some(only), Some(asked)) = (&self.profile, &args.profile)
+        filled("prompt", args.prompt.as_ref())?;
+        filled("request_id", args.request_id.as_ref())?;
+        let profile = said(args.profile);
+        if let (Some(only), Some(asked)) = (&self.profile, &profile)
             && only != asked
         {
             let message = format!("sessions start in the profile {only} here, and in no other");
@@ -487,20 +526,23 @@ impl Server {
         if args.create {
             start = start.create();
         }
-        if let Some(m) = args.model {
+        if let Some(m) = said(args.model) {
             start = start.model(m);
         }
-        if let Some(a) = args.account {
+        if let Some(a) = said(args.account) {
             start = start.account(a);
         }
-        if let Some(p) = self.profile.clone().or(args.profile) {
+        if let Some(p) = self.profile.clone().or(profile) {
             start = start.profile(p);
+        }
+        if let Some(id) = args.request_id {
+            start = start.request_id(id);
         }
         Ok(json!(forms::started(&start.await?)))
     }
 
     async fn wait(&self, args: Wait) -> Result<Value, Broken> {
-        let after = args.after.as_deref().map(forms::place).transpose()?;
+        let after = said(args.after).as_deref().map(forms::place).transpose()?;
         let mut s = self.session(&args.session).await?;
         if let Some(after) = after {
             s = s.after(after);
@@ -508,7 +550,15 @@ impl Server {
         let time = Duration::from_secs(args.timeout_s.unwrap_or(WAITS).min(LONGEST));
         let waited = tokio::time::timeout(time, s.wait_or_asked()).await;
         Ok(match waited {
-            Err(_) => json!({"session": s.id(), "at_work": true, "cursor": forms::cursor(s.place())}),
+            Err(_) => {
+                // Of a hub that is not there nobody can say so.
+                if !matches!(tokio::time::timeout(HEARS, s.get()).await, Ok(Ok(_))) {
+                    let words =
+                        "no answer in time: the hub is not heard, so how the session stands is not known".to_string();
+                    return Err(Broken::from(Failure::Unreached { message: words }).of(&s));
+                }
+                json!(forms::AtWork { session: s.id().into(), at_work: true, cursor: forms::cursor(s.place()) })
+            }
             Ok(Err(e)) => return Err(Broken::from(e).of(&s)),
             Ok(Ok(Waited::Turn(t))) => json!(forms::turn(&s, t)),
             Ok(Ok(Waited::Asked(r))) => {
@@ -518,11 +568,19 @@ impl Server {
     }
 }
 
+/// What is there has to say something: whether nothing was meant, or something is missing, only the caller knows.
+fn filled(what: &str, given: Option<&String>) -> Result<(), Broken> {
+    match given.is_some_and(|g| g.trim().is_empty()) {
+        true => Err(Broken::usage(format!("the {what} is empty: say one, or leave it out"))),
+        false => Ok(()),
+    }
+}
+
 /// The item with its long texts cut.
 fn short(mut i: forms::Item) -> forms::Item {
-    let cut = |text: &mut Option<String>| {
+    let cut = |text: &mut Option<String>, most: usize| {
         if let Some(t) = text
-            && let Some((at, _)) = t.char_indices().nth(MOST)
+            && let Some((at, _)) = t.char_indices().nth(most)
         {
             let left = t[at..].chars().count();
             t.truncate(at);
@@ -530,11 +588,8 @@ fn short(mut i: forms::Item) -> forms::Item {
         }
     };
     if let Some(t) = &mut i.tool {
-        [&mut t.input, &mut t.detail, &mut t.diff, &mut t.output].into_iter().for_each(cut);
+        [&mut t.input, &mut t.detail, &mut t.diff, &mut t.output].into_iter().for_each(|t| cut(t, MOST));
     }
-    // What was said is why it is read: only what is far too long is cut.
-    if i.role.as_deref() != Some("assistant") {
-        cut(&mut i.text);
-    }
+    cut(&mut i.text, if i.role.as_deref() == Some("assistant") { MOST_SAID } else { MOST });
     i
 }
