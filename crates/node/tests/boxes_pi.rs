@@ -130,7 +130,9 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
     until("its turn ends", || (world.rt.block_on(sessions.idle(&id)) == Some(true)).then_some(()));
     assert!(!work.join("again.txt").exists());
     let last = std::fs::read_to_string(&asked).unwrap().lines().last().unwrap().to_string();
-    assert!(last.contains("UNREMOVED"), "the model has what came before: {last}");
+    // The log has the end of each text alone: the last that the tools of the first turn said.
+    let before = serde_json::to_string(&format!("{}\n0\n", own.join("pi").display())).unwrap();
+    assert!(last.contains(before.trim_matches('"')), "the model has what came before: {last}");
     assert_eq!(file, Pi.records().unwrap().path(&own.join("pi"), &cwd, &id));
     world.rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), node.stop()).await }).unwrap();
 }
