@@ -11,7 +11,7 @@ pub fn behind(hub: &str, node: &str) -> Option<&'static str> {
     match of_hub.cmp(&of_node) {
         std::cmp::Ordering::Less => Some("the hub"),
         std::cmp::Ordering::Equal => None,
-        std::cmp::Ordering::Greater => Some("saarthi-node on this machine"),
+        std::cmp::Ordering::Greater => Some("saarthi-node"),
     }
 }
 
@@ -22,7 +22,7 @@ mod tests {
     #[test]
     fn the_older_of_two_minor_versions_is_the_one_to_upgrade() {
         assert_eq!(behind("0.30.2", "0.31.0"), Some("the hub"));
-        assert_eq!(behind("0.31.0-dev", "0.30.9"), Some("saarthi-node on this machine"));
+        assert_eq!(behind("0.31.0-dev", "0.30.9"), Some("saarthi-node"));
         assert_eq!(behind("0.30.0-dev", "0.30.1"), None);
         assert_eq!(behind("", "0.30.1"), None);
     }

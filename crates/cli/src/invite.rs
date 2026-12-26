@@ -100,6 +100,9 @@ fn minutes(text: &str) -> Result<u32, String> {
     whole.ok_or("a minute at least, and a day at most".into())
 }
 
+/// The revision of control v2 from which on a hub is 0.31's: of a call that an older one has, with less in it.
+pub const SINCE_0_31: u32 = 2;
+
 pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) -> Result<()> {
     let channel = route.channel().await?;
     let hub = saarthi_client::Hub::over(channel.clone(), token);
@@ -122,6 +125,10 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
             r::Kind::App(r::NewApp { person, name, grant })
         }
     };
+    // That of 0.30 knows a person's alone, and asks who the others are for.
+    if !matches!(kind, r::Kind::Person(_)) && hub.hello().await?.revision < SINCE_0_31 {
+        anyhow::bail!("the hub is older than this program, and invites people alone: update the hub");
+    }
     let ask = InviteRequest {
         kind: Some(kind),
         minutes: args.minutes.unwrap_or_default(),

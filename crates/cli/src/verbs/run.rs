@@ -344,16 +344,19 @@ impl Verb {
                         eprintln!("{}", away(&hello));
                     }
                 }
+                knows_whose(&hub, &args.of).await?;
                 ls(out, &hub, args).await
             }
             Self::Watch(With { args, to }) => {
                 let (hub, out) = at(to).await?;
+                knows_whose(&hub, &args).await?;
                 watch(out, &hub, filter(args, out)).await
             }
             Self::Stats(With { args, to }) => {
                 let since_ms = since(&args.since)?;
                 let (group_by, label) = group(&args.group)?;
                 let (hub, out) = at(to).await?;
+                knows_whose(&hub, &args.of).await?;
                 let filter = Some(filter(args.of, out));
                 let ask = v2::StatsRequest { filter, since_ms, group_by: group_by.into(), label, ..Default::default() };
                 let r = hub.ask(ask, |c, r| async move { c.stats().query(r).await }).await?;
@@ -952,6 +955,14 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
         }
     }
     Ok(code::DONE)
+}
+
+/// A hub of 0.30 passes over whose sessions are asked for, and would show everybody's.
+async fn knows_whose(hub: &Hub, of: &args::Of) -> Result<(), Broken> {
+    match of.person.is_some() && hub.hello().await?.revision < crate::invite::SINCE_0_31 {
+        true => Err(Broken::usage("the hub is older than this program, and does not know --person: update the hub")),
+        false => Ok(()),
+    }
 }
 
 /// Whom this acts for. A script is told whose each is, and need not ask.
