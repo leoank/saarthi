@@ -43,6 +43,10 @@ it is there again with the reason. What has just come under your finger takes no
 that a second tap does not allow the next request unread. What you have chosen or written for a
 request stays with it while you look elsewhere, when you fold the phone, and when Android ends the app meanwhile.
 
+You are asked about all that the call is made with. The app shows a command whole; the terminal UI shows it with the call's other
+inputs, and says how many lines are not there when they do not fit; in a list it says of how many lines a command is
+(`Bash, 3 lines`); and a notification that has not all of it says so first. `saarthi ctl pending` prints everything.
+
 ## Questions
 
 When Claude asks a question with options (its AskUserQuestion tool), the phone shows the
