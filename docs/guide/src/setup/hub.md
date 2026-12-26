@@ -583,25 +583,4 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**To 0.31 with a `--policies` file of your own**: a request of a session's is asked of its person as well since then, and the built-in policies
-have `member-use` for it. A file from before lacks it, and then every session of a member's is refused under every account of the hub's; an admin's are not. The hub's log says
-so in a line at its start, *the policies have no `member-use`*. Copy that policy, and `member-share`, `session-…` and `app-…` if you want what they are for, from
-[`default.cedar`](https://github.com/leoank/saarthi/blob/main/crates/hub/src/authz/default.cedar). Without such a file there is nothing to do.
-
-**To 0.31 with variables in a node's service**: sessions no longer have [what the daemon was started with](node.md#starting-sessions-from-the-app). What they
-need of it goes into your login shell's profile.
-
-**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. If you gave yourself a name, start 0.31 once
-more with `--owner owner` first: 0.30 knows you by that alone. With the hub stopped, as the user it runs as:
-
-```console
-$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
-```
-
-Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Machines and devices that joined by an
-invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. **An account is shared with nobody** there, whatever 0.31 knew. **Apps are not let in** by 0.30, and what they had started is
-the machine's owner's while it runs; both are as they were when 0.31 starts again. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
-
-```console
-$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'
-```
+**From 0.30 to 0.31**, and back, is on [a page of its own](to-0.31.md): what you will notice, what to look at first, and the order.

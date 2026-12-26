@@ -403,6 +403,18 @@ def change_hub(to, held=()):
     kept(before, f"0.{to}")
 
 
+def at_work(name):
+    """In the middle of a turn, which asks the API after what comes next."""
+    code, said = cli("ctl", "prompt", *at(live[name]), "slow one")
+    until(lambda: (sessions().get(live[name]) or {}).get("state") == "STATE_BUSY", 10)
+    return code == 0
+
+
+def and_ends(name):
+    got = until(lambda: sessions()[live[name]].get("lastReply") == "did: slow one", 45)
+    ok(f"{name}: the turn that it was at ends as it would have", got, sessions()[live[name]].get("lastReply"))
+
+
 def shells():
     return len((grpc("Nodes/Shells", {"node": "lap"}, quiet=True) or {}).get("shells", []))
 
@@ -459,8 +471,8 @@ try:
         cleanup(); shutil.rmtree(D, ignore_errors=True); os._exit(0)
     if ORDER == "hub":
         step("1. the hub at 0.31, while two sessions wait at a request")
-        a, b = asks(live["own"], "ask over"), asks(live["terminal"], "ask over")
-        change_hub(31)
+        a, b = asks(live["own"], "ask over"), asks(live["terminal"], "ask over"); at_work("team")
+        change_hub(31); and_ends("team")
         for name, rid in (("own", a), ("terminal", b)):
             now = pending(live[name])
             ok(f"{name}: the request that was held is open", now, rid)
@@ -476,12 +488,13 @@ try:
         if b"dialog: allow" in term.said:
             print("  the terminal fell back to its own dialog"); term.type("y")
         checks("lap"); stops("3")
-        step("4. all of it back at 0.30.1, the hub first"); change_hub(30); checks("hub back"); change_node(box, 30); change_node(lap, 30); checks("all back")
-        step("5. and all at 0.31 again"); end("hub-log"); there_again(); hub(31); change_node(box, 31); change_node(lap, 31); checks("the end"); stops("5")
+        step("4. all of it back at 0.30.1, the hub first, and then a machine whose terminal is at work"); at_work("team"); change_hub(30); and_ends("team"); checks("hub back"); change_node(box, 30)
+        at_work("terminal"); change_node(lap, 30); and_ends("terminal"); checks("all back")
+        step("5. and all at 0.31 again, the terminal at work"); end("hub-log"); there_again(); hub(31); change_node(box, 31); at_work("terminal"); change_node(lap, 31); and_ends("terminal"); checks("the end"); stops("5")
     else:
         step("1. box at 0.31 at a hub of 0.30.1, while a session of its waits"); asks(live["own"], "ask node"); change_node(box, 31); checks("box first"); stops("1")
         step("2. lap at 0.31 too"); change_node(lap, 31); checks("nodes first"); stops("2")
-        step("3. the hub, while two wait"); a, b = asks(live["own"], "ask over"), asks(live["terminal"], "ask over"); change_hub(31)
+        step("3. the hub, while two wait"); a, b = asks(live["own"], "ask over"), asks(live["terminal"], "ask over"); at_work("team"); change_hub(31); and_ends("team")
         for name in ("own", "terminal"):
             now = pending(live[name])
             ok(f"{name}: the request that was held is allowed", now and allow(now, live[name], "over") is True, sessions()[live[name]].get("lastReply"))

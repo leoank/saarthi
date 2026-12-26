@@ -17,6 +17,7 @@
 - [The Android app](setup/app.md)
 - [Notifications](setup/notifications.md)
 - [Moving a hub to the new record](setup/new-record.md)
+- [Changing to 0.31](setup/to-0.31.md)
 
 # Using saarthi
 

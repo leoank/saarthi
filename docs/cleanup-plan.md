@@ -293,7 +293,10 @@ that would.
 - `profile.token_file` and the `Direct` route (a sandbox with no hub): the owner keeps them
   (0.2) as the way to run while the hub is down. They change shape: one token file of the
   *node's*, served by the node's own API proxy, that any session saarthi starts can use, in a
-  sandbox or not (5.7). The session still holds only a dummy.
+  sandbox or not (5.7). The session still holds only a dummy. **Not in 0.31 (2026-12-26)**: nothing of 0.31 needs it. With
+  the hub away the profile's token and the machine's own login carry sessions as in 0.30. What it would add is a session
+  *outside* a sandbox on a machine that has no login, as the servers and ghost001 are; there a profile with a
+  `token_file` is the way until then. To be built when that is missed.
 - The stdout sink (`sink.rs`): phase-0 wording, alive for tests. Keep as a test utility only.
 - `docs/HANDOFF.md`: history. Move it under `notes/` with a line in the README.
 - `spikes/`: referenced by run pages and `checks.notebook`; keep.
@@ -1857,7 +1860,7 @@ sub-reviews' estimates.
 | `bind_private()`, one `SOCKET_PATH_MAX` (two today, one a literal) | six files | −50 | B |
 | One JSONL helper for six readers and the `"uuid":"` substring scans | `transcript`, `sessions`, `dialog`, `tasks`, `spawner` | −60 | B |
 | `Node::start` (245 lines) into a shared build and `machine.rs` | `node.rs`, `lib.rs` | 0 | D |
-| `token_file` from the profile to the node, one `Direct` route for every session (1.5, 5.7) | `claude_api`, `containment` | 0 | D |
+| `token_file` from the profile to the node, one `Direct` route for every session (1.5, 5.7) | `claude_api`, `containment` | 0 | after 0.31, when it is missed |
 
 ### A.2 hub
 | Change | Files | Lines | Phase |
