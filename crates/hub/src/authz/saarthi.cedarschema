@@ -33,6 +33,8 @@ namespace Saarthi {
   entity Session in [Session] {
     node: Node, owner: Person, launched_by: String, app?: App,
     profile: Profile, account?: Account, mode: String,
+    // In a mode in which it changes nothing, `plan` of Claude Code's.
+    only_plans: Bool,
   } tags String;
   entity Shell { node: Node };
   entity Hub;

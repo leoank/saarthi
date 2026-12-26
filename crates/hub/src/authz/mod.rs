@@ -617,6 +617,7 @@ impl Authz {
             json!({
                 "node": r("Node", node), "owner": r("Person", &line.person), "launched_by": s.launched_by,
                 "profile": r("Profile", &format!("{node}/{}", s.profile)), "mode": crate::control::runs_in(s),
+                "only_plans": crate::control::only_plans(s),
             }),
             &above.iter().map(|id| ("Session", id.as_str())).collect::<Vec<_>>(),
         );
@@ -946,7 +947,7 @@ mod tests {
             ent(
                 "Session",
                 "n2/s2",
-                json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone", "profile": r("Profile", "n2/"), "mode": ""}),
+                json!({"node": r("Node", "n2"), "owner": r("Person", "ana"), "launched_by": "client:ana-phone", "profile": r("Profile", "n2/"), "mode": "", "only_plans": false}),
                 &[],
             ),
         ])

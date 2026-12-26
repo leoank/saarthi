@@ -294,8 +294,9 @@ A session that another started stands below it. To the hub the agent in a sessio
 | | To itself | To those below it |
 |---|---|---|
 | read, label | yes | yes |
-| prompt, interrupt, end | no | yes |
-| go on with one that ended, fork | fork | yes, under the account it has |
+| interrupt, end | no | yes |
+| prompt | no | yes, but one in `plan` only those in `plan` |
+| go on with one that ended, fork | fork | as a prompt, under the account it has |
 | **answer a request**, change the mode, the model or the account, delete | **no** | **no** |
 
 It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden. At most

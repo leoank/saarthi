@@ -41,7 +41,7 @@ use crate::who::Who;
 
 pub(crate) use admin::Caller;
 pub(crate) use ask::Asked;
-pub(crate) use beside::{Beside, kept_mode, leaves, runs_in};
+pub(crate) use beside::{Beside, kept_mode, leaves, only_plans, runs_in};
 pub use once::Once;
 pub(crate) use once::{Attempt, Came, Hash};
 use requests::Decision;
@@ -136,6 +136,12 @@ impl Hub {
         context: serde_json::Value,
     ) -> Result<(), Status> {
         self.know_session(node, id).await?;
+        // What a session may of another rests on how that one runs, which is said as it changes and may be about to be.
+        if let Who::Session { .. } = client
+            && let Some(s) = self.db.session(node, id).await.map_err(internal)?
+        {
+            self.authz.set_session(node, &s).map_err(internal)?;
+        }
         // The id alone names a session: with another node's beside it, a rule for one would be asked of
         // the other.
         if !self.authz.knows_session(node, id) {

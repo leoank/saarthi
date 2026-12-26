@@ -1078,6 +1078,29 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
         common::until(&h.ana.session(&id), |s| s.state() == State::Ended).await;
     }
 
+    // One that only plans reaches no further by one that does more: that it stops and reads, and gives it no work.
+    let below = start(&b, h.there("at work")).await.unwrap();
+    h.over(&below).await;
+    h.nodes[1].sessions().set_permission_mode(&harness, "plan").await;
+    common::until(&h.ana.session(&b_id), |s| s.mode == "plan").await;
+    let give = |id: &str| SendRequest { session: id.into(), text: "do it".into(), ..Default::default() };
+    denied(h.asks(&b, async |c| c.sessions().send(give(&below)).await).await.map(drop));
+    let breaks = SendRequest { when: When::Interrupt.into(), ..give(&below) };
+    denied(h.asks(&b, async |c| c.sessions().send(breaks).await).await.map(drop));
+    let can = b.session(&below).get().await.unwrap().can;
+    assert!(!can.contains(&Act::Send.into()) && can.contains(&Act::Kill.into()), "{can:?}");
+    let its = h.ana.session(&below).get().await.unwrap().harness_session;
+    h.nodes[1].sessions().set_permission_mode(&its, "plan").await;
+    common::until(&h.ana.session(&below), |s| s.mode == "plan").await;
+    h.asks(&b, async |c| c.sessions().send(give(&below)).await).await.unwrap();
+    h.over(&below).await;
+    h.nodes[1].sessions().set_permission_mode(&its, "auto").await;
+    common::until(&h.ana.session(&below), |s| s.mode == "auto").await;
+    h.asks(&b, async |c| c.sessions().kill(KillRequest { session: below.clone() }).await).await.unwrap();
+    common::until(&h.ana.session(&below), |s| s.state() == State::Ended).await;
+    let on = ResumeRequest { session: below.clone(), ..Default::default() };
+    denied(h.asks(&b, async |c| c.sessions().resume(on).await).await.map(drop));
+
     // Each has itself and what is below it, and none above or beside it.
     assert_eq!(listed(&a).await, sorted(&[&a_id, &b_id, &c_id, &d_id]));
     assert_eq!(listed(&c).await, sorted(&[&c_id, &d_id]));

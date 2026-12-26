@@ -209,6 +209,15 @@ when {
   (if context has live then context.live < 8 else true)
 };
 
+// One that only plans has nothing changed by the hand of another that it started: it gives work to such as only plan too.
+@id("session-plans")
+forbid (
+  principal is Saarthi::Session,
+  action in [Saarthi::Action::"Prompt", Saarthi::Action::"Resume"],
+  resource is Saarthi::Session
+)
+when { principal.only_plans && !resource.only_plans };
+
 // It starts another as it is itself: on its machine, in its profile, its mode and its account, and not without end.
 @id("session-spawns")
 permit (principal is Saarthi::Session, action == Saarthi::Action::"Spawn", resource is Saarthi::Node)
