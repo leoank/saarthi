@@ -434,6 +434,7 @@ impl Hub {
         crate::control::check_labels(&both)?;
         let whose = "the session's last; pick another";
         let under = self.under(r.claude_token, parent.account.clone(), whose, r.model).await?;
+        self.may_use_usual(client, &under)?;
         // It stays in the sandbox it is in, unless told.
         let profile = r.profile.unwrap_or_else(|| parent.profile.clone());
         // Carrying the session on, as a resume would (reading is not enough: the fork takes

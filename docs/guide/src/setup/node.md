@@ -73,7 +73,7 @@ A node with `--hub` and `--token-file` has no such socket, as its token is a nod
 
 ### When the hub is away
 
-A machine that joined goes on without its hub. `saarthi ls` says *hub away: this machine only*, and there you can start, follow, prompt, interrupt, resume and end sessions, and allow
+A machine that joined goes on without its hub. (*the hub knows this machine no more* is something else: its credential was revoked, or whoever it is of was offboarded.) `saarthi ls` says *hub away: this machine only*, and there you can start, follow, prompt, interrupt, resume and end sessions, and allow
 or deny what they ask, as you do else. When the hub is back, some seconds after it is reached again, its record has all of it: what was said and decided and by whom, and of a session begun
 meanwhile that this machine's client began it, its labels, its mode and what it was held to. What you follow goes on by itself, and what you asked for at the moment of the change is done once.
 

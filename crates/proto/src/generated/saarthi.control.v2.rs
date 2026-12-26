@@ -4015,6 +4015,10 @@ pub struct Session {
     #[prost(message, repeated, tag = "29")]
     pub agents: ::prost::alloc::vec::Vec<super::super::event::v2::Agent>,
     /// Absent unless a request of its waits for its turn at a quota (ADR-0111). It is BUSY then, and goes on by itself.
+    ///
+    /// whom it is for
+    #[prost(string, tag = "31")]
+    pub person: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "30")]
     pub waits: ::core::option::Option<session::Turns>,
 }
@@ -6776,6 +6780,9 @@ pub struct HelloResponse {
     /// a node answers, for its own sessions alone
     #[prost(bool, tag = "4")]
     pub hub_away: bool,
+    /// and the hub is there, but knows this machine no more
+    #[prost(bool, tag = "6")]
+    pub hub_refuses: bool,
     #[prost(message, optional, tag = "5")]
     pub you: ::core::option::Option<You>,
 }

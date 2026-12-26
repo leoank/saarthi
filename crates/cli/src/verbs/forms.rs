@@ -56,7 +56,7 @@ forms! {
         id: String, node: String, node_id: String, harness: Said, harness_session: Said, cwd: String, branch: Said,
         remote: Said, origin: Said, state: Said, started_ms: Option<i64>, ended_ms: Option<i64>, title: Said,
         first_prompt: Said, last_reply: Said, last_turn: Option<LastTurn>, account: Said, model: Said, effort: Said,
-        mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, parent: Said,
+        mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, person: Said, parent: Said,
         labels: BTreeMap<String, String>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
         can: Vec<String>,
     }
@@ -95,7 +95,7 @@ forms! {
     Sample { time_ms: i64, metrics: BTreeMap<String, f64>, }
     Shell { id: String, started_ms: Option<i64>, clients: u32, title: Said, }
     Closed { id: String, reason: Said, by: Said, decision: Said, }
-    Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, hub_away: bool, }
+    Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, hub_away: bool, hub_refuses: bool, }
     Account {
         name: String, provider: Said, kind: Said, person: Said, expires_ms: Option<i64>, default_model: Said,
         windows: Vec<Window>, windows_ms: Option<i64>, shared_with: Vec<String>,
@@ -316,6 +316,7 @@ pub fn session(s: v2::Session, node: Option<&str>) -> Session {
             forbidden_tools: b.disallowed_tools,
         }),
         launched_by: some(&s.launched_by),
+        person: some(&s.person),
         parent: some(&s.parent),
         labels: labels(s.labels),
         tasks: s.tasks.into_iter().map(Into::into).collect(),

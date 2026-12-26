@@ -182,7 +182,7 @@ impl Stand {
     pub fn never_came(&self) -> String {
         let (who, its) = self.of();
         format!(
-            "saarthi: {who} nearly used {its}, and the turn of this request did not come. Send it again, or have an admin raise it in saarthi."
+            "saarthi: {who} nearly used {its}, and the turn of this request did not come. Send it again, or have it raised in saarthi."
         )
     }
 
@@ -230,7 +230,7 @@ impl Stand {
             let at = Timestamp::from_millisecond(ms).ok()?.to_zoned(TimeZone::get(&self.quota.zone).ok()?);
             Some(format!("; it starts anew on {}", at.strftime("%a %-d %b %H:%M")))
         });
-        format!("saarthi: {who} used {its}. An admin can raise it in saarthi{}.", anew.unwrap_or_default())
+        format!("saarthi: {who} used {its}. Its owner or an admin can raise it in saarthi{}.", anew.unwrap_or_default())
     }
 }
 

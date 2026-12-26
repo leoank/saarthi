@@ -141,7 +141,8 @@ pub async fn run(verb: Verb) -> i32 {
 
 fn failed(json: bool, why: forms::Why) {
     let out = Out { json };
-    out.beside(&format!("saarthi: {}", why.message));
+    // Some of what the hub says to a person at the harness begins so already.
+    out.beside(&format!("saarthi: {}", why.message.trim_start_matches("saarthi: ")));
     if json {
         out.say(&forms::Failed { error: why }, String::new);
     }

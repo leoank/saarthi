@@ -38,6 +38,12 @@ fn way(args: crate::HubArgs) -> Result<crate::route::Route, Broken> {
 
 /// What a person is told when a machine answers for itself.
 const AWAY: &str = "hub away: this machine only";
+/// The hub is there, and the machine's credential is over: revoked, or its person was offboarded.
+const REFUSES: &str = "the hub knows this machine no more: this machine only. To join again, ask for an invite";
+
+fn away(refuses: bool) -> &'static str {
+    if refuses { REFUSES } else { AWAY }
+}
 
 fn text(given: String) -> Result<String, Broken> {
     match given.as_str() {
@@ -326,8 +332,11 @@ impl Verb {
                 let by = way(to.hub.clone())?;
                 let (hub, out) = at(to).await?;
                 // Not a line of the list, and nothing that a script reads.
-                if by.way() == "machine" && hub.hello().await?.hub_away {
-                    eprintln!("{AWAY}");
+                if by.way() == "machine" {
+                    let hello = hub.hello().await?;
+                    if hello.hub_away {
+                        eprintln!("{}", away(hello.hub_refuses));
+                    }
                 }
                 ls(out, &hub, args).await
             }
@@ -371,11 +380,12 @@ impl Verb {
                     saarthi: env!("CARGO_PKG_VERSION").into(),
                     way: route.way().into(),
                     hub_away: r.hub_away,
+                    hub_refuses: r.hub_refuses,
                 };
                 out.say(&form, || {
                     if form.hub_away {
                         let who = format!("{}, for {}", you.launcher, you.person);
-                        return format!("{who}\n{AWAY}, saarthi {}", form.saarthi);
+                        return format!("{who}\n{}, saarthi {}", away(form.hub_refuses), form.saarthi);
                     }
                     let way = match form.way.as_str() {
                         "machine" => "by this machine's node".into(),
@@ -389,6 +399,9 @@ impl Verb {
             Self::Accounts(With { to, .. }) => {
                 let (hub, out) = at(to).await?;
                 let r = hub.ask(v2::ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await?;
+                if r.accounts.is_empty() {
+                    out.beside("the hub has no account for you: your sessions run on each machine's own login, `--account local`");
+                }
                 for a in r.accounts {
                     let form = forms::Account::from(a);
                     out.say(&form, || account_line(&form));
@@ -661,7 +674,7 @@ async fn show(out: Out, s: &Session, args: args::Show, after: Option<v2::Cursor>
         let e = e?;
         let at = events.place().clone();
         for f in e.facts {
-            if let Some(Body::Item(i)) = f.body {
+            if let Some(i) = f.body.and_then(said_by) {
                 say_item(out, forms::item(i, e.time_ms, &at));
             }
         }
@@ -678,9 +691,11 @@ pub(super) async fn items(
     let mut reading = 0;
     for e in read.all().await? {
         for f in e.facts {
-            match f.body {
-                Some(Body::Before(b)) => reading = b.reading,
-                Some(Body::Item(i)) => {
+            if let Some(Body::Before(b)) = &f.body {
+                reading = b.reading;
+            }
+            if let Some(i) = f.body.and_then(said_by) {
+                {
                     let at = v2::Cursor { seq: e.seq, reading, record: e.from_record.clone(), ..Default::default() };
                     match by.get(&i.id) {
                         Some(n) => {
@@ -693,11 +708,26 @@ pub(super) async fn items(
                         }
                     }
                 }
-                _ => {}
             }
         }
     }
     Ok(all)
+}
+
+/// What a fact says to whoever reads the conversation: an item, or why a turn failed, which no item has.
+fn said_by(body: Body) -> Option<saarthi_client::facts::Item> {
+    match body {
+        Body::Item(i) => Some(i),
+        Body::Turn(saarthi_client::facts::Turn { id, ended: Some(end) }) if !end.error.is_empty() => {
+            Some(saarthi_client::facts::Item {
+                id: format!("end-{id}"),
+                role: saarthi_client::facts::Role::Notice.into(),
+                text: end.error,
+                ..Default::default()
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Said again an item has the fields that it adds, and leaves the others.
@@ -893,9 +923,12 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
             let most = args.limit.unwrap_or(if ever { 50 } else { usize::MAX });
             let names = names(hub).await?;
             let (all, more) = sessions(hub, of, most).await?;
-            for s in all {
+            // An admin has everybody's in one list.
+            let many = all.iter().any(|s| s.person != all[0].person);
+            for s in &all {
                 let form = forms::session(s.clone(), names.get(&s.node).map(String::as_str));
-                out.say(&form, || session_line(&form));
+                let whose = if many && !s.person.is_empty() { format!("{}'s  ", s.person) } else { String::new() };
+                out.say(&form, || whose + &session_line(&form));
             }
             if more {
                 out.beside(&format!("there are more: --limit, now {most}"));
@@ -1091,6 +1124,12 @@ fn about_text(a: &forms::About) -> String {
 
 fn account_line(a: &forms::Account) -> String {
     let mut line = a.name.clone();
+    if let Some(person) = &a.person {
+        line += &format!("  {person}'s");
+    }
+    if !a.shared_with.is_empty() {
+        line += &format!("  shared with {}", a.shared_with.join(", "));
+    }
     if let Some(ms) = a.expires_ms {
         line += &format!("  expires {}", date(ms));
     }

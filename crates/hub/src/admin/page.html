@@ -91,7 +91,7 @@
         <thead><tr><th class="of-badge"></th><th>name</th><th>last sign-in</th><th class="num opt">worked, 7 days</th><th class="opt of-worth">worth, 7 days</th><th class="opt of-act"><span data-may="people">link</span></th><th class="of-more"></th></tr></thead>
         <tbody id="people-rows"></tbody>
       </table><p class="empty" id="people-empty" hidden></p>
-      <p class="hint">Offboarding revokes every token a person holds, ends their streams and sign-ins, removes their passkeys and stops their Claude accounts; their sessions stay in history.</p>
+      <p class="hint" data-may="people">Offboarding revokes every token a person holds, ends their streams and sign-ins, removes their passkeys and stops their accounts and what was shared with them. Their sessions stay in history; on their own machines they run on, where the hub hears of them no more.</p>
     </section>
 
     <!-- Clients and nodes share one shape: a row, and under it, when it is opened, the rest and what can be done. -->
@@ -247,7 +247,7 @@
     <div class="head"><h2>onboard a person</h2></div>
     <label class="field"><span>name</span><input name="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="letters, digits, - and _"></label>
     <fieldset class="field"><legend>role</legend>
-      <label class="choice"><input type="radio" name="role" value="member" checked><span><strong>member</strong><span>their own clients and sessions, on their nodes and those shared with them</span></span></label>
+      <label class="choice"><input type="radio" name="role" value="member" checked><span><strong>member</strong><span>their own machines, clients and sessions, and the accounts that are shared with them</span></span></label>
       <label class="choice"><input type="radio" name="role" value="monitor"><span><strong>monitor</strong><span>reads every session, node and account; changes nothing</span></span></label>
       <label class="choice"><input type="radio" name="role" value="admin"><span><strong>admin</strong><span>anything, including people, tokens and policies</span></span></label>
     </fieldset>

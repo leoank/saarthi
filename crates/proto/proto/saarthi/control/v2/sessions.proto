@@ -119,6 +119,7 @@ message Session {
   // At work in it (ADR-0104). With the turn over, IDLE, it goes on when they are done.
   repeated saarthi.event.v2.Agent agents = 29;
   // Absent unless a request of its waits for its turn at a quota (ADR-0111). It is BUSY then, and goes on by itself.
+  string person = 31;           // whom it is for
   Turns waits = 30;
 
   message Turns {

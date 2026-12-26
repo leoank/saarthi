@@ -59,6 +59,7 @@ message HelloResponse {
   uint32 revision = 2;
   uint32 oldest = 3;            // clients of an older revision are told to update
   bool hub_away = 4;            // a node answers, for its own sessions alone
+  bool hub_refuses = 6;         // and the hub is there, but knows this machine no more
   You you = 5;
 }
 

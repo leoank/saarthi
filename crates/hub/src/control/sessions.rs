@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::{Bounds, Cursor, Extras, State, Unsupported, WrongState};
+use saarthi_proto::control::v2::{Bounds, Cursor, Extras, Refused, State, Unsupported, WrongState};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
@@ -104,6 +104,19 @@ impl Hub {
         Ok(Under { name, model, why })
     }
 
+    /// Whether `client` may use the account that is usual somewhere, where it picked none: it is told so in words, as it may
+    /// not have been told which that is. The policies refuse it in any case.
+    pub(crate) fn may_use_usual(&self, client: &Who, under: &Under) -> Result<(), Status> {
+        let picked = under.why == "picked" || under.name.is_empty() || matches!(client, Who::Session { .. });
+        if picked || !self.has_account(&under.name).is_ok() || self.views_account(client, &under.name) {
+            return Ok(());
+        }
+        let reason = format!("it is {}", under.why);
+        let refused = Refused { action: "UseAccount".into(), resource: "Account".into(), reason };
+        let what = "the account that this would run under is not one that you may use: name another, or `local` for the machine's own login";
+        Err(fail(what, Why::Refused(refused)))
+    }
+
     /// The account as a node is told of it, by name alone (ADR-0051); none for the machine's own login.
     pub(crate) fn account(&self, under: &Under) -> Result<Option<node::Account>, Status> {
         if under.name.is_empty() {
@@ -120,6 +133,7 @@ impl Hub {
         check_labels(&b.beside.labels)?;
         let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
+        self.may_use_usual(client, &under)?;
         let account = self.account(&under)?;
         let context = spawn_context(&b.node, &b.profile, &under.name, &under.model, &b.beside.mode);
         let _place = self.may_start(client, by, &b.node, context).await?;
@@ -205,6 +219,7 @@ impl Hub {
         }
         let whose = "the session's last; pick another";
         let under = self.under(account.clone(), session.account.clone(), whose, model.clone()).await?;
+        self.may_use_usual(client, &under)?;
         let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
         let account_ = self.account(&under)?;
         if !by.again {

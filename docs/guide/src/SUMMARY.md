@@ -12,6 +12,7 @@
 
 - [The hub](setup/hub.md)
 - [A node](setup/node.md)
+- [Adding a person](setup/person.md)
 - [Sandboxed sessions](setup/sandboxes.md)
 - [The Android app](setup/app.md)
 - [Notifications](setup/notifications.md)

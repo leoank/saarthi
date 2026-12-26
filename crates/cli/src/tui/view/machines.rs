@@ -218,6 +218,7 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         let left = format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" });
         let mut head = vec![
             Span::styled(format!(" {}", a.name), t::strong()),
+            Span::styled(if a.person.is_empty() { String::new() } else { format!("  {}'s", a.person) }, t::soft()),
             Span::styled(left, if days < 30 { t::bad() } else { t::dim() }),
         ];
         if !a.default_model.is_empty() {

@@ -370,6 +370,7 @@ async fn the_node_says_of_a_session_what_the_hub_says() {
     // The hub's alone: who launched it, its labels, and what they let one do.
     let theirs = |s: &v2::Session| v2::Session {
         launched_by: String::new(),
+        person: String::new(),
         labels: HashMap::new(),
         can: s
             .can

@@ -83,6 +83,8 @@ pub struct HeaderInfo {
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct ClaudeTokenInfo {
     pub name: String,
+    /// Whose it is.
+    pub person: String,
     pub first_seen_ms: i64,
     /// Set by hand, else a year after first seen.
     pub expires_ms: i64,
@@ -544,6 +546,7 @@ pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
     let window = |name: &str| windows.iter().find(|w| w.name == name);
     let (five, seven) = (window("five_hour"), window("seven_day"));
     ClaudeTokenInfo {
+        person: a.person,
         first_seen_ms: a.first_seen_ms,
         expires_ms: a.expires_ms,
         expiry_set: a.expiry_set,

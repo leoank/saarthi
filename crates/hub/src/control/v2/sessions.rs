@@ -115,6 +115,7 @@ impl Hub {
         let origin = wire::origin(k.session.launch());
         let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
         let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state, asked);
+        let person = self.authz.whose(&k.session);
         let s = k.session;
         let waits = self.quotas.waits(&s.id);
         Session {
@@ -149,6 +150,7 @@ impl Hub {
             profile: if s.profile.is_empty() { HOST.into() } else { s.profile },
             bounds: Some(k.held.bounds).filter(|b| *b != Bounds::default()),
             launched_by: s.launched_by,
+            person,
             parent: s.parent_id,
             labels: labels(s.labels),
             tasks: s.background_tasks.into_iter().map(task).collect(),

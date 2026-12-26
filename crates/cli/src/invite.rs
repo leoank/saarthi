@@ -126,7 +126,8 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
         address: args.address.unwrap_or_default(),
     };
     let made = hub.ask(ask, |c, r| async move { c.admin().invite(r).await }).await.map_err(|e| match e {
-        Failure::Refused { .. } => anyhow::anyhow!(
+        // The machine's own socket says as much.
+        Failure::Refused { .. } if !e.to_string().contains("saarthi-hub invite") => anyhow::anyhow!(
             "{e}. A machine's client invites nobody: do it on the hub's page, or on the hub's machine with `saarthi-hub invite`"
         ),
         e => e.into(),

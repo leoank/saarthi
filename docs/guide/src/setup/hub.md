@@ -516,11 +516,11 @@ opens a form over the page; a new token or link is shown once in a box with a *C
 button. What cannot be undone (revoking, offboarding, removing a passkey, deleting a policy) is in the
 opened row and asks there first.
 
-- **Onboard** a person by name and role: the page shows a one-time link that registers
+- **Onboard** a person by name and role ([the whole way](person.md)): the page shows a one-time link that registers
   their first passkey; *New link* makes another, for a further device. **Offboard** one, and
   every token they hold is revoked (what it has open, a phone's watch or a node's link,
   closes at once), their passkeys, sign-ins and unused links go, and their Claude accounts
-  stop. Their sessions stay in history under them. You cannot offboard the owner, or
+  stop. Their sessions stay in history under them, and what ran on their machines is over there, as the hub hears of it no more. You cannot offboard the owner, or
   yourself.
 - **Add a token** for a client or a node of a person's, by name, and for a client what it is: the page shows it once, as
   `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`

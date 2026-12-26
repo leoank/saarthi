@@ -273,7 +273,7 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
         let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let words = error["error"]["message"].as_str().unwrap();
         assert_eq!(error["error"]["type"], "billing_error");
-        let begins = "saarthi: the project a has used its 100 fresh tokens of the account work for this month. An admin can raise it";
+        let begins = "saarthi: the project a has used its 100 fresh tokens of the account work for this month. Its owner or an admin can raise it";
         assert!(words.starts_with(begins), "{words}");
         assert_eq!(relayed(&rig.addr, "home", "s_a", 9, 0).await.0, 200, "the other account has no quota");
         rig.restart();

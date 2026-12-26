@@ -758,7 +758,7 @@ function people() {
     const tr = el("tr", { class: p.offboarded_ms ? "gone" : "" },
       badgeCell("person", p.name, 40, !!p.offboarded_ms),
       nameCell(p.name, [role, p.name === me.person && "you"].filter(Boolean).join(", ")),
-      p.offboarded_ms ? td({ title: when(p.offboarded_ms) }, `left ${ago(p.offboarded_ms, now)}`) : c ? timeCell(c.last_signin_ms, now) : td({}, "–"),
+      p.offboarded_ms ? td({ title: when(p.offboarded_ms) }, `left ${ago(p.offboarded_ms, now)}`) : timeCell((c || p).last_signin_ms, now),
       td({ class: "num opt" }, used ? worked((usedOf("person", p.name) || { week: {} }).week.active_ms) : ""),
       worthCell(usedOf("person", p.name)),
       td({ class: "opt of-act" }, all.may.people && !p.offboarded_ms ? invite("row") : ""));
@@ -1105,7 +1105,7 @@ function weekOf(w) {
   const parts = [
     ...of.map(([name, n], i) => [name, n, colours[i]]),
     [`${w.projects.length - colours.length} more projects`, rest, "text-dim"],
-    ["sessions you do not see", w.others, "rule-strong"],
+    ["others", w.others, "rule-strong"],
     ["no session the hub knows", w.unknown, "rule-strong"],
     ["elsewhere", w.elsewhere, "rule-strong"],
   ].filter(([, n]) => n >= 0.05);

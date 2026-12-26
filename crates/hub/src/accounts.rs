@@ -47,7 +47,7 @@ pub struct Account {
     pub name: String,
     pub provider: String,
     pub kind: String,
-    /// Whose it is; of the file's, on the record, nobody's, which is the owner's.
+    /// Whose it is; the owner's, of one that the record has as nobody's.
     pub person: String,
     pub first_seen_ms: i64,
     pub expires_ms: i64,
@@ -213,6 +213,13 @@ pub fn windows(said: &v2::Windows, time_ms: i64) -> Option<Windows> {
     (out.five_hour_pct.is_some() || out.seven_day_pct.is_some()).then_some(out)
 }
 
+/// What the owner is called, as a column: whose an account of the file's is, which has nobody's name.
+macro_rules! owner {
+    () => {
+        "coalesce((SELECT name FROM owner), 'owner') AS owner"
+    };
+}
+
 /// Tells the policies whose an account is, or each, and with whom it is shared.
 pub(crate) async fn tell(db: &Db, authz: &Authz, name: &str) -> Result<()> {
     let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -270,7 +277,7 @@ fn account(r: &SqliteRow) -> Account {
         name: r.get("name"),
         provider: r.get("provider"),
         kind: r.get("kind"),
-        person: r.get("person"),
+        person: Some(r.get::<String, _>("person")).filter(|p| !p.is_empty()).unwrap_or_else(|| r.get("owner")),
         first_seen_ms,
         expires_ms: set.unwrap_or(first_seen_ms + LIFETIME_MS),
         expiry_set: set.is_some(),
@@ -330,8 +337,10 @@ impl Db {
     pub async fn accounts(&self, names: &[String]) -> Result<Vec<Account>> {
         let mut out = Vec::new();
         for name in names {
-            let row =
-                sqlx::query("SELECT * FROM accounts WHERE name = ?1").bind(name).fetch_optional(&self.pool).await?;
+            let row = sqlx::query(concat!("SELECT *, ", owner!(), " FROM accounts WHERE name = ?1"))
+                .bind(name)
+                .fetch_optional(&self.pool)
+                .await?;
             let with = sqlx::query_scalar("SELECT person FROM shares WHERE account = ?1 ORDER BY person");
             let shared_with = with.bind(name).fetch_all(&self.pool).await?;
             out.extend(row.as_ref().map(|r| Account { shared_with, ..account(r) }));
@@ -506,7 +515,7 @@ pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
 /// What the admin page lists of the accounts: those the hub holds, then those revoked. `bootstrap` is one of the
 /// file's.
 pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
-    let rows = sqlx::query("SELECT * FROM accounts ORDER BY revoked_ms IS NOT NULL, name")
+    let rows = sqlx::query(concat!("SELECT *, ", owner!(), " FROM accounts ORDER BY revoked_ms IS NOT NULL, name"))
         .fetch_all(&hub.db.pool)
         .await
         .map_err(internal)?;
@@ -557,7 +566,10 @@ mod tests {
         db.sync_accounts(&fp("work", "aaaa"), 2_000).await.unwrap();
         let t = &db.accounts(&["work".into(), "gone".into()]).await.unwrap()[0];
         assert_eq!((t.first_seen_ms, t.expires_ms), (1_000, 1_000 + LIFETIME_MS));
-        assert_eq!((t.provider.as_str(), t.kind.as_str(), t.person.as_str()), ("anthropic", "oauth-token", ""));
+        assert_eq!(
+            (t.provider.as_str(), t.kind.as_str(), t.person.as_str()),
+            ("anthropic", "oauth-token", crate::authz::OWNER)
+        );
 
         let due = 1_000 + LIFETIME_MS - REMIND_MS;
         assert!(!db.claim_expiry_reminder("work", due - 1).await.unwrap(), "not yet");

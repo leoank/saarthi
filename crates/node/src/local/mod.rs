@@ -184,6 +184,10 @@ impl hub_server::Hub for Local {
             revision: REVISION,
             oldest: 1,
             hub_away: true,
+            hub_refuses: matches!(
+                *self.parts.sessions.outbox().hub().borrow(),
+                crate::outbox::Hub::Away { refused: true, .. }
+            ),
             you: Some(you),
         }))
     }
