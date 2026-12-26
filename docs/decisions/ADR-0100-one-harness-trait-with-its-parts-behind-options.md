@@ -103,7 +103,7 @@ runs against each of them in `crates/hub/tests/pi.rs` and `crates/node/tests/box
 | a switch of model is sent and forgotten | the node waits for the reply where a driver names one | Pi says no to a model that it does not know |
 
 **The modes are ours**: `manual` runs what reads in the session's directory and asks for all else, a tool that nobody here knows too; `acceptEdits` also writes there, but in no place with a dot before its name, as something runs what is there by itself; `bypassPermissions` asks nothing.
-A path is judged by where it leads. They cannot be switched while it runs, so `caps.modes` is empty.
+A path is judged by where it leads, by the disk's own names: a link that leads to nothing is asked about, as a write would make a file there; so is one with a dot at the top of the directory for what it leads to, and a file that has a second name. Dots are looked for in the name and in the place. They cannot be switched while it runs, so `caps.modes` is empty.
 
 **Nothing else is loaded beside our extension.** Pi loads extensions of the person's, of the project's and of packages into one process, and one that is loaded after ours can change a call that was allowed. So it is started with `--no-extensions` and `--no-approve`: the project's `.pi` is not read, whatever its settings say. The
 price is that the person's own extensions are not there in a session that saarthi starts.

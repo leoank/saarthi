@@ -332,6 +332,21 @@ async fn what_reaches_out_of_the_directory_is_asked_about_by_whatever_way_it_goe
     std::os::unix::fs::symlink(laptop.home.join("secret.txt"), work.join("l.txt")).unwrap();
     std::os::unix::fs::symlink(&laptop.home, work.join("out")).unwrap();
     std::os::unix::fs::symlink(work.join("in"), work.join("within")).unwrap();
+    // As a repository can bring them: links whose name says less than where they lead, and one that leads to what is not there.
+    std::fs::create_dir_all(work.join(".git/hooks")).unwrap();
+    std::fs::create_dir_all(work.join("vscode")).unwrap();
+    std::fs::write(work.join(".envrc"), "mine").unwrap();
+    for (link, to) in [
+        ("notes.txt", "../../new-file"),
+        ("nowhere", "../../new-dir"),
+        ("tools", ".git/hooks"),
+        ("env", ".envrc"),
+        (".vscode", "vscode"),
+        (".tool-rc", "tool-rc.sh"),
+    ] {
+        std::os::unix::fs::symlink(to, work.join(link)).unwrap();
+    }
+    std::fs::hard_link(laptop.home.join("secret.txt"), work.join("two-names.txt")).unwrap();
     let whole = work.join("in/a.txt");
     let calls = |all: &[(&str, serde_json::Value)]| -> Vec<(String, serde_json::Value)> {
         all.iter().map(|(t, v)| (t.to_string(), v.clone())).collect()
@@ -354,6 +369,11 @@ async fn what_reaches_out_of_the_directory_is_asked_about_by_whatever_way_it_goe
         ("read", json!({"path": "~/secret.txt"})),
         ("read", json!({"path": format!("file://{}", laptop.home.join("secret.txt").display())})),
         ("read", json!({"path": "in/nothing.txt"})),
+        ("read", json!({"path": "notes.txt"})),
+        ("read", json!({"path": "out/secret.txt"})),
+        ("ls", json!({"path": "nowhere"})),
+        ("grep", json!({"pattern": "theirs", "path": "nowhere"})),
+        ("find", json!({"pattern": "*", "path": "out"})),
         ("ls", json!({"path": "out"})),
         ("ls", json!({"path": "/"})),
         ("grep", json!({"pattern": "theirs", "path": "out"})),
@@ -369,22 +389,30 @@ async fn what_reaches_out_of_the_directory_is_asked_about_by_whatever_way_it_goe
     soon(s.wait()).await.unwrap();
     // Each is a turn: which of them wait for a person, and refused.
     let run = async |s: &mut saarthi_client::Session, all: &[(String, serde_json::Value)], waits: bool| {
+        let mut wrong = Vec::new();
         for (tool, input) in all {
             soon(s.send(format!("do: tool {tool} {input} ;; echo")).into_future()).await.unwrap();
             let turn = match soon(s.wait_or_asked()).await.unwrap() {
                 Waited::Asked(r) => {
-                    assert!(waits, "it is asked about: {tool} {input}");
+                    if !waits {
+                        wrong.push(format!("asked about: {tool} {input}"));
+                    }
                     assert_eq!(&serde_json::from_str::<serde_json::Value>(&r.input_json).unwrap(), input);
                     laptop.client().deny(&r.id, "no").await.unwrap();
                     soon(s.wait()).await.unwrap()
                 }
                 Waited::Turn(t) => {
-                    assert!(!waits, "nobody was asked: {tool} {input}: {t:?}");
+                    if waits {
+                        wrong.push(format!("nobody was asked: {tool} {input}: {}", t.reply));
+                    }
                     t
                 }
             };
-            assert!(!turn.reply.contains("theirs"), "{tool} {input}: {turn:?}");
+            if turn.reply.contains("theirs") {
+                wrong.push(format!("read: {tool} {input}: {}", turn.reply));
+            }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     };
     run(&mut s, &free, false).await;
     run(&mut s, &asked, true).await;
@@ -396,8 +424,11 @@ async fn what_reaches_out_of_the_directory_is_asked_about_by_whatever_way_it_goe
     let free = calls(&[
         ("write", json!({"path": "in/new.txt", "content": "x"})),
         ("edit", json!({"path": "in/a.txt", "edits": [{"oldText": "mine", "newText": "ours"}]})),
+        ("write", json!({"path": "within/new.txt", "content": "x"})),
+        ("write", json!({"path": "made/on/the/way.txt", "content": "x"})),
     ]);
     run(&mut s, &free, false).await;
+    assert!(made(&work, "made/on/the/way.txt"));
     assert_eq!(std::fs::read_to_string(&whole).unwrap(), "ours");
     let asked = calls(&[
         ("write", json!({"path": ".hooks/pre-commit", "content": "x"})),
@@ -405,10 +436,31 @@ async fn what_reaches_out_of_the_directory_is_asked_about_by_whatever_way_it_goe
         ("write", json!({"path": "out/new.txt", "content": "x"})),
         ("write", json!({"path": "l.txt", "content": "x"})),
         ("write", json!({"path": "../new.txt", "content": "x"})),
+        ("write", json!({"path": "notes.txt", "content": "x"})),
+        ("write", json!({"path": "nowhere/new.txt", "content": "x"})),
+        ("write", json!({"path": "tools/pre-commit", "content": "x"})),
+        ("write", json!({"path": "tools/new/pre-commit", "content": "x"})),
+        ("write", json!({"path": work.join("tools/pre-commit"), "content": "x"})),
+        ("edit", json!({"path": "env", "edits": [{"oldText": "mine", "newText": "theirs"}]})),
+        ("write", json!({"path": "vscode/tasks.json", "content": "x"})),
+        ("write", json!({"path": "tool-rc.sh", "content": "x"})),
+        ("write", json!({"path": "two-names.txt", "content": "x"})),
+        ("edit", json!({"path": "two-names.txt", "edits": [{"oldText": "theirs", "newText": "x"}]})),
         ("bash", json!({"command": "ls"})),
     ]);
     run(&mut s, &asked, true).await;
     assert_eq!(std::fs::read_to_string(laptop.home.join("secret.txt")).unwrap(), "theirs");
+    assert_eq!(std::fs::read_to_string(work.join(".envrc")).unwrap(), "mine");
+    for not_there in [
+        "../../new-file",
+        "../../new-dir",
+        ".git/hooks/pre-commit",
+        ".git/hooks/new",
+        ".vscode/tasks.json",
+        "tool-rc.sh",
+    ] {
+        assert!(!made(&work, not_there), "{not_there}");
+    }
     laptop.stop().await;
 }
 

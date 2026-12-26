@@ -3,33 +3,46 @@
 //
 // The node writes this file anew at each start, with what the session is given above it (`GIVEN`), and Pi loads no extension but
 // this one and its own support for MCP. A handler that throws refuses the call, by Pi; so does everything here that is not sure.
-import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const READS = { read: ["path"], ls: ["path"], grep: ["path", "glob"], find: ["path", "pattern"] };
 const WRITES = ["edit", "write"];
 
-/** Whether a path that a tool was given lies in `cwd`, whatever links it goes by. */
-function inside(cwd, given, isNew) {
+/** The way from `top` to `path`, which lies in it; nothing for one that does not. */
+function below(top, path) {
+  const way = relative(top, path);
+  return way === ".." || way.startsWith(`..${sep}`) || isAbsolute(way) ? undefined : way;
+}
+
+/** Whether a name on the way begins with a dot: what git, a shell or an editor runs by itself lies there. */
+const dotted = (way) => way.split(sep).some((name) => name.startsWith("."));
+
+/**
+ * Where a path that a tool was given leads, by the disk and not by its name: the way there from the real `cwd`, and whether
+ * anything is there yet. Nothing when that is elsewhere, or cannot be told.
+ *
+ * Between this and the deed the way can only be changed by a command or a server's tool, which somebody allowed and which could
+ * have done the deed itself: all calls of an answer are judged before the first of them runs.
+ */
+function place(cwd, given) {
   // Pi takes `~`, `file:` addresses and other spellings of a name for places: only plain names are judged here.
-  if (typeof given !== "string" || !/^[\x20-\x7e]+$/.test(given) || /^(~|file:)/i.test(given)) return false;
-  if (given.split("/").includes("..")) return false;
-  const top = realpathSync(cwd);
-  const within = (path) => {
-    const way = relative(top, path);
-    return way === "" || (way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way));
-  };
-  const path = resolve(cwd, given);
+  if (typeof given !== "string" || !/^[\x20-\x7e]+$/.test(given) || /^(~|file:)/i.test(given)) return;
+  if (given.split("/").includes("..")) return;
+  // The native one gives each name as it is on the disk, on one that takes capitals and small letters for the same too.
+  const real = realpathSync.native;
+  const missing = [];
+  let path = resolve(cwd, given);
   try {
-    return within(realpathSync(path));
+    while (!lstatSync(path, { throwIfNoEntry: false })) {
+      missing.unshift(basename(path));
+      path = dirname(path);
+    }
+    // It throws for a link that leads to nothing: a write would make a file there.
+    const way = below(real(cwd), join(real(path), ...missing));
+    return way === undefined ? undefined : { way, real: join(real(path), ...missing), isNew: missing.length > 0 };
   } catch {
-    // It is not there, or leads nowhere. To read it Pi would try other spellings; a new file goes into a directory that is there.
-    if (!isNew) return false;
-  }
-  try {
-    return within(realpathSync(dirname(path)));
-  } catch {
-    return false;
+    return;
   }
 }
 
@@ -38,13 +51,27 @@ const stays = (p) => p === undefined || (typeof p === "string" && !p.includes(".
 
 function reads(cwd, tool, input) {
   if (!Object.hasOwn(READS, tool)) return false;
-  return READS[tool].every((key) => (key === "path" ? inside(cwd, input.path ?? ".", false) : stays(input[key])));
+  // Of what is not there Pi would try other spellings.
+  const there = (given) => place(cwd, given)?.isNew === false;
+  return READS[tool].every((key) => (key === "path" ? there(input.path ?? ".") : stays(input[key])));
 }
 
 function edits(cwd, tool, input) {
-  if (!WRITES.includes(tool) || !inside(cwd, input.path, tool === "write")) return false;
-  // What git, a shell or an editor runs by itself lies in such places: `.git/hooks`, `.envrc`, `.vscode`.
-  return !input.path.split("/").some((part) => part.startsWith(".") && part !== ".");
+  if (!WRITES.includes(tool)) return false;
+  const to = place(cwd, input.path);
+  if (!to || (to.isNew && tool !== "write")) return false;
+  // By the name that it was given, as `.git` may be a link; by the place, as a link may lead into it; and where a link with
+  // such a name, beside it at the top, leads to it.
+  if (dotted(relative(cwd, resolve(cwd, input.path))) || dotted(to.way)) return false;
+  for (const entry of readdirSync(cwd, { withFileTypes: true })) {
+    if (!entry.name.startsWith(".") || !entry.isSymbolicLink()) continue;
+    // What it leads to may be what is to be made. As on a disk that takes capitals and small letters for the same.
+    const led = place(cwd, entry.name)?.real ?? resolve(realpathSync.native(cwd), readlinkSync(join(cwd, entry.name)));
+    if (below(led.toLowerCase(), to.real.toLowerCase()) !== undefined) return false;
+  }
+  // A file with another name is written there too, wherever that is.
+  const about = to.isNew ? undefined : statSync(to.real);
+  return !about || (about.isFile() && about.nlink === 1);
 }
 
 export default function (pi) {
