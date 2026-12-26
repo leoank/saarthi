@@ -112,6 +112,16 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - A guard for the sandbox, a habit on the host: said in the guide in these words.
 - Not tried: the header through a real node; two nodes of one app; a session's socket granted inside seatbelt under a real profile, which waits for phase F's directory a session; what an agent makes of `saarthi mcp`.
 
+**As built in the hub (2026-12-26)**, for 1, 2 and 5 to 8. The app's own node (3) and the session's socket (4) are not: the hub takes the header, and nothing sends it.
+- An app goes by an id, its name and eight random digits, `notes.3f9c21ab`: `launched_by` is `app:notes.3f9c21ab`. Another of the same name has nothing of the first.
+- The owner is asked for `Notify` and `Resolve` as well. A policy that forbids everybody but the app binds the app: it has to name the clients.
+- A person in no role may nothing, by a rule of the hub's own (`the-offboarded`). Without it a session of theirs on another's machine went on, as its owner is its owner still.
+- An app and a session have control v2 alone, and not what a person types and has not sent; what they send does not empty that box.
+- `Resolve`, `Ask`, `SetModel`, `SetPermissionMode` and `DeleteSession` are no actions of a session's in the schema, so that no policy gives them.
+- The eight are counted at a resume too: else eight ended ones could be gone on with beside eight new.
+- A session that goes on with one below it does so in the mode which that had, and not in the person's own as a person would.
+- Lists are decided row by row, as a member's are, and not narrowed by the query first (7): that is for 5.6 of the plan.
+
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 
 **What the owner might decide otherwise**, and was not asked: that a session has its socket only when its start asks for it, and not always; that an app's sessions may be prompted by its owner, which they may here.

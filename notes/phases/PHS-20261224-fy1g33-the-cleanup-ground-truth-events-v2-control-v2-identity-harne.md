@@ -152,7 +152,7 @@ plan's.
   and the hub has each thing once when it is back. A sandboxed session cannot reach the socket,
   tested from inside. Found on the way: the hub lost a session's bounds when a node was killed,
   in 0.30 too.
-- [ ] D4. `App` and `Session` principals, grants, `sa_` credentials, `can`
+- [x] D4. `App` and `Session` principals, grants, `sa_` credentials, `can`
 - [ ] D5. Sessions' own sockets and `SAARTHI_SOCKET`
 - [ ] D6. The embedded node on an app credential; `machine.rs`; a cleared environment (defect 6)
 - [ ] D7. Multi-person, and the owner's name

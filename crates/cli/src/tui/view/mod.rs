@@ -180,10 +180,15 @@ pub fn line_text(l: &Line) -> String {
     l.spans.iter().map(|s| s.content.as_ref()).collect()
 }
 
+/// Why there are none to show: the hub has none, or they could not be read.
+fn no_accounts(s: &State) -> &str {
+    s.no_accounts.as_deref().unwrap_or("No Claude accounts on the hub")
+}
+
 /// The accounts' use; with little room when each window resets goes first, then the days its token has.
 fn accounts_line(s: &State, now_ms: i64, width: usize) -> Line<'static> {
     if s.live.accounts.is_empty() {
-        return Line::from(" No Claude accounts on the hub").ink(t::dim());
+        return Line::from(format!(" {}", no_accounts(s))).ink(t::dim());
     }
     let line = |resets_too: bool, days_too: bool| {
         let mut spans = vec![Span::raw(" ")];

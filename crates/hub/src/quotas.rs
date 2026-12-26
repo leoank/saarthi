@@ -50,7 +50,7 @@ const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 pub enum Whom {
     /// The sessions with this label; without a value those that have none of its key.
     Label(String, Option<String>),
-    /// Those that a client launched.
+    /// Those that a client launched, or an app, `app:<id>`, and what those started in turn.
     Client(String),
 }
 
@@ -65,7 +65,7 @@ impl Whom {
     pub fn counts(&self, s: &Spender) -> bool {
         match self {
             Self::Label(key, value) => s.labels.get(key) == value.as_ref(),
-            Self::Client(name) => s.launched_by.strip_prefix("client:") == Some(name),
+            Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
     }
 }
@@ -917,9 +917,10 @@ impl Db {
     /// Whose each session is, with those that a start is on its way to and those that were deleted.
     async fn spenders(&self) -> Result<HashMap<String, Spender>> {
         let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT session_id, labels, launched_by FROM spenders
-             UNION ALL SELECT session_id, labels, launched_by FROM launches
-             UNION ALL SELECT id, labels, launched_by FROM sessions",
+            "SELECT session_id, labels, coalesce((SELECT launcher FROM begun WHERE session = session_id), launched_by) FROM (
+               SELECT session_id, labels, launched_by FROM spenders
+               UNION ALL SELECT session_id, labels, launched_by FROM launches
+               UNION ALL SELECT id, labels, launched_by FROM sessions)",
         )
         .fetch_all(&self.pool)
         .await?;

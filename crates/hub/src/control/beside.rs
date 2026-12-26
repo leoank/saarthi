@@ -84,6 +84,11 @@ pub(crate) fn leaves(s: &Session, mode: &str) -> bool {
     !kept.is_empty() && kept != mode
 }
 
+/// The mode a session runs in, by the word that a start takes.
+pub(crate) fn runs_in(s: &Session) -> &str {
+    saarthi_harness::named(&s.harness).map_or(&s.permission_mode, |h| h.start_of(&s.permission_mode))
+}
+
 /// The mode a session goes on in: one it was started in that nothing switches to, or that its bounds would be none
 /// without. Any other is the person's own again.
 pub(crate) fn kept_mode(harness: &str, mode: &str) -> String {

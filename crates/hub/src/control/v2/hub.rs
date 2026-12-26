@@ -6,6 +6,7 @@ use tonic::{Request, Response, Status};
 
 use crate::activity::From;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// The oldest clients it serves.
 const OLDEST: u32 = 1;
@@ -17,6 +18,7 @@ impl hub_server::Hub for Hub {
         let tailnet = request.extensions().get::<saarthi_tailnet::Remote>().map(|r| r.tailnet_name().to_string());
         let r = request.into_inner();
         tracing::info!(%client, program = %r.client, revision = r.revision, "a client connected");
+        let node = if let Who::Session { node, .. } = &client { node.clone() } else { String::new() };
         Ok(Response::new(HelloResponse {
             version: env!("CARGO_PKG_VERSION").into(),
             revision: REVISION,
@@ -25,7 +27,7 @@ impl hub_server::Hub for Hub {
             you: Some(You {
                 person: client.person().into(),
                 launcher: client.launcher(),
-                node: String::new(),
+                node,
                 tailnet: tailnet.unwrap_or_default(),
             }),
         }))

@@ -22,8 +22,20 @@ impl Hub {
         let offers = self.live.offers(&row.id).await;
         let connected = offers.is_some();
         let Offers { spawn_roots, profiles, harnesses, services, terminal } = offers.unwrap_or_default();
+        let harness = |name: String| Harness {
+            caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))),
+            modes: named(&name).into_iter().flat_map(|h| h.starts_in()).map(|m| m.to_string()).collect(),
+            name,
+        };
+        // A session knows its machine by its name, and where it may start another as it is itself.
+        if let Who::Session { .. } = client {
+            let can = if connected && !spawn_roots.is_empty() { vec![NodeAct::Start.into()] } else { Vec::new() };
+            let harnesses = harnesses.into_iter().map(harness).collect();
+            return Node { id: row.id, name: row.name, connected, spawn_roots, harnesses, can, ..Default::default() };
+        }
         let allows = |action, context| self.authz.allows(client, action, Res::Node(&row.id), context);
-        let starts = !spawn_roots.is_empty() && allows("Spawn", spawn_context(&row.id, "", &row.default_account, ""));
+        let starts =
+            !spawn_roots.is_empty() && allows("Spawn", spawn_context(&row.id, "", &row.default_account, "", ""));
         let can = [
             (NodeAct::Start, starts),
             (NodeAct::Shell, terminal && allows("Terminal", json!({}))),
@@ -31,11 +43,6 @@ impl Hub {
             (NodeAct::KeepAwake, connected && allows("SetKeepAwake", json!({}))),
             (NodeAct::SetAccount, allows("SetDefaultAccount", account_context(&row.default_account))),
         ];
-        let harness = |name: String| Harness {
-            caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))),
-            modes: named(&name).into_iter().flat_map(|h| h.starts_in()).map(|m| m.to_string()).collect(),
-            name,
-        };
         let profile = |p: saarthi_proto::event::v1::LaunchProfile| Profile {
             name: p.name,
             description: p.description,

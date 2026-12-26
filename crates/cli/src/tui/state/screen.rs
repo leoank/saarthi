@@ -475,7 +475,7 @@ impl State {
                 (Mode::Normal, None)
             }
             Some(_) if self.live.accounts.is_empty() => {
-                self.say("the hub holds no accounts", true);
+                self.say(self.no_accounts.clone().unwrap_or("the hub holds no accounts".into()), true);
                 (Mode::Normal, None)
             }
             Some(now) => {

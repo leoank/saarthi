@@ -14,7 +14,7 @@ use super::internal;
 use crate::authz::Res;
 use crate::db::Asked;
 use crate::node_service::Hub;
-use crate::who::Who;
+use crate::who::{Who, as_launcher};
 
 pub(crate) type Decision = resolution::Decision;
 
@@ -26,8 +26,7 @@ pub(crate) fn taken(closed: RequestClosed) -> Status {
 
 /// With who decided named as everybody else is to a client of v2; the record and v1 have the bare name.
 pub(crate) fn by_launcher(closed: RequestClosed) -> RequestClosed {
-    let by = if closed.by.is_empty() { closed.by } else { format!("client:{}", closed.by) };
-    RequestClosed { by, ..closed }
+    RequestClosed { by: as_launcher(closed.by), ..closed }
 }
 
 impl Hub {

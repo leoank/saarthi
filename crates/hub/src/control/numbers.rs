@@ -41,7 +41,7 @@ impl Hub {
         for s in self.db.sessions(&live).await.map_err(internal)?.iter().filter(|s| self.sees(who, s)) {
             let node = names.get(&s.node_id).cloned().unwrap_or_default();
             let account = if s.account.is_empty() { crate::stats::OWN_LOGIN.into() } else { s.account.clone() };
-            let client = s.launched_by.strip_prefix("client:").unwrap_or_default().to_string();
+            let client = crate::who::counted(&self.authz.first_of(s)).to_string();
             for (kind, key) in
                 [("node", node), ("person", self.authz.whose(s)), ("account", account), ("client", client)]
             {
@@ -60,6 +60,7 @@ impl Hub {
         let scope = Scope { since_ms: now - DAYS as i64 * DAY_MS, until_ms: i64::MAX, ..Default::default() };
         let mut rows = self.db.stats_rows(&scope).await.map_err(internal)?;
         rows.sessions.retain(|s| self.sees(who, s));
+        rows.sessions.iter_mut().for_each(|s| s.launched_by = self.authz.first_of(s));
         let authz = self.authz.clone();
         // Some tens of thousands of answers are added up: not where the nodes are served.
         tokio::task::spawn_blocking(move || crate::stats::uses(&rows, now, |s| authz.whose(s)))
@@ -80,7 +81,7 @@ impl Hub {
         let answered: BTreeMap<String, i64> = rows
             .into_iter()
             .map(|(by, n)| (by.strip_prefix("client:").unwrap_or(&by).to_string(), n))
-            .filter(|(c, _)| audit || self.client_tokens.person_of(c).as_deref() == Some(who.person()))
+            .filter(|(c, _)| audit || self.person_of(c).as_deref() == Some(who.person()))
             .collect();
         let mut refused = BTreeMap::new();
         if audit {

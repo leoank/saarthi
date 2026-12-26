@@ -1,11 +1,11 @@
-//! `saarthi invite` (ADR-0109): an invite's link for a person, a device or a machine, as an admin's own client makes it.
+//! `saarthi invite` (ADR-0109): an invite's link for a person, a device, a machine or an app, as an admin's own client makes it.
 
 use std::io::IsTerminal;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use saarthi_client::v2::hub_client::HubClient;
-use saarthi_client::v2::{InviteRequest, RedeemRequest, invite_request as r};
+use saarthi_client::v2::{Grant, InviteRequest, RedeemRequest, RedeemResponse, invite_request as r};
 use saarthi_client::{Failure, Token};
 use saarthi_node::identity::{Identity, secret};
 
@@ -56,6 +56,34 @@ enum What {
         #[arg(long)]
         identity: bool,
     },
+    /// A program that starts sessions of its own and sees no others. It may what is said here and, of that, what its
+    /// owner may on the day.
+    App {
+        name: String,
+        #[arg(long)]
+        person: Option<String>,
+        /// The machines where it may start sessions.
+        #[arg(long, required = true, value_delimiter = ',')]
+        nodes: Vec<String>,
+        /// The profiles there. `host`, outside any, is as much as the machine's user.
+        #[arg(long, value_delimiter = ',')]
+        profiles: Vec<String>,
+        /// The accounts that its sessions run under. It never has the machine's own login.
+        #[arg(long, value_delimiter = ',')]
+        accounts: Vec<String>,
+        /// It may have a shell on those machines.
+        #[arg(long)]
+        terminal: bool,
+        /// It may add a system prompt, and allow and forbid tools.
+        #[arg(long)]
+        bounds: bool,
+        /// It may lend its sessions variables and MCP servers.
+        #[arg(long)]
+        extras: bool,
+        /// Joins for the app here and now, and prints its token, to be put where the app reads it.
+        #[arg(long)]
+        credential: bool,
+    },
 }
 
 /// `90`, `30m` or `24h` as minutes.
@@ -73,7 +101,7 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
     let channel = route.channel().await?;
     let hub = saarthi_client::Hub::over(channel.clone(), token);
     let me = async || anyhow::Ok(hub.hello().await?.you.unwrap_or_default().person);
-    let mut own = false;
+    let (mut own, mut token) = (false, false);
     let kind = match args.what {
         What::Person { person } => r::Kind::Person(person),
         What::Client { person, name } => {
@@ -83,6 +111,12 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
         What::Machine { name, person, replace, identity } => {
             own = identity;
             r::Kind::Machine(r::Machine { person: if let Some(p) = person { p } else { me().await? }, name, replace })
+        }
+        What::App { name, person, nodes, profiles, accounts, terminal, bounds, extras, credential } => {
+            token = credential;
+            let person = if let Some(p) = person { p } else { me().await? };
+            let grant = Some(Grant { nodes, profiles, accounts, terminal, bounds, extras });
+            r::Kind::App(r::NewApp { person, name, grant })
         }
     };
     let ask = InviteRequest {
@@ -100,10 +134,7 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
     if own {
         let link = Link::parse(&made.link)?;
         let (node, client) = (secret("sn_"), secret("sc_"));
-        let r =
-            RedeemRequest { code: link.code, name: String::new(), client_hash: hash(&client), node_hash: hash(&node) };
-        let joined =
-            HubClient::new(channel).redeem(r).await.map_err(|e| anyhow::anyhow!("{}", e.message()))?.into_inner();
+        let joined = redeem(channel, link.code, hash(&client), hash(&node)).await?;
         let is = Identity {
             hub: link.hub,
             name: joined.name,
@@ -118,6 +149,13 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
         print!("{}", is.text());
         return Ok(());
     }
+    if token {
+        let secret = secret("sa_");
+        let joined = redeem(channel, code(&made.link)?, hash(&secret), String::new()).await?;
+        eprintln!("The app is {}, {}'s. Its token is printed this once:", joined.name, joined.person);
+        println!("{secret}");
+        return Ok(());
+    }
     if std::io::stdout().is_terminal() && !made.link.starts_with("https:") {
         println!("{}", qr(&made.link)?);
     }
@@ -125,6 +163,21 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
     let left = (made.expires_ms - jiff::Timestamp::now().as_millisecond() + 30_000) / 60_000;
     eprintln!("Good once, for {left} minutes. Whoever has the link first is in: show it to no one else.");
     Ok(())
+}
+
+async fn redeem(
+    channel: tonic::transport::Channel,
+    code: String,
+    client_hash: String,
+    node_hash: String,
+) -> Result<RedeemResponse> {
+    let r = RedeemRequest { code, name: String::new(), client_hash, node_hash };
+    Ok(HubClient::new(channel).redeem(r).await.map_err(|e| anyhow::anyhow!("{}", e.message()))?.into_inner())
+}
+
+/// The code in an app's link, which [`Link`] is not for.
+fn code(link: &str) -> Result<String> {
+    link.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).map(str::to_string).context("the link has no code")
 }
 
 /// A QR code of light blocks, for a terminal with a dark ground.

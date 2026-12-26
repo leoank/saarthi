@@ -28,15 +28,16 @@ message InvitedResponse {
     KIND_UNSPECIFIED = 0;
     KIND_CLIENT = 1;            // a phone, a laptop, a program: one secret
     KIND_MACHINE = 2;           // a node and its person's client there: two
+    KIND_APP = 3;               // a program that is held to a grant: one, `sa_…`
   }
 }
 
-// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, and sends the SHA-256 of its text in
+// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, an app's as `sa_…`, and sends the SHA-256 of its text in
 // lower hex. The same request again is answered as it was for as long as the invite is good.
 message RedeemRequest {
   string code = 1;
   string name = 2;              // where the invite names none
-  string client_hash = 3;
+  string client_hash = 3;       // or an app's
   string node_hash = 4;         // a machine's alone
 }
 
