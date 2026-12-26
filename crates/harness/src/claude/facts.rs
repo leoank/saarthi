@@ -526,10 +526,18 @@ pub fn asks(full: &str, input: &Value) -> Call {
         _ => return Call { sandbox_off: input[SANDBOX_OFF] == true, ..Call::of(input, "", &[], "") },
     };
     let mut call = Call::of(input, what, shown, about);
-    call.sandbox_off = input[SANDBOX_OFF] == true;
     call.changes = !shown.is_empty();
-    // Said already, or as it is when it is not said.
-    call.others.retain(|(name, value)| !(name == SANDBOX_OFF && call.sandbox_off) && value != "false");
+    // As it is when it is not said.
+    call.others.retain(|(_, value)| value != "false");
+    // A yes alone is one, whatever stands there as a text.
+    let is = |name: &str| input[name] == true;
+    call.sandbox_off = is(SANDBOX_OFF) && call.takes(SANDBOX_OFF);
+    call.background = is("run_in_background") && call.takes("run_in_background");
+    call.everywhere = is("replace_all") && call.takes("replace_all");
+    call.timeout_ms = input["timeout"].as_u64().filter(|_| full == "Bash");
+    if call.timeout_ms.is_some() {
+        call.others.retain(|(name, _)| name != "timeout");
+    }
     call
 }
 
@@ -694,17 +702,18 @@ mod tests {
         let asks = |tool: &str, input: Value| super::asks(tool, &input);
         let other = |c: &Call| c.others.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         let input = json!({"command": "git status\nrm -rf ~/work", "description": "Look", "timeout": 600000,
-            "run_in_background": false, "dangerouslyDisableSandbox": true});
+            "run_in_background": false, "dangerouslyDisableSandbox": true, "later": 1});
         let c = asks("Bash", input);
         assert_eq!((c.what.as_str(), c.about.as_str(), c.sandbox_off), ("git status\nrm -rf ~/work", "Look", true));
-        assert_eq!(other(&c), "timeout=600000");
+        assert_eq!((other(&c).as_str(), c.timeout_ms, c.background), ("later=1", Some(600_000), false));
+        assert!(asks("Bash", json!({"command": "ls", "run_in_background": true})).background);
         // As long as it is on, that is no news; and what is no yes or no is shown as it is.
         let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": false}));
         assert_eq!((c.sandbox_off, other(&c).as_str()), (false, ""));
         let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": "true"}));
         assert_eq!((c.sandbox_off, other(&c).as_str()), (false, "dangerouslyDisableSandbox=true"));
         let c = asks("Edit", json!({"file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true}));
-        assert_eq!((c.what.as_str(), c.changes, other(&c).as_str()), ("/a", true, "replace_all=true"));
+        assert_eq!((c.what.as_str(), c.changes, c.everywhere, other(&c).as_str()), ("/a", true, true, ""));
         // A server's tool may mean anything by its names, and by a no too.
         let c = asks("mcp__mail__send", json!({"to": "crew@example.org", "url": "https://x", "dry_run": false}));
         assert_eq!((c.what.as_str(), other(&c).as_str()), ("", "to=crew@example.org url=https://x dry_run=false"));
