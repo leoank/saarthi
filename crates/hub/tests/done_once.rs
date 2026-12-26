@@ -116,8 +116,10 @@ fn said(dir: &Path, session: &str) -> bool {
     files.any(|f| std::fs::read_to_string(f).is_ok_and(|t| t.contains(r#""role":"assistant""#)))
 }
 
-async fn linked(addr: &str) {
-    common::linked(&saarthi_client::Hub::at(&format!("http://{addr}"), CLIENTS[0]).unwrap()).await;
+async fn linked(dir: &Path, addr: &str) {
+    let hub = saarthi_client::Hub::at(&format!("http://{addr}"), CLIENTS[0]).unwrap();
+    let came = tokio::time::timeout(Duration::from_secs(60), common::linked(&hub)).await;
+    came.unwrap_or_else(|_| panic!("the node never came to {addr}\n{}", logs(dir)));
 }
 
 async fn story(seed: u64) {
@@ -125,7 +127,7 @@ async fn story(seed: u64) {
     let addr = free();
     let mut dice = Dice(seed);
     let (mut a_hub, mut a_node) = (Some(hub(dir, &addr)), Some(node(dir, &addr)));
-    linked(&addr).await;
+    linked(dir, &addr).await;
     let mut calls: Vec<Call> = Vec::new();
     let mut made = tokio::task::JoinSet::new();
     let mut did = Vec::new();
@@ -231,7 +233,7 @@ async fn story(seed: u64) {
         tokio::time::sleep(Duration::from_millis([0, 10, 50, 200, 600][dice.roll(5)])).await;
     }
     let (_hub, _node) = (a_hub.unwrap_or_else(|| hub(dir, &addr)), a_node.unwrap_or_else(|| node(dir, &addr)));
-    linked(&addr).await;
+    linked(dir, &addr).await;
     while made.join_next().await.is_some() {}
     // A fork is refused for good where claude said nothing, and nowhere else.
     let refused_wrongly = |c: &Call| {
@@ -298,7 +300,7 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
     let (_tmp, dir) = &folder();
     let addr = free();
     let (a_hub, a_node) = (hub(dir, &addr), node(dir, &addr));
-    linked(&addr).await;
+    linked(dir, &addr).await;
     let start = StartRequest {
         request_id: "r".into(),
         node: "test-node".into(),
@@ -331,7 +333,7 @@ async fn a_node_knows_what_it_made_over_a_restart_though_the_hub_does_not() {
     drop(a_hub);
     never_asked(dir).await;
     let (_hub, _node) = (hub(dir, &addr), node(dir, &addr));
-    linked(&addr).await;
+    linked(dir, &addr).await;
     assert_eq!(ask(Ask::Start(Box::new(start))).await, session);
     assert_eq!(ask(Ask::Start(Box::new(fork))).await, forked);
     let log = std::fs::read_to_string(dir.join("log")).unwrap();

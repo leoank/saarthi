@@ -529,7 +529,7 @@ pub async fn until(
 
 /// Waits until the hub has a node, on a machine that may be busy with others.
 pub async fn linked(hub: &saarthi_client::Hub) -> saarthi_client::v2::Node {
-    for _ in 0..3000 {
+    for _ in 0..6000 {
         if let Some(n) = hub.nodes().await.unwrap_or_default().into_iter().find(|n| n.connected) {
             return n;
         }
