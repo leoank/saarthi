@@ -155,7 +155,11 @@ plan's.
 - [x] D4. `App` and `Session` principals, grants, `sa_` credentials, `can`
 - [ ] D5. Sessions' own sockets and `SAARTHI_SOCKET`
 - [ ] D6. The embedded node on an app credential; `machine.rs`; a cleared environment (defect 6)
+  An app links its node by its own credential, and a session on the host has a cleared environment. Not made:
+  `machine.rs`, and `Options` without the daemon's parts, as D5 changes the same files.
 - [ ] D7. Multi-person, and the owner's name
+  In the hub, the node and the command line: accounts are shared ([[ADR-0113]]), the owner has a name, and it was played
+  through as two people. The page and the phone lack their screens for it.
 - [ ] D8. Modules and guide
 
 ### E: Pi, then ACP

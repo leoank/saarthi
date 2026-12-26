@@ -52,3 +52,10 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 - A quota of a person's needs whom each session is for, and a machine could have left it by naming no session: such a request is the machine's owner's now.
 - What a revoked client had launched fell to the owner of its machine at the next start of the hub, as only clients that are there were read. On her own machine nobody would have noticed.
 - The policy on resuming named the account and held nobody: the one before it allowed everything on one's own session. No account was spent by it, as the relay asks the machine; it is a `forbid` now.
+- D7, played through as two people with a hub, two machines, the page, `saarthi` and the terminal UI, with a stand-in for claude, from the invite to the offboarding. No test had shown any of these:
+  the terminal UI ended in a panic when a machine went on alone for a while, as a cache took one from a number that was none; an admin's phone rang for every member's session; what an offboarded person had running
+  stayed live in everybody's lists for good; a machine whose credential was over said that the hub was away. And much was unsaid: whose an account or a session is, that there is no account, why a turn had failed.
+- The owner has a name (`--owner`). Written into every row at one start, so nothing is read under two names; for the way back to 0.30 the hub is started once with `--owner owner`.
+- D6. An app's one credential links its node too, when its grant has `own_node`. The first test of it found two mistakes of its own making: a stopped link that was waited for twice, a panic in the hub, and a link that
+  was ended without the node being shown as away.
+- A session on the host has a list of the node's environment and not the whole. The list is longer than [[ADR-0110]] had it, as no login shell sets the ssh agent or where a moved `~/.claude` is.
