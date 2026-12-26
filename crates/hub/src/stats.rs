@@ -568,7 +568,7 @@ mod tests {
         ] {
             put(&db, &node, "s1", line_id, v).await;
         }
-        db.record_answer_account("req_b", &node, "personal", 0).await.unwrap();
+        db.record_answer_account("req_b", &node, "", "personal", 0).await.unwrap();
         let filter = Filter { session: "s1".into(), ..Default::default() };
         let scope = Scope { until_ms: i64::MAX, filter, ..Default::default() };
         let r = compute(&db.stats_rows(&scope).await.unwrap(), &GroupBy::Account);

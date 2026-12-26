@@ -154,7 +154,11 @@ async fn a_node_runs_only_under_the_accounts_policies_give_it() {
         let socket = dir.path().join(format!("{name}.sock"));
         let proxy = saarthi_node::claude_api::Proxy::start(
             &socket,
-            saarthi_node::claude_api::Upstream::Hub { api, name: name.into() },
+            saarthi_node::claude_api::Upstream::Hub {
+                api,
+                name: name.into(),
+                of: saarthi_node::claude_api::Whose::Nobody,
+            },
         )
         .unwrap();
         (proxy, socket)

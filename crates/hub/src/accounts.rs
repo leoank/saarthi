@@ -69,6 +69,16 @@ pub struct Windows {
     pub seven_day_resets_s: Option<i64>,
 }
 
+/// What one window of an account said, from then until the next.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow)]
+pub struct Reading {
+    pub time_ms: i64,
+    pub pct: i64,
+    pub resets_s: Option<i64>,
+    /// Whose answer brought it; empty for a probe's.
+    pub session_id: String,
+}
+
 impl Accounts {
     /// Those of a file, before [`Self::load`] puts what the hub knows of them in force.
     pub fn read(path: &Path) -> Result<Self> {
@@ -322,9 +332,9 @@ impl Db {
         Ok(done.rows_affected() == 1)
     }
 
-    /// Records the windows a session under an account reported; older reports than the one
-    /// stored are ignored.
-    pub async fn record_account_windows(&self, name: &str, w: &Windows) -> Result<()> {
+    /// Records the windows that an answer to a session under an account told of, or a probe's to none; older reports
+    /// than the one stored are ignored.
+    pub async fn record_account_windows(&self, name: &str, session_id: &str, w: &Windows) -> Result<()> {
         sqlx::query(
             "UPDATE accounts SET windows_ms = ?2, five_hour_pct = ?3, five_hour_resets_s = ?4,
                seven_day_pct = ?5, seven_day_resets_s = ?6
@@ -338,7 +348,44 @@ impl Db {
         .bind(w.seven_day_resets_s)
         .execute(&self.pool)
         .await?;
+        for (window, pct, resets_s) in
+            [("five_hour", w.five_hour_pct, w.five_hour_resets_s), ("seven_day", w.seven_day_pct, w.seven_day_resets_s)]
+        {
+            let Some(pct) = pct else { continue };
+            sqlx::query(
+                "INSERT OR REPLACE INTO readings (account, window, time_ms, pct, resets_s, session_id)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (
+                   SELECT 1 FROM (SELECT pct, resets_s FROM readings WHERE account = ?1 AND window = ?2 AND time_ms <= ?3
+                                  ORDER BY time_ms DESC LIMIT 1) WHERE pct = ?4 AND resets_s IS ?5)",
+            )
+            .bind(name)
+            .bind(window)
+            .bind(w.time_ms)
+            .bind(pct.round() as i64)
+            .bind(resets_s)
+            .bind(session_id)
+            .execute(&self.pool)
+            .await?;
+        }
         Ok(())
+    }
+
+    /// The course of an account's `five_hour` or `seven_day` window from `since_ms` until `until_ms`: what it said at
+    /// the first, and each change after it. One of two answers at once may tell of less than the other did.
+    pub async fn course(&self, account: &str, window: &str, since_ms: i64, until_ms: i64) -> Result<Vec<Reading>> {
+        Ok(sqlx::query_as(
+            "SELECT time_ms, pct, resets_s, session_id FROM readings
+             WHERE account = ?1 AND window = ?2 AND time_ms < ?4
+               AND time_ms >= coalesce((SELECT max(time_ms) FROM readings
+                                        WHERE account = ?1 AND window = ?2 AND time_ms <= ?3), ?3)
+             ORDER BY time_ms",
+        )
+        .bind(account)
+        .bind(window)
+        .bind(since_ms)
+        .bind(until_ms)
+        .fetch_all(&self.pool)
+        .await?)
     }
 }
 
@@ -464,9 +511,9 @@ mod tests {
         assert!(db.claim_expiry_reminder("work", due + 10).await.unwrap());
 
         let w = Windows { time_ms: 50, five_hour_pct: Some(4.0), ..Default::default() };
-        db.record_account_windows("work", &w).await.unwrap();
+        db.record_account_windows("work", "", &w).await.unwrap();
         let older = Windows { time_ms: 40, five_hour_pct: Some(99.0), ..Default::default() };
-        db.record_account_windows("work", &older).await.unwrap();
+        db.record_account_windows("work", "", &older).await.unwrap();
         assert_eq!(db.accounts(&["work".into()]).await.unwrap()[0].windows, Some(w));
 
         // Renewed: a new fingerprint under the name starts over, its hand-set date and
@@ -476,6 +523,45 @@ mod tests {
         assert_eq!((t.first_seen_ms, t.expires_ms, t.expiry_set), (9_000, 9_000 + LIFETIME_MS, false));
         assert_eq!(t.windows, None);
         assert!(!db.set_account_expiry("nope", None).await.unwrap());
+    }
+
+    /// A row for each whole percent and each window anew, whichever window it is and however often it is told.
+    #[tokio::test]
+    async fn what_an_account_s_windows_said_is_kept_as_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let said = async |account: &str, session: &str, time_ms, five: (f64, i64), seven: f64| {
+            let w = Windows {
+                time_ms,
+                five_hour_pct: Some(five.0),
+                five_hour_resets_s: Some(five.1),
+                seven_day_pct: Some(seven),
+                seven_day_resets_s: Some(700),
+            };
+            db.record_account_windows(account, session, &w).await.unwrap();
+        };
+        said("work", "a", 10, (4.0, 100), 1.0).await;
+        said("work", "b", 11, (4.0, 100), 1.0).await;
+        said("work", "b", 12, (5.0, 100), 1.0).await;
+        said("home", "h", 13, (50.0, 90), 9.0).await;
+        // Late, and of when it said so already.
+        said("work", "a", 11, (4.0, 100), 1.0).await;
+        said("work", "a", 20, (0.0, 200), 2.0).await;
+        said("work", "", 21, (0.4, 200), 2.0).await;
+        let course = async |window: &str, since, until| {
+            let all = db.course("work", window, since, until).await.unwrap();
+            all.into_iter().map(|r| (r.time_ms, r.pct, r.resets_s, r.session_id)).collect::<Vec<_>>()
+        };
+        let row = |at, pct, resets, of: &str| (at, pct, Some(resets), of.to_string());
+        let five = [row(10, 4, 100, "a"), row(12, 5, 100, "b"), row(20, 0, 200, "a")];
+        assert_eq!(course("five_hour", 0, i64::MAX).await, five);
+        assert_eq!(course("seven_day", 0, i64::MAX).await, [row(10, 1, 700, "a"), row(20, 2, 700, "a")]);
+        // What stood when it began is part of it.
+        assert_eq!(course("five_hour", 11, 20).await, five[..2]);
+        assert_eq!(course("five_hour", 30, 40).await, five[2..]);
+        // A renewed token takes none of it back, nor what is swept.
+        db.sweep(i64::MAX / 2).await.unwrap();
+        assert_eq!(course("five_hour", 0, i64::MAX).await, five);
     }
 
     /// One of the file's stays revoked while the file has the same token, and is there again with another.

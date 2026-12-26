@@ -466,6 +466,47 @@ async fn what_was_thinned_before_the_move_stays_so() {
     }
 }
 
+/// The agents of an old session come out of its lines, each with the first words of its report.
+#[tokio::test]
+async fn an_agent_s_report_is_read_out_of_the_old_lines() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v1 = record(dir.path()).await;
+    let agent = "a0000000000000001";
+    for (uuid, side, content, result) in [
+        (
+            "g1",
+            false,
+            json!([{"type": "tool_use", "id": "g", "name": "Agent", "input": {"description": "Look"}}]),
+            json!(null),
+        ),
+        ("g2", true, json!([{"type": "text", "text": "Looking."}]), json!(null)),
+        (
+            "g3",
+            false,
+            json!([{"type": "tool_result", "tool_use_id": "g", "content": [{"type": "text", "text": "Seven\ncallers."}, {"type": "text", "text": "agentId: x"}]}]),
+            json!({"status": "completed", "agentId": agent}),
+        ),
+    ] {
+        let kind = if uuid == "g3" { "user" } else { "assistant" };
+        let mut line = json!({"type": kind, "uuid": uuid, "timestamp": "2026-12-01T00:01:00Z", "toolUseResult": result, "message": {"content": content}});
+        if side {
+            (line["isSidechain"], line["agentId"]) = (true.into(), agent.into());
+        }
+        v1.line("one", line).await;
+    }
+    let (old, new) = (v1.path.clone(), dir.path().join("new.db"));
+    v1.c.close().await.unwrap();
+    migrate::run(&old, &new).await.unwrap();
+    let db = Db::open(&new).await.unwrap();
+    let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
+    let one = sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap();
+    let agents = db.agents(&one.0.id).await.unwrap();
+    assert_eq!(
+        agents.iter().map(|a| (a.id.as_str(), a.report.as_str())).collect::<Vec<_>>(),
+        [(agent, "Seven callers.")]
+    );
+}
+
 /// The guide's own commands of one section, run in `dir`, `v1` the folder the old file is put in.
 fn as_the_guide_says(section: &str, dir: &Path, v1: &str) {
     let guide = include_str!("../../../docs/guide/src/setup/new-record.md");

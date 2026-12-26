@@ -28,6 +28,20 @@ winning, with the new-session form's prompt a draft too.
   file and runs `$VISUAL`, else `$EDITOR`, else `vi`, through the shell; the saved text, its
   final newline dropped, becomes the box. The TUI stops reading keys while the editor runs.
 
+**Changed 2026-12-25, for the app** (`Draft.kt`). The owner found a prompt that had been sent still in its box. Two seconds are no measure over
+a slow link, and each screen had a copy of its own. Now there is one line for all screens, in the model, and it keeps what the hub
+and it last both had and the hub's time of that:
+
+- The hub's word replaces the line only while that says what both had. A word older than the last one heard is none, nor is our own
+  save coming back.
+- Saves go one after the other, none while a prompt is on its way, and again when the link is back. A save that the hub took after the
+  prompt had emptied the draft is so put right by the next.
+- A prompt that was taken leaves the line for whatever screen shows it; what was written since stays. One whose answer was lost stays, and leaves
+  when the session's own stream shows it, or its queue.
+
+The TUI still goes by `draft_replaces`. What stays open: until the next save a draft that came to the hub too late is seen by other
+clients. The hub could refuse it, if `SetDraft` said from which time of the draft the client wrote and a prompt left that time behind.
+
 ## Alternatives considered
 - A draft per client, synced only when a session opens: no live hand-over between devices.
 - One scratchpad per person, not tied to a session: the owner chose per session.
@@ -35,6 +49,6 @@ winning, with the new-session form's prompt a draft too.
   last write winning, with a two-second guard for the one typing, is simpler and clear.
 
 ## Consequences
-- A draft written while offline on the phone stays there and reaches the hub with the next
-  keystroke once connected; one the hub had meanwhile wins when the session opens.
+- A draft written while offline on the phone stays there and reaches the hub once connected, also after the app was ended; it
+  wins over one the hub had meanwhile.
 - Every pause in typing is one call to the hub and one update to each watcher.

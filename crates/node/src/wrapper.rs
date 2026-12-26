@@ -377,7 +377,7 @@ impl Wrappers {
         self.said.lock().await.insert(pid, said);
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
-        let _proxy = self.proxy(&account, &api_socket);
+        let _proxy = self.proxy(pid, &account, &api_socket);
         if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(pid, account);
         }
@@ -420,9 +420,9 @@ impl Wrappers {
         outcome
     }
 
-    /// The proxy a wrapped program under the hub's token `name` sends its API requests to,
+    /// The proxy the wrapped program `pid` under the hub's token `name` sends its API requests to,
     /// on `socket`, a path in the node's socket directory; None, logged, when it cannot be.
-    fn proxy(&self, name: &str, socket: &str) -> Option<crate::claude_api::Proxy> {
+    fn proxy(&self, pid: u32, name: &str, socket: &str) -> Option<crate::claude_api::Proxy> {
         if name.is_empty() || socket.is_empty() {
             return None;
         }
@@ -435,7 +435,8 @@ impl Wrappers {
             tracing::warn!(account = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
-        let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string() };
+        let of = crate::claude_api::Whose::Program(self.sessions.clone(), pid);
+        let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string(), of };
         match crate::claude_api::Proxy::start(path, upstream) {
             Ok(p) => Some(p),
             Err(e) => {

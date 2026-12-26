@@ -444,5 +444,7 @@ lists every node the hub knows and whether it is connected.
 ## Upgrading
 
 Stop the hub, replace the binary, start it. The database is migrated forward
-automatically at start. Nodes reconnect on their own within seconds and re-send anything
+automatically at start, and then an earlier hub starts on it no more and says so: keep a copy of `hub.db`, made
+while the hub was stopped, for the way back. Hub and nodes need not go together. One that is a release behind the
+other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.

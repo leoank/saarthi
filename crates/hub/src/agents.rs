@@ -8,12 +8,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use anyhow::Result;
 use saarthi_harness::fact::{SILENT_IN_CALL_MS, SILENT_MS};
 use saarthi_proto::event::v1::Session;
-use saarthi_proto::event::v2::{Agent, AgentState, Item, Role, Tool};
+use saarthi_proto::event::v2::{Agent, AgentState, From, Item, Role, Tool};
 use saarthi_proto::prost::Message;
 use sqlx::SqliteConnection;
 
 use crate::db::Db;
 use crate::node_service::now_ms;
+use crate::record::{REPLY_CHARS, opening};
 
 /// How the row of a call is named until a record has both the call and the agent it started.
 const CALL: &str = "call:";
@@ -43,6 +44,9 @@ pub(crate) struct Row {
     seen: bool,
     last_ms: i64,
     last: Vec<u8>,
+    /// Its latest report.
+    report_ms: i64,
+    report: String,
     /// Since when the hub calls it silent, unless it was heard of since.
     silent_ms: i64,
 }
@@ -102,7 +106,17 @@ impl Row {
             }
             _ => (row.end_ms, row.end_state) = (at, a.state),
         }
+        if !a.report.is_empty() {
+            (row.report_ms, row.report) = (at, opening(&a.report, REPLY_CHARS));
+        }
         row
+    }
+
+    /// Its report, in the conversation of whoever started it.
+    fn reports(i: &Item, at: i64) -> Option<Self> {
+        let m = i.message.as_ref().filter(|m| m.report && m.from() == From::Agent && !m.agent.is_empty())?;
+        let report = opening(&i.text, REPLY_CHARS);
+        Some(Self { id: m.agent.clone(), report_ms: at, report, ..Default::default() })
     }
 
     /// What one of its own items says.
@@ -141,6 +155,9 @@ impl Row {
         // Of two calls in one line the later; its own lines come in their order.
         if o.last_ms > 0 && o.last_ms >= self.last_ms {
             (self.last_ms, self.last) = (o.last_ms, o.last);
+        }
+        if (o.report_ms, &o.report) > (self.report_ms, &self.report) {
+            (self.report_ms, self.report) = (o.report_ms, o.report);
         }
     }
 
@@ -201,6 +218,8 @@ impl Row {
             steps: steps as u32,
             tokens: tokens as u64,
             silent: false,
+            // Not one from before it was woken.
+            report: if self.report_ms >= self.woke_ms { self.report } else { String::new() },
         }
     }
 }
@@ -258,8 +277,8 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     }
     sqlx::query(
         "INSERT OR REPLACE INTO agents (session, id, call, name, kind, model, parent, started_ms, active_ms, woke_ms, waiting_ms,
-             end_ms, end_state, failed_ms, failed_state, error, last_ms, last, seen, silent_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+             end_ms, end_state, failed_ms, failed_state, error, last_ms, last, seen, silent_ms, report_ms, report)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
     )
     .bind(n)
     .bind(&row.id)
@@ -281,6 +300,8 @@ async fn add(c: &mut SqliteConnection, n: i64, mut said: Row) -> Result<Option<S
     .bind(&row.last)
     .bind(row.seen)
     .bind(row.silent_ms)
+    .bind(row.report_ms)
+    .bind(&row.report)
     .execute(&mut *c)
     .await?;
     Ok(Some(id))
@@ -292,6 +313,13 @@ pub(crate) async fn said(c: &mut SqliteConnection, n: i64, a: &Agent, beside: bo
 
 pub(crate) async fn did(c: &mut SqliteConnection, n: i64, i: &Item, at: i64) -> Result<Option<String>> {
     match Row::did(i, at) {
+        Some(row) => add(c, n, row).await,
+        None => Ok(None),
+    }
+}
+
+pub(crate) async fn reports(c: &mut SqliteConnection, n: i64, i: &Item, at: i64) -> Result<Option<String>> {
+    match Row::reports(i, at) {
         Some(row) => add(c, n, row).await,
         None => Ok(None),
     }
@@ -498,7 +526,7 @@ mod tests {
     use super::*;
     use crate::record::Arrival;
     use saarthi_harness::{Harness, ParseState, claude::Claude, wire};
-    use saarthi_proto::event::v2::{AtWork, Event, Fact, From, Record, RecordKind, State, fact::Body};
+    use saarthi_proto::event::v2::{AtWork, Event, Fact, Record, RecordKind, State, fact::Body};
     use serde_json::{Value, json};
 
     const ONE: &str = "a0000000000000001";
@@ -523,7 +551,7 @@ mod tests {
 
     fn note(s: i64, id: &str, status: &str) -> Value {
         json!({"type": "user", "timestamp": at(s), "origin": {"kind": "task-notification"}, "message": {"content": format!(
-            "<task-notification><task-id>{id}</task-id><status>{status}</status><summary>x</summary><result>So.</result></task-notification>")}})
+            "<task-notification><task-id>{id}</task-id><status>{status}</status><summary>x</summary><result>So.\n\nIt is there.</result></task-notification>")}})
     }
 
     fn of_agent(id: &str, mut line: Value) -> Value {
@@ -667,6 +695,7 @@ mod tests {
             (TWO, "inner", ONE, "t9")
         );
         assert_eq!((two.state(), two.since_ms), (AgentState::Done, DAY + 20_000));
+        assert_eq!((one.report.as_str(), two.report.as_str()), ("So. It is there.", "ok"));
 
         assert_eq!(crate::reindex::run(&db, None).await.unwrap(), (300, 0));
         for n in 0..300 {
@@ -769,11 +798,13 @@ mod tests {
         let own = Source::Lines(vec![of_agent(TWO, call(5, "Bash", "t3", json!({"command": "ls"})))]);
         let (one, two) = (Source::Beside(meta(ONE, "one", "t1", "")), Source::Beside(meta(TWO, "two", "t2", "")));
         let all = arrivals("s", &[lines, own, one, two], &[2, 3, 0, 0, 0, 0, 1, 0]);
-        let mut told = Vec::new();
+        let (mut told, mut reports) = (Vec::new(), Vec::new());
         for a in all {
             let s = db.ingest(&node, vec![a]).await.unwrap().pop().unwrap();
             told.push((s.agents.iter().map(|a| (a.name.clone(), a.state())).collect::<Vec<_>>(), s.shown));
+            reports.push(s.agents.iter().map(|a| a.report.clone()).collect::<String>());
         }
+        assert_eq!(reports[7], "So. It is there.", "told of with its end, on one line");
         let said = |name: &str, state| vec![(name.to_string(), state)];
         assert_eq!(
             told[2..],
@@ -796,7 +827,10 @@ mod tests {
         let last = db.session_events("s", 7, 9).await.unwrap().pop().unwrap().0;
         let Some(Body::Item(i)) = &last.facts[1].body else { panic!("{last:?}") };
         let m = i.message.as_ref().unwrap();
-        assert_eq!((i.text.as_str(), m.from(), m.agent.as_str(), m.report), ("So.", From::Agent, ONE, true));
+        assert_eq!(
+            (i.text.as_str(), m.from(), m.agent.as_str(), m.report),
+            ("So.\n\nIt is there.", From::Agent, ONE, true)
+        );
 
         assert_eq!(db.events_of("s", TWO, 0, 9).await.unwrap().len(), 1);
         assert_eq!((db.page_start("s", "", 0, 2).await.unwrap(), db.page_start("s", TWO, 0, 1).await.unwrap()), (6, 7));
@@ -808,5 +842,10 @@ mod tests {
             [("two", AgentState::Lost)]
         );
         assert!(names().await.is_empty());
+        // Woken, it has yet to report on that.
+        let woken =
+            Agent { id: ONE.into(), state: AgentState::Working.into(), since_ms: DAY + 70_000, ..Default::default() };
+        let woken = vec![Fact { body: Some(Body::Agent(woken)) }];
+        assert_eq!(db.said(&node, "s", DAY + 70_000, woken).await.unwrap()[0].agents[0].report, "");
     }
 }

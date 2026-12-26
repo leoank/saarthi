@@ -5,7 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
-type Version = [u32; 3];
+/// The last is 0 for one that is not out yet.
+type Version = [u32; 4];
 
 pub fn run(root: &Path, to: &str) -> Result<(), String> {
     let path = root.join("Cargo.toml");
@@ -32,7 +33,7 @@ pub fn run(root: &Path, to: &str) -> Result<(), String> {
 }
 
 /// The version there and the text with `to` in its place. It only goes up: Android installs
-/// no app whose version code is not higher.
+/// no app whose version code is lower.
 fn bumped(text: &str, to: &str) -> Result<(String, String), String> {
     let line = text.lines().find(|l| l.starts_with("version = ")).ok_or("no version in Cargo.toml")?;
     let from = line.trim_start_matches("version = ").trim_matches('"');
@@ -42,12 +43,17 @@ fn bumped(text: &str, to: &str) -> Result<(String, String), String> {
     Ok((from.into(), text.replacen(line, &format!("version = \"{to}\""), 1)))
 }
 
-/// `major.minor.patch`, the last two below 1000: the app's version code gives each three digits.
+/// `major.minor.patch`, the last two below 1000: the app's version code gives each three digits. With `-dev` it is the
+/// release to come, not out yet.
 fn parse(v: &str) -> Result<Version, String> {
-    let parts: Option<Vec<u32>> = v.split('.').map(|p| p.parse().ok().filter(|n: &u32| n.to_string() == p)).collect();
+    let (number, out) = v.strip_suffix("-dev").map_or((v, 1), |number| (number, 0));
+    let parts: Option<Vec<u32>> =
+        number.split('.').map(|p| p.parse().ok().filter(|n: &u32| n.to_string() == p)).collect();
     match parts.as_deref() {
-        Some(&[major, minor, patch]) if minor < 1000 && patch < 1000 => Ok([major, minor, patch]),
-        _ => Err(format!("{v} is not a version: major.minor.patch, the last two below 1000")),
+        Some(&[major, minor, patch]) if minor < 1000 && patch < 1000 => Ok([major, minor, patch, out]),
+        _ => Err(format!(
+            "{v} is not a version: major.minor.patch, the last two below 1000, and -dev for one not out yet"
+        )),
     }
 }
 
@@ -79,7 +85,13 @@ mod tests {
             (from.as_str(), to.as_str()),
             ("0.28.10", "[workspace.package]\nversion = \"0.29.0\"\nedition = \"2024\"\n")
         );
-        for bad in ["0.28.10", "0.28.9", "0.29", "0.29.0-rc1", "0.029.0", "0.1000.0", "v0.29.0", ""] {
+        // Between two releases it is the next one's, not out yet: above all before it and below itself.
+        let (_, dev) = bumped(text, "0.29.0-dev").unwrap();
+        assert!(dev.contains("version = \"0.29.0-dev\"") && bumped(&dev, "0.29.0").is_ok());
+        for bad in ["0.28.12", "0.29.0-dev"] {
+            assert!(bumped(&dev, bad).is_err(), "{bad}");
+        }
+        for bad in ["0.28.10-dev", "0.28.10", "0.28.9", "0.29", "0.29.0-rc1", "0.029.0", "0.1000.0", "v0.29.0", ""] {
             assert!(bumped(text, bad).is_err(), "{bad}");
         }
     }

@@ -34,7 +34,7 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 
 pub use copies::{Carried, ForFork, Resumed};
 
-use crate::claude_api::{Proxy, Upstream};
+use crate::claude_api::{Proxy, Upstream, Whose};
 use crate::containment::{Child, Containment, Host, Kept, Own, Prepared, Profile, Profiles, Start, rules};
 use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
@@ -176,11 +176,11 @@ impl Spawner {
         let _ = self.hooked.set(hooks);
     }
 
-    /// Where the API requests of a session under the hub's token `name` go.
-    fn via_hub(&self, name: &str) -> Result<Upstream, String> {
+    /// Where the API requests of `of` under the hub's token `name` go.
+    fn via_hub(&self, name: &str, of: Whose) -> Result<Upstream, String> {
         let api =
             self.hub.as_ref().ok_or_else(|| format!("this node has no hub to run under the {name} token through"))?;
-        Ok(Upstream::Hub { api: api.clone(), name: name.to_string() })
+        Ok(Upstream::Hub { api: api.clone(), name: name.to_string(), of })
     }
 
     pub fn profiles(&self) -> &Profiles {
@@ -269,7 +269,7 @@ impl Spawner {
             return Err(Refusal::invalid(format!("{mode} is not a permission mode its harness starts in")));
         }
         let hub = match account.filter(|t| !t.name.is_empty()) {
-            Some(t) => Some(self.via_hub(&t.name)?),
+            Some(t) => Some(self.via_hub(&t.name, Whose::Session(self.sessions.clone(), id.into()))?),
             None => None,
         };
         if let Some(p) = profile {

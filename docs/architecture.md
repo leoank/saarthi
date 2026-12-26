@@ -385,7 +385,9 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   begins with. An agent is named by the call that starts it, that call's result, its notifications, the
   first error in its own lines and `agent-<id>.meta.json`. Each says a part and none all. A notification is
   no item: it is the agent's state, and its report only when no message brought it. One started in the
-  foreground is over with its call.
+  foreground is over with its call. Its hooks, and those of the helper that suggests a prompt, have the session's id and
+  an `agent_id` ([[EXP-20261225-qemdsq]]): they say nothing of the session's turn, its mode or its directory. An API
+  error that is a rate limit or a 402 leaves it at its limit, any other failed.
 - **The suggested next prompt**: a message of a spawned session's stream; at a terminal, a
   subagent of no type whose transcript has the suggestion's instruction.
 - **A project's memory** is under its repository's main directory, for a worktree too.
@@ -402,7 +404,8 @@ copy; saarthi never copies one ([[RUN-20261017-dssg3d]]).
 
 ```
 claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──► hub ──TLS + token──► api.anthropic.com
- (dummy token)                       (names the account)        (checks node and account)
+ (dummy token)                       (names the account,        (checks node, account
+                                      the session)               and session)
 ```
 
 - claude holds a dummy `CLAUDE_CODE_OAUTH_TOKEN`, which wins over the machine's login, with
@@ -410,6 +413,9 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
 - The proxy is the session's own. It reads the account's name at each request, so a running
   session changes account between two requests without a restart (ADR-0086); a wrapped
   session's switch outlives a node restart (`switched-accounts.json`).
+- The proxy also says whose request it is: the session it was started for, or the one a program at a terminal
+  is in at that moment, by its process. Nothing in the request's own headers counts for that, and the hub refuses
+  a session of another node's.
 - Only `/v1/` is relayed, on both sides, with bodies up to 64 MB. Claude Code's other calls
   fail with the dummy, so these sessions have no remote settings and cannot read the account's
   default mode or model. They start in `auto` unless a mode is picked, and on the account's
@@ -427,10 +433,14 @@ Models API, kept an hour (ADR-0093), and its 5-hour and 7-day windows. The usage
 refuses a setup-token ([[EXP-20261110-g5mht5]]), so the windows come from the rate-limit
 headers of the answers the hub relays, and from `rate_limit` events (ADR-0042). With
 `--usage-probe-node`, one node runs a throwaway Haiku turn for each idle account about every
-half hour (ADR-0043).
+half hour (ADR-0043). Beside the latest, every reading that says another whole percent, or another window,
+is kept in `readings` with its time to the millisecond and the session whose answer brought it, as long as
+the usage is: a quota is to give each rise of a window to the sessions that worked meanwhile
+([[EXP-20261225-q7x22b]]). An answer's headers tell of the window as it was when the answer began, so of two
+answers at once the later to be told of may say less.
 
-**Which account paid**: the relay notes the account behind each answer by its request id, which
-the transcript names too (ADR-0092); switch times are the fallback.
+**Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
+request id, which the transcript names too (ADR-0092); switch times are the fallback.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
@@ -511,10 +521,11 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
 | `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |
-| `answer_accounts` | Which account served each API answer, for a week, until it is on the answer's row |
+| `answer_accounts` | Which account served each API answer, of which session, for a week, until it is on the answer's row |
 | `search_text` | Full-text index of prompts and replies |
 | `search_title` | Full-text index of titles and directories |
 | `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |
+| `readings` | What each account's windows said over time: a row for each whole percent and each new window |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
@@ -541,6 +552,11 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
   inherits its first lines as far as its parent has them. The old file is only read, and the way there
   and back is tried by a test that runs the guide's own commands
   ([[EXP-20261224-k2gsd2]]).
+- **From release to release.** `0001_record.sql` is as 0.30.0 has it, and a test holds it to that; what changes is a
+  migration more. A hub does not start on a record that a newer one wrote, and says so. A node and a hub of two
+  releases next to each other talk: what the older does not know is passed over or, when it is asked for something,
+  refused as unsupported, and it never ends the link. Each says its version as they link, and the log on both
+  sides which is to be upgraded (`proto/release.rs`).
 - **A prompt typed during a turn** joins it, and Claude Code writes it in a `queued_command` attachment and
   in no user line; one still queued when the turn ends is a user line and in no attachment
   ([[EXP-20261225-8eskt4]]). Either is a prompt here, and only the second begins a turn: the first is
@@ -549,7 +565,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 - **Agents** (`agents.rs`, ADR-0104). An agent's lines, its parent's and the file beside them are read one
   beside the other and arrive in any order. So its row keeps the latest of each kind of word, its last end,
   its last own line, when it was last woken, and what it is follows from the row: the same words give the
-  same agent whichever came first, live or read again. One that a session took with it is LOST, and one a
+  same agent whichever came first, live or read again. The opening of its latest report is kept with it, from the
+message that brought it or, for one its call waited for, from the call's result, and told of until it is woken. One that a session took with it is LOST, and one a
   Stop hook no longer lists is done. An end can be lost all the same: 20
   minutes after its last word, or two hours in the middle of a call, the hub calls an agent `silent` and tells of
   that (only time in which it could hear the node counts; once kept, in `agents.silent_ms`, nothing but its next word takes it back), and nothing waits for it: neither a push, nor the count `AwaitTurn` gives, nor the node's keep-awake. An
@@ -613,7 +630,9 @@ clients that hold the `Notifications` stream (ADR-0075), the UnifiedPush endpoin
 that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub.
 
 **Drafts** (ADR-0089): what is typed and not sent is kept at the hub and shown on every client;
-the last write wins, except over a box typed in within two seconds.
+the last write wins. In the app a session's line belongs to the model and not to a screen (`Draft.kt`): it knows what the hub and it
+last both had, so a word of the hub's takes the place of nothing that is not saved, an older one of nothing at all, and a
+prompt whose answer was lost leaves the line when the session shows it. The TUI goes by time: nothing takes the place of what was typed within two seconds.
 
 ## 9. Clients and the shared core
 
@@ -824,7 +843,8 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
   cannot be made, a profiles or services file that does not parse, a tailnet that cannot be
   joined.
 - **One version**, in `Cargo.toml`, for the hub, the node, the command line and the app;
-  `cargo xtask bump` raises it. They are released together.
+  `cargo xtask bump` raises it. They are released together. Between two releases it is the next one's with `-dev`
+  (`cargo xtask bump 0.31.0-dev`), of which no release is made.
 - **A release** (ADR-0107, proposed) is made by a tag `v<version>` on `main`: `.github/workflows/release.yml` makes a draft
   with an archive of the three programs for each system, the app when the owner's key is there, checksums and
   attestations, and the owner publishes it. The archives are `nix build .#portable` (`nix/portable.nix`): on Linux static on musl,

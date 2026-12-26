@@ -91,10 +91,14 @@ impl Observer for Claude {
             name: v["hook_event_name"].as_str()?.to_string(),
             cwd: v["cwd"].as_str().map(str::to_string),
             file: v["transcript_path"].as_str().map(PathBuf::from),
+            of_agent: v["agent_id"].as_str().is_some_and(|id| !id.is_empty()),
             ..Default::default()
         };
-        let mut facts: Vec<Body> = v["permission_mode"].as_str().map(|m| Body::Mode(m.into())).into_iter().collect();
+        let mode = v["permission_mode"].as_str().filter(|_| !e.of_agent);
+        let mut facts: Vec<Body> = mode.map(|m| Body::Mode(m.into())).into_iter().collect();
         match e.name.as_str() {
+            // An agent's turn, or a helper's, of which its own lines tell.
+            "UserPromptSubmit" | "Stop" | "StopFailure" if e.of_agent => e.read_now = true,
             "UserPromptSubmit" => {
                 // A suggestion holds until the next prompt.
                 facts.push(Body::Suggestion(String::new()));
@@ -206,6 +210,22 @@ mod tests {
         let facts = Claude.hook(&v, &NoFiles).unwrap().facts;
         let [Fact { body: Body::Item(i), .. }] = &facts[..] else { panic!("{facts:?}") };
         assert_eq!((i.id.as_str(), i.parent.as_str()), ("t", "a1"));
+    }
+
+    /// The hooks of a session's agents, and of the helper that suggests a prompt, have the session's id
+    /// ([[EXP-20261225-qemdsq]]). What they say of an end, a mode or a directory is their own.
+    #[test]
+    fn an_agent_s_hook_says_nothing_of_the_session_s_turn() {
+        for name in ["UserPromptSubmit", "Stop", "StopFailure", "PreToolUse"] {
+            let said = |agent: &str| {
+                let v = json!({"hook_event_name": name, "session_id": "s", "agent_id": agent, "permission_mode": "plan",
+                    "prompt_id": "p", "background_tasks": [], "last_assistant_message": "x"});
+                Claude.hook(&v, &NoFiles).unwrap()
+            };
+            assert!(!said("").facts.is_empty() && !said("").of_agent, "{name}");
+            let of_agent = said("a0123456789abcdef");
+            assert!(of_agent.facts.is_empty() && of_agent.of_agent && !of_agent.keep, "{name}: {of_agent:?}");
+        }
     }
 
     #[test]

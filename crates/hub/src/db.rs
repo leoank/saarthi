@@ -73,7 +73,15 @@ impl Db {
                 path.display()
             );
         }
-        sqlx::migrate!("./migrations").run(&pool).await.context("migrating")?;
+        sqlx::migrate!("./migrations").run(&pool).await.map_err(|e| match e {
+            sqlx::migrate::MigrateError::VersionMissing(_) => anyhow::anyhow!(
+                "{} was last written by a newer hub, and this one of {} cannot read it: start that hub or a later one, or \
+                 put back the copy of it from before the upgrade",
+                path.display(),
+                env!("CARGO_PKG_VERSION")
+            ),
+            e => anyhow::Error::new(e).context("migrating"),
+        })?;
         let deleted: Vec<(String, String)> =
             sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
         let deleted = std::sync::Arc::new(std::sync::RwLock::new(deleted.into_iter().collect()));
@@ -140,19 +148,28 @@ impl Db {
         Ok(())
     }
 
-    /// Which of the hub's accounts served the API answer `request_id` (item 22).
+    /// The node a session is on, whatever is known of it.
+    pub async fn node_of(&self, session_id: &str) -> Result<Option<String>> {
+        let of = sqlx::query_scalar("SELECT node_id FROM sessions WHERE id = ?1");
+        Ok(of.bind(session_id).fetch_optional(&self.pool).await?)
+    }
+
+    /// Which of the hub's accounts served the API answer `request_id` (item 22), and of which session.
     pub async fn record_answer_account(
         &self,
         request_id: &str,
         node_id: &str,
+        session_id: &str,
         account: &str,
         time_ms: i64,
     ) -> Result<()> {
         sqlx::query(
-            "INSERT OR IGNORE INTO answer_accounts (request_id, node_id, account, time_ms) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO answer_accounts (request_id, node_id, session_id, account, time_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
         )
         .bind(request_id)
         .bind(node_id)
+        .bind(session_id)
         .bind(account)
         .bind(time_ms)
         .execute(&self.pool)
@@ -188,15 +205,12 @@ impl Db {
         if s.harness_session.is_empty() {
             return Ok(s.id.clone());
         }
-        let known: Option<String> = sqlx::query_scalar(
-            "SELECT id FROM sessions WHERE node_id = ?1 AND harness = ?2 AND harness_session = ?3
-             UNION ALL SELECT session_id FROM deleted_sessions WHERE node_id = ?1 AND harness_session = ?3 LIMIT 1",
-        )
-        .bind(node_id)
-        .bind(&s.harness)
-        .bind(&s.harness_session)
-        .fetch_optional(&self.pool)
-        .await?;
+        let known: Option<String> = sqlx::query_scalar(KNOWN_AS)
+            .bind(node_id)
+            .bind(&s.harness)
+            .bind(&s.harness_session)
+            .fetch_optional(&self.pool)
+            .await?;
         if let Some(id) = known {
             return Ok(id);
         }
@@ -627,10 +641,13 @@ impl Db {
 
     /// The sessions that `filter` keeps, the oldest first.
     pub async fn sessions(&self, filter: &Filter) -> Result<Vec<Session>> {
-        let rows = sqlx::query(concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), " ORDER BY started_ms"))
-            .bind(filter.json())
-            .fetch_all(&self.pool)
-            .await?;
+        let sql = match filter.ended {
+            Some(false) => {
+                concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), live_sql!(), " ORDER BY started_ms")
+            }
+            _ => concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), " ORDER BY started_ms"),
+        };
+        let rows = sqlx::query(sql).bind(filter.json()).fetch_all(&self.pool).await?;
         let mut sessions: Vec<Session> = rows.iter().map(session_from).collect();
         self.with_agents(&mut sessions).await?;
         Ok(sessions)
@@ -662,18 +679,13 @@ impl Db {
     /// live, and of those that ended the ones that said anything.
     pub async fn page(&self, filter: &Filter, after: Option<(i64, &str)>, limit: u32) -> Result<Vec<Known>> {
         let (started_ms, id) = after.unwrap_or((i64::MAX, ""));
-        let rows = sqlx::query(concat!(
-            "SELECT * FROM sessions s WHERE ",
-            filter_sql!(),
-            " AND harness <> '' AND (ended_ms IS NULL OR lines > 0) AND (started_ms, id) < (?2, ?3)
-              ORDER BY started_ms DESC, id DESC LIMIT ?4"
-        ))
-        .bind(filter.json())
-        .bind(started_ms)
-        .bind(id)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = sqlx::query(concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), page_sql!()))
+            .bind(filter.json())
+            .bind(started_ms)
+            .bind(id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?;
         self.known(rows).await
     }
 
@@ -822,6 +834,29 @@ macro_rules! filter_sql {
 }
 
 use filter_sql;
+
+/// With [`filter_sql`], for those that live: said again in words that the index of those is chosen by.
+macro_rules! live_sql {
+    () => {
+        " AND ended_ms IS NULL"
+    };
+}
+
+/// With [`filter_sql`], for a page of them.
+macro_rules! page_sql {
+    () => {
+        " AND harness <> '' AND (ended_ms IS NULL OR lines > 0) AND (started_ms, id) < (?2, ?3)
+              ORDER BY started_ms DESC, id DESC LIMIT ?4"
+    };
+}
+
+use {live_sql, page_sql};
+
+/// What the hub calls a harness's session, deleted or not. The index leaves out those without one, and is used only
+/// when that is said.
+const KNOWN_AS: &str = "SELECT id FROM sessions WHERE node_id = ?1 AND harness = ?2 AND harness_session = ?3
+       AND harness_session <> ''
+     UNION ALL SELECT session_id FROM deleted_sessions WHERE node_id = ?1 AND harness_session = ?3 LIMIT 1";
 
 /// Which sessions a list, the history, a search, a watch or the statistics keep: those that match everything
 /// set here. The default keeps all.
@@ -1115,6 +1150,33 @@ mod tests {
         assert_eq!(ids(map(&[("job", "1234"), ("app/run.id", "7")])).await, ["a"]);
         assert_eq!(ids(map(&[("job", "1234"), ("app/run.id", "8")])).await, Vec::<String>::new());
         assert_eq!(ids(map(&[("nope", "")])).await, Vec::<String>::new());
+    }
+
+    /// What is asked for each session a node tells of, each time a client looks or an old one is looked for, reads by an
+    /// index and not the whole of what was ever there.
+    #[tokio::test]
+    async fn what_is_asked_often_reads_no_whole_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let live = concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), live_sql!(), " ORDER BY started_ms");
+        let page = concat!("SELECT * FROM sessions s WHERE ", filter_sql!(), page_sql!());
+        for (sql, index) in [
+            (KNOWN_AS, "sessions_by_harness"),
+            (live, "sessions_live"),
+            (page, "sessions_by_start"),
+            (crate::keep::OLD_HEALTH, "health_by_node"),
+        ] {
+            let plan: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
+                    .bind("{}")
+                    .bind(1)
+                    .bind("")
+                    .bind(1)
+                    .fetch_all(&db.pool)
+                    .await
+                    .unwrap();
+            assert!(plan.iter().any(|p| p.3.contains(index)), "{index}: {plan:?}");
+        }
     }
 
     #[tokio::test]

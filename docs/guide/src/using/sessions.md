@@ -162,7 +162,7 @@ it is done when the last of them is.
 In the session the pane at the foot stays yours: you can write while they work. A line in it says how many do, unless
 Claude asks you something, which comes first. Tap the line, or *agents* behind the title, for the list. Those at work
 stand first with what each does, then those not heard of for long, then the latest to end, and one that an agent started hangs
-under that agent. With each stand how long it worked, its tokens, its model and its kind, and for one that failed the reason.
+under that agent. With each stand how long it worked, its tokens, its model and its kind, for one that is done the first words of its report, and for one that failed the reason.
 When there are more than eight, *all*, *at work* and *failed* over the list sift them.
 
 A tap on an agent, there, in the talk or among the steps, opens its conversation. It reads as the session's does, what it was
@@ -191,9 +191,9 @@ The times are those Claude Code wrote. A prompt you send
 stays on its line, *sending* over it, until the hub has it; it then shows in the conversation as
 *sent*, until it is in the transcript. If the link is down it waits in the bar for the hub
 to come back, up to 45 seconds. It is sent once and never again by itself: if the hub
-refuses it, or does not answer in time, it stays in the bar with the reason, for you to
-send again (when the hub took it but did not answer, look at the conversation first: it
-may have arrived). Allowing, denying or answering a request shows no
+refuses it, it stays in the bar with the reason, for you to
+send again. If the hub does not answer, the prompt may have arrived: it stays too, and leaves
+the bar by itself once the session shows it. Allowing, denying or answering a request shows no
 confirmation: the request goes dim at once and leaves, and a message appears only when it did not
 get through or the node has something to say.
 
@@ -246,8 +246,8 @@ at its end; with something on it they move up, to the line over it. What you typ
 that session's draft: leave the session, open others, and it is there when you come back,
 also after the app restarts. The hub keeps it too, so the same draft is in the session's box
 on every phone and in `saarthi tui`: start typing on the phone, finish in the terminal. A
-change made elsewhere replaces what the box holds, unless you typed in it in the last two
-seconds; sending the prompt empties it everywhere. The new-session sheet's prompt is a draft
+change made elsewhere replaces what the box holds, unless something stands there that the hub does not
+have yet; sending the prompt empties it everywhere, and what you write after that stays. The new-session sheet's prompt is a draft
 of yours the same way. What happens when you send depends on the session:
 
 - **Under `saarthi run`**: the prompt is typed into the session's terminal, exactly as if

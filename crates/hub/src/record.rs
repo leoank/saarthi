@@ -1225,13 +1225,18 @@ impl<'a> Batch<'a> {
     async fn of_agents(&mut self, s: &mut Open, e: &Event) -> Result<()> {
         let bodies = || e.facts.iter().filter_map(|f| f.body.as_ref());
         let ended = |b: &Body| matches!(b, Body::State(State { ended_ms: Some(_), .. }));
-        if !bodies().any(|b| ended(b) || matches!(b, Body::Agent(_) | Body::AtWork(_))) && thread(e).is_empty() {
+        let reports = |b: &Body| matches!(b, Body::Item(Item { message: Some(m), .. }) if m.report);
+        let tells = |b: &Body| ended(b) || reports(b) || matches!(b, Body::Agent(_) | Body::AtWork(_));
+        if !bodies().any(tells) && thread(e).is_empty() {
             return Ok(());
         }
         if s.agents.was.is_none() {
             s.agents.was = Some(agents::kept(self.c, s.n, self.hears_ms).await?.busy(now_ms()));
         }
         for body in bodies() {
+            if let Body::Item(i) = body {
+                s.agents.ids.extend(agents::reports(self.c, s.n, i, e.time_ms).await?);
+            }
             let of = match body {
                 Body::Agent(a) => {
                     // The record of the file about an agent has its name.

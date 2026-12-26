@@ -7,9 +7,12 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::facts::{said, tagged, text, written};
+use super::facts::{clip, said, tagged, text, written};
 use crate::ParseState;
 use crate::fact::{Agent, AgentState, Body, Fact};
+
+/// How much of a report an agent's fact has, of which the hub keeps the opening.
+const REPORT_CHARS: usize = 600;
 
 /// Its ids: a shell's are shorter and a session's are UUIDs.
 pub(super) fn is_agent(id: &str) -> bool {
@@ -64,7 +67,9 @@ pub(super) fn in_line(v: &Value, st: &mut ParseState) -> Vec<Agent> {
     let at = written(v).unwrap_or(0);
     if v["type"] == "assistant" {
         if v["isApiErrorMessage"] == true && !me.is_empty() {
-            let state = if v["error"] == "rate_limit" { AgentState::Limit } else { AgentState::Failed };
+            // 402: whoever pays lets it spend no more.
+            let limit = v["error"] == "rate_limit" || v["apiErrorStatus"] == 402;
+            let state = if limit { AgentState::Limit } else { AgentState::Failed };
             out.push(Agent { id: me.into(), state: Some((state, at)), error: said(v), ..Default::default() });
         }
         for b in v["message"]["content"].as_array().into_iter().flatten() {
@@ -97,7 +102,11 @@ pub(super) fn in_line(v: &Value, st: &mut ParseState) -> Vec<Agent> {
             }
             _ => AgentState::Failed,
         };
+        // Its report comes first, and something for the model after it.
+        let first = b["content"][0]["text"].as_str().unwrap_or(&told);
+        let report = if state == AgentState::Done { clip(first, REPORT_CHARS) } else { String::new() };
         out.push(Agent {
+            report,
             id: text(&result["agentId"]),
             name: text(&result["description"]),
             model: text(&result["resolvedModel"]),
@@ -180,7 +189,7 @@ mod tests {
     const AT: &str = "2026-12-25T00:00:01Z";
     const MS: i64 = 1_798_156_801_000;
 
-    /// What lines read one after another say: of agents as `id or call state`, and each item.
+    /// What lines read one after another say: of agents as `id or call state report`, and each item.
     fn read(lines: &[Value]) -> (Vec<String>, Vec<Item>) {
         let (records, mut st) = (super::super::Claude.records().unwrap(), ParseState::default());
         let (mut agents, mut items) = (Vec::new(), Vec::new());
@@ -197,7 +206,8 @@ mod tests {
                             assert_eq!(at, MS);
                             format!(" {s:?}")
                         });
-                        agents.push(format!("{who}{}", state.unwrap_or_default()));
+                        let report = if a.report.is_empty() { String::new() } else { format!(" {}", a.report) };
+                        agents.push(format!("{who}{}{report}", state.unwrap_or_default()));
                     }
                     Body::Item(i) => items.push(i),
                     _ => {}
@@ -300,7 +310,7 @@ mod tests {
             line
         };
         for (line, wanted) in [
-            (result("t1", "It said deep.", Value::Null), "t1 Done"),
+            (result("t1", "It said deep.", Value::Null), "t1 Done It said deep."),
             (refused("[Request interrupted by user for tool use]"), "t1 Stopped"),
             (refused("no such type"), "t1 Failed"),
         ] {
@@ -325,6 +335,9 @@ mod tests {
             "origin": {"kind": "coordinator"}, "prompt": "And the docs."}});
         let limit = json!({"type": "assistant", "isApiErrorMessage": true, "error": "rate_limit",
             "message": {"content": [{"type": "text", "text": "You've hit your limit"}]}});
+        // A relay that lets it spend no more ([[EXP-20261225-qemdsq]]).
+        let used_up = json!({"type": "assistant", "isApiErrorMessage": true, "error": "unknown", "apiErrorStatus": 402,
+            "message": {"content": [{"type": "text", "text": "API Error: 402 used up"}]}});
         let while_at_work = format!(
             "{}And the docs.\n\nAddress this before completing your current task.",
             "The coordinator sent a message while you were working:\n"
@@ -338,8 +351,9 @@ mod tests {
             own(call("SendMessage", "t1", json!({"to": "main", "message": "Two so far."}))),
             own(call("SubagentHandback", "t2", json!({"message": "Seven."}))),
             own(limit),
+            own(used_up),
         ]);
-        assert_eq!(agents, [format!("{ONE} Limit")]);
+        assert_eq!(agents, [format!("{ONE} Limit"), format!("{ONE} Limit")]);
         assert!(items.iter().all(|i| i.parent == ONE));
         assert_eq!(
             items.iter().map(message).collect::<Vec<_>>(),

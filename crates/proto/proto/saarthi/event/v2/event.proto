@@ -113,6 +113,8 @@ message Agent {
   // At work, and for longer than one that works says nothing nobody has heard of it: nothing waits for it.
   // The hub says so when it comes to that, and again when the agent is heard of.
   bool silent = 14;
+  // The opening of its report on what it was last asked, once it gave one.
+  string report = 15;
 }
 
 enum AgentState {

@@ -77,6 +77,8 @@ CREATE TABLE sessions (
   waits             INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX sessions_by_harness ON sessions (node_id, harness, harness_session) WHERE harness_session <> '';
+CREATE INDEX sessions_by_start ON sessions (started_ms, id);
+CREATE INDEX sessions_live ON sessions (started_ms) WHERE ended_ms IS NULL;
 CREATE INDEX sessions_that_wait ON sessions (waits) WHERE waits;
 CREATE INDEX sessions_by_inherits ON sessions (inherits) WHERE inherits IS NOT NULL;
 
@@ -157,6 +159,8 @@ CREATE TABLE agents (
   seen         INTEGER NOT NULL,             -- a line or a file of its own was read: it is no other session's
   last_ms      INTEGER NOT NULL,             -- its latest call, a saarthi.event.v2.Tool
   last         BLOB NOT NULL,
+  report_ms    INTEGER NOT NULL,
+  report       TEXT NOT NULL,                -- the opening of its latest report
   silent_ms    INTEGER NOT NULL DEFAULT 0,   -- since when it is called silent, unless it was heard of since
   PRIMARY KEY (session, id)
 ) WITHOUT ROWID;
@@ -297,11 +301,12 @@ CREATE TABLE session_accounts (
 );
 CREATE INDEX session_accounts_by_session ON session_accounts (session_id, from_ms);
 
--- Which account the relay saw serve each API answer, by the answer's `request-id` (ADR-0092), until it
--- is written on the answer's own row.
+-- Which account the relay saw serve each API answer, by the answer's `request-id` (ADR-0092), and of which
+-- session, as its node says, until the account is written on the answer's own row.
 CREATE TABLE answer_accounts (
   request_id   TEXT PRIMARY KEY,
   node_id      TEXT NOT NULL,
+  session_id   TEXT NOT NULL DEFAULT '',    -- empty for one that is not known, as a probe's
   account      TEXT NOT NULL,
   time_ms      INTEGER NOT NULL
 );
@@ -350,6 +355,18 @@ CREATE TABLE accounts (
   revoked_ms         INTEGER,
   revoked_by         TEXT
 );
+
+-- What the windows of an account said over time, for what is to be worked out of how they rise: a row when a whole
+-- percent or the reset of one changed, and whose answer brought it. Kept as long as the usage is.
+CREATE TABLE readings (
+  account    TEXT NOT NULL,
+  window     TEXT NOT NULL,                  -- five_hour, seven_day
+  time_ms    INTEGER NOT NULL,
+  pct        INTEGER NOT NULL,
+  resets_s   INTEGER,                        -- which window of its kind it is
+  session_id TEXT NOT NULL,                  -- empty for a probe's, or one that was not known
+  PRIMARY KEY (account, window, time_ms)
+) WITHOUT ROWID;
 
 -- Rate-limit alerts sent, so each goes out once (ADR-0032).
 CREATE TABLE usage_alerts (

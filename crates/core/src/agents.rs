@@ -45,6 +45,8 @@ pub struct Agent {
     pub tokens: u64,
     /// At work, and not heard of for so long that its end may have been lost.
     pub silent: bool,
+    /// The opening of its report on what it was last asked, on one line; empty until it gave one.
+    pub report: String,
 }
 
 impl From<v2::Agent> for Agent {
@@ -74,6 +76,7 @@ impl From<v2::Agent> for Agent {
             steps: a.steps,
             tokens: a.tokens,
             silent: a.silent,
+            report: a.report,
         }
     }
 }

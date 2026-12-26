@@ -178,7 +178,7 @@ async fn probe_due(
             continue;
         };
         tracing::info!(account = %t.name, five_hour = ?w.five_hour_pct, seven_day = ?w.seven_day_pct, "usage probe");
-        hub.db.record_account_windows(&t.name, &w).await?;
+        hub.db.record_account_windows(&t.name, "", &w).await?;
         hub.notifier.token_usage(&t.name, &node_id, &w).await;
     }
     Ok(())

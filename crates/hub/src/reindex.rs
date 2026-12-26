@@ -285,7 +285,7 @@ mod tests {
         put(&db, &node, "f", "6", json!({"type": "user", "message": {"content": "and the tests"}})).await;
         // From before forks inherited: an answer of the parent's in the fork too.
         put(&db, &node, "f", "7", answer("m1", "fixed")).await;
-        db.record_answer_account("rm1", &node, "work", 1).await.unwrap();
+        db.record_answer_account("rm1", &node, "s", "work", 1).await.unwrap();
         db.sweep(i64::MAX / 2).await.unwrap();
 
         let before = kept(&db).await;

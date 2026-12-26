@@ -198,6 +198,14 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     // Under the accounts this node may use (phase item 9).
     let node_id = hub.registered(node).await?;
     hub.authz.check_node(&node_id, "UseAccount", crate::authz::Res::Account(&head.account), serde_json::json!({}))?;
+    // What it costs is that session's: one of another node's cannot be named. One the hub has not heard of yet may
+    // be about to be told of.
+    if let Some(of) = hub.db.node_of(&head.session).await.map_err(|e| Status::internal(format!("{e:#}")))?
+        && of != node_id
+    {
+        tracing::warn!(%node, session = %head.session, "refused a Claude API request in another node's session");
+        return Err(Status::permission_denied("that session is not this node's"));
+    }
     if !head.path.starts_with("/v1/") {
         tracing::warn!(%node, path = %head.path, "refused a Claude API request outside /v1/");
         return Err(Status::permission_denied("the hub relays only the Claude API's /v1/"));
@@ -243,14 +251,15 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     if let Some(w) = windows(resp.headers(), now_ms())
         && hub.claude_api.due(&head.account, &w)
     {
-        record_usage(hub, node, &head.account, w);
+        record_usage(hub, node, &head.account, &head.session, w);
     }
     // Which account served this answer, by its request id, which the transcript names too
     // (phase PHS-20261214-rk9bm8 item 22, EXP-20261216-jz81e0): off the answer's path.
     if let Some(rid) = resp.headers().get("request-id").and_then(|v| v.to_str().ok()).filter(|r| !r.is_empty()) {
-        let (hub, rid, node_id, name) = (hub.clone(), rid.to_string(), node_id.clone(), head.account.clone());
+        let (hub, rid, node_id) = (hub.clone(), rid.to_string(), node_id.clone());
+        let (session, name) = (head.session.clone(), head.account.clone());
         tokio::spawn(async move {
-            if let Err(e) = hub.db.record_answer_account(&rid, &node_id, &name, now_ms()).await {
+            if let Err(e) = hub.db.record_answer_account(&rid, &node_id, &session, &name, now_ms()).await {
                 tracing::warn!(error = %format!("{e:#}"), "recording which account served an answer failed");
             }
         });
@@ -278,10 +287,10 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
 }
 
 /// Records the windows on the token and alerts on them, off the request's path.
-fn record_usage(hub: &Hub, node: &str, name: &str, w: Windows) {
-    let (hub, node, name) = (hub.clone(), node.to_string(), name.to_string());
+fn record_usage(hub: &Hub, node: &str, name: &str, session: &str, w: Windows) {
+    let (hub, node, name, session) = (hub.clone(), node.to_string(), name.to_string(), session.to_string());
     tokio::spawn(async move {
-        if let Err(e) = hub.db.record_account_windows(&name, &w).await {
+        if let Err(e) = hub.db.record_account_windows(&name, &session, &w).await {
             tracing::warn!(error = %format!("{e:#}"), "recording a token's usage failed");
             return;
         }

@@ -456,6 +456,9 @@ async fn stream(
         parts.sessions.catch_up(parts.spawner.claude_dirs(), std::mem::take(&mut buffer.of));
     }
     let mut keep = tokio::time::interval(Duration::from_secs(3));
+    if let Some(who) = saarthi_proto::release::behind(&registered.version, env!("CARGO_PKG_VERSION")) {
+        tracing::warn!(hub = %registered.version, "the hub is of another release: what is new does not work until {who} is upgraded");
+    }
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
     parts.pending.linked(true);
@@ -491,7 +494,7 @@ async fn stream(
                 }
             }
             _ = keep.tick() => outbox.save(),
-            reply = inbound.message() => match reply?.and_then(|m| m.body) {
+            reply = inbound.message() => match reply?.ok_or_else(|| anyhow!("the hub closed the link"))?.body {
                 Some(hub_message::Body::Ack(ack)) => {
                     buffer.ack(ack.seq);
                     outbox.acked(ack.seq);
@@ -529,7 +532,7 @@ async fn stream(
                     tokio::spawn(crate::tunnel::open(cfg.hub.clone(), open, services, shell, cfg.shells.clone()));
                 }
                 Some(hub_message::Body::Registered(_)) => bail!("registered twice on one stream"),
-                None => bail!("the hub closed the link"),
+                None => tracing::debug!("the hub, a newer one, said something that this node does not know"),
             },
         }
     }
@@ -713,7 +716,11 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             },
             Err(_) => Err(Refusal::missing("no such shell: the shell holder is not running")),
         },
-        None => Err(Refusal::invalid("this node does not know what it is asked: update saarthi-node there")),
+        None => {
+            let why =
+                "this node does not know what it is asked, as the hub is newer: upgrade saarthi-node on that machine";
+            Err(Refusal::unsupported("command", why))
+        }
     };
     if let Err(e) = &outcome {
         tracing::info!(id = %cmd.id, session = %cmd.session_id, error = %e, "command refused");

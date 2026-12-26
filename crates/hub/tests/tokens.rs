@@ -438,20 +438,75 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     // The relay recorded which account served each answer, by its request id (item 22):
     // work, then personal after the switch, then work again after the resume.
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
-    let mut served: Vec<String> = Vec::new();
+    let mut served: Vec<(String, String)> = Vec::new();
     // Written down beside the answer, which does not wait for it.
     for _ in 0..500 {
-        served = sqlx::query_scalar("SELECT account FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid")
-            .bind(&node.id)
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        served = sqlx::query_as(
+            "SELECT account, session_id FROM answer_accounts WHERE node_id = ?1 ORDER BY time_ms, rowid",
+        )
+        .bind(&node.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         if served.len() >= 3 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(served, ["work", "personal", "work"], "one per answer, under the account that served it");
+    let of = ["work", "personal", "work"].map(|account| (account.to_string(), id.clone()));
+    assert_eq!(served, of, "one per answer, under the account that served it, of the session that asked");
+    // And what each answer said of the account's windows, with whose it was.
+    let mut told: Vec<(String, String, i64, String)> = Vec::new();
+    for _ in 0..500 {
+        told = sqlx::query_as(
+            "SELECT DISTINCT account, window, pct, session_id FROM readings WHERE pct IN (57, 13) ORDER BY account, pct",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        if told.len() >= 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let said = |account: &str, window: &str, pct| (account.to_string(), window.to_string(), pct, id.clone());
+    let both = |account| [said(account, "seven_day", 13), said(account, "five_hour", 57)];
+    assert_eq!(told, [both("personal"), both("work")].concat());
+    hub.stop();
+}
+
+/// What an answer costs is its session's, so a node names none of another's; of its own it may name one that the hub
+/// has yet to hear of.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_asks_the_api_in_its_own_sessions_alone() {
+    use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, node_service_client::NodeServiceClient};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.db");
+    let (hub, addr) = HubProc::start_relaying(&path, "127.0.0.1:0", TOKENS, &fake_claude_api().await);
+    let _node = common::start_node(&addr, "t-node", &dir.path().join(".claude"), HOLD).await;
+    let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let own = connected(&mut c).await.id;
+    let db = saarthi_hub::db::Db::open(&path).await.unwrap();
+    let (other, _) = db.register_node("other", "0", 1).await.unwrap();
+    for (node, id) in [(&own, "s_own"), (&other, "s_other")] {
+        let s = Session { id: id.into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+        db.store_session(node, &s).await.unwrap();
+    }
+    let mut api = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    for (session, allowed) in [("s_own", true), ("s_new", true), ("", true), ("s_other", false)] {
+        let head = ClaudeApiHead {
+            account: "work".into(),
+            method: "POST".into(),
+            path: "/v1/messages".into(),
+            session: session.into(),
+            ..Default::default()
+        };
+        let first = ClaudeApiRequest { head: Some(head), body: b"hello".to_vec() };
+        let mut request = tonic::Request::new(tokio_stream::iter([first]));
+        request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+        let code = api.claude_api(request).await.map(|_| ()).map_err(|e| e.code());
+        assert_eq!(code, if allowed { Ok(()) } else { Err(tonic::Code::PermissionDenied) }, "{session}");
+    }
     hub.stop();
 }
 
@@ -626,6 +681,7 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
         let (status, json) = through_socket(&api, "/v1/messages").await;
         assert!(status.contains("200"), "{status}");
         assert_eq!(json["auth"], "Bearer tok-personal");
+        // It has told of no session yet; the next request is of the one it is in then.
 
         // Moved to work (ADR-0086): the next request through the same socket goes under it,
         // and the wrapper is told, to name it in its next hello.
@@ -643,6 +699,19 @@ async fn a_terminal_session_runs_under_the_node_default_or_a_named_account() {
         wrappers.switch_account("s-wrapped", "work").await.unwrap();
         let (_, json) = through_socket(&api, "/v1/messages").await;
         assert_eq!(json["auth"], "Bearer tok-work");
+        let db = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
+        let mut of: Vec<(String, String)> = Vec::new();
+        for _ in 0..500 {
+            of = sqlx::query_as("SELECT account, session_id FROM answer_accounts ORDER BY time_ms, rowid")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+            if of.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(of, [("personal", ""), ("work", "s-wrapped")].map(|(a, s)| (a.to_string(), s.to_string())));
         let mut told = String::new();
         {
             use tokio::io::AsyncBufReadExt;

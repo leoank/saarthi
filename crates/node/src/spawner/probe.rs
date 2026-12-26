@@ -11,6 +11,7 @@ use saarthi_proto::node::v2::Account;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::{KILL_GRACE, Spawner};
+use crate::claude_api::Whose;
 
 /// A usage probe's one turn (ADR-0043): as short as a model turn gets.
 const PROBE_PROMPT: &str = "Reply with the single word ok.";
@@ -36,7 +37,7 @@ impl Spawner {
         let state = std::env::temp_dir().join(format!("saarthi-probe-{}", uuid::Uuid::new_v4().simple()));
         let made = ["claude", "tmp", "work"].iter().try_for_each(|d| std::fs::create_dir_all(state.join(d)));
         let outcome = match made {
-            Ok(()) => match self.via_hub(&token.name) {
+            Ok(()) => match self.via_hub(&token.name, Whose::Nobody) {
                 Ok(hub) => self.probe_in(hub, model, &state).await,
                 Err(e) => Err(e),
             },
