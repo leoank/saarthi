@@ -8,7 +8,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use common::{Kill, NO_WAY, Session, World, get, until};
+use common::{Kill, NO_WAY, Session, World, daemon, get, until};
 
 /// The unix sockets that listen in the processes `pids`.
 fn bound(pids: &[u32]) -> Vec<PathBuf> {
@@ -45,9 +45,7 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
 
     let holder = &world.holder;
     let serve = ["shells", "serve", "--socket", &holder.to_string_lossy()].map(str::to_string);
-    // The tests may be run elsewhere than where they were built.
-    let daemon = std::env::var("SAARTHI_NODE").unwrap_or_else(|_| env!("CARGO_BIN_EXE_saarthi-node").into());
-    let shells = Kill(Command::new(daemon).args(serve).stderr(Stdio::null()).spawn().unwrap());
+    let shells = Kill(Command::new(daemon()).args(serve).stderr(Stdio::null()).spawn().unwrap());
     let service = home.join("notes.sock");
     let _service = world.rt.block_on(async { tokio::net::UnixListener::bind(&service).unwrap() });
     // Where the machine's own socket will be (ADR-0109).

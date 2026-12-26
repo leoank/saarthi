@@ -35,7 +35,10 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 pub use copies::{Carried, ForFork, Resumed};
 
 use crate::claude_api::{Proxy, Upstream, Whose};
-use crate::containment::{Child, Containment, Host, Kept, Own, Prepared, Profile, Profiles, Start, rules};
+use crate::containment::{
+    Child, Containment, Host, Kept, May, Network, Own, Prepared, Profile, Profiles, Rule, Start, rules,
+};
+use crate::egress::{Egress, Whose as For};
 use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
 use crate::pending::Pending;
@@ -95,6 +98,12 @@ struct Running {
     kill: oneshot::Sender<()>,
 }
 
+/// What takes a sandboxed session's hooks, and what carries it to its list of hosts, for as long as it is there.
+struct Ways {
+    _hooks: Option<Served>,
+    _egress: Option<Egress>,
+}
+
 /// A session's two ends.
 #[derive(Clone)]
 struct Process {
@@ -125,6 +134,10 @@ pub struct Contained {
     pub api_dir: Option<PathBuf>,
     /// Where what sessions are lent is written, this node's alone.
     pub lent: PathBuf,
+    /// Where it is written what the sandboxed ones reached.
+    pub state_dir: PathBuf,
+    /// The program by which ssh in a sandbox goes through its proxy: `saarthi-node`, which has `reach`.
+    pub reach: Option<PathBuf>,
 }
 
 impl Spawner {
@@ -333,7 +346,7 @@ impl Spawner {
             None => None,
         };
         let (at, proxy, hooked) = match &contained {
-            Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub)?,
+            Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub).await?,
             None => {
                 let (at, proxy) = self.on_the_host(&*harness, &invocation, profile, &given.extras.env, dir, hub)?;
                 (at, proxy, None)
@@ -492,8 +505,8 @@ impl Spawner {
         Ok((at, proxy))
     }
 
-    /// What session `id` is started with in a sandbox, its proxy, and what takes its hooks.
-    fn boxed(
+    /// What session `id` is started with in a sandbox, its API's proxy, and its other ways to the node.
+    async fn boxed(
         &self,
         harness: &dyn Harness,
         id: &str,
@@ -501,7 +514,7 @@ impl Spawner {
         own: &Own,
         dir: &Path,
         hub: Option<Upstream>,
-    ) -> Result<(Prepared, Option<Proxy>, Option<Served>), String> {
+    ) -> Result<(Prepared, Option<Proxy>, Option<Ways>), String> {
         let user_claude = &self.contained.user_claude;
         own.prepare(&p.claude_files, user_claude)?;
         own.begin(dir)?;
@@ -511,7 +524,7 @@ impl Spawner {
         };
         let start =
             Start { cwd: dir, own: &own.dir, memory: memory.as_deref(), user_claude, kept: &self.contained.kept };
-        let rules = rules(p, &start)?;
+        let mut rules = rules(p, &start)?;
         let upstream = match hub {
             Some(hub) => hub,
             #[cfg(feature = "sandbox")]
@@ -523,12 +536,34 @@ impl Spawner {
             Proxy::start(&own.api_socket(), upstream).map_err(|e| format!("starting the Claude API proxy: {e}"))?;
         let hooked = self.hooked.get().map(|h| h.serve_only(id, own.clone())).transpose();
         let hooked = hooked.map_err(|e| format!("the session's hook socket: {e}"))?;
-        let env = p.env(&std::env::var("USER").unwrap_or_default(), own);
-        Ok((
-            Prepared { cwd: dir.to_path_buf(), env, rules, network: p.network, ..Default::default() },
-            Some(proxy),
-            hooked,
-        ))
+        let mut env = p.env(&std::env::var("USER").unwrap_or_default(), own);
+        let mut egress = None;
+        if p.network == Network::Allowlist {
+            let whose = For { id, profile: &p.name, cwd: dir, state_dir: &self.contained.state_dir };
+            let started = Egress::start(p.list()?, whose, self.sessions.outbox().clone()).await;
+            let started = started.map_err(|e| format!("the session's way to its list of hosts: {e}"))?;
+            let reach = self.contained.reach.as_deref();
+            for (name, value) in started.env(reach) {
+                // The profile may have an ssh of its own, and no other proxy.
+                let its = env.iter_mut().find(|(n, _)| *n == name);
+                match its {
+                    Some((_, v)) if name.to_ascii_lowercase().ends_with("_proxy") => *v = value,
+                    Some(_) => {}
+                    None => env.push((name, value)),
+                }
+            }
+            rules.extend(reach.map(|p| Rule { path: p.into(), may: May::Read }));
+            egress = Some(started);
+        }
+        let at = Prepared {
+            cwd: dir.to_path_buf(),
+            env,
+            rules,
+            network: p.by_itself(),
+            proxy: egress.as_ref().and_then(|e| e.port()),
+            ..Default::default()
+        };
+        Ok((at, Some(proxy), Some(Ways { _hooks: hooked, _egress: egress })))
     }
 
     /// Where what session `id` is lent is written, in a directory of this user's alone.

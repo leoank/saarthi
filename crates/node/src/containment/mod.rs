@@ -29,6 +29,8 @@ use saarthi_harness::Harness;
 use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
+use crate::egress::rules::Rules;
+
 use bubblewrap::Bubblewrap;
 pub use host::Host;
 pub use kept::{Kept, Told, kept};
@@ -59,8 +61,10 @@ pub struct Prepared {
     pub path: Vec<String>,
     /// In a box: what it may do on the disk.
     pub rules: Vec<Rule>,
-    /// In a box.
+    /// In a box: what it reaches by itself.
     pub network: Network,
+    /// The port on loopback by which it reaches more, by way of the node.
+    pub proxy: Option<u16>,
 }
 
 /// What a box reaches of the network.
@@ -72,7 +76,7 @@ pub enum Network {
     Open,
     /// Nothing, but for the sockets it is given.
     None,
-    /// What its profile lists. Not built yet, so refused.
+    /// What its profile lists.
     Allowlist,
 }
 
@@ -283,11 +287,15 @@ impl Profile {
             return Err("a profile on the host has no walls: `network` and `nix` need a sandbox as its backend".into());
         }
         if self.network == Network::Allowlist {
-            return Err(
-                "network = \"allowlist\" is not built yet: say \"none\", or \"open\" for no limit at all".into()
-            );
-        }
-        if !self.allow.is_empty() || self.audit {
+            self.list()?;
+            if self.backend == Backend::Bubblewrap {
+                return Err(
+                    "network = \"allowlist\" is not built yet on Linux: say \"none\", or \"open\" for no limit at \
+                            all"
+                    .into(),
+                );
+            }
+        } else if !self.allow.is_empty() || self.audit {
             return Err("`allow` and `audit` belong to network = \"allowlist\"".into());
         }
         let paths = self.readonly.iter().chain(&self.readwrite).chain(&self.denied).chain(&self.state_dir);
@@ -299,9 +307,19 @@ impl Profile {
         }
     }
 
+    /// The rules that its `allow` gives.
+    pub fn list(&self) -> Result<Rules, String> {
+        Rules::parse(&self.allow, self.audit)
+    }
+
+    /// What of the network a session has by itself: an audit takes nothing from it.
+    pub fn by_itself(&self) -> Network {
+        if self.network == Network::Allowlist && self.audit { Network::Open } else { self.network }
+    }
+
     /// Whether its sessions reach the Nix daemon.
     pub fn nix(&self) -> bool {
-        self.nix.unwrap_or(self.network == Network::Open)
+        self.nix.unwrap_or(self.by_itself() == Network::Open)
     }
 
     /// The state directory of one that is a sandbox.
@@ -539,7 +557,7 @@ backend = "host"
             Profiles::parse(&text, Path::new("/h")).unwrap()
         };
         for (more, why) in [
-            ("network = \"allowlist\"\nallow = [\"github.com:443\"]\naudit = true", "not built yet"),
+            ("network = \"allowlist\"\nallow = [\"github.com\"]", "write a host with its port"),
             ("allow = [\"github.com:443\"]", "belong to network"),
             ("denied = [\"~/a/../b\"]", "without .."),
             ("readonly = [\"b\"]", "the whole path"),

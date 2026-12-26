@@ -16,6 +16,7 @@ mod connect;
 mod ctl;
 mod route;
 mod tui;
+mod why;
 
 #[derive(Parser)]
 #[command(
@@ -49,6 +50,19 @@ enum Command {
     /// user (ADR-0085). Started on demand by the first command that needs it, and gone after
     /// ten idle minutes; run by hand only to watch it, or to stop it.
     Agent(AgentArgs),
+    /// What a session on this machine reached from a sandbox whose profile has a list of hosts, and by
+    /// which entry of the list, or why not. For another machine: `saarthi connect <host> saarthi why`.
+    Why(WhyArgs),
+}
+
+#[derive(Args)]
+struct WhyArgs {
+    /// The session, by the beginning of its id; none for the last one.
+    #[arg(default_value = "")]
+    session: String,
+    /// The node's state directory, when it is not `~/.local/state/saarthi`.
+    #[arg(long)]
+    state_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -222,6 +236,10 @@ async fn main() -> Result<()> {
         Command::Ctl(args) => {
             let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
             ctl::run(&route, &token, args.cmd).await
+        }
+        Command::Why(args) => {
+            let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is not set")?;
+            why::print(&args.state_dir.unwrap_or_else(|| home.join(".local/state/saarthi")), &args.session)
         }
         Command::Agent(args) => {
             if args.stop {

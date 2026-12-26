@@ -72,7 +72,7 @@ impl Observer for Claude {
             // Loopback TCP is closed inside a sandbox, so a command posts to a socket (EXP-20261107-413q82).
             HookEndpoint::Socket { variable, curl } => {
                 let command = format!(
-                    "'{}' -s --max-time {timeout_secs} --unix-socket \"${variable}\" -X POST \
+                    "'{}' -s --noproxy '*' --max-time {timeout_secs} --unix-socket \"${variable}\" -X POST \
                      -H 'Content-Type: application/json' --data-binary @- http://hook/hook",
                     curl.display()
                 );

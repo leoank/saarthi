@@ -781,10 +781,14 @@ What a sandbox adds:
   written; `/nix/store`, its `readonly` paths and the linked Claude files read; the rest of the
   home directory is closed ([[EXP-20261016-rq1407]]).
 - Network: `network = "open"`, the default, has every host but the machine itself; `"none"` has nothing but the session's own
-  sockets; `"allowlist"` is not built yet and refused. Inbound and loopback TCP are closed in all. On macOS it is IPv4 alone,
+  sockets; `"allowlist"` has what its `allow` names, see below. Inbound and loopback TCP are closed in all. On macOS it is IPv4 alone,
   since `::ffff:127.0.0.1` is no `localhost` to seatbelt ([[EXP-20261225-rwyvtp]]). Allowing loopback in seatbelt
   allows every inbound connection, so hooks leave as `curl` to a unix socket of the
   session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
+- A list of hosts (`egress/`): the node carries each connection itself. `Way` decides by the rules (`egress/rules.rs`), looks the name up, dials the address that it checked, reads the
+  host that a TLS connection asks for (`egress/hello.rs`) and tells what it refused, as a notice of the session's and in `<state>/egress/<id>.json`, which `saarthi why` reads.
+  How a connection comes to it is the system's: on macOS a proxy a session on loopback (`egress/proxy.rs`), the one port that seatbelt lets it dial, with a password. This machine's and link-local
+  addresses are closed always, private ones unless the list has the address. With `audit` the network is open, and what the list would refuse is told.
 - Sockets: on macOS open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the
   resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]). With `none` the daemon needs
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
@@ -890,8 +894,9 @@ Identity:
 
 Confinement:
 
-- No list of hosts, and no limits on CPU, memory or time.
+- A list of hosts is refused on Linux yet. No limits on CPU, memory or time.
 - On Linux an open box dials the machine by its other addresses, as a tailnet's, as any host of that network does.
+- On macOS no box runs a TCP server, as `listen` is refused: no rule tells its own from another's ([[EXP-20261226-7c7rvj]]).
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
   them and no profile can keep back.
 - The hook endpoint for sessions on the host takes events for any session id from any local process.

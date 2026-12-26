@@ -234,6 +234,14 @@ in
             token_file = "~/.config/saarthi/sandbox-claude-token";
             path = [ "/etc/profiles/per-user/me/bin" ];
           };
+          listed = {
+            backend = "seatbelt";
+            description = "Confined, with GitHub and crates.io alone";
+            state_dir = "~/.local/state/saarthi/listed";
+            path = [ "/etc/profiles/per-user/me/bin" ];
+            network = "allowlist";
+            allow = [ "github" "cargo" "api.example.com:443" ];
+          };
           offline = {
             backend = "bubblewrap";
             description = "On Linux, with no network at all";
@@ -248,7 +256,8 @@ in
         `--profiles` reads (ADR-0038): each a `host`, `seatbelt` (macOS) or `bubblewrap` (Linux)
         backend, with its state directory, the file holding a token from `claude setup-token`,
         `path`, `readonly`, `readwrite` and `denied` paths, `claude_files` linked from
-        `~/.claude`, `env`, `network` (`open`, the default, or `none`) and `nix` (whether the
+        `~/.claude`, `env`, `network` (`open`, the default, `none`, or
+        `allowlist` with the hosts of `allow`; with `audit` these are told and not held) and `nix` (whether the
         Nix daemon is in reach; by default only with an open network). `~/` is the user's home.
         What each backend holds is in the guide, under "Sandboxed sessions". The programs that
         `bubblewrap` needs come with it. Empty: no profiles.
