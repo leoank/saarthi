@@ -129,7 +129,7 @@ the session ends, or when the next node starts after one that was killed, and re
 an action of the policies.
 
 **Starting one from a client** (`Spawn`). The hub checks the caller, picks the account and the
-model, chooses the session's id, writes a `launches` row (who, labels) and sends the command.
+model, chooses the session's id, writes a `launches` row (who, labels, what it runs under) and sends the command.
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
 missing one when asked. A spawned session gets the node's hooks with `--settings`, so its
 requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]], ADR-0037).
@@ -517,7 +517,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `requests` | Permission requests and questions, how each ended, and who decided it |
 | `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |
-| `launches` | Who launched a session and its labels, written before the node is asked |
+| `launches` | Who launched a session, its labels, what it is held to and the account, profile and mode it is to run under, written before the node is asked: one killed before it reported the session finds it by its transcript, which says none of that |
 | `deleted_sessions` | Ids of deleted sessions, the harness's too, so that a node cannot bring one back |
 | `drafts` | The prompt being typed for each session, and each person's new-session form |
 | `label_rules` | Labels by directory |

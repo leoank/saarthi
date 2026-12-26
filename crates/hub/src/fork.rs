@@ -56,6 +56,8 @@ pub struct Child<'a> {
     /// Beside its parent's, and in place of those of the same key.
     pub labels: &'a HashMap<String, String>,
     pub held: &'a Held,
+    /// The account, profile and mode it is to run under.
+    pub begun: &'a Session,
 }
 
 /// The seqs an event of session `n` at `at` may have, for a query.
@@ -115,8 +117,9 @@ impl Db {
         // With no harness it is no session yet; its node's first word of it makes it one.
         let n: i64 = sqlx::query_scalar(
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
-                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from, bounds, lent)
-             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id, ?8, ?9
+                 account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from, bounds, lent,
+                 account, profile, permission_mode)
+             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id, ?8, ?9, ?10, ?11, ?12
              FROM sessions WHERE id = ?6 RETURNING n",
         )
         .bind(child.id)
@@ -128,6 +131,9 @@ impl Db {
         .bind(serde_json::to_string(child.labels)?)
         .bind(child.held.bounds.encode_to_vec())
         .bind(serde_json::to_string(&child.held.lent)?)
+        .bind(&child.begun.account)
+        .bind(&child.begun.profile)
+        .bind(&child.begun.permission_mode)
         .fetch_one(&mut *tx)
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
@@ -507,6 +513,14 @@ impl Hub {
         notes.extend(point.note);
 
         let launcher = format!("client:{client}");
+        let begun = Session {
+            harness: parent.harness.clone(),
+            cwd: r.cwd.clone(),
+            profile: profile.clone(),
+            account: under.name.clone(),
+            permission_mode: mode.clone(),
+            ..Default::default()
+        };
         let child = Child {
             id: &id,
             node_id: &r.to_node_id,
@@ -514,6 +528,7 @@ impl Hub {
             upto: point.upto,
             labels: &beside.labels,
             held: &held,
+            begun: &begun,
         };
         // Written down already, when it is asked for again.
         if !by.again || self.db.lineage(&id).await.map_err(internal)?.is_none() {
@@ -527,13 +542,6 @@ impl Hub {
             harness_session: parent.harness_session.clone(),
             cwd: parent.cwd.clone(),
             transcript_path: parent.transcript_path.clone(),
-        };
-        let begun = Session {
-            harness: parent.harness.clone(),
-            cwd: r.cwd.clone(),
-            profile: profile.clone(),
-            account: under.name.clone(),
-            ..Default::default()
         };
         let action = command::Action::Fork(node::Fork {
             harness: parent.harness.clone(),

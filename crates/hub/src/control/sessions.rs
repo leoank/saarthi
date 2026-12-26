@@ -123,9 +123,10 @@ impl Hub {
             cwd: b.cwd.clone(),
             profile: b.profile.clone(),
             account: under.name.clone(),
+            permission_mode: b.beside.mode.clone(),
             ..Default::default()
         };
-        self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held).await.map_err(internal)?;
+        self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held, &begun).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
             prompt: b.prompt,

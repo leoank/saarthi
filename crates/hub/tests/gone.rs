@@ -208,17 +208,17 @@ async fn what_a_node_was_asked_for_is_asked_again_over_its_new_link() {
     hub.stop();
 }
 
-/// Whose account a session runs under is the hub's to know: who watches is told of it, though the node said the rest of
-/// the session before and says nothing more.
+/// Whose account a session runs under is the hub's to know: who watches is told of it with the node's first word of the
+/// session, and when it goes on under another, though the node says nothing of that.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_account_of_a_session_is_told_of_with_its_start() {
     use saarthi_hub::{accounts::Accounts, config::Config};
     use saarthi_proto::control::v2::{
-        StartRequest, sessions_client::SessionsClient, update, watch_client::WatchClient,
+        ResumeRequest, StartRequest, sessions_client::SessionsClient, update, watch_client::WatchClient,
     };
     use saarthi_proto::node::v2::CommandResult;
     let dir = tempfile::tempdir().unwrap();
-    let accounts = Accounts::parse("work t-work\n").unwrap();
+    let accounts = Accounts::parse("work t-work\nhome t-home\n").unwrap();
     let cfg = Config { accounts, ..common::config(&dir.path().join("hub.db")) };
     let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
     let mut c = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
@@ -245,27 +245,43 @@ async fn the_account_of_a_session_is_told_of_with_its_start() {
     while commands.message().await.unwrap().unwrap().body.is_none() {}
     let start =
         StartRequest { node: "test-node".into(), cwd: "/w".into(), account: "work".into(), ..Default::default() };
-    let started = tokio::spawn(async move { sessions.start(req(start)).await });
-    let command = loop {
+    let mut c = sessions.clone();
+    let started = tokio::spawn(async move { c.start(req(start)).await });
+    let mut asked = async || loop {
         if let Some(hub_message::Body::Command(cmd)) = commands.message().await.unwrap().unwrap().body {
             break cmd;
         }
     };
-    say(Body::Session(Session {
+    let command = asked().await;
+    let s = Session {
         id: command.session_id.clone(),
         harness: "claude-code".into(),
         harness_session: "own".into(),
         cwd: "/w".into(),
         started_ms: 1,
         ..Default::default()
-    }))
-    .await;
-    let (s, watch) = told("the session", watch).await;
-    assert_eq!(s.account, "local");
-    say(Body::CommandResult(CommandResult { command_id: command.id, ok: true, ..Default::default() })).await;
+    };
+    say(Body::Session(s.clone())).await;
+    let (told_of, watch) = told("the session", watch).await;
+    assert_eq!((told_of.id, told_of.account.as_str()), (command.session_id.clone(), "work"));
+    say(Body::Session(Session { ended_ms: Some(2), ..s.clone() })).await;
+    let done = |id| Body::CommandResult(CommandResult { command_id: id, ok: true, ..Default::default() });
+    say(done(command.id)).await;
     started.await.unwrap().unwrap();
-    let (s, _) = told("its account", watch).await;
-    assert_eq!((s.id, s.account.as_str()), (command.session_id, "work"));
+    let (mut told_of, mut watch) = told("its end", watch).await;
+    while told_of.ended_ms == 0 {
+        (told_of, watch) = told("its end", watch).await;
+    }
+    let on = ResumeRequest { session: command.session_id, account: "home".into(), ..Default::default() };
+    let resumed = tokio::spawn(async move { sessions.resume(req(on)).await });
+    let command = asked().await;
+    say(Body::Session(s)).await;
+    say(done(command.id)).await;
+    resumed.await.unwrap().unwrap();
+    while told_of.account != "home" {
+        (told_of, watch) = told("its other account", watch).await;
+    }
+    assert!(told_of.ended_ms == 0);
     hub.stop();
 }
 
@@ -417,5 +433,97 @@ async fn a_session_carries_its_title_and_branch_from_its_transcript() {
     node.sessions.apply_registry(&[busy]).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(session(&addr, "titled", false).await.title, "Parser rework");
+    hub.stop();
+}
+
+/// Both are killed as the node has begun a session and told nobody: it finds the session again by its transcript, which
+/// says neither whose account it ran under nor in what. The start's own record does, for a session and for a fork of it,
+/// so whoever goes on with it is asked for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_session_was_started_under_outlives_a_node_that_never_said() {
+    use saarthi_hub::{accounts::Accounts, config::Config};
+    use saarthi_proto::control::v2::{From, ResumeRequest, StartRequest, sessions_client::SessionsClient};
+    use saarthi_proto::node::v2::{Command, CommandResult, HubMessage, command::Action};
+    let dir = tempfile::tempdir().unwrap();
+    let cfg =
+        || Config { accounts: Accounts::parse("work t-work\n").unwrap(), ..common::config(&dir.path().join("hub.db")) };
+    let link = async |addr: &str, sessions: Vec<Session>| {
+        let mut c = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let register = Register { name: "test-node".into(), sessions, ..Default::default() };
+        tx.send(NodeMessage { body: Some(Body::Register(register)) }).await.unwrap();
+        let mut request = tonic::Request::new(tokio_stream::wrappers::ReceiverStream::new(rx));
+        request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+        let mut down = c.link(request).await.unwrap().into_inner();
+        assert!(matches!(down.message().await.unwrap().unwrap().body, Some(hub_message::Body::Registered(_))));
+        (tx, down)
+    };
+    // The start, fork or resume that is asked for; the memory of the project of what is forked is not to be had.
+    let asked = async |tx: &tokio::sync::mpsc::Sender<_>, down: &mut tonic::Streaming<HubMessage>| -> Command {
+        loop {
+            let Some(hub_message::Body::Command(cmd)) = down.message().await.unwrap().unwrap().body else { continue };
+            if !matches!(cmd.action, Some(Action::ReadMemory(_))) {
+                return cmd;
+            }
+            let none = CommandResult { command_id: cmd.id, error: "none".into(), ..Default::default() };
+            tx.send(NodeMessage { body: Some(Body::CommandResult(none)) }).await.unwrap();
+        }
+    };
+    // As a node says one that it knows by its transcript alone.
+    let found = |id: &str, own: &str| Session {
+        id: id.into(),
+        harness: "claude-code".into(),
+        harness_session: own.into(),
+        cwd: "/w".into(),
+        started_ms: 1,
+        ended_ms: Some(2),
+        from_records: true,
+        ..Default::default()
+    };
+    let start = |request: &str| StartRequest {
+        request_id: request.into(),
+        node: "test-node".into(),
+        cwd: "/w".into(),
+        profile: "box".into(),
+        mode: "dontAsk".into(),
+        account: "work".into(),
+        labels: [("job".to_string(), "7".to_string())].into(),
+        ..Default::default()
+    };
+    let mut had: Vec<Session> = Vec::new();
+    for own in ["one", "fork"] {
+        let (hub, addr) = HubProc::start_as(cfg(), "127.0.0.1:0", None);
+        let (tx, mut commands) = link(&addr, had.clone()).await;
+        if own == "fork" {
+            // Something of the first to go on from.
+            let line = r#"{"type":"assistant","uuid":"l1","message":{"role":"assistant","content":[{"type":"text","text":"x"}]}}"#;
+            let (outbox, mut says) = saarthi_node::outbox::Outbox::new(8);
+            common::say_line(&outbox, &had[0].id, line.into()).await;
+            tx.send(says.recv().await.unwrap()).await.unwrap();
+            while !matches!(commands.message().await.unwrap().unwrap().body, Some(hub_message::Body::Ack(_))) {}
+        }
+        let mut c = SessionsClient::connect(format!("http://{addr}")).await.unwrap();
+        let from = had.first().map(|s| From { session: s.id.clone(), ..Default::default() });
+        let begun = tokio::spawn(async move { c.start(req(StartRequest { from, ..start(own) })).await });
+        let id = asked(&tx, &mut commands).await.session_id;
+        drop((tx, commands));
+        begun.abort();
+        hub.stop();
+        had.push(found(&id, own));
+    }
+    let (hub, addr) = HubProc::start_as(cfg(), "127.0.0.1:0", None);
+    let (tx, mut commands) = link(&addr, had.clone()).await;
+    for s in &had {
+        let known = session(&addr, &s.id, true).await;
+        assert_eq!((known.account.as_str(), known.profile.as_str()), ("work", "box"), "{}", s.harness_session);
+        assert_eq!((known.launched_by.as_str(), known.labels["job"].as_str()), ("client:test-client", "7"));
+        let mut c = SessionsClient::connect(format!("http://{addr}")).await.unwrap();
+        let on = ResumeRequest { session: s.id.clone(), ..Default::default() };
+        let resumed = tokio::spawn(async move { c.resume(req(on)).await });
+        let Some(Action::Resume(r)) = asked(&tx, &mut commands).await.action else { panic!("no resume") };
+        let account = r.account.unwrap_or_default().name;
+        assert_eq!((account.as_str(), r.profile.as_str(), r.permission_mode.as_str()), ("work", "box", "dontAsk"));
+        resumed.abort();
+    }
     hub.stop();
 }

@@ -199,7 +199,8 @@ CREATE TABLE sent_prompts (
 );
 CREATE INDEX sent_prompts_by_session ON sent_prompts (session_id);
 
--- Who launched a session the hub starts and its labels, until the node first reports it.
+-- Who launched a session the hub starts, its labels and what it is to run under, until the node first reports it: one
+-- that was killed meanwhile knows it by its transcript alone, which says none of that.
 CREATE TABLE launches (
   node_id     TEXT NOT NULL,
   session_id  TEXT NOT NULL,
@@ -207,6 +208,9 @@ CREATE TABLE launches (
   labels      TEXT NOT NULL DEFAULT '{}',
   bounds      BLOB NOT NULL DEFAULT X'',
   lent        TEXT NOT NULL DEFAULT '[]',
+  account     TEXT NOT NULL DEFAULT '',
+  profile     TEXT NOT NULL DEFAULT '',
+  permission_mode TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (node_id, session_id)
 );
 

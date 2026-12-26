@@ -23,7 +23,7 @@ use tonic::{Request, Response, Status, Streaming};
 
 /// The first migration of the record, by which every hub since 0.30.0 made it: a change to it after that release would
 /// be refused by every hub there is. Until 0.30.0 is out this goes with it; from then on what changes is a file more.
-const FIRST: &str = "efb5ca0ead6640bc";
+const FIRST: &str = "21f60aa354cd46eb";
 
 #[tokio::test]
 async fn a_later_migration_keeps_what_is_there_and_an_earlier_hub_says_what_to_do() {

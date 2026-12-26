@@ -264,6 +264,25 @@ impl Db {
             return Ok(false);
         }
         let just_ended = s.ended_ms.is_some() && matches!(known, Some((None, ..)));
+        let mut s = s.clone();
+        if known.is_none() {
+            // A node that was killed before it reported one that it made knows it by its transcript alone, which does
+            // not say what it runs under: that is as it was written down before the node was asked.
+            let begun: Option<(String, String, String)> = sqlx::query_as(
+                "SELECT account, profile, permission_mode FROM launches WHERE node_id = ?1 AND session_id = ?2
+                 UNION ALL SELECT account, profile, permission_mode FROM sessions WHERE node_id = ?1 AND id = ?2",
+            )
+            .bind(node_id)
+            .bind(&s.id)
+            .fetch_optional(&self.pool)
+            .await?;
+            let (account, profile, mode) = begun.unwrap_or_default();
+            for (is, begun) in [(&mut s.account, account), (&mut s.profile, profile), (&mut s.permission_mode, mode)] {
+                if is.is_empty() {
+                    *is = begun;
+                }
+            }
+        }
         sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
                                    started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog,
@@ -483,9 +502,9 @@ impl Db {
         Ok(done.rows_affected() == 1)
     }
 
-    /// Records who launched session `id` on the node (ADR-0082), and its labels, before the
-    /// node is asked to start it; a session the node reported already, as its own, takes
-    /// them too.
+    /// Records who launched session `id` on the node (ADR-0082), its labels and the account, profile and mode
+    /// of `begun`, before the node is asked to start it; a session the node reported already, as its own, takes
+    /// who and the labels too.
     pub async fn record_launch(
         &self,
         node_id: &str,
@@ -493,12 +512,14 @@ impl Db {
         launched_by: &str,
         labels: &std::collections::HashMap<String, String>,
         held: &Held,
+        begun: &Session,
     ) -> Result<()> {
         let labels = serde_json::to_string(labels)?;
         let (bounds, lent) = (held.bounds.encode_to_vec(), serde_json::to_string(&held.lent)?);
         sqlx::query(
-            "INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels, bounds, lent)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO launches (node_id, session_id, launched_by, labels, bounds, lent, account, profile,
+                 permission_mode)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )
         .bind(node_id)
         .bind(id)
@@ -506,6 +527,9 @@ impl Db {
         .bind(&labels)
         .bind(&bounds)
         .bind(&lent)
+        .bind(&begun.account)
+        .bind(&begun.profile)
+        .bind(&begun.permission_mode)
         .execute(&self.pool)
         .await?;
         sqlx::query(
@@ -1129,16 +1153,36 @@ mod tests {
         db.store_session(&node, &Session { launched_by: "client:me".into(), ..s("own") }).await.unwrap();
         assert_eq!(by("own").await, "node:mac");
         // Spawned by a client: recorded before the node reports it, kept through every report.
-        db.record_launch(&node, "spawned", "client:phone", &Default::default(), &Default::default()).await.unwrap();
+        db.record_launch(
+            &node,
+            "spawned",
+            "client:phone",
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
         db.store_session(&node, &s("spawned")).await.unwrap();
         db.store_session(&node, &Session { ended_ms: Some(5), ..s("spawned") }).await.unwrap();
         assert_eq!(by("spawned").await, "client:phone");
         // A fork named after the node's reply takes its resumer, even reported first.
         db.store_session(&node, &s("fork")).await.unwrap();
-        db.record_launch(&node, "fork", "client:ctl", &Default::default(), &Default::default()).await.unwrap();
+        db.record_launch(&node, "fork", "client:ctl", &Default::default(), &Default::default(), &Default::default())
+            .await
+            .unwrap();
         assert_eq!(by("fork").await, "client:ctl");
         // A client's session is never handed to another by a later record.
-        db.record_launch(&node, "spawned", "client:other", &Default::default(), &Default::default()).await.unwrap();
+        db.record_launch(
+            &node,
+            "spawned",
+            "client:other",
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(by("spawned").await, "client:phone");
     }
 
@@ -1150,11 +1194,20 @@ mod tests {
         let map =
             |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<HashMap<_, _>>();
         let s = |id: &str| Session { id: id.into(), harness: "h".into(), cwd: "/w".into(), ..Default::default() };
-        db.record_launch(&node, "a", "client:app", &map(&[("job", "1234"), ("app/run.id", "7")]), &Default::default())
+        db.record_launch(
+            &node,
+            "a",
+            "client:app",
+            &map(&[("job", "1234"), ("app/run.id", "7")]),
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        db.store_session(&node, &s("a")).await.unwrap();
+        db.record_launch(&node, "b", "client:app", &map(&[("job", "99")]), &Default::default(), &Default::default())
             .await
             .unwrap();
-        db.store_session(&node, &s("a")).await.unwrap();
-        db.record_launch(&node, "b", "client:app", &map(&[("job", "99")]), &Default::default()).await.unwrap();
         db.store_session(&node, &s("b")).await.unwrap();
         db.store_session(&node, &s("c")).await.unwrap();
         let ids = |l: HashMap<String, String>| {
