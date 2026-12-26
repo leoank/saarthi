@@ -362,7 +362,7 @@ async fn a_machine_with_a_node_needs_no_configuration() {
     let no = rig.run(&["accounts", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&no.stdout).unwrap();
     assert_eq!(
-        (v["error"]["kind"].as_str(), v["error"]["message"].as_str().unwrap().contains("needs it")),
+        (v["error"]["kind"].as_str(), v["error"]["message"].as_str().unwrap().contains("accounts are its own")),
         (Some("away"), true)
     );
     node.stop().await;
