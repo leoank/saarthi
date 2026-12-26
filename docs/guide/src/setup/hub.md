@@ -145,6 +145,43 @@ removing a token is an edit to the file and a restart. Then:
 Interactive sessions you start in a terminal are never touched: they use whatever login
 that machine has.
 
+### Quotas
+
+A quota gives a project, any other label, a client, or the sessions without a label so much of an account and no more.
+An admin sets it:
+
+```console
+$ saarthi ctl set-quota work --project demo --percent 30              # of the account's own week
+$ saarthi ctl set-quota work --client reports --tokens 2m --per month
+$ saarthi ctl set-quota work --without project --percent 10 --per five-hours --only-warn
+$ saarthi ctl quotas
+q_5aaa627b47f0  work  project=demo  30% of the week  12% used  until 2027-01-04 05:30
+$ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    # change it
+$ saarthi ctl remove-quota q_5aaa627b47f0
+```
+
+- **Percent** is of the account's own 5-hour or 7-day window. The hub reads in each answer how much of it is used, and gives each rise
+  to the sessions that worked meanwhile, by what their answers would cost. Anthropic says whole percents, so this comes late by
+  up to one, and a quota under 5 is held only roughly. What the same account is used for elsewhere at that moment is
+  charged to yours.
+- **Tokens** are those that did not come from the cache: what was sent anew, what was written to the cache, and the answer.
+  They are counted a day, a week from Monday, or a month, in your time zone (`--zone` names another).
+- At four fifths you get a notification, and another when it is used up. Then the next request is refused, and the session's turn
+  ends with the words *the project demo has used its 30% of the account work for this week*. What Claude is just writing is
+  finished first. New sessions, resumes, forks and moves to that account are refused too. Raise it or remove it and
+  send the prompt again; nothing goes on by itself. With `--only-warn` you are only told.
+- **Near the end, sessions take turns**, so that many at once do not get past it. One that waits for its turn says so in its
+  conversation after five seconds, and goes on by itself. At Claude's own terminal you see only that it is still working. After
+  nine and a half minutes it is refused, and you send the prompt again.
+- A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may
+  so take it out of one. What a deleted session used stays used.
+- The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an
+  account counts from what the transcripts have told of the last 32 days. When there are answers that the hub cannot read,
+  they go through, and `saarthi ctl quotas` says how many they are.
+
+It holds back what goes through the hub's accounts and nothing else: not a session on a machine's own login, and not
+the same account used elsewhere.
+
 ## On NixOS
 
 The flake exports a NixOS module, with the token files from your secrets manager
@@ -449,3 +486,15 @@ automatically at start, and then an earlier hub starts on it no more and says so
 while the hub was stopped, for the way back. Hub and nodes need not go together. One that is a release behind the
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
+
+**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas). With the hub stopped, as the user it runs as:
+
+```console
+$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version = 2'
+```
+
+Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
+
+```console
+$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders;'
+```

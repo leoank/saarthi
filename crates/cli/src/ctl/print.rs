@@ -3,6 +3,7 @@
 use anyhow::{Result, bail};
 use saarthi_core::format::{amount, date, span};
 use saarthi_proto::control::v1::*;
+use saarthi_proto::control::v2;
 
 /// `work  expires 2027-11-11 (set)  model opus  5h 4%  7d 36%  (2 min ago)`
 pub(super) fn account_line(t: &ClaudeToken, now_ms: i64) -> String {
@@ -17,6 +18,42 @@ pub(super) fn account_line(t: &ClaudeToken, now_ms: i64) -> String {
         line += &format!("  5h {}  7d {}  ({age} min ago)", pct(t.five_hour_pct), pct(t.seven_day_pct));
     }
     line
+}
+
+/// `q_1f…  work  project=demo  30% a week  12% used  until 2027-01-04 05:30`.
+pub(super) fn quota_line(q: &v2::Quota) -> String {
+    use v2::quota::{Period, Whom};
+    let whom = match &q.whom {
+        Some(Whom::Label(l)) => l.value.as_ref().map_or(format!("without {}", l.key), |v| format!("{}={v}", l.key)),
+        Some(Whom::Client(name)) => format!("client {name}"),
+        None => "-".into(),
+    };
+    let window = matches!(q.period(), Period::FiveHours | Period::SevenDays);
+    let much = |n: f64| match window {
+        true => format!("{}%", (n * 10.0).round() / 10.0),
+        false if n >= 1e6 => format!("{}m", (n / 1e4).round() / 100.0),
+        false if n >= 1e3 => format!("{}k", (n / 1e2).round() / 10.0),
+        false => format!("{n}"),
+    };
+    let per = match q.period() {
+        Period::FiveHours => "of five hours",
+        Period::SevenDays => "of the week",
+        Period::Day => "tokens a day",
+        Period::Week => "tokens a week",
+        Period::Month => "tokens a month",
+        Period::Unspecified => "",
+    };
+    let until = jiff::Timestamp::from_millisecond(q.until_ms).ok().filter(|_| q.until_ms > 0);
+    let until = until.map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("  until %Y-%m-%d %H:%M").to_string());
+    let warns = if q.only_warns { "  only warns" } else { "" };
+    format!(
+        "{}  {}  {whom}  {} {per}  {} used{}{warns}",
+        q.id,
+        q.account,
+        much(q.most),
+        much(q.used),
+        until.unwrap_or_default()
+    )
 }
 
 pub(super) fn report(r: CommandResponse) -> Result<()> {

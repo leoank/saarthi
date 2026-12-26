@@ -7,8 +7,9 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 
-use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue};
+use reqwest::header::{ACCEPT_ENCODING, HeaderValue};
 use saarthi_proto::control::v1::Model;
+use saarthi_proto::event::v2::{Fact, Item, Role, fact::Body};
 use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
@@ -223,7 +224,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         }
     }
     let mut passing = match costs(&method, &head.path) {
-        true => match enter(hub, &head.account, &head.session, &body).await? {
+        true => match enter(hub, &node_id, &head.account, &head.session, &body).await? {
             Ok(passing) => passing,
             Err(refusal) => return Ok(refusal),
         },
@@ -265,8 +266,8 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     tracing::debug!(%node, account = %head.account, path = %head.path, %status, "relayed a Claude API request");
     let said = windows(resp.headers(), now_ms());
     if let Some(passing) = &mut passing {
-        let of = |name| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
-        passing.head(status.is_success(), of(CONTENT_TYPE), of(CONTENT_ENCODING), said.clone()).await;
+        let of = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        passing.head(status.is_success(), of, said.clone()).await;
     }
     if let Some(w) = said
         && hub.claude_api.due(&head.account, &w)
@@ -293,6 +294,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             .map(|(n, v)| HttpHeader { name: n.as_str().to_string(), value: v.as_bytes().to_vec() })
             .collect(),
     };
+    let account = head.account.clone();
     let head = tokio_stream::once(Ok(ClaudeApiResponse { head: Some(out), body: Vec::new() }));
     let node = node.to_string();
     // A piece as hyper reads it, well under the node's message limit.
@@ -304,7 +306,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         }
     });
     if let Some(passing) = passing {
-        return Ok(Box::pin(head.chain(counted(passing, Box::pin(body)))));
+        return Ok(Box::pin(head.chain(counted(hub.clone(), account, passing, Box::pin(body)))));
     }
     Ok(Box::pin(head.chain(body)))
 }
@@ -319,6 +321,7 @@ fn costs(method: &reqwest::Method, path: &str) -> bool {
 /// its turn ([[EXP-20261225-qemdsq]]).
 async fn enter(
     hub: &Hub,
+    node: &str,
     account: &str,
     session: &str,
     body: &[u8],
@@ -332,19 +335,23 @@ async fn enter(
         return Ok(Ok(None));
     }
     let most = serde_json::from_slice::<Asks>(body).unwrap_or_default().max_tokens;
-    let entered = hub.quotas.enter(Ask { account, session, bytes: body.len(), most }).await;
+    let entered = hub
+        .quotas
+        .enter(Ask { account, session, body, most }, |stand| say_that_it_waits(hub, node, session, stand))
+        .await;
     let stand = match entered.map_err(|e| Status::internal(format!("the quotas could not be read: {e:#}")))? {
         Ok(passing) => return Ok(Ok(passing)),
         Err(stand) => stand,
     };
-    tracing::info!(%account, %session, quota = %stand.quota.id, "refused a Claude API request: the quota is used up");
+    let words = if stand.is_spent() { stand.words() } else { stand.never_came() };
+    tracing::info!(%account, %session, quota = %stand.quota.id, "refused a Claude API request: {words}");
     let mut headers = vec![("content-type", "application/json".to_string()), ("x-should-retry", "false".into())];
     if let Some(until) = stand.until_ms {
         headers.push(("retry-after", ((until - now_ms()) / 1000).max(1).to_string()));
     }
     let named = |(name, value): (&str, String)| HttpHeader { name: name.into(), value: value.into_bytes() };
     let head = ClaudeApiStatus { status: 402, headers: headers.into_iter().map(named).collect() };
-    let error = serde_json::json!({"type": "billing_error", "message": stand.words()});
+    let error = serde_json::json!({"type": "billing_error", "message": words});
     let body = serde_json::json!({"type": "error", "error": error}).to_string().into_bytes();
     Ok(Err(Box::pin(tokio_stream::iter([
         Ok(ClaudeApiResponse { head: Some(head), body: Vec::new() }),
@@ -352,8 +359,49 @@ async fn enter(
     ]))))
 }
 
+/// Says in a session's conversation, once a turn, that it waits for its turn at a quota.
+fn say_that_it_waits(hub: &Hub, node: &str, session: &str, stand: crate::quotas::Stand) {
+    let (hub, node, session) = (hub.clone(), node.to_string(), session.to_string());
+    tokio::spawn(async move {
+        let said = async {
+            let turn = hub.db.latest_turn(&session).await?;
+            if session.is_empty() || !hub.quotas.first_wait_of(&session, turn) {
+                return Ok(());
+            }
+            let item = Item {
+                id: format!("waits-{turn}"),
+                role: Role::Notice.into(),
+                text: stand.waits(),
+                ..Default::default()
+            };
+            for s in hub.db.said(&node, &session, now_ms(), vec![Fact { body: Some(Body::Item(item)) }]).await? {
+                crate::node_service::tell(&hub, s).await?;
+            }
+            anyhow::Ok(())
+        };
+        if let Err(e) = said.await {
+            tracing::warn!(error = %format!("{e:#}"), "a session could not say that it waits");
+        }
+    });
+}
+
+/// Tells of the quotas of an account that are nearly or wholly used up, each once in its period.
+fn tell_of_marks(hub: &Hub, account: &str) {
+    let (hub, account) = (hub.clone(), account.to_string());
+    tokio::spawn(async move {
+        match hub.quotas.stand(now_ms()).await {
+            Ok(all) => {
+                for s in all.iter().filter(|s| s.quota.account == account) {
+                    hub.notifier.quota(s).await;
+                }
+            }
+            Err(e) => tracing::warn!(error = %format!("{e:#}"), "how the quotas stand could not be told"),
+        }
+    });
+}
+
 /// The same pieces, each counted before it goes on.
-fn counted(passing: Passing, body: ResponseStream) -> ResponseStream {
+fn counted(hub: Hub, account: String, passing: Passing, body: ResponseStream) -> ResponseStream {
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     tokio::spawn(async move {
         let (mut passing, mut body) = (passing, body);
@@ -370,6 +418,7 @@ fn counted(passing: Passing, body: ResponseStream) -> ResponseStream {
             }
         }
         passing.end().await;
+        tell_of_marks(&hub, &account);
     });
     Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
 }

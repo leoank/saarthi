@@ -42,6 +42,9 @@ pub enum Failure {
     /// There is no such thing, or none that this client may see.
     #[error("{message}")]
     NotFound { message: String },
+    /// A quota of the account is used up: the words say whose, and when it starts anew. Nothing was started.
+    #[error("{message}")]
+    Spent { message: String, quota: String, until_ms: i64 },
     /// It makes no sense as it was asked.
     #[error("{message}")]
     Invalid { message: String },
@@ -66,6 +69,7 @@ impl From<Status> for Failure {
             Some(Why::Away(a)) => Self::Away { message, node: a.node, hub: a.hub },
             Some(Why::Unsure(_)) => Self::Unsure { message, request_id: None },
             Some(Why::Again(_)) => Self::Again { message },
+            Some(Why::Spent(s)) => Self::Spent { message, quota: s.quota, until_ms: s.until_ms },
             None if never_sent(&status) => Self::Unreached { message: causes(&status) },
             // What came from the hub has no source; what has one, or no reason that the hub gives, happened on the way.
             None if std::error::Error::source(&status).is_some() => {

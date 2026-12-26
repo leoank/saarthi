@@ -4,7 +4,7 @@ use saarthi_proto::control::v1::{StatsGroup, StatsResponse, StatsSplit, TokenCou
 
 use super::args::since_ms;
 use super::config::{Config, TAILNET_HUB};
-use super::print::{profile_word, stats_table};
+use super::print::{profile_word, quota_line, stats_table};
 use super::run::pair_link;
 
 #[test]
@@ -115,4 +115,55 @@ fn no_config_and_no_flags_names_the_file() {
     assert!(err.contains("--hub") && err.contains("ctl.toml"), "{err}");
     std::fs::write(&path, "hubb = \"x\"\n").unwrap();
     assert!(Config::load(&path).is_err());
+}
+
+#[test]
+fn a_quota_is_set_and_read_as_people_write_it() {
+    use clap::Parser;
+    use saarthi_proto::control::v2::{Quota, quota};
+    #[derive(Parser)]
+    struct Args {
+        #[command(subcommand)]
+        ctl: super::args::Ctl,
+    }
+    let of = |line: &str| {
+        let args = Args::try_parse_from(std::iter::once("ctl").chain(line.split(' '))).map_err(|e| e.to_string())?;
+        let super::args::Ctl::SetQuota { whom, much, .. } = args.ctl else { panic!("another command") };
+        much.pick().map(|much| (whom.pick(), much)).map_err(|e| e.to_string())
+    };
+    let label = |key: &str, value: Option<&str>| {
+        quota::Whom::Label(quota::OfLabel { key: key.into(), value: value.map(Into::into) })
+    };
+    for (line, whom, much) in [
+        ("--project demo --percent 30", label("project", Some("demo")), (30.0, quota::Period::SevenDays)),
+        ("--label job=7 --percent 5 --per five-hours", label("job", Some("7")), (5.0, quota::Period::FiveHours)),
+        ("--without project --tokens 500k --per day", label("project", None), (500e3, quota::Period::Day)),
+        ("--client ci --tokens 2.5M --per month", quota::Whom::Client("ci".into()), (2.5e6, quota::Period::Month)),
+    ] {
+        assert_eq!(of(&format!("set-quota work {line}")).unwrap(), (whom, much), "{line}");
+    }
+    for bad in [
+        "--project demo",
+        "--percent 30",
+        "--project demo --client ci --percent 3",
+        "--project demo --percent 3 --tokens 5",
+        "--project demo --percent 3 --per day",
+        "--project demo --tokens 5 --per five-hours",
+        "--project demo --tokens many",
+    ] {
+        assert!(of(&format!("set-quota work {bad}")).is_err(), "{bad}");
+    }
+    let q = Quota {
+        id: "q_1".into(),
+        account: "work".into(),
+        whom: Some(label("project", Some("demo"))),
+        period: quota::Period::SevenDays.into(),
+        most: 30.0,
+        used: 12.34,
+        ..Default::default()
+    };
+    assert_eq!(quota_line(&q), "q_1  work  project=demo  30% of the week  12.3% used");
+    let whom = Some(label("project", None));
+    let q = Quota { whom, period: quota::Period::Day.into(), most: 2.5e6, used: 1234.0, only_warns: true, ..q };
+    assert_eq!(quota_line(&q), "q_1  work  without project  2.5m tokens a day  1.2k used  only warns");
 }

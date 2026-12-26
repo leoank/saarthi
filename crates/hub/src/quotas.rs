@@ -26,8 +26,20 @@ const POINTS_HELD: [f64; 2] = [0.5, 0.1];
 /// An answer of which nothing came for so long holds no room any more: it may never end.
 const LAPSES: Duration = Duration::from_secs(120);
 
-/// How often one that waits looks for itself, as nobody says that another's room has lapsed.
+/// How often one that waits looks for itself, as nobody says that another's room has lapsed; and after how long it says
+/// that it waits.
 const LOOKS: Duration = Duration::from_secs(5);
+
+/// How long the place of a request is kept for the same one again: claude hangs up after three minutes and asks anew at
+/// once ([[EXP-20261226-7e2y5h]]).
+const PLACE_KEPT: Duration = Duration::from_secs(10);
+
+/// A request waits no longer: at ten minutes claude gives up on the second one too, and blames the network.
+const WAITS_MOST: Duration = Duration::from_secs(570);
+
+/// How often the transcripts are asked about the answers that did not say all of themselves, and how old one may be.
+const SETTLES: Duration = Duration::from_secs(30);
+const SETTLED_MS: i64 = 24 * 3600 * 1000;
 
 /// How long what was used is of any quota's: a month, and a day.
 const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
@@ -134,33 +146,61 @@ impl Stand {
         self.used >= self.quota.most
     }
 
-    /// What a person reads when it is used up. The same for the whole of its period, as the same error is told once.
-    pub fn words(&self) -> String {
-        let Quota { account, whom, period, most, zone, .. } = &self.quota;
-        let who = match whom {
-            Whom::Label(key, Some(value)) => format!("the {key} {value}"),
-            Whom::Label(key, None) => format!("sessions without a {key}"),
-            Whom::Client(name) => format!("what {name} started"),
+    /// Who it is of and how much, `the project demo has` and `its 30% of the account work for this week`.
+    fn of(&self) -> (String, String) {
+        let Quota { account, whom, period, most, .. } = &self.quota;
+        let (who, its) = match whom {
+            Whom::Label(key, Some(value)) => (format!("the {key} {value} has"), "its"),
+            Whom::Label(key, None) => (format!("sessions without a {key} have"), "their"),
+            Whom::Client(name) => (format!("{name} has"), "its"),
         };
         let how = match period {
             Period::FiveHour => format!("{most}% of the account {account} for these five hours"),
             Period::SevenDay => format!("{most}% of the account {account} for this week"),
-            p => {
-                let tokens = grouped(*most);
-                let this = match p {
-                    Period::Day => "today",
-                    Period::Week => "this week",
-                    _ => "this month",
-                };
-                format!("{tokens} fresh tokens of the account {account} for {this}")
-            }
+            Period::Day => format!("{} fresh tokens of the account {account} for today", grouped(*most)),
+            Period::Week => format!("{} fresh tokens of the account {account} for this week", grouped(*most)),
+            Period::Month => format!("{} fresh tokens of the account {account} for this month", grouped(*most)),
         };
+        (who, format!("{its} {how}"))
+    }
+
+    /// What a person reads whose turn did not come.
+    pub fn never_came(&self) -> String {
+        let (who, its) = self.of();
+        format!(
+            "saarthi: {who} nearly used {its}, and the turn of this request did not come. Send it again, or have an admin raise it in saarthi."
+        )
+    }
+
+    /// The title and the words of a push that says so.
+    pub fn told(&self, is_spent: bool) -> (String, String) {
+        let (who, its) = self.of();
+        let who = who.trim_end_matches(" has").trim_end_matches(" have");
+        if !is_spent {
+            let part = 100.0 * self.used / self.quota.most;
+            return (format!("{who}: {part:.0}% of a quota used"), format!("Of {its}."));
+        }
+        let then = match self.quota.warns {
+            true => "It only warns, and goes on",
+            false => "Nothing more of it is answered until it is raised, or starts anew",
+        };
+        (format!("{who}: a quota is used up"), format!("All of {its}. {then}."))
+    }
+
+    /// What a session says that waits for room.
+    pub fn waits(&self) -> String {
+        let (who, its) = self.of();
+        format!("Waits for its turn: {who} nearly used {its}, and other answers under it are being written.")
+    }
+
+    /// What a person reads when it is used up. The same for the whole of its period, as the same error is told once.
+    pub fn words(&self) -> String {
+        let (who, its) = self.of();
         let anew = self.until_ms.and_then(|ms| {
-            let at = Timestamp::from_millisecond(ms).ok()?.to_zoned(TimeZone::get(zone).ok()?);
+            let at = Timestamp::from_millisecond(ms).ok()?.to_zoned(TimeZone::get(&self.quota.zone).ok()?);
             Some(format!("; it starts anew on {}", at.strftime("%a %-d %b %H:%M")))
         });
-        let has = if matches!(whom, Whom::Label(_, None)) { "have used their" } else { "has used its" };
-        format!("saarthi: {who} {has} {how}. An admin can raise it in saarthi{}.", anew.unwrap_or_default())
+        format!("saarthi: {who} used {its}. An admin can raise it in saarthi{}.", anew.unwrap_or_default())
     }
 }
 
@@ -195,20 +235,30 @@ struct Counted {
     answers: Vec<(String, i64, f64)>,
     windows: [Window; 2],
     under_way: BTreeMap<u64, UnderWay>,
-    /// Who waits for room, first come first served, each with the quotas it needs it in.
-    waiting: BTreeMap<u64, Vec<String>>,
+    /// Who waits for room, by when it came.
+    waiting: BTreeMap<u64, Waiting>,
+    /// When each session was last let in, by the count of all.
+    let_in: HashMap<String, u64>,
+    /// The places of those that hung up while they waited, for the same request again: whose, and when they went.
+    left: Vec<(u64, String, [u8; 32], Instant)>,
     freed: Arc<Notify>,
     /// No two things happen at the same time, so that they are read again in the order they had.
     clock_ms: i64,
-    /// How many answers could not be read since the hub began.
+    /// How many answers could not be read of those that are kept.
     unread: u32,
+}
+
+struct Waiting {
+    session: String,
+    /// The quotas that it needs room in.
+    of: Vec<String>,
 }
 
 /// Whether one more answer may go.
 enum Room {
     Yes,
-    /// Once one of those under way is over, or one that came before has gone.
-    Wait,
+    /// Once one of those under way is over, or one that is before it has gone: with the quota that it waits for.
+    Wait(Box<Stand>),
     No(Box<Stand>),
 }
 
@@ -235,6 +285,15 @@ impl Counted {
     fn ended(&mut self, session: &str, usage: &Usage, at_ms: i64) {
         self.answers.push((session.into(), at_ms, usage.fresh() as f64));
         self.windows.iter_mut().for_each(|w| w.ended(session, usage.worth(), at_ms));
+    }
+
+    /// The order of those that wait: sessions take turns, first the one that was let in the longest ago, each with its
+    /// oldest request first. So nobody's prompt stands behind all that the agents of another session ask for. One
+    /// without a ticket is the last of its session.
+    fn turn(&self, session: &str, ticket: Option<u64>) -> (usize, u64, u64) {
+        let n = ticket.unwrap_or(u64::MAX);
+        let before = self.waiting.range(..n).filter(|(_, w)| w.session == session).count();
+        (before, self.let_in.get(session).copied().unwrap_or(0), n)
     }
 
     fn stand(&self, q: &Quota, all: &HashMap<String, Spender>, at_ms: i64) -> Result<Stand> {
@@ -270,7 +329,8 @@ impl Counted {
         at_ms: i64,
     ) -> Result<Room> {
         let nobody = Spender::default();
-        let (mut wait, me) = (false, all.get(session).unwrap_or(&nobody));
+        let (mut wait, me) = (None, all.get(session).unwrap_or(&nobody));
+        let mine = self.turn(session, ticket);
         for q in self.quotas.iter().filter(|q| !q.warns && q.whom.counts(me)) {
             let stand = self.stand(q, all, at_ms)?;
             if stand.is_spent() {
@@ -285,10 +345,14 @@ impl Counted {
                 Some(i) => (others.len() + 1) as f64 * POINTS_HELD[i],
                 None => others.iter().map(|u| u.may_come).sum::<f64>() + tokens,
             };
-            let before = |(n, of): (&u64, &Vec<String>)| ticket.is_none_or(|t| *n < t) && of.contains(&q.id);
-            wait |= (!others.is_empty() && stand.used + held > q.most) || self.waiting.iter().any(before);
+            let before = |(n, w): (&u64, &Waiting)| {
+                Some(*n) != ticket && w.of.contains(&q.id) && self.turn(&w.session, Some(*n)) < mine
+            };
+            if (!others.is_empty() && stand.used + held > q.most) || self.waiting.iter().any(before) {
+                wait.get_or_insert(stand);
+            }
         }
-        Ok(if wait { Room::Wait } else { Room::Yes })
+        Ok(wait.map_or(Room::Yes, |stand| Room::Wait(Box::new(stand))))
     }
 }
 
@@ -299,24 +363,37 @@ pub struct Quotas {
     /// Held while the quotas are changed, from what is read for it to what is in force.
     changing: tokio::sync::Mutex<()>,
     tickets: std::sync::atomic::AtomicU64,
+    /// The turn of each session that last said that it waits.
+    noticed: Mutex<HashMap<String, u64>>,
 }
 
 /// What the relay is about to pass on.
 pub struct Ask<'a> {
     pub account: &'a str,
     pub session: &'a str,
-    /// The bytes of the request, and the most tokens that it lets the answer have.
-    pub bytes: usize,
+    pub body: &'a [u8],
+    /// The most tokens that it lets the answer have.
     pub most: u64,
 }
 
 /// Its place among those that wait, given up when it goes.
-struct Ticket<'a>(&'a Quotas, &'a str, u64);
+struct Ticket<'a> {
+    of: &'a Quotas,
+    account: &'a str,
+    session: &'a str,
+    asked: [u8; 32],
+    n: u64,
+    served: bool,
+}
 
 impl Drop for Ticket<'_> {
     fn drop(&mut self) {
-        if let Some(c) = self.0.counted.lock().expect("not poisoned").get_mut(self.1) {
-            c.waiting.remove(&self.2);
+        if let Some(c) = self.of.counted.lock().expect("not poisoned").get_mut(self.account) {
+            c.waiting.remove(&self.n);
+            c.left.retain(|(.., at)| at.elapsed() < PLACE_KEPT);
+            if !self.served {
+                c.left.push((self.n, self.session.into(), self.asked, Instant::now()));
+            }
             c.freed.notify_waiters();
         }
     }
@@ -325,14 +402,47 @@ impl Drop for Ticket<'_> {
 impl Quotas {
     /// Those of the record, with all that was used.
     pub async fn load(db: Db) -> Result<Arc<Self>> {
-        let this = Self { db, counted: Default::default(), changing: Default::default(), tickets: Default::default() };
+        let this = Self {
+            db,
+            counted: Default::default(),
+            changing: Default::default(),
+            tickets: Default::default(),
+            noticed: Default::default(),
+        };
         let mut accounts: Vec<String> = this.db.quotas().await?.into_iter().map(|q| q.account).collect();
         accounts.sort();
         accounts.dedup();
         for account in accounts {
             this.read_again(&account).await?;
         }
-        Ok(Arc::new(this))
+        let this = Arc::new(this);
+        let settling = Arc::downgrade(&this);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(SETTLES).await;
+                let Some(this) = settling.upgrade() else { return };
+                if let Err(e) = this.settle().await {
+                    tracing::warn!(error = %format!("{e:#}"), "the transcripts could not be asked what answers used");
+                }
+            }
+        });
+        Ok(this)
+    }
+
+    /// Counts what an answer used that did not come to say it, as its transcript tells of it now: one that hung or was
+    /// broken off, or that the hub could not read. Each once.
+    async fn settle(&self) -> Result<()> {
+        for (id, account, session, more) in self.db.told_since(now_ms() - SETTLED_MS).await? {
+            // First on the record: of a hub that is killed in between, the next reads it there.
+            let was_unread = self.db.settle_spent(id, &more).await?;
+            if let Some(c) = self.counted.lock().expect("not poisoned").get_mut(&account) {
+                let at = c.tick();
+                c.ended(&session, &more, at);
+                c.unread = c.unread.saturating_sub(u32::from(was_unread));
+                c.freed.notify_waiters();
+            }
+        }
+        Ok(())
     }
 
     /// Puts in force what the record has of an account. What is under way there stays so.
@@ -382,6 +492,23 @@ impl Quotas {
         Ok(true)
     }
 
+    pub async fn get(&self, id: &str) -> Result<Option<Quota>> {
+        Ok(self.db.quotas().await?.into_iter().find(|q| q.id == id))
+    }
+
+    /// Whether a session has not said yet of this turn that it waits.
+    pub fn first_wait_of(&self, session: &str, turn: u64) -> bool {
+        self.noticed.lock().expect("not poisoned").insert(session.into(), turn) != Some(turn)
+    }
+
+    /// The accounts with answers that could not be read, and how many.
+    pub fn unread(&self) -> Vec<(String, u32)> {
+        let all = self.counted.lock().expect("not poisoned");
+        let mut out: Vec<_> = all.iter().filter(|(_, c)| c.unread > 0).map(|(a, c)| (a.clone(), c.unread)).collect();
+        out.sort();
+        out
+    }
+
     /// Whether the answers of an account are counted.
     pub fn counts(&self, account: &str) -> bool {
         self.counted.lock().expect("not poisoned").contains_key(account)
@@ -411,11 +538,18 @@ impl Quotas {
         Ok(all.into_iter().next())
     }
 
-    /// Lets an answer go once it has room, or says which quota is used up. None for an account that has no quota.
-    pub async fn enter(self: &Arc<Self>, ask: Ask<'_>) -> Result<Result<Option<Passing>, Box<Stand>>> {
+    /// Lets an answer go once it has room, or says which quota is used up. None for an account that has no quota. `waits`
+    /// is told, once, when it has waited for a while.
+    pub async fn enter(
+        self: &Arc<Self>,
+        ask: Ask<'_>,
+        waits: impl FnOnce(Stand),
+    ) -> Result<Result<Option<Passing>, Box<Stand>>> {
         // A token is seldom less than three bytes.
-        let tokens = (ask.bytes / 3) as f64 + ask.most as f64;
+        let tokens = (ask.body.len() / 3) as f64 + ask.most as f64;
         let mut ticket: Option<Ticket> = None;
+        let mut waits = Some(waits);
+        let came = Instant::now();
         loop {
             let Some(freed) = self.counted.lock().expect("not poisoned").get(ask.account).map(|c| c.freed.clone())
             else {
@@ -425,17 +559,21 @@ impl Quotas {
             tokio::pin!(told);
             told.as_mut().enable();
             let all = self.db.spenders().await?;
-            {
+            let waited_for = {
                 let mut counted = self.counted.lock().expect("not poisoned");
                 let Some(c) = counted.get_mut(ask.account) else { return Ok(Ok(None)) };
-                match c.room(ask.session, tokens, &all, ticket.as_ref().map(|t| t.2), now_ms())? {
+                match c.room(ask.session, tokens, &all, ticket.as_ref().map(|t| t.n), now_ms())? {
                     Room::No(stand) => return Ok(Err(stand)),
                     Room::Yes => {
                         let id = self.tickets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let session = ask.session.to_string();
                         let way = UnderWay { session, said: 0.0, may_come: tokens, heard: Instant::now() };
                         c.under_way.insert(id, way);
+                        c.let_in.insert(ask.session.into(), id + 1);
                         drop(counted);
+                        if let Some(ticket) = &mut ticket {
+                            ticket.served = true;
+                        }
                         return Ok(Ok(Some(Passing {
                             quotas: self.clone(),
                             account: ask.account.into(),
@@ -448,17 +586,36 @@ impl Quotas {
                             over: false,
                         })));
                     }
-                    Room::Wait if ticket.is_none() => {
-                        let me = all.get(ask.session).cloned().unwrap_or_default();
-                        let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
-                        let n = self.tickets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        c.waiting.insert(n, of.collect());
-                        ticket = Some(Ticket(self, ask.account, n));
+                    Room::Wait(stand) => {
+                        if ticket.is_none() {
+                            use sha2::Digest;
+                            let asked: [u8; 32] = sha2::Sha256::digest(ask.body).into();
+                            let me = all.get(ask.session).cloned().unwrap_or_default();
+                            let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
+                            c.left.retain(|(.., at)| at.elapsed() < PLACE_KEPT);
+                            let again = c.left.iter().position(|(_, s, a, _)| s == ask.session && *a == asked);
+                            let n = again.map(|i| c.left.remove(i).0);
+                            let n =
+                                n.unwrap_or_else(|| self.tickets.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                            c.waiting.insert(n, Waiting { session: ask.session.into(), of: of.collect() });
+                            let (account, session) = (ask.account, ask.session);
+                            ticket = Some(Ticket { of: self, account, session, asked, n, served: false });
+                        }
+                        stand
                     }
-                    Room::Wait => {}
                 }
+            };
+            if came.elapsed() >= WAITS_MOST {
+                return Ok(Err(waited_for));
             }
-            let _ = tokio::time::timeout(LOOKS, told).await;
+            // From when it came, however much goes on in the line.
+            let until = if waits.is_some() { LOOKS.saturating_sub(came.elapsed()) } else { LOOKS };
+            let _ = tokio::time::timeout(until, told).await;
+            if came.elapsed() >= LOOKS
+                && let Some(waits) = waits.take()
+            {
+                waits(*waited_for);
+            }
         }
     }
 }
@@ -472,6 +629,8 @@ struct Spent {
     windows: Option<Windows>,
     usage: Usage,
     unread: bool,
+    whole: bool,
+    request_id: String,
 }
 
 /// An answer on its way through the relay. Dropped before its end it was broken off, and counts what it had said.
@@ -494,8 +653,10 @@ impl Passing {
     }
 
     /// Its headers came.
-    pub async fn head(&mut self, took: bool, kind: &str, encoding: &str, windows: Option<Windows>) {
-        (self.costs, self.reader) = (took, Some(Reader::new(kind, encoding)));
+    pub async fn head(&mut self, took: bool, of: impl Fn(&str) -> String, windows: Option<Windows>) {
+        let (kind, encoding) = (of("content-type"), of("content-encoding"));
+        self.row.request_id = of("request-id");
+        (self.costs, self.reader) = (took, Some(Reader::new(&kind, &encoding)));
         self.row.windows = windows.clone();
         self.row.began_ms = self
             .with(|c| {
@@ -550,6 +711,7 @@ impl Passing {
         }
         let usage = self.reader.as_mut().and_then(|r| r.end().cloned());
         self.row.unread = self.costs && usage.is_none();
+        self.row.whole = !self.costs || self.reader.as_ref().is_some_and(|r| r.whole);
         self.row.usage = usage.unwrap_or_default();
         let (id, session, usage, unread) = (self.id, &self.session, &self.row.usage, self.row.unread);
         self.row.ended_ms = self.with(|c| {
@@ -666,11 +828,11 @@ impl Db {
         let w = s.windows.clone().unwrap_or_default();
         Ok(sqlx::query_scalar(
             "INSERT INTO spent (id, account, session_id, model, began_ms, ended_ms, input, output, cache_read, cache_write,
-                 cache_write_1h, unread, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                 cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT (id) DO UPDATE SET model = excluded.model, ended_ms = excluded.ended_ms, input = excluded.input,
                  output = excluded.output, cache_read = excluded.cache_read, cache_write = excluded.cache_write,
-                 cache_write_1h = excluded.cache_write_1h, unread = excluded.unread
+                 cache_write_1h = excluded.cache_write_1h, unread = excluded.unread, whole = excluded.whole
              RETURNING id",
         )
         .bind(s.id)
@@ -685,12 +847,57 @@ impl Db {
         .bind(written)
         .bind(hour)
         .bind(s.unread)
+        .bind(s.whole)
+        .bind(&s.request_id)
         .bind(w.five_hour_pct)
         .bind(w.five_hour_resets_s)
         .bind(w.seven_day_pct)
         .bind(w.seven_day_resets_s)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    /// What the transcripts tell of answers that did not say all of themselves: the row, the account, the session, and
+    /// how much more it was than is counted.
+    async fn told_since(&self, since_ms: i64) -> Result<Vec<(i64, String, String, Usage)>> {
+        let rows = sqlx::query(
+            "SELECT s.id, s.account, s.session_id, u.model, max(u.input - s.input, 0) AS input,
+                 max(u.output - s.output, 0) AS output, max(u.cache_read - s.cache_read, 0) AS read,
+                 max(u.cache_write - s.cache_write, 0) AS written, max(u.cache_write_1h - s.cache_write_1h, 0) AS hour
+             FROM spent s JOIN usage_messages u ON u.request_id = s.request_id AND u.copy = 0
+             WHERE NOT s.whole AND s.request_id <> '' AND s.began_ms >= ?1 AND s.ended_ms IS NOT NULL",
+        )
+        .bind(since_ms)
+        .fetch_all(&self.pool)
+        .await?;
+        let of = |r: &sqlx::sqlite::SqliteRow| {
+            let tokens = ["input", "output", "read", "written", "hour"].map(|c| r.get::<i64, _>(c) as u64);
+            (r.get("id"), r.get("account"), r.get("session_id"), Usage { model: r.get("model"), tokens })
+        };
+        Ok(rows.iter().map(of).collect())
+    }
+
+    /// Adds it to its row, which is whole then; whether it had not been read.
+    async fn settle_spent(&self, id: i64, more: &Usage) -> Result<bool> {
+        let [input, output, read, written, hour] = more.tokens.map(|n| n as i64);
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let unread = sqlx::query_scalar("SELECT unread FROM spent WHERE id = ?1").bind(id).fetch_one(&mut *tx).await?;
+        sqlx::query(
+            "UPDATE spent SET whole = 1, unread = 0, model = ?2, input = input + ?3, output = output + ?4,
+                 cache_read = cache_read + ?5, cache_write = cache_write + ?6, cache_write_1h = cache_write_1h + ?7
+             WHERE id = ?1 AND NOT whole",
+        )
+        .bind(id)
+        .bind(&more.model)
+        .bind(input)
+        .bind(output)
+        .bind(read)
+        .bind(written)
+        .bind(hour)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(unread)
     }
 
     /// What went through an account since then, in the order in which it happened.
@@ -721,6 +928,7 @@ impl Db {
                 });
                 continue;
             }
+            c.unread += r.get::<u32, _>("unread");
             let n = |c: &str| r.get::<i64, _>(c).max(0) as u64;
             let tokens = [n("input"), n("output"), n("cache_read"), n("cache_write"), n("cache_write_1h")];
             let usage = Usage { model: r.get("model"), tokens };
@@ -745,9 +953,9 @@ impl Db {
         for (session, m) in answers {
             let [input, output, read, written, hour] = m.tokens.map(|n| n as i64);
             sqlx::query(
-                "INSERT INTO spent (account, session_id, told, model, began_ms, ended_ms, input, output, cache_read,
-                     cache_write, cache_write_1h)
-                 VALUES (?1, ?2, 1, ?3, ?4, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO spent (account, session_id, told, whole, model, began_ms, ended_ms, input, output,
+                     cache_read, cache_write, cache_write_1h)
+                 VALUES (?1, ?2, 1, 1, ?3, ?4, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .bind(account)
             .bind(session)
@@ -762,9 +970,9 @@ impl Db {
             .await?;
         }
         sqlx::query(
-            "INSERT INTO spent (account, session_id, told, began_ms, ended_ms, five_hour_pct, five_hour_resets_s,
+            "INSERT INTO spent (account, session_id, told, whole, began_ms, ended_ms, five_hour_pct, five_hour_resets_s,
                  seven_day_pct, seven_day_resets_s)
-             SELECT account, '', 1, time_ms, time_ms, iif(window = 'five_hour', pct, NULL),
+             SELECT account, '', 1, 1, time_ms, time_ms, iif(window = 'five_hour', pct, NULL),
                  iif(window = 'five_hour', resets_s, NULL), iif(window = 'seven_day', pct, NULL),
                  iif(window = 'seven_day', resets_s, NULL)
              FROM readings WHERE account = ?1 AND time_ms >= ?2 AND time_ms < ?3",
@@ -818,8 +1026,8 @@ mod tests {
 
     /// An answer that may take up to a hundred tokens.
     async fn enter(q: &Arc<Quotas>, session: &str) -> Result<Passing, Box<Stand>> {
-        let ask = Ask { account: "work", session, bytes: 30, most: 90 };
-        q.enter(ask).await.unwrap().map(|p| p.expect("the account has a quota"))
+        let ask = Ask { account: "work", session, body: &[b'x'; 30], most: 90 };
+        q.enter(ask, |_| ()).await.unwrap().map(|p| p.expect("the account has a quota"))
     }
 
     fn begins(input: u64) -> String {
@@ -832,8 +1040,12 @@ mod tests {
         format!("data: {}\n\n", serde_json::json!({"type": "message_delta", "usage": {"output_tokens": output}}))
     }
 
+    fn stream(header: &str) -> String {
+        if header == "content-type" { "text/event-stream".into() } else { String::new() }
+    }
+
     async fn answer(mut p: Passing, input: u64, output: u64, windows: Option<Windows>) {
-        p.head(true, "text/event-stream", "", windows).await;
+        p.head(true, stream, windows).await;
         p.piece(begins(input).as_bytes()).await;
         tokio::task::yield_now().await;
         p.piece(ends(output).as_bytes()).await;
@@ -949,7 +1161,13 @@ mod tests {
         let db = db(&dir).await;
         session(&db, "a1", "a").await;
         let q = Quotas::load(db.clone()).await.unwrap();
-        assert!(q.enter(Ask { account: "work", session: "a1", bytes: 1, most: 1 }).await.unwrap().unwrap().is_none());
+        assert!(
+            q.enter(Ask { account: "work", session: "a1", body: b"", most: 1 }, |_| ())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_none()
+        );
         q.set(&quota("a", project("a"), Period::Day, 20.0)).await.unwrap();
         answer(enter(&q, "a1").await.unwrap(), 10, 10, None).await;
         assert!(enter(&q, "a1").await.is_err_and(|s| s.used == 20.0 && s.until_ms.is_some()));
@@ -1016,11 +1234,171 @@ mod tests {
         let q = Quotas::load(db.clone()).await.unwrap();
         q.set(&quota("a", project("a"), Period::Day, 1000.0)).await.unwrap();
         let mut p = enter(&q, "a1").await.unwrap();
-        p.head(true, "text/event-stream", "", None).await;
+        p.head(true, stream, None).await;
         p.piece(begins(70).as_bytes()).await;
         assert_eq!(used(&q, "a").await, 70.0, "it is known while it is under way");
         // Nobody says that it is over.
         std::mem::forget(p);
         assert_eq!(used(&Quotas::load(db).await.unwrap(), "a").await, 70.0);
+    }
+
+    /// Ten that the agents of one session ask for do not go before the one of another; and each session's go in the
+    /// order in which they came.
+    #[tokio::test]
+    async fn sessions_take_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir).await;
+        session(&db, "agents", "a").await;
+        session(&db, "mine", "a").await;
+        let q = Quotas::load(db).await.unwrap();
+        q.set(&quota("a", project("a"), Period::Day, 150.0)).await.unwrap();
+        let first = enter(&q, "agents").await.unwrap();
+        let (gone, mut went) = tokio::sync::mpsc::unbounded_channel();
+        let mut all = tokio::task::JoinSet::new();
+        for name in ["agents 1", "agents 2", "agents 3", "mine 1", "mine 2"] {
+            let (all_of, gone) = (q.clone(), gone.clone());
+            all.spawn(async move {
+                let p = enter(&all_of, name.split(' ').next().unwrap()).await.unwrap();
+                gone.send(name).unwrap();
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                answer(p, 1, 0, None).await;
+            });
+            // Each is in the line before the next one comes.
+            while q.counted.lock().unwrap()["work"].waiting.len() < all.len() {
+                tokio::task::yield_now().await;
+            }
+        }
+        answer(first, 1, 0, None).await;
+        all.join_all().await;
+        drop(gone);
+        let mut order = Vec::new();
+        while let Some(name) = went.recv().await {
+            order.push(name);
+        }
+        // The agents' session was let in last, before anybody waited.
+        assert_eq!(order, ["mine 1", "agents 1", "mine 2", "agents 2", "agents 3"]);
+    }
+
+    /// Claude hangs up after three minutes and asks for the same again: it has its place in the line, and one place.
+    #[tokio::test]
+    async fn a_request_that_is_made_again_has_its_place_still() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir).await;
+        session(&db, "a1", "a").await;
+        let q = Quotas::load(db).await.unwrap();
+        q.set(&quota("a", project("a"), Period::Day, 150.0)).await.unwrap();
+        let ask = |body: &'static [u8]| {
+            let q = q.clone();
+            Box::pin(async move {
+                q.enter(Ask { account: "work", session: "a1", body, most: 100 }, |_| ())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+            })
+        };
+        let places = || q.counted.lock().unwrap()["work"].waiting.keys().copied().collect::<Vec<_>>();
+        let first = ask(b"first").await;
+        let (mut second, mut third) = (ask(b"second"), ask(b"third"));
+        assert!(still_waits(&mut second).await && still_waits(&mut third).await);
+        let before = places();
+        drop(second);
+        assert_eq!(places(), before[1..], "it is gone from the line at once");
+        let (mut other, mut second) = (ask(b"another"), ask(b"second"));
+        assert!(still_waits(&mut other).await && still_waits(&mut second).await);
+        assert_eq!(places()[..2], before[..], "and back in its place");
+        assert_eq!(places().len(), 3);
+        answer(first, 1, 0, None).await;
+        answer(second.await, 1, 0, None).await;
+        answer(third.await, 1, 0, None).await;
+        other.await;
+    }
+
+    /// One that hung, and one that could not be read, count what their transcript tells of them: once, for the hub that
+    /// runs and for the next.
+    #[tokio::test]
+    async fn what_an_answer_did_not_say_its_transcript_does_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir).await;
+        let node = session(&db, "a1", "a").await;
+        let q = Quotas::load(db.clone()).await.unwrap();
+        q.set(&quota("a", project("a"), Period::Day, 100_000.0)).await.unwrap();
+        for (id, encoding) in [("req_hung", ""), ("req_strange", "br"), ("req_whole", "")] {
+            let mut p = enter(&q, "a1").await.unwrap();
+            let of = move |h: &str| match h {
+                "request-id" => id.to_string(),
+                "content-encoding" => encoding.to_string(),
+                h => stream(h),
+            };
+            p.head(true, of, None).await;
+            p.piece(begins(100).as_bytes()).await;
+            if id == "req_whole" {
+                p.piece(ends(7).as_bytes()).await;
+            }
+            p.end().await;
+        }
+        assert_eq!((used(&q, "a").await, q.unread()), (207.0, vec![("work".to_string(), 1)]));
+        q.settle().await.unwrap();
+        assert_eq!(used(&q, "a").await, 207.0, "nobody has told of them yet");
+        for (id, output) in [("req_hung", 40), ("req_strange", 50), ("req_whole", 7)] {
+            sqlx::query(
+                "INSERT INTO usage_messages (node_id, session_id, message_id, seq, time_ms, model, effort, agent, input, output,
+                     cache_read, cache_write, tool_uses, request_id)
+                 VALUES (?1, 'a1', ?2, 1, ?3, 'claude-opus-5-6', '', '', 100, ?4, 0, 0, 0, ?2)",
+            )
+            .bind(&node)
+            .bind(id)
+            .bind(now_ms())
+            .bind(output)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        }
+        for _ in 0..2 {
+            q.settle().await.unwrap();
+            assert_eq!((used(&q, "a").await, q.unread()), (397.0, Vec::new()));
+        }
+        let next = Quotas::load(db).await.unwrap();
+        next.settle().await.unwrap();
+        assert_eq!((used(&next, "a").await, next.unread()), (397.0, Vec::new()));
+    }
+
+    /// The first quota of an account begins from the transcripts, and one that comes after a while without takes the gap.
+    #[tokio::test]
+    async fn a_new_quota_begins_from_what_was_told_and_counts_nothing_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir).await;
+        let node = session(&db, "a1", "a").await;
+        let told = async |id: &str, ago_ms: i64, account: &str| {
+            sqlx::query(
+                "INSERT INTO usage_messages (node_id, session_id, message_id, seq, time_ms, model, effort, agent, input, output,
+                     cache_read, cache_write, tool_uses, request_id, account)
+                 VALUES (?1, 'a1', ?2, 1, ?3, 'claude-opus-5-6', '', '', 10, 0, 9999, 0, 0, ?2, ?4)",
+            )
+            .bind(&node)
+            .bind(id)
+            .bind(now_ms() - ago_ms)
+            .bind(account)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        };
+        told("m1", 5000, "work").await;
+        told("m2", 4000, "home").await;
+        told("m3", 40 * 24 * 3_600_000, "work").await;
+        let q = Quotas::load(db.clone()).await.unwrap();
+        let a = quota("a", project("a"), Period::Month, 100_000.0);
+        // Not in the first seconds of a month, when what was told is of the one before.
+        q.set(&a).await.unwrap();
+        assert_eq!(used(&q, "a").await, 10.0);
+        answer(enter(&q, "a1").await.unwrap(), 5, 0, None).await;
+        q.remove("a").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        told("m4", 0, "work").await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        q.set(&a).await.unwrap();
+        assert_eq!(used(&q, "a").await, 25.0);
+        q.set(&quota("b", project("b"), Period::Month, 1.0)).await.unwrap();
+        assert_eq!(used(&q, "a").await, 25.0);
     }
 }

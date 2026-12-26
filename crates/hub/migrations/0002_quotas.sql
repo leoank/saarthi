@@ -32,6 +32,8 @@ CREATE TABLE spent (
   cache_write    INTEGER NOT NULL DEFAULT 0,
   cache_write_1h INTEGER NOT NULL DEFAULT 0, -- the part of it kept for an hour
   unread         INTEGER NOT NULL DEFAULT 0, -- it cost something, and the hub could not read what
+  whole          INTEGER NOT NULL DEFAULT 0, -- it said itself how much it was at its end, or its transcript did since
+  request_id     TEXT NOT NULL DEFAULT '',   -- the API's, by which its transcript names it
   -- What the account's windows said in its headers.
   five_hour_pct      REAL,
   five_hour_resets_s INTEGER,
@@ -39,6 +41,7 @@ CREATE TABLE spent (
   seven_day_resets_s INTEGER
 );
 CREATE INDEX spent_by_account ON spent (account, began_ms);
+CREATE INDEX spent_not_whole ON spent (began_ms) WHERE NOT whole AND request_id <> '';
 
 -- Whose the answers in `spent` are of sessions that were deleted: what was used stays used.
 CREATE TABLE spenders (

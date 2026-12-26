@@ -17,6 +17,7 @@ pub fn fail(message: impl Into<String>, why: Why) -> Status {
         Why::Away(_) | Why::Again(_) => Code::Unavailable,
         Why::Unsure(_) => Code::DeadlineExceeded,
         Why::Closed(_) => Code::NotFound,
+        Why::Spent(_) => Code::ResourceExhausted,
     };
     status(code, message.into(), Failure { why: Some(why) })
 }

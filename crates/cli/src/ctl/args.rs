@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Subcommand;
+use saarthi_proto::control::v2::quota;
 
 #[derive(Subcommand)]
 pub enum Admin {
@@ -195,6 +196,27 @@ pub enum Ctl {
     /// (ADR-0079): an alias such as `opus` or a model id, or `clear` for Claude Code's own.
     #[command(alias = "token-model")]
     AccountModel { name: String, model: String },
+    /// The quotas on the hub's accounts (ADR-0111): whose, how much of what, and how much of it is used.
+    Quotas,
+    /// Give a project, a label, a client, or the sessions without a label so much of an account and no more. An admin's.
+    SetQuota {
+        account: String,
+        #[command(flatten)]
+        whom: Whom,
+        #[command(flatten)]
+        much: Much,
+        /// The time zone in which a day begins, as `Asia/Kolkata`; this machine's when omitted.
+        #[arg(long)]
+        zone: Option<String>,
+        /// Refuse nothing, and only say when it is nearly or wholly used up.
+        #[arg(long)]
+        only_warn: bool,
+        /// Change this one, as `quotas` names it, in place of making another.
+        #[arg(long, default_value = "")]
+        id: String,
+    },
+    /// Remove a quota: what it held up goes on.
+    RemoveQuota { id: String },
     /// The policies the hub decides by (ADR-0081): where the bootstrap set comes from, and
     /// each stored policy with when and by whom it was set. `--full` prints their text.
     Policies {
@@ -326,6 +348,77 @@ impl AccountChoice {
     pub(super) fn pick(self) -> Option<String> {
         if self.own_login { Some(String::new()) } else { self.account }
     }
+}
+
+/// Whose sessions a quota counts.
+#[derive(Debug, clap::Args)]
+#[group(required = true, multiple = false)]
+pub struct Whom {
+    /// Those of a project, which is the label `project`.
+    #[arg(long)]
+    project: Option<String>,
+    /// Those with this label, `key=value`.
+    #[arg(long, value_parser = label)]
+    label: Option<(String, String)>,
+    /// Those that have no label of this key: `project`.
+    #[arg(long, value_name = "KEY")]
+    without: Option<String>,
+    /// Those that this client started.
+    #[arg(long)]
+    client: Option<String>,
+}
+
+impl Whom {
+    pub(super) fn pick(self) -> quota::Whom {
+        let label = |key: String, value| quota::Whom::Label(quota::OfLabel { key, value });
+        match self {
+            Self { project: Some(p), .. } => label("project".into(), Some(p)),
+            Self { label: Some((key, value)), .. } => label(key, Some(value)),
+            Self { without: Some(key), .. } => label(key, None),
+            Self { client, .. } => quota::Whom::Client(client.unwrap_or_default()),
+        }
+    }
+}
+
+/// How much it is of, and over what.
+#[derive(Debug, clap::Args)]
+pub struct Much {
+    /// So many percent of the account's own window, 1 to 100: of its week, or with `--per five-hours` of those.
+    #[arg(long, conflicts_with = "tokens", required_unless_present = "tokens")]
+    percent: Option<f64>,
+    /// So many tokens that did not come from the cache: `500k`, `2m`.
+    #[arg(long, value_parser = many)]
+    tokens: Option<f64>,
+    /// `day`, `week` or `month` for tokens; `week` or `five-hours` for percent.
+    #[arg(long, default_value = "week", value_parser = ["day", "week", "month", "five-hours"])]
+    per: String,
+}
+
+impl Much {
+    /// How much, and over what.
+    pub(super) fn pick(self) -> Result<(f64, quota::Period)> {
+        use quota::Period::*;
+        Ok(match (self.percent, self.tokens, self.per.as_str()) {
+            (Some(p), _, "week") => (p, SevenDays),
+            (Some(p), _, "five-hours") => (p, FiveHours),
+            (Some(_), ..) => anyhow::bail!("an account's window is a week or five hours: --per week, --per five-hours"),
+            (_, Some(n), "day") => (n, Day),
+            (_, Some(n), "week") => (n, Week),
+            (_, Some(n), "month") => (n, Month),
+            _ => anyhow::bail!("tokens are counted --per day, week or month"),
+        })
+    }
+}
+
+/// `500k`, `2.5m`, `1000`.
+fn many(s: &str) -> Result<f64, String> {
+    let s = s.to_ascii_lowercase();
+    let (n, times) = match (s.strip_suffix('k'), s.strip_suffix('m')) {
+        (Some(n), _) => (n, 1e3),
+        (_, Some(n)) => (n, 1e6),
+        _ => (s.as_str(), 1.0),
+    };
+    n.parse::<f64>().map(|n| n * times).map_err(|_| format!("{s:?} is no number of tokens: 500k, 2m"))
 }
 
 /// A `key=value` label.

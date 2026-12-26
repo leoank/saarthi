@@ -4,6 +4,7 @@ use saarthi_proto::control::v1;
 use saarthi_proto::control::v2::accounts_server::Accounts;
 use saarthi_proto::control::v2::labels_server::Labels;
 use saarthi_proto::control::v2::notifications_server::Notifications;
+use saarthi_proto::control::v2::quotas_server::Quotas;
 use saarthi_proto::control::v2::stats_server::Stats;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v2::{Window, Windows};
@@ -15,6 +16,7 @@ use super::super::Stream_;
 use super::internal;
 use crate::authz::Res;
 use crate::node_service::Hub;
+use crate::quotas::{Period, Stand, Whom};
 use crate::stats::{GroupBy as By, Scope};
 
 impl Hub {
@@ -83,6 +85,80 @@ impl Accounts for Hub {
             created_ms: m.created_ms,
         };
         Ok(Response::new(ModelsResponse { account, models: models.into_iter().map(model).collect() }))
+    }
+}
+
+const PERIODS: [(Period, quota::Period); 5] = [
+    (Period::FiveHour, quota::Period::FiveHours),
+    (Period::SevenDay, quota::Period::SevenDays),
+    (Period::Day, quota::Period::Day),
+    (Period::Week, quota::Period::Week),
+    (Period::Month, quota::Period::Month),
+];
+
+/// A quota and how it stands, as a client is told of it.
+fn quota(s: &Stand, can_set: bool) -> Quota {
+    let q = &s.quota;
+    let period = PERIODS.iter().find(|(p, _)| *p == q.period).expect("all are there").1;
+    Quota {
+        id: q.id.clone(),
+        account: q.account.clone(),
+        whom: Some(match &q.whom {
+            Whom::Label(key, value) => quota::Whom::Label(quota::OfLabel { key: key.clone(), value: value.clone() }),
+            Whom::Client(name) => quota::Whom::Client(name.clone()),
+        }),
+        period: period.into(),
+        most: q.most,
+        zone: q.zone.clone(),
+        only_warns: q.warns,
+        set_by: q.set_by.clone(),
+        set_ms: q.set_ms,
+        used: s.used,
+        until_ms: s.until_ms.unwrap_or_default(),
+        can_set,
+        words: s.words(),
+    }
+}
+
+#[tonic::async_trait]
+impl Quotas for Hub {
+    async fn list(&self, request: Request<ListQuotasRequest>) -> Result<Response<ListQuotasResponse>, Status> {
+        let client = self.client(&request)?;
+        let all = self.quotas_for(&client).await?;
+        let quotas = all.iter().map(|s| quota(s, self.may_set_quotas(&client, &s.quota.account).is_ok())).collect();
+        let mut unread = self.quotas.unread();
+        unread.retain(|(account, _)| all.iter().any(|s| s.quota.account == *account));
+        let unread =
+            unread.into_iter().map(|(account, answers)| list_quotas_response::Unread { account, answers }).collect();
+        Ok(Response::new(ListQuotasResponse { quotas, unread }))
+    }
+
+    async fn set(&self, request: Request<SetQuotaRequest>) -> Result<Response<Quota>, Status> {
+        let client = self.client(&request)?;
+        let q = request.into_inner().quota.unwrap_or_default();
+        let period = PERIODS.iter().find(|(_, p)| *p == q.period()).map(|(p, _)| *p);
+        let set = crate::quotas::Quota {
+            whom: match q.whom {
+                Some(quota::Whom::Label(l)) => Whom::Label(l.key, l.value),
+                Some(quota::Whom::Client(name)) => Whom::Client(name),
+                None => return Err(Status::invalid_argument("a quota is a label's or a client's")),
+            },
+            period: period.ok_or_else(|| Status::invalid_argument("a quota has a period"))?,
+            id: q.id,
+            account: q.account,
+            most: q.most,
+            zone: if q.zone.is_empty() { "UTC".into() } else { q.zone },
+            warns: q.only_warns,
+            set_by: String::new(),
+            set_ms: 0,
+        };
+        Ok(Response::new(quota(&self.set_quota(&client, set).await?, true)))
+    }
+
+    async fn remove(&self, request: Request<RemoveQuotaRequest>) -> Result<Response<RemoveQuotaResponse>, Status> {
+        let client = self.client(&request)?;
+        self.remove_quota(&client, &request.into_inner().id).await?;
+        Ok(Response::new(RemoveQuotaResponse {}))
     }
 }
 

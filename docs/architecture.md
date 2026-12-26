@@ -130,7 +130,7 @@ the session ends, or when the next node starts after one that was killed, and re
 an action of the policies.
 
 **Starting one from a client** (`Spawn`). The hub checks the caller, picks the account and the
-model, chooses the session's id, writes a `launches` row (who, labels, what it runs under) and sends the command.
+model, chooses the session's id, refuses it where a quota of the account is used up, writes a `launches` row (who, labels, what it runs under) and sends the command.
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
 missing one when asked. A spawned session gets the node's hooks with `--settings`, so its
 requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]], ADR-0037).
@@ -452,7 +452,9 @@ one, and of no other, the relay reads a copy of each answer: it undoes its gzip,
 writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
 last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
 after the other, each with what may still come of those under way; one that has room only without them waits for one to
-end, in its turn. One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
+end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in its
+conversation. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
+(`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its

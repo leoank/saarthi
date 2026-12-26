@@ -10,6 +10,7 @@ them up is in [Notifications](../setup/notifications.md).
 | `turn` | a session finishes what you asked for, when that took a minute or more: once for each prompt, and when the agents Claude started are done too, or have not been heard of for long | "laptop: turn finished" and the session's directory; "laptop: turn failed" with the error, when it stopped after its agents had worked |
 | `ended` | a session exits or is killed | "laptop: session ended" and the session's directory |
 | `usage` | a rate-limit window is used up, nearly used up or going fast, for a node's own login or a [Claude account](../setup/hub.md#claude-accounts) ("work account: ...") | the window and when it resets; tapping opens the node's health |
+| `usage` | a [quota](../setup/hub.md#quotas) is four fifths used, or used up | "the project demo: a quota is used up", and what it was of |
 | `token` | a Claude token expires within a month, once per expiry date | "Claude token work expires in 30 days" |
 
 Push interrupts only when it should. A held request is alerted only if nobody answered
@@ -29,5 +30,5 @@ usage alerts; 3 (default) for a finished turn and an ended session.
 To the app, through UnifiedPush, each is a JSON object the app turns into its own
 notification. Its fields are `kind`, `node_id`, `node`, `title` and `body`, plus
 `session_id` for anything about a session, `pending_id` and `tool` for a held request,
-and `window` and `key` for a usage alert, with `account` for an account's. A `token`
+and `window` and `key` for a usage alert, with `account` for an account's. One of a quota has `account`, `quota` (its id), `most`, `used` and `key`, and no node. A `token`
 reminder carries `account`, `expires_ms` and `key`.
