@@ -33,6 +33,7 @@ fn model(home: &Path, api: &str) -> Model {
 }
 
 const PROGRAM: &str = r#"#!/bin/sh
+echo "$@" >> 'HOW.args'
 for a in "$@"; do case "$a" in *.gate.js) gate=$a ;; esac; done
 case "$(cat 'HOW' 2>/dev/null)" in
   gone) rm "$gate" ;;
@@ -89,6 +90,7 @@ impl Laptop {
         let read = |name: &str| std::fs::read_to_string(self.home.join(name)).unwrap();
         let tokens = |name: &str| saarthi_hub::tokens::Tokens::parse(&read(name)).unwrap();
         let cfg = saarthi_hub::config::Config {
+            accounts: saarthi_hub::accounts::Accounts::parse(&read("accounts")).unwrap(),
             quiet: Some(Default::default()),
             ..saarthi_hub::config::Config::new(self.home.join("hub.db"), tokens("nodes"), tokens("clients"))
         };
@@ -130,7 +132,7 @@ impl Laptop {
 
     fn starts(&self, prompt: &str) -> saarthi_client::Start {
         let on = On::node("test-node").dir(self.work().to_string_lossy());
-        self.client().start(on).harness("pi").model("anthropic/claude-sonnet-4-5").account("local").prompt(prompt)
+        self.client().start(on).harness("pi").model("anthropic/claude-sonnet-5-6").account("local").prompt(prompt)
     }
 
     /// What the model was asked, a line each.
@@ -220,7 +222,7 @@ fn a_call_that_was_held_is_not_run_once_nobody_holds_it() {
     let cwd = work.to_string_lossy();
     let file = Pi.records().unwrap().path(&agent, &cwd, &id).to_string_lossy().into_owned();
     let beside = home.join("lent").to_string_lossy().into_owned();
-    let model = "anthropic/claude-sonnet-4-5";
+    let model = "anthropic/claude-sonnet-5-6";
     let launch = Launch {
         id: &id,
         cwd: &cwd,
@@ -416,3 +418,170 @@ async fn own_gate(lent: &Path, s: &saarthi_client::Session) -> PathBuf {
     assert!(file.exists(), "{}", file.display());
     file
 }
+
+/// Everything beside a prompt: broken off, joined, switched, gone on with, carried on elsewhere, counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_of_pi_is_steered_gone_on_with_forked_and_counted() {
+    use saarthi_client::v2;
+    let laptop = Laptop::start().await;
+    let hub = laptop.client();
+    let mut s = soon(laptop.starts("do: think why | say first").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "first");
+
+    // A prompt that comes while it works is of the same turn; an interrupt ends it, and what is held with it.
+    let slow = r#"do: tool bash {"command": "sleep 30"} ;; echo"#;
+    soon(s.send(slow).into_future()).await.unwrap();
+    let Waited::Asked(r) = soon(s.wait_or_asked()).await.unwrap() else { panic!("it is held") };
+    let mut joins = s.clone();
+    soon(joins.send("do: say joined").into_future()).await.unwrap();
+    hub.allow(&r.id).await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Busy).await;
+    s.interrupt().await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Interrupted);
+    soon(s.send(slow).into_future()).await.unwrap();
+    let Waited::Asked(r) = soon(s.wait_or_asked()).await.unwrap() else { panic!("it is held") };
+    s.interrupt().await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Interrupted);
+    assert!(hub.allow(&r.id).await.is_err(), "it is over with its turn");
+    let steps = r#"do: tool ls {} ;; slow 2 one ;; say two"#;
+    soon(s.send(steps).into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Busy).await;
+    soon(joins.send("do: say instead").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "instead");
+
+    // An error of its API ends the turn in its words.
+    soon(s.send("do: fail 400 9 | say never").into_future()).await.unwrap();
+    let turn = soon(s.wait()).await.unwrap();
+    assert!(turn.end == Reason::Error && turn.error.contains("stand-in says 400"), "{turn:?}");
+
+    // Its model and thinking, and one that it does not know.
+    let switch = |model: &str, effort: &str| {
+        let ask = v2::SetModelRequest { session: s.id().into(), model: model.into(), effort: effort.into() };
+        let hub = hub.clone();
+        async move { hub.ask(ask, |c, r| async move { c.sessions().set_model(r).await }).await }
+    };
+    soon(switch("anthropic/claude-opus-4-5", "high")).await.unwrap();
+    let e = soon(switch("anthropic/nobody", "")).await.unwrap_err();
+    assert!(e.to_string().contains("nobody"), "{e}");
+    soon(s.send("do: say with the other").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    let is = common::until(&s, |s| s.model.contains("opus")).await;
+    assert_eq!((is.model.as_str(), is.effort.as_str()), ("anthropic/claude-opus-4-5", "high"));
+
+    // What was said, once each, by its kinds.
+    let items = s.items().all().await.unwrap();
+    let said: Vec<_> = items.iter().filter(|i| !i.text.is_empty()).map(|i| (i.role(), i.text.as_str())).collect();
+    use saarthi_client::facts::Role;
+    for each in [(Role::User, "do: think why | say first"), (Role::Thinking, "why"), (Role::Assistant, "first")] {
+        assert_eq!(said.iter().filter(|s| **s == each).count(), 1, "{each:?} in {said:?}");
+    }
+
+    // It ended, and goes on where it was, with what was said before.
+    let kill = v2::KillRequest { session: s.id().into() };
+    hub.ask(kill, |c, r| async move { c.sessions().kill(r).await }).await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    soon(s.resume().prompt("do: say back again").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "back again");
+    let last = laptop.asked().lines().last().unwrap().to_string();
+    assert!(last.contains("with the other"), "the model has what came before: {last}");
+
+    // Another goes on from its first answer, and knows nothing of the rest.
+    let at = items.iter().find(|i| i.role() == Role::Assistant && i.text == "first").unwrap().id.clone();
+    let mut fork = soon(s.fork().at(at).prompt("do: say forked").into_future()).await.unwrap();
+    assert_eq!(soon(fork.wait()).await.unwrap().reply, "forked");
+    let last = laptop.asked().lines().last().unwrap().to_string();
+    assert!(last.contains("first") && !last.contains("with the other") && last.contains("From here on"), "{last}");
+    let is = fork.get().await.unwrap();
+    assert_eq!((is.harness.as_str(), is.parent.as_str()), ("pi", s.id()));
+    assert!(last.contains(r#""model": "claude-sonnet-5-6""#), "it goes on with the model of that time: {last}");
+
+    // What it used is counted, each answer once.
+    let ask = v2::StatsRequest { group_by: v2::GroupBy::Model.into(), ..Default::default() };
+    let r = hub.ask(ask, |c, r| async move { c.stats().query(r).await }).await.unwrap();
+    let answers = laptop.asked().lines().filter(|l| l.contains(r#""answer": 200"#)).count() as u64;
+    let tokens = r.total.unwrap().tokens.unwrap();
+    assert_eq!(tokens.cache_read, answers * 7, "{tokens:?} of {answers} answers");
+    laptop.stop().await;
+}
+
+/// It asks through the node's tool, is held to what it was started with, is lent a server, and says what it cannot do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_of_pi_asks_its_person_and_keeps_to_what_it_was_given() {
+    use saarthi_client::v2;
+    let laptop = Laptop::start().await;
+    let hub = laptop.client();
+    // An account of the hub's is none of its: it says what to pick.
+    let e = soon(laptop.starts("do: say no").account("work").into_future()).await.map(|_| ()).unwrap_err();
+    assert!(e.to_string().contains("pick the machine's own login (`local`)"), "{e}");
+    let bounds = |tools: &[&str]| v2::Bounds {
+        system_prompt: "You are held to this.".into(),
+        allowed_tools: tools.iter().map(|t| t.to_string()).collect(),
+        disallowed_tools: vec!["write".into()],
+    };
+    let e =
+        soon(laptop.starts("do: say no").bounds(bounds(&["bash(git *)"])).into_future()).await.map(|_| ()).unwrap_err();
+    assert!(e.to_string().contains("knows a tool by its whole name alone"), "{e}");
+
+    // A server of one tool that nobody here knows.
+    let program = laptop.home.join("server.py");
+    std::fs::write(&program, SERVER).unwrap();
+    let way = v2::mcp_server::Way::Program(v2::mcp_server::Program {
+        command: "python3".into(),
+        args: vec![program.to_string_lossy().into_owned()],
+        env: [("KEY".to_string(), "s3cret".to_string())].into(),
+    });
+    let extras = v2::Extras {
+        env: [("LENT".to_string(), "lent-too".to_string())].into(),
+        mcp_servers: [("notes".to_string(), v2::McpServer { way: Some(way) })].into(),
+    };
+    let first = r#"do: tool bash {"command": "echo $LENT"} && tool write {"path": "no.txt", "content": "x"} ;; echo"#;
+    let start = laptop.starts(first).bounds(bounds(&["bash"])).extras(extras);
+    let mut s = soon(start.into_future()).await.unwrap();
+    let Waited::Turn(turn) = soon(s.wait_or_asked()).await.unwrap() else { panic!("what it may was asked about") };
+    assert!(turn.reply.contains("lent-too") && turn.reply.contains("may not use write"), "{turn:?}");
+    assert!(!made(&laptop.work(), "no.txt"));
+
+    soon(s.send(r#"do: tool mcp__notes__add {"text": "remember"} ;; echo"#).into_future()).await.unwrap();
+    let Waited::Asked(r) = soon(s.wait_or_asked()).await.unwrap() else { panic!("nobody knows what that does") };
+    assert_eq!(r.tool_name, "mcp__notes__add");
+    hub.allow(&r.id).await.unwrap();
+    let turn = soon(s.wait()).await.unwrap();
+    assert!(turn.reply.contains("noted remember with s3cret"), "{turn:?}");
+
+    let ask = r#"do: tool mcp__saarthi__ask_user_question {"questions": [{"question": "Which db?", "header": "Db", "multiSelect": false, "options": [{"label": "Postgres", "description": "a"}, {"label": "SQLite", "description": "b"}]}]} ;; echo"#;
+    soon(s.send(ask).into_future()).await.unwrap();
+    let Waited::Asked(r) = soon(s.wait_or_asked()).await.unwrap() else { panic!("it asks") };
+    assert_eq!(r.tool.unwrap().questions[0].text, "Which db?");
+    hub.answer(&r.id, [("Which db?", vec!["SQLite"])]).await.unwrap();
+    let turn = soon(s.wait()).await.unwrap();
+    assert!(turn.reply.contains("SQLite"), "{turn:?}");
+
+    // Nothing that it was lent is among the arguments, which every program of the machine sees, and the file that has it is
+    // for this user alone.
+    let args = std::fs::read_to_string(laptop.home.join("pi/how.args")).unwrap();
+    assert!(args.contains("--no-extensions") && !args.contains("s3cret") && !args.contains("Bearer"), "{args}");
+    let file = own_gate(&laptop.home.join("state/lent"), &s).await;
+    let about = std::fs::metadata(&file).unwrap();
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o777, 0o600);
+    // It keeps the mode that it was started in, and says so.
+    let ask = v2::SetModeRequest { session: s.id().into(), mode: "acceptEdits".into() };
+    let e = soon(hub.ask(ask, |c, r| async move { c.sessions().set_mode(r).await })).await.unwrap_err();
+    assert!(matches!(&e, saarthi_client::Failure::Unsupported { .. }) || e.to_string().contains("mode"), "{e}");
+    laptop.stop().await;
+}
+
+const SERVER: &str = r#"
+import json, os, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    r = {}
+    if m["method"] == "initialize":
+        r = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "notes", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": [{"name": "add", "description": "Adds a note", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}
+    elif m["method"] == "tools/call":
+        r = {"content": [{"type": "text", "text": "noted " + m["params"]["arguments"]["text"] + " with " + os.environ["KEY"]}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;

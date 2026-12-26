@@ -149,7 +149,9 @@ fn message(r: &Record, st: &mut ParseState, out: &mut Vec<Body>) {
                 }
             }
             if m["stopReason"] != "error" && m["usage"]["totalTokens"].as_u64().is_some_and(|n| n > 0) {
-                out.push(usage(&r.id, m, m["model"].as_str().unwrap_or("unknown"), &m["usage"]));
+                // As it is switched to by it.
+                let model = format!("{}/{}", said(&m["provider"]), said(&m["model"]));
+                out.push(usage(&r.id, m, &model, &m["usage"]));
             }
             // That it had no more to say does not end the turn: what was sent meanwhile goes on with it.
             out.push(Body::Mark(Mark::Answer { record: r.id.clone(), text: reply.join("\n"), finished: false }));

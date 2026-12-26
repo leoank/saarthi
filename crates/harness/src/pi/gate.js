@@ -67,7 +67,8 @@ export default function (pi) {
     const { server, url, bearer, timeout } = GIVEN.ask;
     pi.registerMcpServer(server, { url, headers: { Authorization: `Bearer ${bearer}` }, exposure: "direct", timeout });
   }
-  for (const [name, server] of Object.entries(GIVEN.servers)) pi.registerMcpServer(name, server);
+  // Not left to Pi's default, by which a tool is there for scripts of a kind that this session cannot run.
+  for (const [name, server] of Object.entries(GIVEN.servers)) pi.registerMcpServer(name, { ...server, exposure: "direct" });
   // Its end, for whoever reads the file and did not hear the stream.
   let error;
   pi.on("message_end", ({ message: m }) => {
