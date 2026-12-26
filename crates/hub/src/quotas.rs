@@ -241,6 +241,18 @@ fn grouped(n: f64) -> String {
     out
 }
 
+/// Whose a window of an account was, by session, and how much of it was used while nothing of ours was.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowUse {
+    pub account: String,
+    pub period: Period,
+    pub used: f64,
+    pub until_ms: Option<i64>,
+    /// A session that the hub does not know has no spender.
+    pub sessions: Vec<(String, Option<Spender>, f64)>,
+    pub elsewhere: f64,
+}
+
 /// An answer under way.
 struct UnderWay {
     session: String,
@@ -586,6 +598,30 @@ impl Quotas {
             }
         }
         out.sort_by(|a, b| (&a.quota.account, &a.quota.id).cmp(&(&b.quota.account, &b.quota.id)));
+        Ok(out)
+    }
+
+    /// Whose the windows of the accounts with a quota were, of those that are not over and that the account has spoken of.
+    pub async fn windows(&self, at_ms: i64) -> Result<Vec<WindowUse>> {
+        let all = self.db.spenders().await?;
+        let counted = self.counted.lock().expect("not poisoned");
+        let mut out = Vec::new();
+        for (account, c) in counted.iter() {
+            for (w, period) in c.windows.iter().zip([Period::FiveHour, Period::SevenDay]) {
+                if w.is_over(at_ms) || w.pct <= 0.0 {
+                    continue;
+                }
+                out.push(WindowUse {
+                    account: account.clone(),
+                    period,
+                    used: w.pct,
+                    until_ms: w.resets_s.map(|s| s * 1000),
+                    sessions: w.points.iter().map(|(s, p)| (s.clone(), all.get(s).cloned(), *p)).collect(),
+                    elsewhere: w.elsewhere,
+                });
+            }
+        }
+        out.sort_by(|a, b| (&a.account, a.period.name()).cmp(&(&b.account, b.period.name())));
         Ok(out)
     }
 

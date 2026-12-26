@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use saarthi_proto::control::v2::{Spent, failure::Why};
+use saarthi_proto::control::v2::{Spent, UsedBy, failure::Why, quota, used_by};
 use saarthi_proto::failure::fail;
 use serde_json::json;
-use tonic::Status;
+use tonic::{Code, Status};
 
 use super::{check_labels, internal};
 use crate::authz::Res;
@@ -14,12 +14,66 @@ use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Period, Quota, Spender, Stand, Whom};
 use crate::who::Who;
 
+/// The label that says what a session belongs to.
+const PROJECT: &str = "project";
+
 impl Hub {
     /// How the quotas stand of the accounts that a client may see.
     pub(crate) async fn quotas_for(&self, client: &Who) -> Result<Vec<Stand>, Status> {
         let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
         all.retain(|s| self.authz.allows(client, "ViewAccount", Res::Account(&s.quota.account), json!({})));
         Ok(all)
+    }
+
+    /// Whose the windows were of the accounts that a client may see and that have a quota: by project, as far as it sees the
+    /// sessions. Who sets an account's quotas sees all its projects.
+    pub(crate) async fn windows_for(&self, client: &Who) -> Result<Vec<UsedBy>, Status> {
+        let mut out = Vec::new();
+        for w in self.quotas.windows(now_ms()).await.map_err(internal)? {
+            if !self.authz.allows(client, "ViewAccount", Res::Account(&w.account), json!({})) {
+                continue;
+            }
+            let sees_all = self.may_set_quotas(client, &w.account).is_ok();
+            let mut by: HashMap<Option<String>, f64> = HashMap::new();
+            let (mut unknown, mut others) = (0.0, 0.0);
+            for (session, spender, used) in w.sessions {
+                let Some(mut spender) = spender else {
+                    unknown += used;
+                    continue;
+                };
+                if sees_all || self.finds(client, &session).await? {
+                    *by.entry(spender.labels.remove(PROJECT)).or_default() += used;
+                } else {
+                    others += used;
+                }
+            }
+            let mut projects: Vec<_> = by.into_iter().map(|(name, used)| used_by::Project { name, used }).collect();
+            projects.sort_by(|a, b| b.used.total_cmp(&a.used).then_with(|| a.name.cmp(&b.name)));
+            out.push(UsedBy {
+                account: w.account,
+                period: match w.period {
+                    Period::FiveHour => quota::Period::FiveHours,
+                    _ => quota::Period::SevenDays,
+                }
+                .into(),
+                used: w.used,
+                until_ms: w.until_ms.unwrap_or_default(),
+                projects,
+                elsewhere: w.elsewhere,
+                unknown,
+                others,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Whether there is a session of this id that a client may see.
+    async fn finds(&self, client: &Who, session: &str) -> Result<bool, Status> {
+        match self.found(client, session).await {
+            Ok(_) => Ok(true),
+            Err(e) if e.code() == Code::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     pub(crate) fn may_set_quotas(&self, client: &Who, account: &str) -> Result<(), Status> {

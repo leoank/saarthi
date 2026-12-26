@@ -131,7 +131,8 @@ impl Quotas for Hub {
         unread.retain(|(account, _)| all.iter().any(|s| s.quota.account == *account));
         let unread =
             unread.into_iter().map(|(account, answers)| list_quotas_response::Unread { account, answers }).collect();
-        Ok(Response::new(ListQuotasResponse { quotas, unread }))
+        let windows = self.windows_for(&client).await?;
+        Ok(Response::new(ListQuotasResponse { quotas, unread, windows }))
     }
 
     async fn set(&self, request: Request<SetQuotaRequest>) -> Result<Response<Quota>, Status> {
