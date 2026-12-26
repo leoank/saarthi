@@ -171,6 +171,8 @@ async fn relayed(
         path: "/v1/messages?beta=true".into(),
         session: session.into(),
         headers: vec![header("accept-encoding", "gzip, deflate, br, zstd".into()), header("x-wait", wait.to_string())],
+        // As a node of 0.30, which takes a first message without a head for a broken answer.
+        hears_waits: false,
     };
     let first = ClaudeApiRequest { head: Some(head), body: format!("{{\"max_tokens\": {most}}}").into_bytes() };
     let mut request = tonic::Request::new(tokio_stream::iter([first]));
@@ -397,5 +399,68 @@ async fn a_quota_that_cannot_hold_is_not_taken() {
     let mut stranger = tonic::Request::new(ListQuotasRequest {});
     stranger.metadata_mut().insert("authorization", "Bearer t-nobody".parse().unwrap());
     assert_eq!(c.list(stranger).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+    rig.hub.take().unwrap().stop();
+}
+
+/// The whole way from the hub to a terminal: a program under `saarthi run` waits, and its wrapper is told for what and
+/// when that is over. As it hangs up it is gone from the line, and nothing of it was asked of the API.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_told_that_its_session_waits_and_that_it_does_no_more() {
+    use saarthi_node::wrapper::{ToWrapper, Wrappers};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixStream;
+    let mut rig = Rig::start().await;
+    let node = common::start_node(&rig.addr, "t-node", &rig.dir.path().join(".claude"), Duration::from_secs(1)).await;
+    let client = saarthi_client::Hub::at(&format!("http://{}", rig.addr), "t-client").unwrap();
+    common::linked(&client).await;
+    let without = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
+    rig.set_as("", without, 135.0).await;
+
+    let hub = saarthi_node::hub_client::HubClient::new(format!("http://{}", rig.addr).into(), "t-node".into());
+    let wrappers = Wrappers::new(node.sessions.clone(), node.pending.clone(), Some(hub));
+    let socket = rig.dir.path().join("w/node.sock");
+    tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
+    let api = saarthi_node::claude_api::host_socket().unwrap();
+    let mut wrapper = UnixStream::connect(&socket).await.unwrap();
+    let hello = serde_json::json!({"type": "hello", "pid": 4244, "claude_token": "work", "api_socket": api});
+    wrapper.write_all(format!("{hello}\n").as_bytes()).await.unwrap();
+    let mut told = BufReader::new(wrapper).lines();
+    let mut hears = async || {
+        let line = tokio::time::timeout(Duration::from_secs(20), told.next_line()).await.unwrap().unwrap().unwrap();
+        serde_json::from_str::<ToWrapper>(&line).unwrap()
+    };
+    while !api.exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let slow = tokio::spawn({
+        let addr = rig.addr.clone();
+        async move { relayed(&addr, "work", "", 100, 6000).await.0 }
+    });
+    while rig.asked.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asks = async |most: u64| {
+        let mut program = UnixStream::connect(&api).await.unwrap();
+        let body = format!("{{\"max_tokens\": {most}}}");
+        let head = format!(
+            "POST /v1/messages HTTP/1.1\r\nhost: x\r\nconnection: close\r\ncontent-length: {}\r\n\r\n",
+            body.len()
+        );
+        program.write_all(format!("{head}{body}").as_bytes()).await.unwrap();
+        program
+    };
+    let hasty = asks(30).await;
+    let waits = |words: &str| ToWrapper::Waits { words: words.into() };
+    assert_eq!(hears().await, waits("waits for its turn at a quota of work"));
+    drop(hasty);
+    assert_eq!(hears().await, waits(""));
+    // One that stays has its answer, and the API was asked for the two of them alone.
+    let mut patient = asks(31).await;
+    let mut said = String::new();
+    patient.read_to_string(&mut said).await.unwrap();
+    assert!(said.starts_with("HTTP/1.1 200") && said.contains("message_delta"), "{said}");
+    assert_eq!(slow.await.unwrap(), 200);
+    assert_eq!(rig.asked.lock().unwrap().len(), 2);
     rig.hub.take().unwrap().stop();
 }

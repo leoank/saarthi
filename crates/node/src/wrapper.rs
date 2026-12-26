@@ -75,6 +75,10 @@ pub enum ToWrapper {
     Account {
         name: String,
     },
+    /// What the session waits for, for the title of its terminal; empty once it does not (ADR-0111).
+    Waits {
+        words: String,
+    },
 }
 
 /// The daemon's answer to [`FromWrapper::Account`]: the name of one of the hub's tokens
@@ -153,7 +157,7 @@ fn takes(cmd: &ToWrapper, harness: &dyn Harness) -> Duration {
         }
         ToWrapper::Prompt { .. } => BEFORE_ENTER,
         ToWrapper::Keys { times, .. } => pressed(*times),
-        ToWrapper::Kill | ToWrapper::Account { .. } => Duration::ZERO,
+        ToWrapper::Kill | ToWrapper::Account { .. } | ToWrapper::Waits { .. } => Duration::ZERO,
     }
 }
 
@@ -377,11 +381,11 @@ impl Wrappers {
         self.said.lock().await.insert(pid, said);
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
-        let _proxy = self.proxy(pid, &account, &api_socket);
+        let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
+        let _proxy = self.proxy(pid, &account, &api_socket, tx.clone());
         if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(pid, account);
         }
-        let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
         let connected = Connected { commands: tx, typing: Default::default() };
         self.by_pid.lock().await.insert(pid, connected);
         self.sessions.set_wrapped(pid, true, &account).await;
@@ -422,7 +426,13 @@ impl Wrappers {
 
     /// The proxy the wrapped program `pid` under the hub's token `name` sends its API requests to,
     /// on `socket`, a path in the node's socket directory; None, logged, when it cannot be.
-    fn proxy(&self, pid: u32, name: &str, socket: &str) -> Option<crate::claude_api::Proxy> {
+    fn proxy(
+        &self,
+        pid: u32,
+        name: &str,
+        socket: &str,
+        commands: mpsc::Sender<ToWrapper>,
+    ) -> Option<crate::claude_api::Proxy> {
         if name.is_empty() || socket.is_empty() {
             return None;
         }
@@ -435,7 +445,7 @@ impl Wrappers {
             tracing::warn!(account = %name, "no hub to relay a wrapped session's API requests");
             return None;
         };
-        let of = crate::claude_api::Whose::Program(self.sessions.clone(), pid);
+        let of = crate::claude_api::Whose::Program(self.sessions.clone(), pid, commands);
         let upstream = crate::claude_api::Upstream::Hub { api: api.clone(), name: name.to_string(), of };
         match crate::claude_api::Proxy::start(path, upstream) {
             Ok(p) => Some(p),
@@ -582,7 +592,9 @@ impl Wrappers {
             ToWrapper::Kill => Some(Reason::Killed),
             // A typed prompt shows in the transcript as the person's turn, and the next hook reports the
             // mode that keys reached.
-            ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } => None,
+            ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } | ToWrapper::Waits { .. } => {
+                None
+            }
         };
         match tokio::time::timeout(HAND_WAIT, tx.send(cmd)).await {
             Ok(Ok(())) => {}

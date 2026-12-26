@@ -10,7 +10,7 @@ use std::pin::Pin;
 use reqwest::header::{ACCEPT_ENCODING, HeaderValue};
 use saarthi_proto::control::v1::Model;
 use saarthi_proto::event::v2::{Fact, Item, Role, fact::Body};
-use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
+use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 
@@ -196,9 +196,9 @@ pub fn windows(headers: &reqwest::header::HeaderMap, time_ms: i64) -> Option<Win
 pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiRequest>) -> Result<ResponseStream, Status> {
     let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
     let head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
-    let Some(token) = hub.accounts.get(&head.account) else {
+    if hub.accounts.get(&head.account).is_none() {
         return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
-    };
+    }
     // Under the accounts this node may use (phase item 9).
     let node_id = hub.registered(node).await?;
     hub.authz.check_node(&node_id, "UseAccount", crate::authz::Res::Account(&head.account), serde_json::json!({}))?;
@@ -223,8 +223,55 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             return Err(Status::resource_exhausted("the request body is too large"));
         }
     }
+    let (say, said) = tokio::sync::oneshot::channel();
+    let first_word_counts = head.hears_waits && hub.quotas.counts(&head.account);
+    let answer = answer(hub.clone(), node.to_string(), node_id, head, method, body, say);
+    if first_word_counts { first_word(answer, said).await } else { answer.await }
+}
+
+/// An answer that begins with what it waits for, if it comes to wait.
+async fn first_word(
+    answer: impl Future<Output = Result<ResponseStream, Status>> + Send + 'static,
+    said: tokio::sync::oneshot::Receiver<String>,
+) -> Result<ResponseStream, Status> {
+    let mut answer = Box::pin(answer);
+    let words = tokio::select! {
+        answer = &mut answer => return answer,
+        Ok(words) = said => words,
+    };
+    Ok(crate::control::async_stream(|tx| async move {
+        if tx.send(Ok(ClaudeApiResponse { waits: words, ..Default::default() })).await.is_err() {
+            return;
+        }
+        let mut pieces = tokio::select! {
+            answer = answer => match answer {
+                Ok(pieces) => pieces,
+                Err(e) => return drop(tx.send(Err(e)).await),
+            },
+            // Whoever asked has hung up, and is in the line no more.
+            () = tx.closed() => return,
+        };
+        while let Some(piece) = pieces.next().await {
+            if tx.send(piece).await.is_err() {
+                return;
+            }
+        }
+    }))
+}
+
+/// Has the API answer a request once it has room. `say` hears what it waits for.
+async fn answer(
+    hub: Hub,
+    node: String,
+    node_id: String,
+    head: ClaudeApiHead,
+    method: reqwest::Method,
+    body: Vec<u8>,
+    say: tokio::sync::oneshot::Sender<String>,
+) -> Result<ResponseStream, Status> {
+    let (hub, node) = (&hub, node.as_str());
     let mut passing = match costs(&method, &head.path) {
-        true => match enter(hub, &node_id, &head.account, &head.session, &body).await? {
+        true => match enter(hub, &node_id, &head, &body, say).await? {
             Ok(passing) => passing,
             Err(refusal) => return Ok(refusal),
         },
@@ -242,6 +289,9 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             headers.append(n, v);
         }
     }
+    let Some(token) = hub.accounts.get(&head.account) else {
+        return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
+    };
     let bearer = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Status::internal("the account's token is not valid in a header"))?;
     headers.insert(reqwest::header::AUTHORIZATION, bearer);
@@ -295,11 +345,11 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             .collect(),
     };
     let account = head.account.clone();
-    let head = tokio_stream::once(Ok(ClaudeApiResponse { head: Some(out), body: Vec::new() }));
+    let head = tokio_stream::once(Ok(ClaudeApiResponse { head: Some(out), ..Default::default() }));
     let node = node.to_string();
     // A piece as hyper reads it, well under the node's message limit.
     let body = resp.bytes_stream().map(move |chunk| match chunk {
-        Ok(bytes) => Ok(ClaudeApiResponse { head: None, body: bytes.to_vec() }),
+        Ok(bytes) => Ok(ClaudeApiResponse { body: bytes.to_vec(), ..Default::default() }),
         Err(e) => {
             tracing::warn!(node = %node, error = %e, "the Claude API's answer broke off");
             Err(Status::unavailable(format!("the Claude API's answer broke off: {e}")))
@@ -322,23 +372,25 @@ fn costs(method: &reqwest::Method, path: &str) -> bool {
 async fn enter(
     hub: &Hub,
     node: &str,
-    account: &str,
-    session: &str,
+    head: &ClaudeApiHead,
     body: &[u8],
+    say: tokio::sync::oneshot::Sender<String>,
 ) -> Result<Result<Option<Passing>, ResponseStream>, Status> {
     #[derive(serde::Deserialize, Default)]
     struct Asks {
         #[serde(default)]
         max_tokens: u64,
     }
+    let (account, session) = (head.account.as_str(), head.session.as_str());
     if !hub.quotas.counts(account) {
         return Ok(Ok(None));
     }
     let most = serde_json::from_slice::<Asks>(body).unwrap_or_default().max_tokens;
-    let entered = hub
-        .quotas
-        .enter(Ask { account, session, body, most }, |stand| say_that_it_waits(hub, node, session, stand))
-        .await;
+    let waits = |stand: crate::quotas::Stand| {
+        let _ = say.send(stand.waits_at_a_terminal());
+        say_that_it_waits(hub, node, session, stand);
+    };
+    let entered = hub.quotas.enter(Ask { account, session, body, most }, waits).await;
     let stand = match entered.map_err(|e| Status::internal(format!("the quotas could not be read: {e:#}")))? {
         Ok(passing) => return Ok(Ok(passing)),
         Err(stand) => stand,
@@ -354,8 +406,8 @@ async fn enter(
     let error = serde_json::json!({"type": "billing_error", "message": words});
     let body = serde_json::json!({"type": "error", "error": error}).to_string().into_bytes();
     Ok(Err(Box::pin(tokio_stream::iter([
-        Ok(ClaudeApiResponse { head: Some(head), body: Vec::new() }),
-        Ok(ClaudeApiResponse { head: None, body }),
+        Ok(ClaudeApiResponse { head: Some(head), ..Default::default() }),
+        Ok(ClaudeApiResponse { body, ..Default::default() }),
     ]))))
 }
 

@@ -453,7 +453,8 @@ writes it to `spent` before the piece goes on. A rise of the window goes to the 
 last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
 after the other, each with what may still come of those under way; one that has room only without them waits for one to
 end: sessions take turns, first the one that was let in the longest ago, and one that waits says so in its
-conversation. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
+conversation, and in the title of its terminal: the hub says it on the request (`ClaudeApiResponse.waits`), the node tells
+the wrapper, and that puts it before the words of the titles that claude sets. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
 (`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
 

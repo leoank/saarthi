@@ -171,8 +171,9 @@ $ saarthi ctl remove-quota q_5aaa627b47f0
   finished first. New sessions, resumes, forks and moves to that account are refused too. Raise it or remove it and
   send the prompt again; nothing goes on by itself. With `--only-warn` you are only told.
 - **Near the end, sessions take turns**, so that many at once do not get past it. One that waits for its turn says so in its
-  conversation after five seconds, and goes on by itself. At Claude's own terminal you see only that it is still working. After
-  nine and a half minutes it is refused, and you send the prompt again.
+  conversation after five seconds, and goes on by itself. At a terminal, under
+  `saarthi run`, the window's title says it. Claude itself shows only that it is still working. After nine and a half
+  minutes the request is refused, and you send the prompt again.
 - A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may
   so take it out of one. What a deleted session used stays used.
 - The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an

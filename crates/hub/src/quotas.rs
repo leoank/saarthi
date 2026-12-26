@@ -164,6 +164,11 @@ impl Stand {
         (who, format!("{its} {how}"))
     }
 
+    /// The same where there is little room: before the title of its terminal.
+    pub fn waits_at_a_terminal(&self) -> String {
+        format!("waits for its turn at a quota of {}", self.quota.account)
+    }
+
     /// What a person reads whose turn did not come.
     pub fn never_came(&self) -> String {
         let (who, its) = self.of();
@@ -580,7 +585,7 @@ impl Quotas {
                             session: ask.session.into(),
                             id,
                             most: ask.most,
-                            row: Default::default(),
+                            row: Spent { id: (uuid::Uuid::new_v4().as_u128() >> 65) as i64, ..Default::default() },
                             reader: None,
                             costs: false,
                             over: false,
@@ -623,7 +628,11 @@ impl Quotas {
 /// A row of `spent`.
 #[derive(Debug, Clone, Default)]
 struct Spent {
-    id: Option<i64>,
+    /// Its own from the start: a write that is cut off is made all the same, with nobody told.
+    id: i64,
+    /// Some of it may be on the record; and all that is known of it is.
+    begun: bool,
+    written: bool,
     began_ms: i64,
     ended_ms: Option<i64>,
     windows: Option<Windows>,
@@ -699,15 +708,16 @@ impl Passing {
 
     /// No more of it comes.
     pub async fn end(&mut self) {
-        if self.close() {
+        self.close();
+        if !self.row.written {
             self.write().await;
         }
     }
 
-    /// Gives its room back and counts it; whether there is something to write down.
-    fn close(&mut self) -> bool {
+    /// Gives its room back and counts it.
+    fn close(&mut self) {
         if std::mem::replace(&mut self.over, true) {
-            return false;
+            return;
         }
         let usage = self.reader.as_mut().and_then(|r| r.end().cloned());
         self.row.unread = self.costs && usage.is_none();
@@ -727,22 +737,25 @@ impl Passing {
         if self.row.unread {
             tracing::error!(account = %self.account, session = %self.session, "an answer under a quota could not be read, and is not counted");
         }
-        self.row.id.is_some() || self.row.unread || self.row.usage != Usage::default()
+        // Of one that used nothing there is nothing to say.
+        self.row.written = !(self.row.begun || self.row.unread || self.row.usage != Usage::default());
     }
 
     async fn write(&mut self) {
-        match self.quotas.db.write_spent(&self.account, &self.session, &self.row).await {
-            Ok(id) => self.row.id = Some(id),
-            Err(e) => {
-                tracing::error!(error = %format!("{e:#}"), "what an answer used is not written down: a restart of the hub would forget it")
-            }
+        (self.row.begun, self.row.written) = (true, false);
+        // Cut off here it is written by whoever drops it.
+        let done = self.quotas.db.write_spent(&self.account, &self.session, &self.row).await;
+        self.row.written = true;
+        if let Err(e) = done {
+            tracing::error!(error = %format!("{e:#}"), "what an answer used is not written down: a restart of the hub would forget it");
         }
     }
 }
 
 impl Drop for Passing {
     fn drop(&mut self) {
-        if self.close() {
+        self.close();
+        if !self.row.written {
             let (db, account, session, row) =
                 (self.quotas.db.clone(), self.account.clone(), self.session.clone(), self.row.clone());
             tokio::spawn(async move {
@@ -823,17 +836,18 @@ impl Db {
         Ok(rows.into_iter().map(of).collect())
     }
 
-    async fn write_spent(&self, account: &str, session: &str, s: &Spent) -> Result<i64> {
+    /// Writes an answer down as it is now, whatever was written of it before. The word of its end is the last.
+    async fn write_spent(&self, account: &str, session: &str, s: &Spent) -> Result<()> {
         let [input, output, read, written, hour] = s.usage.tokens.map(|n| n as i64);
         let w = s.windows.clone().unwrap_or_default();
-        Ok(sqlx::query_scalar(
+        sqlx::query(
             "INSERT INTO spent (id, account, session_id, model, began_ms, ended_ms, input, output, cache_read, cache_write,
                  cache_write_1h, unread, whole, request_id, five_hour_pct, five_hour_resets_s, seven_day_pct, seven_day_resets_s)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT (id) DO UPDATE SET model = excluded.model, ended_ms = excluded.ended_ms, input = excluded.input,
                  output = excluded.output, cache_read = excluded.cache_read, cache_write = excluded.cache_write,
                  cache_write_1h = excluded.cache_write_1h, unread = excluded.unread, whole = excluded.whole
-             RETURNING id",
+             WHERE excluded.ended_ms IS NOT NULL OR spent.ended_ms IS NULL",
         )
         .bind(s.id)
         .bind(account)
@@ -853,8 +867,9 @@ impl Db {
         .bind(w.five_hour_resets_s)
         .bind(w.seven_day_pct)
         .bind(w.seven_day_resets_s)
-        .fetch_one(&self.pool)
-        .await?)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     /// What the transcripts tell of answers that did not say all of themselves: the row, the account, the session, and
