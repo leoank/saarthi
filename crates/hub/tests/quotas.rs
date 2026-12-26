@@ -321,6 +321,26 @@ async fn an_account_says_which_projects_its_week_went_to() {
     assert_eq!((parts(&got[0]), before), (21.0, 2.0));
     rig.restart();
     assert_eq!(windows(&rig).await, got);
+    // The account itself says the same number, also after a node handed on what an answer that was overtaken said.
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let late = saarthi_hub::accounts::Windows {
+        time_ms: now_ms(),
+        seven_day_pct: Some(17.0),
+        seven_day_resets_s: Some(now_ms() / 1000 + 86_400),
+        ..Default::default()
+    };
+    db.record_account_windows("work", "s_a", &late).await.unwrap();
+    db.close().await;
+    rig.begin();
+    let mut accounts =
+        saarthi_proto::control::v2::accounts_client::AccountsClient::connect(format!("http://{}", rig.addr))
+            .await
+            .unwrap();
+    let all = accounts.list(req(ListAccountsRequest {})).await.unwrap().into_inner().accounts;
+    let week = all.iter().find(|a| a.name == "work").unwrap().windows.clone().unwrap().windows;
+    assert_eq!(week.iter().map(|w| (w.name.as_str(), w.used_pct)).collect::<Vec<_>>(), [("seven_day", Some(21.0))]);
+    assert_eq!(windows(&rig).await, got);
 
     // One that sets no quotas and does not see project a's sessions: neither its name nor that there is one of that name.
     let policy = r#"

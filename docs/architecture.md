@@ -467,6 +467,7 @@ the wrapper, and that puts it before the words of the titles that claude sets. W
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
 `Quotas.List` also says whose each window was (`Quotas::windows`, `windows_for`): the same points put together by project, with what was used
 elsewhere, what no session that the hub knows has used, and, for a caller who does not set quotas there, what sessions used that it may not see.
+The windows of such an account are told as the relay counted them wherever they are told (`accounts_now`), and not as the last reading that a node handed on.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with

@@ -29,7 +29,17 @@ impl Hub {
             let on = nodes.iter().filter(|n| n.default_account == a.name).map(|n| n.name.clone()).collect();
             (a, on)
         };
-        Ok(self.db.accounts(&names).await.map_err(internal)?.into_iter().map(usual).collect())
+        Ok(self.accounts_now(&names).await?.into_iter().map(usual).collect())
+    }
+
+    /// Accounts as anybody is told of them. The windows of one with a quota are as the relay heard them, by which the
+    /// quotas are held, so that there are no two numbers for one window.
+    pub(crate) async fn accounts_now(&self, names: &[String]) -> Result<Vec<Account>, Status> {
+        let mut all = self.db.accounts(names).await.map_err(internal)?;
+        for a in &mut all {
+            a.windows = self.quotas.as_counted(&a.name, a.windows.take(), now_ms());
+        }
+        Ok(all)
     }
 
     /// How many sessions run now, by machine, person, account and client.

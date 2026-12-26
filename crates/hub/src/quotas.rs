@@ -601,6 +601,26 @@ impl Quotas {
         Ok(out)
     }
 
+    /// An account's windows as its last reading has them, with what is counted in place of each window that is: a reading
+    /// that a node hands on may be of an answer that was overtaken by another.
+    pub fn as_counted(&self, account: &str, read: Option<Windows>, at_ms: i64) -> Option<Windows> {
+        let all = self.counted.lock().expect("not poisoned");
+        let Some(c) = all.get(account) else { return read };
+        let told = |i: usize| Some(&c.windows[i]).filter(|w| w.resets_s.is_some() && !w.is_over(at_ms));
+        let (five, seven) = (told(0), told(1));
+        if five.is_none() && seven.is_none() {
+            return read;
+        }
+        let mut now = read.unwrap_or(Windows { time_ms: c.clock_ms, ..Default::default() });
+        if let Some(w) = five {
+            (now.five_hour_pct, now.five_hour_resets_s) = (Some(w.pct), w.resets_s);
+        }
+        if let Some(w) = seven {
+            (now.seven_day_pct, now.seven_day_resets_s) = (Some(w.pct), w.resets_s);
+        }
+        Some(now)
+    }
+
     /// Whose the windows of the accounts with a quota were, of those that are not over and that the account has spoken of.
     pub async fn windows(&self, at_ms: i64) -> Result<Vec<WindowUse>> {
         let all = self.db.spenders().await?;
