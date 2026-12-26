@@ -164,9 +164,9 @@ plan's.
   Each session has a socket that the node carries to the hub as that session, on the host, in both
   sandboxes and under `saarthi run`, Pi's too; `saarthi` and `saarthi mcp` go by it and never by
   the machine's when it is gone. On the host it is a habit: the machine's socket is in reach.
-- [ ] D6. The embedded node on an app credential; `machine.rs`; a cleared environment (defect 6)
-  An app links its node by its own credential, and a session on the host has a cleared environment. Not made:
-  `machine.rs`, and `Options` without the daemon's parts, as D5 changes the same files.
+- [x] D6. The embedded node on an app credential; `machine.rs`; a cleared environment (defect 6)
+  An app links its node by its own credential, and a session on the host has a cleared environment. What is
+  the machine's is in `machine.rs`, behind `daemon`.
 - [ ] D7. Multi-person, and the owner's name
   In the hub, the node and the command line: accounts are shared ([[ADR-0113]]), the owner has a name, and it was played
   through as two people. The page and the phone lack their screens for it.
