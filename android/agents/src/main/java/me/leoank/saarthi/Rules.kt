@@ -5,14 +5,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
 import uniffi.saarthi_core.Question
 
 // What decides which request, session or prompt a touch is for, apart from the screens, so that it is
 // tested without one.
 
-/** What a person has begun to answer to one request, kept by it while the app runs: the screen that shows it
- *  is built anew when the phone is folded, and may show another request meanwhile. */
-class Reply {
+/** What a person has begun to answer to one request, kept by it: the screen that shows it is built anew when
+ *  the phone is folded, may show another request meanwhile, and goes when Android ends the app. */
+class Reply(kept: JSONObject = JSONObject()) {
     /** The answers chosen, by question. */
     val chosen = mutableStateMapOf<String, List<String>>()
     /** One's own words, by question. */
@@ -24,6 +26,23 @@ class Reply {
     var at by mutableIntStateOf(0)
 
     fun answered(q: Question): Boolean = words[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty()
+
+    init {
+        kept.optJSONObject("chosen")?.let { c -> for (q in c.keys()) c.getJSONArray(q).let { a -> chosen[q] = List(a.length(), a::getString) } }
+        kept.optJSONObject("words")?.let { w -> for (q in w.keys()) words[q] = w.getString(q) }
+        why = kept.optString("why")
+        denying = kept.optBoolean("denying")
+        at = kept.optInt("at")
+    }
+
+    /** As it is written down; null while nothing is chosen or written. */
+    fun kept(): JSONObject? {
+        val picked = chosen.filterValues { it.isNotEmpty() }
+        val own = words.filterValues { it.isNotBlank() }
+        if (picked.isEmpty() && own.isEmpty() && why.isBlank()) return null
+        return JSONObject().put("chosen", JSONObject(picked.mapValues { JSONArray(it.value) })).put("words", JSONObject(own.toMap()))
+            .put("why", why).put("denying", denying).put("at", at)
+    }
 
     /** What goes to Claude. */
     fun answers(questions: List<Question>): Map<String, List<String>> = questions.associate { q ->

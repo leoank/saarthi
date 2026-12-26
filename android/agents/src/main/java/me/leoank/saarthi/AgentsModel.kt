@@ -11,6 +11,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -429,8 +430,11 @@ class AgentsModel(val conn: Connection) {
     fun pendingFor(s: SessionInfo): List<PendingInfo> = conn.pending.filter { it.sessionId == s.id && it.nodeId == s.nodeId }
 
     /** What was begun to be answered, by the request, or by the session for a question only its transcript has. */
-    private val replies = HashMap<String, Reply>()
-    fun reply(id: String): Reply = replies.getOrPut(id) { Reply() }
+    private val replies = mutableStateMapOf<String, Reply>().apply {
+        val kept = runCatching { JSONObject(prefs.getString("replies", "{}")!!) }.getOrDefault(JSONObject())
+        for (id in kept.keys()) put(id, Reply(kept.getJSONObject(id)))
+    }
+    fun reply(id: String): Reply = replies[id] ?: Reply().also { replies[id] = it }
 
     /** Requests answered here that the hub has not closed yet: they are shown as taken, and cannot be
      *  answered again unless it did not go through. */
@@ -802,10 +806,17 @@ class AgentsModel(val conn: Connection) {
             open.clear()
         }
         jobs.launch {
-            snapshotFlow { conn.pending.map { it.id } }.collect { ids ->
+            snapshotFlow { (conn.link == Link.Connected) to conn.pending.map { it.id } }.collect { (told, ids) ->
                 taken.keys.filter { it !in ids }.forEach { taken.remove(it) }
-                // A draft of an answer goes with its request; those kept by a session have a slash.
-                replies.keys.removeAll { it !in ids && '/' !in it }
+                // A draft of an answer goes with its request, once the hub has told which there are; those kept by a session
+                // have a slash.
+                if (told) replies.keys.filter { it !in ids && '/' !in it }.forEach { replies.remove(it) }
+            }
+        }
+        jobs.launch {
+            snapshotFlow { JSONObject().apply { for ((id, r) in replies) if ('/' !in id) r.kept()?.let { put(id, it) } }.toString() }.collectLatest {
+                delay(300)
+                prefs.edit().putString("replies", it).apply()
             }
         }
         // The watch keeps an open session's row current while it runs.

@@ -38,7 +38,7 @@ What is asked scrolls when it is long; *allow* and *deny* stay in sight, with th
 large letters too. What you answer is dim, *taken*, until the hub has closed it; if it did not get through
 it is there again with the reason. What has just come under your finger takes no touch for a moment, so
 that a second tap does not allow the next request unread. What you have chosen or written for a
-request stays with it while you look elsewhere, and when you fold the phone.
+request stays with it while you look elsewhere, when you fold the phone, and when Android ends the app meanwhile.
 
 ## Questions
 
