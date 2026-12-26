@@ -46,7 +46,7 @@ $ saarthi ctl watch             # print every change until Ctrl-C
 ```
 
 `nodes` lists a node's [launch profiles](../setup/sandboxes.md) too, and says of one whose sandbox has less than the whole
-network what it has: `offline (no network)`, or `(no network, but what the Nix daemon fetches)`. A profile that the
+network what it has: `offline (no network)`, `(no network, but what the Nix daemon fetches)`, `(a list of hosts)`, or `(a list of hosts, not held to it yet)` for one with `audit`. A profile that the
 node refuses is not listed.
 
 ## Deciding

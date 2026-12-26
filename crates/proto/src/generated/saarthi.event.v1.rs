@@ -140,6 +140,9 @@ pub struct LaunchProfile {
     /// a sandbox reaches the Nix daemon, which fetches for it from any host: with less than an open network a way around that
     #[prost(bool, tag = "5")]
     pub nix: bool,
+    /// an `allowlist` that refuses nothing yet, and only tells what it would
+    #[prost(bool, tag = "6")]
+    pub audit: bool,
 }
 /// A PermissionRequest hook the daemon is holding open.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

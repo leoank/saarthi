@@ -117,6 +117,7 @@ pub fn stats_table(r: &StatsResponse, since: &str) -> String {
 pub fn profile_word(p: &saarthi_proto::event::v1::LaunchProfile) -> String {
     let has = match p.network.as_str() {
         "none" => "no network",
+        "allowlist" if p.audit => return format!("{} (a list of hosts, not held to it yet)", p.name),
         "allowlist" => "a list of hosts",
         _ => return p.name.clone(),
     };

@@ -213,6 +213,7 @@ impl Spawner {
                 sandboxed: p.sandboxed().is_some(),
                 network: p.sandboxed().map(|_| p.network.name().to_string()).unwrap_or_default(),
                 nix: p.sandboxed().is_some() && p.nix(),
+                audit: p.audit,
             })
             .collect()
     }
