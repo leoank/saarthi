@@ -158,6 +158,10 @@ pub fn run(opts: Options) -> Result<i32> {
         }
     };
     cmd.env("SAARTHI_RUN", "1");
+    // By which its session calls the hub as itself, once a daemon serves it, and as nobody until then.
+    let control = crate::claude_api::host_socket_dir().join(crate::own_socket::name());
+    crate::own_socket::OTHER_WAYS.iter().for_each(|way| cmd.env_remove(way));
+    cmd.env(crate::own_socket::VARIABLE, &control);
     let mut child = pty.slave.spawn_command(cmd).with_context(|| format!("starting {}", opts.command))?;
     drop(pty.slave);
     let pid = child.process_id().context("the child has no pid")?;
@@ -184,8 +188,9 @@ pub fn run(opts: Options) -> Result<i32> {
     let link: Link = Arc::new(Mutex::new(None));
     {
         let (socket, writer, link) = (opts.socket.clone(), writer.clone(), link.clone());
+        let sockets = [api_socket, control.to_string_lossy().into_owned()];
         let token_name = Arc::new(Mutex::new(token_name));
-        std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &api_socket, &writer, &link, &waits));
+        std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &sockets, &writer, &link, &waits));
     }
 
     // Our terminal's input goes to the PTY; a person typing is reported to the daemon.
@@ -327,7 +332,8 @@ fn follow_daemon(
     pid: u32,
     // The hub's token it runs under, which a switch changes (ADR-0086).
     account: &Mutex<String>,
-    api_socket: &str,
+    // Its API's, and its session's own.
+    [api_socket, control_socket]: &[String; 2],
     writer: &Writer,
     link: &Link,
     waits: &Mutex<String>,
@@ -340,7 +346,8 @@ fn follow_daemon(
                 &FromWrapper::Hello {
                     pid,
                     account: account.lock().unwrap().clone(),
-                    api_socket: api_socket.to_string(),
+                    api_socket: api_socket.clone(),
+                    control_socket: control_socket.clone(),
                 },
             )?;
             Ok((s.try_clone()?, s))

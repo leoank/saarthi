@@ -351,7 +351,8 @@ pub async fn through_socket(socket: &std::path::Path, path: &str) -> (String, se
 
 /// A claude that keeps a transcript and answers each prompt with what it was asked, slowly when it is asked for
 /// something slow, after its person allowed it when that begins with `ask`, never when it begins with `long`, until it is
-/// interrupted, and with its API's error when it begins with `fail`; what it was started with and what it read is in LOG.
+/// interrupted, and with its API's error when it begins with `fail`; what it was started with and what it read is in LOG, and
+/// its environment in LOG.env. and its id.
 const FAKE: &str = r#"#!/bin/sh
 now() { DATE -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
 for a in "$@"; do
@@ -362,6 +363,7 @@ for a in "$@"; do
   last=$a
 done
 echo "started $sid $* " >> LOG
+env > "LOG.env.$sid"
 [ -f "$config" ] && echo "lent $LENT $(cat "$config")" >> LOG
 file=CLAUDE/projects/$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')/$sid.jsonl
 mkdir -p "$(dirname "$file")"

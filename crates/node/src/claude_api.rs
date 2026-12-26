@@ -88,7 +88,7 @@ pub enum Whose {
 
 impl Whose {
     /// As the hub calls it; empty when there is none.
-    async fn id(&self) -> String {
+    pub(crate) async fn id(&self) -> String {
         match self {
             Self::Nobody => String::new(),
             Self::Session(all, own) => all.outbox().ids().id(own),

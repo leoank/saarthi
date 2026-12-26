@@ -276,8 +276,9 @@ impl Layer {
             let who = Who::Client { name, person, token };
             return Some((who.launcher(), holder, Some(who)));
         }
-        // What came after 0.30 has the calls of today alone.
-        if !request.uri().path().starts_with(V2) {
+        // What came after 0.30 has the calls of today alone. And a call for a session, of a node that the app does not have, or
+        // has no more, is not the app's own.
+        if !request.uri().path().starts_with(V2) || request.headers().contains_key(SESSION) {
             return None;
         }
         let holder = self.0.app_tokens.holder(auth)?;
@@ -303,6 +304,9 @@ impl Layer {
     fn unknown<B>(&self, request: &http::Request<B>) -> tonic::Status {
         let auth = request.headers().get("authorization").and_then(|a| a.to_str().ok()).unwrap_or_default();
         match self.0.app_tokens.holder(auth) {
+            Some(_) if request.headers().contains_key(SESSION) => tonic::Status::permission_denied(
+                "this comes from a session on a node of an app's own, and the app has no such node now",
+            ),
             Some(_) => tonic::Status::permission_denied(
                 "an app calls saarthi.control.v2, and no older one: `saarthi`, but not `saarthi ctl`",
             ),

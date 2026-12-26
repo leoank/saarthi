@@ -5,7 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use saarthi_proto::control::v2::Bounds;
+use saarthi_proto::control::v2::{Bounds, failure::Why};
+use saarthi_proto::failure;
 use serde_json::{Value, json};
 use sqlx::Row;
 use tonic::Status;
@@ -76,6 +77,33 @@ pub(crate) fn as_bound(own: &Bounds, asked: Option<Bounds>) -> Bounds {
     all
 }
 
+/// A refusal, with what a session may instead: an agent that heard only that it may not asked its person for another account,
+/// and did not leave out what was too much ([[EXP-20261226-ktshq6]]). It is as the default policies have it.
+fn instead(refused: Status, may: &str) -> Status {
+    match failure::why(&refused) {
+        Some(why @ Why::Refused(_)) => failure::fail(format!("{}. {may}", refused.message()), why),
+        _ => refused,
+    }
+}
+
+/// The same of a call on a session, itself or one that it started.
+pub(crate) fn nor_that(refused: Status) -> Status {
+    let may = "A session reads itself and those that it started, and steers those alone, and in `plan` gives work only to such as are \
+               in `plan` too; how they run stays as it was begun, and what they ask a person answers";
+    instead(refused, may)
+}
+
+/// The same of one more session, `deep` below the first with so many that `live`.
+fn as_it_is(refused: Status, live: usize, deep: usize) -> Status {
+    let may = format!(
+        "A session starts another, or goes on with one that it started, only as it is itself: on its own machine, in its own \
+         mode, profile and account, so leave those out; and in `plan` it goes on only with such as are in `plan`. No more than 8 of them live at once and none is more than 3 deep, \
+         counted from the first: {live} live now, and this one would be {deep} deep. One that is done makes room when it is \
+         ended (`saarthi kill <session>`)"
+    );
+    instead(refused, &may)
+}
+
 impl Hub {
     /// Whether `client` may start a session on a node as `context` has it, and writes down whose it will be when that is not
     /// said by who launched it alone.
@@ -100,16 +128,18 @@ impl Hub {
                 return Ok(None);
             }
         };
-        let place = match line.above.first() {
+        let deep = line.above.len();
+        let (place, live) = match line.above.first() {
             Some(first) => {
                 let (place, live) = self.place_below(first, &by.session).await?;
-                context["depth"] = json!(line.above.len());
+                context["depth"] = json!(deep);
                 context["live"] = json!(live);
-                Some(place)
+                (Some(place), live)
             }
-            None => None,
+            None => (None, 0),
         };
-        self.authz.check(client, "Spawn", Res::Node(node), context)?;
+        let may = self.authz.check(client, "Spawn", Res::Node(node), context);
+        may.map_err(|e| if place.is_some() { as_it_is(e, live, deep) } else { e })?;
         self.db.write_line(&by.session, &line).await.map_err(internal)?;
         self.authz.set_line(&by.session, line);
         Ok(place)
@@ -124,15 +154,16 @@ impl Hub {
         id: &str,
         mut context: Value,
     ) -> Result<Option<Place>, Status> {
-        let mut place = None;
-        if let Who::Session { id: own, .. } = client {
-            let above = self.db.line(own).await.map_err(internal)?.map(|l| l.above).unwrap_or_default();
-            let (taken, live) = self.place_below(above.first().unwrap_or(own), id).await?;
-            context["live"] = json!(live);
-            place = Some(taken);
-        }
-        self.may_session(client, "Resume", node, id, context).await?;
-        Ok(place)
+        let Who::Session { id: own, .. } = client else {
+            self.may_session(client, "Resume", node, id, context).await?;
+            return Ok(None);
+        };
+        let above = self.db.line(own).await.map_err(internal)?.map(|l| l.above).unwrap_or_default();
+        let (place, live) = self.place_below(above.first().unwrap_or(own), id).await?;
+        context["live"] = json!(live);
+        let deep = self.db.line(id).await.map_err(internal)?.map_or(0, |l| l.above.len());
+        self.may_session(client, "Resume", node, id, context).await.map_err(|e| as_it_is(e, live, deep))?;
+        Ok(Some(place))
     }
 
     /// Takes a place for `session` below `first`, and says how many others live there or are about to.

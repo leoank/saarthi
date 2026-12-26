@@ -403,6 +403,7 @@ impl Profile {
         }
         // Not the profile's to say.
         env.insert(HOOK_SOCKET.into(), s(own.hook_socket()));
+        env.insert(crate::own_socket::VARIABLE.into(), s(own.control_socket()));
         env.into_iter().collect()
     }
 }
@@ -590,7 +591,7 @@ backend = "host"
         std::fs::write(&token, "tok-123\n").unwrap();
         let text = format!(
             "[profiles.s]\nbackend = \"seatbelt\"\nstate_dir = \"{}\"\ntoken_file = \"{}\"\n\
-             path = [\"/p/bin\"]\nclaude_files = [\"CLAUDE.md\"]\nenv = {{ TERM = \"xterm\" }}\n",
+             path = [\"/p/bin\"]\nclaude_files = [\"CLAUDE.md\"]\nenv = {{ TERM = \"xterm\", SAARTHI_SOCKET = \"/another\" }}\n",
             dir.path().join("state").display(),
             token.display()
         );
@@ -605,6 +606,7 @@ backend = "host"
         assert_eq!(env["CLAUDE_CODE_OAUTH_TOKEN"], crate::claude_api::DUMMY_TOKEN);
         assert_eq!(env["ANTHROPIC_UNIX_SOCKET"], own.api_socket().to_string_lossy());
         assert_eq!(env[HOOK_SOCKET], own.hook_socket().to_string_lossy());
+        assert_eq!(env["SAARTHI_SOCKET"], own.control_socket().to_string_lossy());
         assert_eq!(env["ANTHROPIC_BASE_URL"], "http://api.anthropic.com");
         assert!(!env.values().any(|v| v.contains("tok-123")));
         assert_eq!(env["PATH"], "/p/bin:/usr/bin:/bin:/usr/sbin:/sbin");

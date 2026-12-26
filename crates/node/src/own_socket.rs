@@ -5,11 +5,14 @@
 //! While the hub is away the node answers by itself ([`crate::local`]). What is followed ends with `Again` when the side
 //! changes, so that it is opened again at the other; any other call is finished where it was begun, or broken off with its
 //! connection, and is then `Unsure`.
+//!
+//! And each session's (ADR-0110, 4): what comes over it goes to the hub as that session, by the node's credential and the id
+//! that the node knows it by, whatever the call says of itself. With the hub away it is refused.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -17,22 +20,33 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, HeaderValue, Response};
-use saarthi_proto::control::v2::{Again, Away, Refused, failure::Why};
+use saarthi_proto::control::v2::hub_client::HubClient as HubCalls;
+use saarthi_proto::control::v2::{Again, Away, HelloRequest, Refused, Unsupported, failure::Why};
 use saarthi_proto::failure::fail;
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::UnixListenerStream;
-use tonic::Status;
 use tonic::service::Routes;
+use tonic::{Code, Status};
 use tower::ServiceExt;
 
-use crate::hub_client::HubClient;
+use crate::claude_api::{Whose, host_socket_dir};
+use crate::hub_client::{HubClient, Kept};
 use crate::local::{self, Local};
 use crate::outbox::Hub;
 
 /// Where it is in the state directory. Its directory has nothing in it but sockets that no sandbox may have.
 pub const PATH: &str = "run/control.sock";
+
+/// The variable that names a session's own to it, and to `saarthi` whichever socket it is to go by.
+pub const VARIABLE: &str = "SAARTHI_SOCKET";
+
+/// What would go before it (ADR-0109, 11), and is its person's: a session has them only where it is given them.
+pub const OTHER_WAYS: [&str; 3] = ["SAARTHI_HUB", "SAARTHI_TOKEN_FILE", "SAARTHI_DIRECT"];
+
+/// Of which session a call says that it is. A node's to say.
+const SESSION: &str = "saarthi-session";
 
 /// What it carries, a service with its calls. A call that comes new has to be put here, or in the test's list of what is
 /// not carried.
@@ -163,7 +177,23 @@ const FOLLOWS: [&str; 4] = [
 struct Carrier {
     hub: Arc<HubClient>,
     link: watch::Receiver<Hub>,
-    local: Routes,
+    road: Kept,
+    calls: As,
+}
+
+/// As whom a socket's calls are made.
+enum As {
+    /// The machine's client, or whoever's credential comes with one; without the hub the node answers.
+    Machine(Routes),
+    Session(Session),
+}
+
+struct Session {
+    of: Whose,
+    /// Gone with its socket: a connection may outlive that.
+    lives: Weak<()>,
+    /// As whom the hub took a call of it last.
+    known: Mutex<String>,
 }
 
 fn is_here(hub: &Hub) -> bool {
@@ -215,6 +245,46 @@ impl hyper::body::Body for Until {
 
 /// Serves it until the task is dropped.
 pub(crate) async fn serve(listener: UnixListener, hub: Arc<HubClient>, link: watch::Receiver<Hub>, local: Local) {
+    serve_as(listener, Carrier { hub, link, road: Default::default(), calls: As::Machine(local.routes()) }).await
+}
+
+/// A session's socket, for as long as it is held.
+pub(crate) struct OfSession {
+    path: PathBuf,
+    task: tokio::task::JoinHandle<()>,
+    _lives: Arc<()>,
+}
+
+impl OfSession {
+    pub(crate) fn start(path: &Path, hub: Arc<HubClient>, link: watch::Receiver<Hub>, of: Whose) -> io::Result<Self> {
+        let listener = crate::sockets::bind(path)?;
+        let lives = Arc::new(());
+        let calls = As::Session(Session { of, lives: Arc::downgrade(&lives), known: Default::default() });
+        let task = tokio::spawn(serve_as(listener, Carrier { hub, link, road: Default::default(), calls }));
+        Ok(Self { path: path.into(), task, _lives: lives })
+    }
+}
+
+impl Drop for OfSession {
+    fn drop(&mut self) {
+        self.task.abort();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// A name for the socket of a session on the host. It is no longer than a Claude API proxy's, whose directory it is in: that
+/// is this user's alone, and no sandbox's.
+pub(crate) fn name() -> String {
+    format!("session-{}.sock", &uuid::Uuid::new_v4().simple().to_string()[..8])
+}
+
+/// Whether a wrapper may have its session's socket there.
+pub(crate) fn is_a_sessions(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    path.parent() == Some(&*host_socket_dir()) && name.starts_with("session-") && name.ends_with(".sock")
+}
+
+async fn serve_as(listener: UnixListener, carrier: Carrier) {
     // SAFETY: it only reads.
     let own = unsafe { libc::geteuid() };
     let known = move |c: io::Result<UnixStream>| async move {
@@ -225,18 +295,38 @@ pub(crate) async fn serve(listener: UnixListener, hub: Arc<HubClient>, link: wat
         };
         let uid = c.peer_cred().ok()?.uid();
         if uid != own {
-            tracing::warn!(uid, "somebody else knocked at this machine's own socket");
+            tracing::warn!(uid, "somebody else knocked at a socket of this machine's user");
             return None;
         }
         Some(Ok::<_, io::Error>(c))
     };
-    let calls = axum::Router::new().fallback(carry).with_state(Arc::new(Carrier { hub, link, local: local.routes() }));
+    let calls = axum::Router::new().fallback(carry).with_state(Arc::new(carrier));
     let served = tonic::transport::Server::builder()
         .add_routes(Routes::from(calls))
         .serve_with_incoming(UnixListenerStream::new(listener).then(known).filter_map(|c| c));
     if let Err(e) = served.await {
-        tracing::error!(error = %e, "this machine's own socket is gone");
+        tracing::error!(error = %e, "a socket of this machine is gone");
     }
+}
+
+/// How long a session's first call waits until the node and the hub have heard of the session.
+const KNOWN_IN: Duration = Duration::from_secs(8);
+
+const V2: &str = "/saarthi.control.v2.";
+
+fn away(why: String) -> Status {
+    fail(why, Why::Away(Away { hub: true, node: String::new() }))
+}
+
+fn not_known(why: &str) -> Status {
+    fail(format!("{why}. Nothing was done"), Why::Away(Away::default()))
+}
+
+fn bearer(credential: &str) -> Result<HeaderValue, Status> {
+    let bearer = HeaderValue::from_str(&format!("Bearer {credential}"));
+    let mut bearer = bearer.map_err(|_| Status::unauthenticated("this machine's is no credential"))?;
+    bearer.set_sensitive(true);
+    Ok(bearer)
 }
 
 async fn carry(State(carrier): State<Arc<Carrier>>, request: Request) -> Response<Body> {
@@ -259,7 +349,84 @@ impl Carrier {
     }
 
     /// The hub's answer while it is `here`, and else the node's own.
-    async fn answer(&self, mut request: Request, here: bool) -> Result<Response<Body>, Status> {
+    async fn answer(&self, request: Request, here: bool) -> Result<Response<Body>, Status> {
+        match &self.calls {
+            As::Machine(local) => self.as_the_machine(local, request, here).await,
+            As::Session(session) => self.as_a_session(session, request, here).await,
+        }
+    }
+
+    async fn as_a_session(
+        &self,
+        session: &Session,
+        mut request: Request,
+        here: bool,
+    ) -> Result<Response<Body>, Status> {
+        let path = request.uri().path();
+        if !path.starts_with(V2) || !carried(path) {
+            let what = called(path);
+            let message = format!(
+                "a session does not call {what}: it has `saarthi start`, `send`, `wait`, `show`, `ls` and `saarthi mcp`, for \
+                 itself and the sessions that it started, and not `saarthi ctl`, nor what is an admin's"
+            );
+            let reason = "it comes over a session's own socket".into();
+            return Err(fail(message, Why::Refused(Refused { action: what, resource: "Hub".into(), reason })));
+        }
+        if !here {
+            return Err(local::away("what a session may do is the hub's to say. Nothing was done"));
+        }
+        let (id, node) = self.the_session(session).await?;
+        let headers = request.headers_mut();
+        headers.extend(node);
+        headers.insert(SESSION, id);
+        self.pass(request).await
+    }
+
+    /// As which session the hub takes a call now, and what says which node it is of. A program in it may be up before its node has heard of it, or the
+    /// hub: that is waited for, as an MCP server asks once and is done without ever after.
+    async fn the_session(&self, session: &Session) -> Result<(HeaderValue, HeaderMap), Status> {
+        let soon = tokio::time::Instant::now() + KNOWN_IN;
+        // All that the node's own calls have: of an app's node the credential alone would be the app.
+        let node = self.hub.authed(()).map_err(away)?.into_parts().0.into_headers();
+        let mut known = session.known.lock().await;
+        loop {
+            if session.lives.strong_count() == 0 {
+                return Err(not_known("the session of this socket is over"));
+            }
+            let id = session.of.id().await;
+            let header = HeaderValue::from_str(&id).map_err(|_| Status::internal("a session's id is no header"))?;
+            if !id.is_empty() {
+                if *known == id {
+                    return Ok((header, node));
+                }
+                let mut hello = self.hub.authed(HelloRequest::default()).map_err(away)?;
+                hello.metadata_mut().insert(SESSION, id.parse().map_err(|_| Status::internal("it was a header"))?);
+                match HubCalls::new(self.hub.connection(&self.road).await.map_err(away)?).hello(hello).await {
+                    Ok(_) => {
+                        *known = id;
+                        return Ok((header, node));
+                    }
+                    // It knows this node by its link.
+                    Err(e) if matches!(e.code(), Code::Unauthenticated | Code::Unimplemented) => {
+                        let message = "the hub is older than sessions that call it as themselves: it has to be upgraded. \
+                                       Nothing was done, by nobody else either";
+                        return Err(fail(message, Why::Unsupported(Unsupported { what: "session".into() })));
+                    }
+                    Err(e) if e.code() == Code::PermissionDenied => {}
+                    Err(e) => {
+                        *self.road.lock().await = None;
+                        return Err(away(format!("the hub is not reached: {}", e.message())));
+                    }
+                }
+            }
+            if tokio::time::Instant::now() > soon {
+                return Err(not_known("this session is not known at the hub yet: ask again in a moment"));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    async fn as_the_machine(&self, local: &Routes, mut request: Request, here: bool) -> Result<Response<Body>, Status> {
         let path = request.uri().path();
         if !carried(path) {
             let what = called(path);
@@ -270,7 +437,6 @@ impl Carrier {
             let reason = "a program of any kind may call here".into();
             return Err(fail(message, Why::Refused(Refused { action: what, resource: "Hub".into(), reason })));
         }
-        let away = |why: String| fail(why, Why::Away(Away { hub: true, node: String::new() }));
         let client =
             self.hub.machines_client().map_err(|e| away(format!("{e}: `saarthi join`, with an invite's link")))?;
         if !here {
@@ -280,27 +446,28 @@ impl Carrier {
             if !local::answers(path) {
                 return Err(local::away(local::its_own(path)));
             }
-            let answer = self.local.clone().oneshot(request).await;
+            let answer = local.clone().oneshot(request).await;
             return Ok(answer.unwrap_or_else(|never| match never {}).map(Body::new));
         }
         let headers = request.headers_mut();
         // A node's to say, of its sessions (ADR-0110).
-        headers.remove("saarthi-session");
+        headers.remove(SESSION);
         // Whoever brings a credential is that one, and never the machine's owner instead.
         if !headers.contains_key(AUTHORIZATION) {
             let client = client.ok_or_else(|| {
                 Status::unauthenticated("this machine joined without a client of its own: give a token")
             })?;
-            let bearer = HeaderValue::from_str(&format!("Bearer {client}"));
-            let mut bearer = bearer.map_err(|_| Status::unauthenticated("the machine's client is no credential"))?;
-            bearer.set_sensitive(true);
-            headers.insert(AUTHORIZATION, bearer);
+            headers.insert(AUTHORIZATION, bearer(&client)?);
         }
-        let channel = self.hub.for_its_clients().await.map_err(away)?;
+        self.pass(request).await
+    }
+
+    async fn pass(&self, request: Request) -> Result<Response<Body>, Status> {
+        let channel = self.hub.connection(&self.road).await.map_err(away)?;
         match channel.oneshot(request.map(tonic::body::Body::new)).await {
             Ok(answer) => Ok(answer.map(Body::new)),
             Err(e) => {
-                self.hub.forget_its_clients().await;
+                *self.road.lock().await = None;
                 let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&e);
                 while let Some(c) = cause {
                     if c.is::<tonic::ConnectError>() {

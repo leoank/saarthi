@@ -41,6 +41,7 @@ use crate::containment::{
 use crate::egress::{Egress, Whose as For};
 use crate::hooks::{Hooks, Served};
 use crate::hub_client::HubClient;
+use crate::own_socket::{self, OfSession};
 use crate::pending::Pending;
 use crate::refusal::Refusal;
 use crate::sessions::Sessions;
@@ -98,8 +99,11 @@ struct Running {
     kill: oneshot::Sender<()>,
 }
 
-/// What takes a sandboxed session's hooks, and what carries it to its list of hosts, for as long as it is there.
+/// A session's ways to its node but for the API's, for as long as it is there: its own to the hub, and of a sandboxed one what
+/// takes its hooks, and what carries it to its list of hosts.
+#[derive(Default)]
 struct Ways {
+    _control: Option<OfSession>,
     _hooks: Option<Served>,
     _egress: Option<Arc<Egress>>,
 }
@@ -366,12 +370,9 @@ impl Spawner {
             Some(_) => Some(self.homes.read().await),
             None => None,
         };
-        let (mut at, proxy, hooked) = match &contained {
+        let (mut at, proxy, ways) = match &contained {
             Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub).await?,
-            None => {
-                let (at, proxy) = self.on_the_host(&*harness, &invocation, profile, &given.extras.env, dir, hub)?;
-                (at, proxy, None)
-            }
+            None => self.on_the_host(&*harness, id, &invocation, profile, &given.extras.env, dir, hub)?,
         };
         let lent = |(path, text): &(PathBuf, String)| {
             Private::write(path, text).map_err(|e| format!("what the session is lent could not be written: {e}"))
@@ -452,7 +453,7 @@ impl Spawner {
         let sid = id.to_string();
         tokio::spawn(async move {
             // Read once, but by a server that is started again later too. Its sockets go with it.
-            let its_own = (private, proxy, hooked);
+            let its_own = (private, proxy, ways);
             // The calls that its stream asked about. Dropped with their turn or with the process they are let go
             // ([`Pending::hold`]): nobody there waits for an answer any more.
             let mut gates = tokio::task::JoinSet::new();
@@ -523,16 +524,18 @@ impl Spawner {
     }
 
     /// What a session on the host is started with, a terminal's environment and what its launch profile adds; under one of
-    /// the hub's tokens a dummy and a proxy to the hub, which lives as long as what is returned.
+    /// the hub's tokens a dummy and a proxy to the hub, which lives as long as what is returned, as its own socket does.
+    #[allow(clippy::too_many_arguments)]
     fn on_the_host(
         &self,
         harness: &dyn Harness,
+        id: &str,
         invocation: &saarthi_harness::Invocation,
         profile: Option<&Profile>,
         lent: &HashMap<String, String>,
         dir: &Path,
         hub: Option<Upstream>,
-    ) -> Result<(Prepared, Option<Proxy>), String> {
+    ) -> Result<(Prepared, Option<Proxy>, Ways), String> {
         let mut at = Prepared { cwd: dir.to_path_buf(), ..Default::default() };
         if let Some(p) = profile {
             at.path.clone_from(&p.path);
@@ -542,7 +545,8 @@ impl Spawner {
         at.env.extend(invocation.env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
         let proxy = match hub {
             Some(hub) => {
-                let socket = self.api_socket().map_err(|e| format!("the session's API socket: {e}"))?;
+                let socket = self.new_socket(crate::claude_api::socket_name());
+                let socket = socket.map_err(|e| format!("the session's API socket: {e}"))?;
                 let proxy = Proxy::start(&socket, hub).map_err(|e| format!("starting the Claude API proxy: {e}"))?;
                 at.env.extend(harness.api_env(proxy.path()));
                 Some(proxy)
@@ -557,7 +561,15 @@ impl Spawner {
         if let Some(own) = &self.contained.own_claude {
             at.env.push(harness.config_env(own));
         }
-        Ok((at, proxy))
+        at.without.extend(own_socket::OTHER_WAYS.iter().filter(|w| !at.env.iter().any(|(name, _)| name == *w)));
+        let socket = self.new_socket(own_socket::name()).map_err(|e| format!("the session's own socket: {e}"))?;
+        // The last word on it. When nothing answers there the session calls as nobody, and not as this machine's owner.
+        at.env.push((own_socket::VARIABLE.into(), socket.to_string_lossy().into_owned()));
+        let control = self.control(id, &socket).unwrap_or_else(|e| {
+            tracing::error!(session = %id, error = %e, "a session has no socket of its own");
+            None
+        });
+        Ok((at, proxy, Ways { _control: control, ..Default::default() }))
     }
 
     /// What session `id` is started with in a sandbox, its API's proxy, and its other ways to the node.
@@ -569,7 +581,7 @@ impl Spawner {
         own: &Own,
         dir: &Path,
         hub: Option<Upstream>,
-    ) -> Result<(Prepared, Option<Proxy>, Option<Ways>), String> {
+    ) -> Result<(Prepared, Option<Proxy>, Ways), String> {
         let (files, user) = (p.files(harness), self.users(harness));
         own.prepare(harness, files, user)?;
         own.begin(dir)?;
@@ -593,6 +605,7 @@ impl Spawner {
         let proxy = proxy.map_err(|e| format!("starting the Claude API proxy: {e}"))?;
         let hooked = self.hooked.get().map(|h| h.serve_only(id, own.clone())).transpose();
         let hooked = hooked.map_err(|e| format!("the session's hook socket: {e}"))?;
+        let control = self.control(id, &own.control_socket()).map_err(|e| format!("the session's own socket: {e}"))?;
         let mut env = p.env(&std::env::var("USER").unwrap_or_default(), own, harness);
         let mut egress = None;
         if p.network == Network::Allowlist {
@@ -622,7 +635,7 @@ impl Spawner {
             egress: egress.clone(),
             ..Default::default()
         };
-        Ok((at, proxy, Some(Ways { _hooks: hooked, _egress: egress })))
+        Ok((at, proxy, Ways { _control: control, _hooks: hooked, _egress: egress }))
     }
 
     /// What starts a harness, as the login shell or the box's `PATH` finds it.
@@ -638,15 +651,22 @@ impl Spawner {
         }
     }
 
-    /// A new socket path for a host session's Claude API proxy, in the node's API directory.
-    fn api_socket(&self) -> std::io::Result<PathBuf> {
+    /// Where the socket `name` of a session on the host is, in the node's directory for those.
+    fn new_socket(&self, name: String) -> std::io::Result<PathBuf> {
         match &self.contained.api_dir {
             Some(dir) => {
                 crate::sockets::private_dir(dir)?;
-                Ok(dir.join(crate::claude_api::socket_name()))
+                Ok(dir.join(name))
             }
-            None => crate::claude_api::host_socket(),
+            None => Ok(crate::claude_api::make_host_socket_dir()?.join(name)),
         }
+    }
+
+    /// Session `id`'s own way to the hub, when there is one.
+    fn control(&self, id: &str, socket: &Path) -> std::io::Result<Option<OfSession>> {
+        let of = Whose::Session(self.sessions.clone(), id.into());
+        let start = |hub: &Arc<HubClient>| OfSession::start(socket, hub.clone(), self.sessions.outbox().hub(), of);
+        self.hub.as_ref().map(start).transpose()
     }
 
     /// Says `control` to a session, in its harness's words; the name its reply will have, if any.

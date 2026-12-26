@@ -1133,7 +1133,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
         let r = SendRequest { session: id.into(), text: text.into(), ..Default::default() };
         h.asks(by, async |c| c.sessions().send(r).await).await.map(drop)
     };
-    denied(send(&a, &a_id, "to itself").await);
+    let said = denied(send(&a, &a_id, "to itself").await);
+    assert!(said.contains("steers those alone"), "{said}");
     denied(h.asks(&a, async |c| c.sessions().kill(KillRequest { session: a_id.clone() }).await).await.map(drop));
     let labels = |id: &str| SetLabelsRequest {
         sessions: vec![id.into()],
@@ -1223,7 +1224,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     let e_id = start(&d, h.there("deep")).await.unwrap();
     h.over(&e_id).await;
     let e = as_session(&h.addr, &h.node, &e_id).await;
-    denied(start(&e, h.there("too deep")).await.map(drop));
+    let said = denied(start(&e, h.there("too deep")).await.map(drop));
+    assert!(said.contains("this one would be 4 deep") && said.contains("leave those out"), "{said}");
     // And eight that live, whoever of them starts them, and however many at once.
     let live = listed(&a).await.len() - 1;
     let mut many = tokio::task::JoinSet::new();
@@ -1233,6 +1235,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     }
     assert_eq!(many.join_all().await.into_iter().filter(|ok| *ok).count(), 8 - live);
     assert_eq!(listed(&a).await.len(), 9);
+    let said = denied(start(&a, h.there("one more")).await.map(drop));
+    assert!(said.contains("8 live now, and this one would be 1 deep") && said.contains("saarthi kill"), "{said}");
     // One that ended makes room, for a new one or for itself.
     h.asks(&a, async |c| c.sessions().kill(KillRequest { session: e_id.clone() }).await).await.unwrap();
     common::until(&h.ana.session(&e_id), |s| s.state() == State::Ended).await;
@@ -1500,6 +1504,17 @@ async fn an_app_links_a_node_of_its_own() {
     let mut s = app.start(on()).account("anas").prompt("go").await.unwrap();
     assert_eq!(s.wait().await.unwrap().reply, "did: go");
     assert_eq!(s.get().await.unwrap().launched_by, launcher);
+    // A session there is itself by its own socket, and never the app, whose credential the node goes by.
+    let sockets = std::fs::read_dir(h.dir.join("its/a/api")).unwrap().map(|f| f.unwrap().path());
+    let own = sockets.filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("session-"));
+    let [socket] = &own.collect::<Vec<_>>()[..] else { panic!("one session has one socket of its own") };
+    let itself = saarthi_client::Hub::over(saarthi_client::over_socket(socket), Token::None);
+    assert_eq!(itself.hello().await.unwrap().you.unwrap().launcher, format!("session:{}", s.id()));
+    let allows = saarthi_client::v2::Bounds { allowed_tools: vec!["Bash".into()], ..Default::default() };
+    itself.start(on()).account("anas").bounds(allows).await.map(drop).unwrap_err();
+    // Nor when the node is not said.
+    let e = as_session(&h.addr, &token, s.id()).await.hello().await.unwrap_err();
+    assert!(e.to_string().contains("no such node now"), "{e}");
     // Not another's account, nor on her machine, for which it was given nothing.
     app.start(on()).account("osprey").await.map(drop).unwrap_err();
     let hers = saarthi_client::On::node("anabox").dir(h.dir.join("ana/work/app").to_string_lossy());
@@ -1545,6 +1560,7 @@ async fn an_app_links_a_node_of_its_own() {
     };
     h.asks(&h.ana, async |c| c.admin().set_grant(grant(false)).await).await.unwrap();
     away().await;
+    itself.hello().await.unwrap_err();
     within(&its).await.unwrap_err();
     h.asks(&h.ana, async |c| c.admin().set_grant(grant(true)).await).await.unwrap();
     common::until(&h.ana.session(s.id()), |s| s.ended_ms == 0).await;

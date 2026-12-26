@@ -176,7 +176,7 @@ revoked: `ls nodes --all` alone has it.
 }
 ```
 
-**whoami**: `whoami`. `revision` is the hub's of its API; `way` is `machine` (this machine's node), `tailnet` or `network`. With `hub_away` the machine's node answers, for itself alone, and `hub` is null.
+**whoami**: `whoami`. `revision` is the hub's of its API; `way` is `machine` (this machine's node), `session` (a [session's own socket](../using/verbs.md#in-a-session)), `tailnet` or `network`. With `hub_away` the machine's node answers, for itself alone, and `hub` is null.
 
 ```json
 {
@@ -324,7 +324,7 @@ A list is one object here, of what is in it. The things in it are as above, with
 | `refused` | the policies do not give it to you | `action`, `resource` | 3 |
 | `unauthenticated` | the hub does not know the token | | 3 |
 | `spent` | a quota is used up | `until_ms` | 3 |
-| `away` | the machine is not connected; nothing was done | `node` | 4 |
+| `away` | the machine is not connected, or the hub, or a session that asks is not known yet; nothing was done | `node` | 4 |
 | `unreached` | the hub is not reached; nothing was done | | 4 |
 | `unsure` | it may have been done | `request_id` | 6 |
 | `timeout` | the time is over, and the session at work, or the hub not heard: the `message` says which | `session`, `cursor`; `request_id` of an `ask` | 2 |

@@ -1,5 +1,5 @@
 //! A sandboxed session's own directory in its profile's, `<state_dir>/s/<id>/`, which it alone is granted (ADR-0105): its
-//! config directory, its scratch and its home, and the two sockets by which it reaches the node.
+//! config directory, its scratch and its home, and the three sockets by which it reaches the node.
 //!
 //! Whatever is in it may have been put there by the session, a link to somewhere else too, and the node is not
 //! confined: what the node does there goes through [`Own::make`], [`Own::has`], [`open`] and [`list`]. Nor is what it says of itself taken for
@@ -205,6 +205,11 @@ impl Own {
 
     pub fn hook_socket(&self) -> PathBuf {
         self.dir.join("hook.sock")
+    }
+
+    /// By which it calls the hub as itself ([`crate::own_socket`]).
+    pub fn control_socket(&self) -> PathBuf {
+        self.dir.join("control.sock")
     }
 
     /// The directory that the session was first started in, when it was started here.
