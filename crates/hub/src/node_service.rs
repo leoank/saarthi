@@ -10,8 +10,9 @@ use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
+use saarthi_harness::wire;
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, update};
-use saarthi_proto::event::v1::{PendingClosed, PendingKind, PendingRequest, ReleaseReason, Session};
+use saarthi_proto::event::v1::{PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2;
 use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
@@ -366,12 +367,9 @@ async fn serve_node(
         asked(hub, &node_id, name, request).await?;
     }
     for (pending_id, session) in gone {
-        closed(hub, &node_id, &session, &pending_id, ReleaseReason::Unspecified).await?;
-        let closed = PendingClosed { pending_id, reason: ReleaseReason::Unspecified.into(), ..Default::default() };
-        publish(
-            hub,
-            update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.clone(), closed: Some(closed) }),
-        );
+        let gone = PendingClosed { pending_id, ..Default::default() };
+        closed(hub, &node_id, &session, &gone).await?;
+        publish(hub, update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.clone(), closed: Some(gone) }));
     }
 
     let outcome = tokio::select! {
@@ -453,11 +451,7 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
         }
         Body::PendingClosed(c) => {
             if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
-                // Before it is closed, as who hears of that hears of it once; the command's answer may come after it.
-                if !c.by.is_empty() {
-                    db.record_resolution(&c.pending_id, &c.by, &c.decision).await?;
-                }
-                closed(hub, node_id, &p.session_id, &c.pending_id, c.reason()).await?;
+                closed(hub, node_id, &p.session_id, &c).await?;
             }
             publish(
                 hub,
@@ -518,8 +512,14 @@ async fn store(
         let _over = over;
         let (stored, seq) = of.db.take_in(&node_id, events).await?;
         for s in stored {
+            let over: Vec<PendingClosed> = s.closed().map(wire::pending_closed).collect();
             if let Err(e) = tell(&of, s).await {
                 tracing::warn!(error = %format!("{e:#}"), "an event is stored, and not everybody was told of it");
+            }
+            // Of one that ended while the hub was away.
+            for closed in over {
+                let closed = PendingClosedOnNode { node_id: node_id.clone(), closed: Some(closed) };
+                publish(&of, update::Body::PendingClosed(closed));
             }
         }
         anyhow::Ok(seq)
@@ -652,34 +652,15 @@ async fn rename(db: &Db, node_id: &str, s: &mut Session) -> Result<Option<(Strin
 /// Keeps a request a node holds, as a fact of its session, and tells of it once: one made while the node
 /// links comes with its registration and again by itself.
 async fn asked(hub: &Hub, node_id: &str, name: &str, p: PendingRequest) -> Result<()> {
-    let kind = match p.kind() {
-        PendingKind::Permission => v2::RequestKind::Permission,
-        PendingKind::Question => v2::RequestKind::Question,
-        PendingKind::Unspecified => v2::RequestKind::Unspecified,
-    };
-    let request = v2::Request {
-        id: p.id.clone(),
-        kind: kind.into(),
-        tool: p.tool_name.clone(),
-        input_json: p.tool_input_json.clone(),
-    };
-    if said(hub, node_id, &p.session_id, p.created_ms, v2::fact::Body::Request(request)).await? {
+    if said(hub, node_id, &p.session_id, p.created_ms, v2::fact::Body::Request(wire::request(&p))).await? {
         hub.notifier.pending(name, node_id, &p, "Claude");
         publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
     }
     Ok(())
 }
 
-async fn closed(hub: &Hub, node_id: &str, session: &str, id: &str, why: ReleaseReason) -> Result<bool> {
-    let reason = match why {
-        ReleaseReason::Unspecified => v2::CloseReason::Unspecified,
-        ReleaseReason::Resolved => v2::CloseReason::Resolved,
-        ReleaseReason::Keystroke => v2::CloseReason::Keystroke,
-        ReleaseReason::Timeout => v2::CloseReason::Timeout,
-        ReleaseReason::SessionEnded => v2::CloseReason::SessionEnded,
-    };
-    let closed = v2::RequestClosed { id: id.into(), reason: reason.into(), ..Default::default() };
-    said(hub, node_id, session, now_ms(), v2::fact::Body::Closed(closed)).await
+async fn closed(hub: &Hub, node_id: &str, session: &str, closed: &PendingClosed) -> Result<bool> {
+    said(hub, node_id, session, now_ms(), v2::fact::Body::Closed(wire::request_closed(closed))).await
 }
 
 /// Whether it was news.

@@ -260,8 +260,7 @@ impl Spawner {
             let was =
                 crate::restore::place_of(records, &source, &to, [from.directory.clone()].into_iter(), [].into_iter());
             restore.from(&Place { cwd: from.directory.clone(), project: from.project.clone(), ..was });
-            let inside = |p: &Path| !sandboxed || crate::fork::within(&memory, p);
-            let (added, kept) = crate::fork::add_memory(&memory, &f.memory, |t| restore.text(t), inside)
+            let (added, kept) = crate::fork::add_memory(&memory, &f.memory, |t| restore.text(t), sandboxed)
                 .map_err(|e| format!("could not add the project's memory in {}: {e}", memory.display()))?;
             Ok(Carried { added, kept })
         };
@@ -523,8 +522,10 @@ impl Spawner {
         let shared = self.contained.profiles.all().filter_map(Profile::shared);
         let dirs = std::iter::once(own.to_path_buf()).chain(shared).filter(|d| ran_in.is_none_or(|r| r == d));
         let dir = dirs
-            .filter_map(|d| records.memory(&d, &root).filter(|m| d == own || crate::fork::within(&d, m)))
-            .find(|d| d.is_dir());
-        dir.map(|d| crate::fork::read_memory(&d)).unwrap_or_default()
+            .filter_map(|d| {
+                Some((records.memory(&d, &root)?, d != own)).filter(|(m, boxed)| !boxed || crate::fork::within(&d, m))
+            })
+            .find(|(d, _)| d.is_dir());
+        dir.map(|(d, boxed)| crate::fork::read_memory(&d, boxed)).unwrap_or_default()
     }
 }

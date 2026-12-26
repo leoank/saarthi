@@ -144,6 +144,12 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         assert!(!["a login", "a conversation", "a key"].iter().any(|s| said.contains(s)), "{way}: {said}");
         assert_eq!(std::fs::read_to_string(&login).unwrap(), "a login, renewed", "{way}");
     }
+    // Nor is another name of such a file made, by which the node, that is not confined, could be led to it.
+    for file in [login.clone(), home.join(".claude/projects/-w/s.jsonl"), siblings.join("said")] {
+        let (code, _) = session
+            .run(&format!("ln '{}' \"$CLAUDE_CONFIG_DIR/hard\"; ls \"$CLAUDE_CONFIG_DIR/hard\"", file.display()));
+        assert_ne!(code, 0, "a hard link to {}", file.display());
+    }
     let naming = Session::start(&world, &node, "names", "names");
     assert_eq!(naming.run(&format!("cat '{dir}/projects/-w/s.jsonl'")), (0, "a conversation".into()), "it is named");
     let (code, said) = naming.run(&format!("cat '{there}'"));

@@ -10,8 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2::{Event, Fact, Record};
 use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
-use tokio::sync::{Mutex, Notify, mpsc};
+use tokio::sync::{Mutex, Notify, mpsc, watch};
 
+use crate::heard::Heard;
 use crate::ids::Ids;
 
 #[derive(Clone)]
@@ -33,6 +34,20 @@ pub struct Outbox {
     releasing: Arc<Mutex<()>>,
     /// For one who reads transcripts, which reading of them it is.
     reading: Option<u64>,
+    heard: Arc<Heard>,
+    hub: watch::Sender<Hub>,
+}
+
+/// How the hub stands to this node, for whoever answers at the machine itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hub {
+    /// The node is linked, and the hub has what waited for it then.
+    Here,
+    Away {
+        since_ms: i64,
+        /// It is there, and takes this node's credential no more.
+        refused: bool,
+    },
 }
 
 /// How far into each transcript file the hub has acknowledged lines (phase PHS-20261214-rk9bm8
@@ -145,9 +160,34 @@ impl Outbox {
                 held: Default::default(),
                 releasing: Default::default(),
                 reading: None,
+                heard: Default::default(),
+                hub: watch::Sender::new(Hub::Away { since_ms: now_ms(), refused: false }),
             },
             rx,
         )
+    }
+
+    /// What is said, for a second reader.
+    pub fn heard(&self) -> &Heard {
+        &self.heard
+    }
+
+    /// How the hub stands, now and as it changes.
+    pub fn hub(&self) -> watch::Receiver<Hub> {
+        self.hub.subscribe()
+    }
+
+    pub(crate) fn hub_is_here(&self) {
+        self.hub.send_replace(Hub::Here);
+    }
+
+    /// The link broke, or could not be made.
+    pub(crate) fn hub_is_away(&self, refused: bool) {
+        self.hub.send_if_modified(|hub| {
+            let since_ms = if let Hub::Away { since_ms, .. } = hub { *since_ms } else { now_ms() };
+            let was = std::mem::replace(hub, Hub::Away { since_ms, refused });
+            was != *hub
+        });
     }
 
     /// What its sessions are called at the hub: here they still go by their harness's ids.
@@ -490,6 +530,7 @@ impl Outbox {
             m.bytes += bytes;
         }
         *seq += 1;
+        self.heard.hears(&event, record.as_ref().map(|r| r.id.as_str()));
         self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
     }
 
