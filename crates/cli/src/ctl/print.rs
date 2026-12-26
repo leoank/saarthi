@@ -20,7 +20,7 @@ pub(super) fn account_line(t: &ClaudeToken, now_ms: i64) -> String {
     line
 }
 
-/// `q_1f…  work  project=demo  30% a week  12% used  until 2027-01-04 05:30`.
+/// `q_1f…  work  project=demo  used 12% of the week, may use 30%  until 2027-01-04 05:30`.
 pub(super) fn quota_line(q: &v2::Quota) -> String {
     use v2::quota::{Period, Whom};
     let whom = match &q.whom {
@@ -36,22 +36,22 @@ pub(super) fn quota_line(q: &v2::Quota) -> String {
         false => format!("{n}"),
     };
     let per = match q.period() {
-        Period::FiveHours => "of five hours",
+        Period::FiveHours => "of the five hours",
         Period::SevenDays => "of the week",
-        Period::Day => "tokens a day",
-        Period::Week => "tokens a week",
-        Period::Month => "tokens a month",
+        Period::Day => "tokens today",
+        Period::Week => "tokens this week",
+        Period::Month => "tokens this month",
         Period::Unspecified => "",
     };
     let until = jiff::Timestamp::from_millisecond(q.until_ms).ok().filter(|_| q.until_ms > 0);
     let until = until.map(|t| t.to_zoned(jiff::tz::TimeZone::system()).strftime("  until %Y-%m-%d %H:%M").to_string());
     let warns = if q.only_warns { "  only warns" } else { "" };
     format!(
-        "{}  {}  {whom}  {} {per}  {} used{}{warns}",
+        "{}  {}  {whom}  used {} {per}, may use {}{}{warns}",
         q.id,
         q.account,
-        much(q.most),
         much(q.used),
+        much(q.most),
         until.unwrap_or_default()
     )
 }

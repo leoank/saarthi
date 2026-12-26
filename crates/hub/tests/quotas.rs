@@ -224,7 +224,10 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
             break one;
         }
     };
-    assert!(format!("{push:?}").contains("the project a: 85% of a quota used"), "{push:?}");
+    assert!(
+        format!("{push:?}").contains("the project a has used 85 of work's fresh tokens this month, may use 100"),
+        "{push:?}"
+    );
 
     rig.restart();
     assert_eq!(rig.used(&q.id).await, 85.0);

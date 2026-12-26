@@ -181,11 +181,27 @@ impl Stand {
 
     /// The title and the words of a push that says so.
     pub fn told(&self, is_spent: bool) -> (String, String) {
-        let (who, its) = self.of();
-        let who = who.trim_end_matches(" has").trim_end_matches(" have");
+        let (whose, its) = self.of();
+        let who = whose.trim_end_matches(" has").trim_end_matches(" have");
         if !is_spent {
-            let part = 100.0 * self.used / self.quota.most;
-            return (format!("{who}: {part:.0}% of a quota used"), format!("Of {its}."));
+            let Quota { account, period, most, warns, .. } = &self.quota;
+            // Down, as it is not used up; and never as a part of the quota, beside percents of a window.
+            let used = match period.window() {
+                Some(_) => format!("{:.0}%", self.used.floor()),
+                None => grouped(self.used.floor()),
+            };
+            let (of, most) = match period {
+                Period::FiveHour => ("five hours", format!("{most}%")),
+                Period::SevenDay => ("week", format!("{most}%")),
+                Period::Day => ("fresh tokens today", grouped(*most)),
+                Period::Week => ("fresh tokens this week", grouped(*most)),
+                Period::Month => ("fresh tokens this month", grouped(*most)),
+            };
+            let then = match warns {
+                true => "It only warns, and goes on then.",
+                false => "Nothing more of it is answered then, until it is raised or starts anew.",
+            };
+            return (format!("{whose} used {used} of {account}'s {of}, may use {most}"), then.into());
         }
         let then = match self.quota.warns {
             true => "It only warns, and goes on",
@@ -1336,6 +1352,22 @@ mod tests {
         // Nobody says that it is over.
         std::mem::forget(p);
         assert_eq!(used(&load(db).await.unwrap(), "a").await, 70.0);
+    }
+
+    #[test]
+    fn a_push_says_what_was_used_of_the_window_and_no_part_of_the_quota() {
+        let says = |whom, period, used, most, warns| {
+            let quota = Quota { warns, ..quota("q", whom, period, most) };
+            Stand { quota, used, until_ms: None }.told(false)
+        };
+        let week = says(project("demo"), Period::SevenDay, 24.6, 30.0, false);
+        assert_eq!(week.0, "the project demo has used 24% of work's week, may use 30%");
+        let none = says(Whom::Label("project".into(), None), Period::Day, 1_700_000.4, 2_000_000.0, true);
+        assert_eq!(
+            none.0,
+            "sessions without a project have used 1,700,000 of work's fresh tokens today, may use 2,000,000"
+        );
+        assert_eq!(none.1, "It only warns, and goes on then.");
     }
 
     /// Ten that the agents of one session ask for do not go before the one of another; and each session's go in the

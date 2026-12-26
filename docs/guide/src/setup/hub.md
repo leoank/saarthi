@@ -155,7 +155,7 @@ $ saarthi ctl set-quota work --project demo --percent 30              # of the a
 $ saarthi ctl set-quota work --client reports --tokens 2m --per month
 $ saarthi ctl set-quota work --without project --percent 10 --per five-hours --only-warn
 $ saarthi ctl quotas
-q_5aaa627b47f0  work  project=demo  30% of the week  12% used  until 2027-01-04 05:30
+q_5aaa627b47f0  work  project=demo  used 12% of the week, may use 30%  until 2027-01-04 05:30
 $ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    # change it
 $ saarthi ctl remove-quota q_5aaa627b47f0
 ```
