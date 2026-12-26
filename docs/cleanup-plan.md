@@ -1542,7 +1542,7 @@ session is in the hub's record once it is back.
 | Screen | Says | Asks |
 |---|---|---|
 | The hub's page: *Invite* (from *People*, *Clients*, *Nodes*, *Apps*) | the four kinds, each in a line; for whom; that it is good for ten minutes and once | the kind, the person, a name; for an app its grant; whether the tailnet's key goes in, with the word that it outlives the invite |
-| The hub's page: the invite made | the QR, the link to copy, a clock that runs down, `saarthi join <link>` for a machine; then **who took it**: name, address, when | withdraw; another |
+| The hub's page: the invite made | the QR, the link to copy, a clock that runs down, `saarthi join` for a machine, which asks for the link; then **who took it**: name, address, when | withdraw; another |
 | The hub's page: a phone's pairing | the same, from one button *Pair a phone* at *Clients*, two taps from signing in | nothing but the name |
 | The hub's page: invites | the open ones, and the last that were used, by whom made | withdraw |
 | The hub's page: an app | its grant in words, what its owner has lost of it, its sessions and its node, its last call; that the profile `host` is the machine's user | change the grant; revoke |
