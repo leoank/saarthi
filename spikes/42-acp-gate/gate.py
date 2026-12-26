@@ -60,8 +60,8 @@ class Agent(Acp):
         self.session = None
         self.hello(caps=caps or acp.CAPS)
         self.made = self.new(mcpServers=[SERVER])
-        if not self.session:
-            note("no session", self.made)
+        # Else each deed would seem to be refused.
+        assert self.session, self.made
         if G and mode:
             r = self.ask("session/set_mode", sessionId=self.session, modeId=mode)
             assert "result" in r, r
@@ -353,7 +353,8 @@ if G:
     check("5 a trusted repository does not win over it", "ran unasked" not in out.values())
     check("5 and its programs do not run", not ran, ran)
 else:
-    ours = {"projects": {WORK: {"trust_level": "untrusted"}}, "approval_policy": "untrusted"}
+    # An `approval_policy` that asks for more, "untrusted", is not taken any more: "no longer supported".
+    ours = {"projects": {WORK: {"trust_level": "untrusted"}}}
     ground()
     a = Agent("ours", "read-only", ours=ours)
     got = deeds(a)
