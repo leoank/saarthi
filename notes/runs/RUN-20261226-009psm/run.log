@@ -1,0 +1,20 @@
+0.29.4: as expected, early 7 of 7, live 7 of 7
+    not explained: 0   (0 s)
+moved: as expected, early 7 of 7, live 11 of 11, cut 6 of 6, alone 5 of 5
+    answers counted: 5, each once: True, output 25
+moved, and gone on: as expected, early 7 of 7, live 15 of 15, cut 6 of 6, alone 5 of 5, between 6 of 6
+    answers counted: 7, each once: True, output 35
+a node of 0.29.4 at a new hub:
+    node: WARN saarthi_node::link: hub link down error=opening the link: code: 'Operation is not implemented or not supported', message: "this hub is of 0.30 or later and takes no node of 0.29 or before: upgrade saarthi-node here" buffered=0
+    node: WARN saarthi_node::link: hub link down error=opening the link: code: 'Operation is not implemented or not supported', message: "this hub is of 0.30 or later and takes no node of 0.29 or before: upgrade saarthi-node here" buffered=19
+    hub: WARN saarthi_hub::node_service: refused a node of 0.29 or before: it links once it is upgraded node=mac
+a new node at a hub of 0.29.4:
+    node: WARN saarthi_node::link: hub link down error=this hub is of 0.29 or before and takes no node of 0.30 or later: upgrade the hub, or run its version of saarthi-node here buffered=0
+    node: WARN saarthi_node::link: hub link down error=this hub is of 0.29 or before and takes no node of 0.30 or later: upgrade the hub, or run its version of saarthi-node here buffered=9
+back on 0.29.4: as expected, early 7 of 7, live 17 of 17, cut 0 of 6, alone 0 of 5, between 0 of 6
+back on 0.29.4, and gone on: as expected, early 7 of 7, live 20 of 20, cut 0 of 6, alone 0 of 5, between 0 of 6, back 6 of 6
+    not explained: 0   (0 s)
+moved again: as expected, early 7 of 7, live 20 of 20, cut 6 of 6, alone 5 of 5, between 6 of 6, back 6 of 6
+    answers counted: 9, each once: True, output 45
+moved again, and gone on: as expected, early 7 of 7, live 24 of 24, cut 6 of 6, alone 5 of 5, between 6 of 6, back 6 of 6
+    answers counted: 10, each once: True, output 50

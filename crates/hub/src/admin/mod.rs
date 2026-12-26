@@ -457,7 +457,8 @@ async fn same_origin(State(a): S, request: Request, next: Next) -> Response {
             return ApiError::new(StatusCode::FORBIDDEN, "not from the admin page").into_response();
         }
     }
-    let mut response = next.run(request).await;
+    // What was begun is done wholly, though the page is closed meanwhile.
+    let mut response = crate::activity::to_its_end(next.run(request)).await;
     let h = response.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,

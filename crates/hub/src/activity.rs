@@ -3,7 +3,7 @@
 //! came from and whether its answer is still open (a stream). It keeps that in memory and
 //! writes it, with the calls per hour, to the database every minute; the admin page reads it.
 //! It also ends what a token has open when the token is revoked (ADR-0082): a watch, a
-//! node's link.
+//! node's link; and goes on with what a client asked for when that hangs up.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -235,12 +235,23 @@ pub struct Noted<S> {
     layer: Layer,
 }
 
+/// The client's calls that wait for something to happen, and are given up with whoever waits.
+const WAITS: [&str; 3] = ["AwaitTurn", "Wait", "Ask"];
+
+/// Whether a call is carried out to its end though its caller hangs up. What it writes down it tells of, and holds
+/// the hub to, after that: cut in between, a session had labels that nobody was told of, and a token was revoked in the
+/// record and let in. A node's own calls end with it, as an answer that is paid for by the word.
+fn is_done_wholly(path: &str) -> bool {
+    path.starts_with("/saarthi.control.") && path.rsplit('/').next().is_some_and(|call| !WAITS.contains(&call))
+}
+
 type Answer<E> = Pin<Box<dyn Future<Output = Result<http::Response<tonic::body::Body>, E>> + Send>>;
 
 impl<S, B> tower_service::Service<http::Request<B>> for Noted<S>
 where
     S: tower_service::Service<http::Request<B>, Response = http::Response<tonic::body::Body>>,
     S::Future: Send + 'static,
+    S::Error: Send + 'static,
 {
     type Response = http::Response<tonic::body::Body>;
     type Error = S::Error;
@@ -267,11 +278,25 @@ where
         activity.start(&principal, &method, from, crate::node_service::now_ms());
         let revoked = activity.revoked(token);
         let open = Open { activity, principal };
+        let wholly = is_done_wholly(request.uri().path());
         let answer = self.inner.call(request);
+        let answer = if wholly { Box::pin(to_its_end(answer)) } else { Box::pin(answer) as Answer<S::Error> };
         Box::pin(async move {
             let response = answer.await?;
             Ok(response.map(|body| tonic::body::Body::new(Guarded { body, revoked, ended: false, _open: open })))
         })
+    }
+}
+
+/// Goes on with `f` when nobody waits for it any more.
+pub(crate) async fn to_its_end<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static) -> T {
+    match tokio::spawn(f).await {
+        Ok(done) => done,
+        Err(e) => match e.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // The hub is stopping.
+            Err(_) => std::future::pending().await,
+        },
     }
 }
 
@@ -322,6 +347,20 @@ impl Body for Guarded {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_s_calls_are_done_wholly_but_for_those_that_wait() {
+        for (path, wholly) in [
+            ("/saarthi.control.v1.ControlService/SetLabels", true),
+            ("/saarthi.control.v2.Admin/RevokeCredential", true),
+            ("/saarthi.control.v1.ControlService/AwaitTurn", false),
+            ("/saarthi.control.v2.Sessions/Wait", false),
+            ("/saarthi.control.v2.Sessions/Ask", false),
+            ("/saarthi.node.v2.NodeService/ClaudeApi", false),
+        ] {
+            assert_eq!(is_done_wholly(path), wholly, "{path}");
+        }
+    }
 
     #[tokio::test]
     async fn a_call_is_its_node_or_client_by_the_service_and_the_token() {

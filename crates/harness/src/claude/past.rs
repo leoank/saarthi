@@ -119,10 +119,25 @@ fn mark(e: &Past) -> Option<Mark> {
     }
 }
 
-/// The turns of a session, in order, none beginning before the one before it ended. `ended` when the
-/// session is over.
-pub fn turns<'a>(record: impl IntoIterator<Item = Past<'a>>, ended: bool) -> Vec<PastTurn> {
-    let marks: Vec<(usize, Mark)> = record.into_iter().enumerate().filter_map(|(i, e)| Some((i, mark(&e)?))).collect();
+/// What the events of a session mean to its turns, taken one after the other, so that none of them has to be kept
+/// for it: the lines of a long session are gigabytes once they are read.
+#[derive(Default)]
+pub struct Marks(Vec<(usize, Mark)>);
+
+impl Marks {
+    /// The session's event number `at`.
+    pub fn add(&mut self, at: usize, event: Past) {
+        self.0.extend(mark(&event).map(|m| (at, m)));
+    }
+
+    /// The turns of the session, in order, none beginning before the one before it ended. `ended` when the
+    /// session is over.
+    pub fn turns(self, ended: bool) -> Vec<PastTurn> {
+        turns(self.0, ended)
+    }
+}
+
+fn turns(marks: Vec<(usize, Mark)>, ended: bool) -> Vec<PastTurn> {
     let mut out = begun(&marks);
     // By their place in the record: a hook outruns the lines before it, so a turn begins at its own line.
     out.sort_by_key(|t| t.start);
@@ -301,7 +316,9 @@ mod tests {
             let end = t.end.map(|e| e.to_string()).unwrap_or_default();
             format!("{} {}..{end} {:?} {}", t.id, t.start, t.reason, t.reply)
         };
-        turns(record.iter().map(past), ended).into_iter().map(show).collect()
+        let mut marks = Marks::default();
+        record.iter().enumerate().for_each(|(i, v)| marks.add(i, past(v)));
+        marks.turns(ended).into_iter().map(show).collect()
     }
 
     #[test]

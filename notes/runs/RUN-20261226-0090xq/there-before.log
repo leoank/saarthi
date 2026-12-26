@@ -1,0 +1,42 @@
+4dc7285a433f56d1
+== nothing read before
+         2  accounts
+      3994  turns
+    301837  lines
+     49639  reports of usage, which the lines add up to
+      9536  hooks kept whole
+     92439  hooks whose body the lines have or nothing reads
+       858  other reports of the node's
+       366  files before an edit, which no line has
+       227  requests
+    359356  events
+       317  sessions
+        18  forks that now read their first lines from their parent
+      5779  lines of those, stored once now
+       317  titles and directories to search
+   2117021  health samples, those of the last seven days
+hub-new migrate-v1: exit 0, 184.4 s, processor 41 + 21 s, memory 8.49 GB
+v1/hub.db 4919078912
+hub.db 3236642816
+free 48G
+== the old file read first
+         2  accounts
+      3994  turns
+    301837  lines
+     49639  reports of usage, which the lines add up to
+      9536  hooks kept whole
+     92439  hooks whose body the lines have or nothing reads
+       858  other reports of the node's
+       366  files before an edit, which no line has
+       227  requests
+    359356  events
+       317  sessions
+        18  forks that now read their first lines from their parent
+      5779  lines of those, stored once now
+       317  titles and directories to search
+   2117021  health samples, those of the last seven days
+hub-new migrate-v1: exit 0, 113.8 s, processor 44 + 23 s, memory 7.80 GB
+v1/hub.db 4919078912
+hub.db 3236675584
+free 48G
+4dc7285a433f56d1
