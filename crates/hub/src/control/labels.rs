@@ -51,7 +51,7 @@ impl Hub {
     /// What was used, of the sessions a client may see.
     pub(crate) async fn stats_of(&self, client: &Who, scope: &Scope, by: &GroupBy) -> Result<StatsResponse, Status> {
         let mut rows = self.db.stats_rows(scope).await.map_err(internal)?;
-        rows.sessions.retain(|s| self.sees(client, s));
+        rows.sessions.retain(|s| self.wants(client, &scope.filter, s));
         Ok(crate::stats::compute(&rows, by))
     }
 }

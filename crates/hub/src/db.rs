@@ -971,6 +971,8 @@ pub struct Filter {
     /// This directory and all under it.
     pub cwd: String,
     pub session: String,
+    /// Whose, which the record has not: `Hub::wants` goes by it, and nothing here.
+    pub person: String,
     /// Ended ones alone, or alone those that live.
     pub ended: Option<bool>,
 }

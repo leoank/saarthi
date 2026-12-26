@@ -251,6 +251,8 @@ pub struct SessionInfo {
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
+    /// Whose it is: to be said when that is not whoever looks.
+    pub person: String,
     /// Its labels (`job` = `1234`, `project` = `saarthi`): a launcher's, a directory rule's or set later (ADR-0088).
     pub labels: HashMap<String, String>,
     /// The permission mode in force: `default`, `acceptEdits`, `plan`, `auto` or
@@ -329,6 +331,9 @@ pub struct SessionFilter {
     /// Those with none of these labels, by their keys.
     #[uniffi(default)]
     pub without: Vec<String>,
+    /// Whose, by name; one's own, `me`.
+    #[uniffi(default = "")]
+    pub person: String,
 }
 
 /// What a label is set to, on how many sessions.
@@ -422,6 +427,8 @@ pub struct PendingInfo {
     /// What it asks; empty for a permission request.
     pub questions: Vec<Question>,
     pub created_ms: i64,
+    /// Whose session it is.
+    pub person: String,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -511,8 +518,8 @@ fn unless(own: &str, name: String) -> String {
 impl SessionFilter {
     /// The hub's filter, on one node or (empty) every one.
     pub(super) fn on(self, node: String) -> v2::Filter {
-        let Self { launched_by, labels, without } = self;
-        v2::Filter { node, launched_by, labels, without, ..Default::default() }
+        let Self { launched_by, labels, without, person } = self;
+        v2::Filter { node, launched_by, labels, without, person, ..Default::default() }
     }
 }
 
@@ -540,6 +547,7 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
         terminal,
         tailnet: n.tailnet,
         app: n.app,
+        over: n.over,
     }
 }
 
@@ -547,7 +555,6 @@ pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
     let windows = a.windows.unwrap_or_default().windows;
     let window = |name: &str| windows.iter().find(|w| w.name == name);
     let (five, seven) = (window("five_hour"), window("seven_day"));
-        over: n.over,
     ClaudeTokenInfo {
         person: a.person,
         first_seen_ms: a.first_seen_ms,
@@ -624,6 +631,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         parent_id: s.parent,
         harness_session: s.harness_session,
         launched_by: s.launched_by,
+        person: s.person,
         labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),
         permission_mode: s.mode,
         prompt_suggestion: s.suggestion,
@@ -717,6 +725,7 @@ pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
         tool_name: whose_tool(r.tool_name, &tool),
         tool_input_json: r.input_json,
         created_ms: r.created_ms,
+        person: r.person,
     }
 }
 

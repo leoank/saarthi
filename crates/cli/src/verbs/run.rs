@@ -85,6 +85,7 @@ fn filter(of: args::Of, out: Out) -> v2::Filter {
         node: of.node.unwrap_or_default(),
         cwd: said(of.dir).map(|d| dir(d, out)).unwrap_or_default(),
         launched_by: of.by.unwrap_or_default(),
+        person: of.person.unwrap_or_default(),
         labels: of.labels.into_iter().collect(),
         ..Default::default()
     }
@@ -882,6 +883,7 @@ fn applies(args: &args::Ls) -> Result<(), Broken> {
         ("--node", of.node.is_some()),
         ("--dir", of.dir.is_some()),
         ("--by", of.by.is_some()),
+        ("--person", of.person.is_some()),
         ("--label", !of.labels.is_empty()),
     ];
     let (what, none) = match args.what {
@@ -904,13 +906,22 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
             }
         }
         What::Requests => {
+            let me = me(hub, out).await?;
             for r in hub.requests(filter(args.of, out)).await? {
                 let form = forms::Request::from(r);
                 let asked: Vec<_> = form.questions.iter().map(|q| q.text.as_str()).collect();
                 let what = if asked.is_empty() { form.whole() } else { asked.join("\n") };
                 let outside = if form.sandbox_off == Some(true) { " without its sandbox" } else { "" };
                 let tool = form.tool.clone().unwrap_or_default() + outside;
-                out.say(&form, || format!("{}  {}  {tool}  {}", form.id, form.session, what.replace('\n', "\n    ")));
+                out.say(&form, || {
+                    format!(
+                        "{}{}  {}  {tool}  {}",
+                        others(&form.person, &me),
+                        form.id,
+                        form.session,
+                        what.replace('\n', "\n    ")
+                    )
+                });
             }
         }
         What::Sessions => {
@@ -925,12 +936,10 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
             let most = args.limit.unwrap_or(if ever { 50 } else { usize::MAX });
             let names = names(hub).await?;
             let (all, more) = sessions(hub, of, most).await?;
-            // An admin has everybody's in one list.
-            let many = all.iter().any(|s| s.person != all[0].person);
+            let me = me(hub, out).await?;
             for s in &all {
                 let form = forms::session(s.clone(), names.get(&s.node).map(String::as_str));
-                let whose = if many && !s.person.is_empty() { format!("{}'s  ", s.person) } else { String::new() };
-                out.say(&form, || whose + &session_line(&form));
+                out.say(&form, || others(&form.person, &me) + &session_line(&form));
             }
             if more {
                 out.beside(&format!("there are more: --limit, now {most}"));
@@ -938,6 +947,16 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
         }
     }
     Ok(code::DONE)
+}
+
+/// Whom this acts for. A script is told whose each is, and need not ask.
+async fn me(hub: &Hub, out: Out) -> Result<String, Failure> {
+    Ok(if out.json { String::new() } else { hub.hello().await?.you.unwrap_or_default().person })
+}
+
+/// Whose it is, before a line, when that is somebody else: an admin has everybody's in one list.
+fn others(person: &Option<String>, me: &str) -> String {
+    person.as_ref().filter(|p| *p != me).map(|p| format!("{p}'s  ")).unwrap_or_default()
 }
 
 /// At most so many, and whether there are more.
@@ -1094,6 +1113,7 @@ fn node_line(n: &forms::Node) -> String {
     let seen = n.last_seen_ms.map(|ms| format!(", seen {}", ago(ms, now_ms()))).unwrap_or_default();
     match n.connected {
         true => format!("{}  {version}  connected", n.name),
+        false if n.over => format!("{}  {version}  revoked{seen}", n.name),
         false => format!("{}  {version}  away{seen}", n.name),
     }
 }
@@ -1110,10 +1130,10 @@ fn about_text(a: &forms::About) -> String {
         ("model", s.model.as_deref()),
         ("mode", s.mode.as_deref()),
         ("profile", s.profile.as_deref()),
+        ("whose", s.person.as_deref()),
         ("started by", s.launched_by.as_deref()),
         ("labels", Some(labels.as_str())),
         ("last turn", end.as_deref()),
-        false if n.over => format!("{}  {version}  revoked{seen}", n.name),
         ("transcript", a.transcript.as_deref()),
         ("pid", pid.as_deref()),
         ("you may", Some(can.as_str())),

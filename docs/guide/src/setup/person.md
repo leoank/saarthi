@@ -54,7 +54,7 @@ She invites it on the page, *clients*, *invite a phone or a laptop*, and points 
 ## What each of you sees
 
 - **When her quota is used up** her turn ends and says so, with when it starts anew. You raise it with the same `set-quota` and its `--id`, from `saarthi quotas`; she sends the prompt again.
-- **As an admin you see her sessions** beside yours: `saarthi ls` says whose each is, and `--node` takes one machine's. What they ask is hers to answer, and rings for her alone, though you could answer it.
+- **As an admin you see her sessions** beside yours: `saarthi ls` says whose each is that is not yours, `--person ana` takes hers alone and `--person me` your own. What they ask is hers to answer, and rings for her alone, though you could answer it.
 - **When the hub is away** her laptop [goes on](node.md#when-the-hub-is-away) with sessions on its own login, and those alone.
 
 ## When she goes

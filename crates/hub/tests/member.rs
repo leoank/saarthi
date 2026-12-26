@@ -1604,3 +1604,35 @@ async fn a_way_in_that_is_over_says_so_to_whom_it_was_alone() {
     assert_eq!(hello.hub_said, "ana is no more on this hub: ask owner for an invite");
     h.stop().await;
 }
+
+/// An admin's list has everybody's, says whose each is and goes by that. A member learns nothing by naming another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_goes_by_whose_a_session_is() {
+    let h = Hub_::start().await;
+    let list = async |hub: &saarthi_client::Hub, person: &str| {
+        let filter = Some(Filter { person: person.into(), ..Default::default() });
+        let r = ListRequest { filter: filter.clone(), limit: 1, ..Default::default() };
+        let all = h.asks(hub, async |c| c.sessions().list(r).await).await.unwrap();
+        let first: Vec<_> = all.found.into_iter().filter_map(|f| f.session).map(|s| (s.id, s.person)).collect();
+        // The statistics count the same.
+        let r = StatsRequest { filter, group_by: GroupBy::Node.into(), ..Default::default() };
+        let total = h.asks(hub, async |c| c.stats().query(r).await).await.unwrap().total.unwrap_or_default();
+        assert_eq!(total.sessions as usize, first.len(), "{person}");
+        first
+    };
+    let (theirs, own) = ((h.theirs.clone(), "owner".to_string()), (h.own.clone(), "ana".to_string()));
+    assert_eq!(list(&h.owner, "ana").await, std::slice::from_ref(&own));
+    assert_eq!(list(&h.owner, "me").await, [theirs]);
+    assert_eq!(list(&h.ana, "me").await, [own]);
+    for person in ["owner", "bittern", "nobody"] {
+        assert_eq!(list(&h.ana, person).await, []);
+    }
+    h.ana.session(&h.own).send("ask it").await.unwrap();
+    let request = asked(&h.ana).await;
+    assert_eq!((request.session, request.person.as_str()), (h.own.clone(), "ana"));
+    let of = |person: &str| h.owner.requests(Filter { person: person.into(), ..Default::default() });
+    let whose = async |person: &str| of(person).await.unwrap().into_iter().map(|r| r.person).collect::<Vec<_>>();
+    assert_eq!(whose("ana").await, ["ana"]);
+    assert!(whose("me").await.iter().all(|p| p == "owner") && whose("").await.len() > whose("me").await.len());
+    h.stop().await;
+}

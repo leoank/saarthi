@@ -93,6 +93,7 @@ impl Hub {
             without: f.without,
             cwd: f.cwd,
             session: f.session,
+            person: if f.person == "me" { client.person().into() } else { f.person },
             ended: match Life::try_from(f.life).unwrap_or_default() {
                 Life::Live => Some(false),
                 Life::Ended => Some(true),

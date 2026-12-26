@@ -139,6 +139,7 @@ impl Local {
             created_ms: p.created_ms,
             can_resolve: true,
             asked_by: String::new(),
+            person: self.hub.person(),
         }
     }
 

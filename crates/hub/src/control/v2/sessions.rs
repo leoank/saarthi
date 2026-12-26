@@ -594,7 +594,7 @@ impl sessions_server::Sessions for Hub {
                 let page = self.db.page(&filter, after_, at_once).await.map_err(internal)?;
                 let over = page.len() < at_once as usize;
                 after = page.last().map(of);
-                let seen = page.into_iter().filter(|k| self.sees(&client, &k.session));
+                let seen = page.into_iter().filter(|k| self.wants(&client, &filter, &k.session));
                 found.extend(seen.map(|k| (k, String::new(), 0)));
                 if over {
                     break;
@@ -607,7 +607,7 @@ impl sessions_server::Sessions for Hub {
         } else {
             // The best of all are found anew for each page, so a page may shift with what is said meanwhile.
             let from: usize = if r.page.is_empty() { 0 } else { r.page.parse().map_err(|_| bad())? };
-            let keeps = |s: &saarthi_proto::event::v1::Session| filter.matches(s) && self.sees(&client, s);
+            let keeps = |s: &saarthi_proto::event::v1::Session| filter.matches(s) && self.wants(&client, &filter, s);
             let hits = self.db.search(&text, from.saturating_add(most), now_ms(), keeps).await.map_err(internal)?;
             let mut hits = hits.into_iter().skip(from).collect::<Vec<_>>();
             if hits.len() == most {
@@ -732,6 +732,7 @@ impl sessions_server::Sessions for Hub {
         let within = waits(r.timeout_s);
         let open = (r.open_s > 0).then(|| Duration::from_secs(r.open_s.into()));
         let (request, asked) = self.put(&client, &k, &r.request_id, &questions, within, open).await?;
+                    self.authz.whose(&session),
         let answers = match asked {
             Asked::Answered(a) => {
                 let picks = |(q, a): (String, saarthi_proto::event::v1::AnswerValue)| (q, Picks { values: a.values });
