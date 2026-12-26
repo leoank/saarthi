@@ -3,7 +3,7 @@ confine.sb, with a scratch home and an environment of its own, driven over JSON 
 import atexit, json, os, shutil, signal, socket, subprocess, tempfile, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.realpath(tempfile.mkdtemp(prefix="e35.", dir="/tmp"))
+ROOT = os.path.realpath(tempfile.mkdtemp(prefix="e35.", dir=os.environ.get("SPIKE_DIR", "/tmp")))
 OUT = os.environ.get("YAJNA_RUN_DIR") or f"{ROOT}/out"
 os.makedirs(OUT, exist_ok=True)
 HOME, WORK = f"{ROOT}/home", f"{ROOT}/work"

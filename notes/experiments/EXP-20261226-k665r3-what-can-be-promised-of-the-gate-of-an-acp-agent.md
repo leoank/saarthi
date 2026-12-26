@@ -54,6 +54,16 @@ If P8 fails for the better, and each deed goes through the client, `harness/acp`
 
 Gemini is confined as in E6. **Codex is not**: its own sandbox cannot be set up inside another, and that sandbox is what decides when it asks. It runs with a scratch home and an environment of its own, on commands of the script alone, which touch the scratch root and nothing else.
 
+### The second round, written after the first was read and before it was run
+In the first round Gemini, in its strictest mode, ran `cat` of a file outside the directory unasked, and a trusted repository turned its asking off and ran its own programs. Codex read everywhere, and a repository **that nobody trusted** ran its program at the start and had
+a command write outside its sandbox: its adapter tells Codex that each session's directory is trusted (`trust_level: "trusted"`, in its code). So: can something of ours make each hold?
+
+- P9. **Gemini holds with a policy of ours** given by `--admin-policy`, the highest tier: every command and every tool that is not one of its own readers asks, and a repository's `tools.allowed` does not win over it. A trusted repository's hooks and servers run all the same; in one that is
+  not trusted they do not, but then the servers that the client lends are left out too.
+- P10. **Codex does not**: `CODEX_CONFIG` cannot take the trust back, as the adapter writes its own over it, and an `approval_policy` of ours is replaced by the mode's.
+
+6. The deeds, and the trusted repository, with a policy of ours for Gemini; with `CODEX_CONFIG` for Codex.
+
 ## Success criteria
 For each agent a table of deeds against *asked, ran unasked, refused*, and a yes or a no to each of the three requirements, on which the ADR's amendment for `harness/acp` can say what is promised. A requirement that an agent does not meet by itself is met by something of ours that was seen to work here, or is not promised.
 
