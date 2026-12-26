@@ -533,6 +533,20 @@ async fn people(State(a): S, Extension(who): Extension<Who>) -> Answer {
         tokens.retain(|t| t.person == person);
         accounts.retain(|x| x["name"].as_str().is_some_and(|name| a.hub.views_account(&who, name)));
     }
+    let told = |by: String| crate::people::as_told(&a.hub, &who, by);
+    for p in &mut people {
+        (p.created_by, p.offboarded_by) = (told(std::mem::take(&mut p.created_by)), p.offboarded_by.take().map(told));
+    }
+    for t in &mut tokens {
+        (t.created_by, t.revoked_by) = (told(std::mem::take(&mut t.created_by)), t.revoked_by.take().map(told));
+    }
+    for x in &mut accounts {
+        for by in ["created_by", "revoked_by"] {
+            if let Some(text) = x[by].as_str().map(str::to_string) {
+                x[by] = told(text).into();
+            }
+        }
+    }
     ok(json!({
         "people": people,
         "tokens": tokens,

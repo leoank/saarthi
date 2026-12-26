@@ -198,6 +198,11 @@ impl Authz {
         self.check_as(uid("Node", node), action, res, context)
     }
 
+    /// [`Self::check_node`] as a yes or no.
+    pub(crate) fn node_may(&self, node: &str, action: &str, res: Res) -> bool {
+        self.decide(uid("Node", node), action, res, json!({})).unwrap_or(false)
+    }
+
     /// Whether the hub knows `name` as a person: the owner, or one onboarded and not
     /// offboarded (phase item 20).
     pub fn is_person(&self, name: &str) -> bool {
@@ -243,7 +248,7 @@ impl Authz {
 
     /// The person holding `key` (`client:<name>`, `node:<name>`, `nodeid:<id>`), else the
     /// owner.
-    fn owner_of(&self, key: &str) -> String {
+    pub(crate) fn owner_of(&self, key: &str) -> String {
         self.owners.read().unwrap().get(key).cloned().unwrap_or_else(|| OWNER.to_string())
     }
 
@@ -299,14 +304,27 @@ impl Authz {
         who.chain().all(|one| self.decide(one, action, res, context.clone()).unwrap_or(false))
     }
 
-    /// Whether a notification about a session reaches `client`, or with `None` the owner,
-    /// who the ntfy topic is for (phase item 10).
-    pub fn notifies(&self, client: Option<&str>, node: &str, session: &str) -> bool {
+    /// Whether a client's person may do an admin's work.
+    pub(crate) fn is_admin(&self, client: &str) -> bool {
+        self.decide(uid("Client", client), "ManageTokens", Res::Hub, json!({})).unwrap_or(false)
+    }
+
+    /// Whether a notification reaches `client`, or with `None` the owner, who the ntfy topic is for: one about a session
+    /// whom the policies let hear of that, one about an account who may see it, and one about a machine who may read its
+    /// health. What is about none of them is for who may read the audit.
+    pub fn notifies(&self, client: Option<&str>, push: &Value) -> bool {
         let principal = match client {
             Some(c) => uid("Client", c),
             None => uid("Person", OWNER),
         };
-        self.decide(principal, "Notify", Res::Session { node, id: session }, json!({})).unwrap_or(false)
+        let of = |key: &str| push[key].as_str().filter(|name| !name.is_empty());
+        let (action, on) = match (of("node_id"), of("session_id"), of("account")) {
+            (Some(node), Some(id), _) => ("Notify", Res::Session { node, id }),
+            (_, _, Some(account)) => ("ViewAccount", Res::Account(account)),
+            (Some(node), None, None) => ("GetHealth", Res::Node(node)),
+            _ => ("ViewAudit", Res::Hub),
+        };
+        self.decide(principal, action, on, json!({})).unwrap_or(false)
     }
 
     fn decide(&self, principal: EntityUid, action: &str, res: Res, context: Value) -> Result<bool> {
@@ -773,17 +791,26 @@ mod tests {
         }
         let ci = Res::Session { node: "n1", id: "s2" };
         assert!(a.allows(&who("phone"), "Resolve", ci, json!({})));
-        assert!(a.notifies(Some("phone"), "n1", "s2") && a.notifies(None, "n1", "s2"));
+        assert!(
+            a.notifies(Some("phone"), &json!({"node_id": "n1", "session_id": "s2"}))
+                && a.notifies(None, &json!({"node_id": "n1", "session_id": "s2"}))
+        );
 
         a.set_stored(vec![("ci".into(), app.into())]).unwrap();
         assert!(!a.allows(&who("phone"), "Resolve", ci, json!({})));
         assert!(a.allows(&who("ci"), "Resolve", ci, json!({})));
-        assert!(!a.notifies(Some("phone"), "n1", "s2") && !a.notifies(None, "n1", "s2"));
-        assert!(a.notifies(Some("ci"), "n1", "s2"));
+        assert!(
+            !a.notifies(Some("phone"), &json!({"node_id": "n1", "session_id": "s2"}))
+                && !a.notifies(None, &json!({"node_id": "n1", "session_id": "s2"}))
+        );
+        assert!(a.notifies(Some("ci"), &json!({"node_id": "n1", "session_id": "s2"})));
         // Still a session the phone reads, and the phone's own as before.
         assert!(a.allows(&who("phone"), "ViewSession", ci, json!({})));
         assert!(a.allows(&who("phone"), "Resolve", Res::Session { node: "n1", id: "s1" }, json!({})));
-        assert!(a.notifies(Some("phone"), "n1", "s1") && a.notifies(None, "n1", "s1"));
+        assert!(
+            a.notifies(Some("phone"), &json!({"node_id": "n1", "session_id": "s1"}))
+                && a.notifies(None, &json!({"node_id": "n1", "session_id": "s1"}))
+        );
     }
 
     #[test]

@@ -789,13 +789,18 @@ impl Db {
     }
 
     /// The number of the session that the hub heard of last.
-    pub async fn newest_session(&self) -> Result<i64> {
-        Ok(sqlx::query_scalar("SELECT coalesce(max(n), 0) FROM sessions").fetch_one(&self.pool).await?)
+    pub async fn sessions_before(&self, n: i64) -> Result<Vec<(i64, Session)>> {
+        let rows = sqlx::query("SELECT * FROM sessions WHERE n < ?1 ORDER BY n DESC LIMIT 50").bind(n);
+        let of = |r: &SqliteRow| (r.get("n"), session_from(r));
+        Ok(rows.fetch_all(&self.pool).await?.iter().map(of).collect())
     }
 
-    /// Those that it heard of after the one with this number.
-    pub async fn sessions_after(&self, n: i64) -> Result<Vec<String>> {
-        Ok(sqlx::query_scalar("SELECT id FROM sessions WHERE n > ?1").bind(n).fetch_all(&self.pool).await?)
+    /// Those that it heard of after this one; none, when it was deleted since. A hub of 0.30 gave the number that a session
+    /// has here, and 0 is before all.
+    pub async fn sessions_after(&self, mark: &str) -> Result<Vec<Session>> {
+        let after = "SELECT * FROM sessions WHERE n > coalesce((SELECT n FROM sessions WHERE id = ?1),
+                         CASE WHEN ?1 GLOB '[0-9]*' THEN CAST(?1 AS INTEGER) END)";
+        Ok(sqlx::query(after).bind(mark).fetch_all(&self.pool).await?.iter().map(session_from).collect())
     }
 
     async fn known(&self, rows: Vec<SqliteRow>) -> Result<Vec<Known>> {
