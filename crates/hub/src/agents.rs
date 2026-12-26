@@ -14,7 +14,7 @@ use sqlx::SqliteConnection;
 
 use crate::db::Db;
 use crate::node_service::now_ms;
-use crate::record::{REPLY_CHARS, opening};
+use saarthi_harness::wire::{REPLY_CHARS, opening};
 
 /// How the row of a call is named until a record has both the call and the agent it started.
 const CALL: &str = "call:";

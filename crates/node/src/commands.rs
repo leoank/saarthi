@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use saarthi_proto::node::v2::{Command, CommandResult, command};
+use tokio::sync::oneshot;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -30,7 +31,7 @@ struct Line {
     /// The one under way starts the session.
     starts: bool,
     /// Those that wait, with when each came.
-    behind: VecDeque<(Command, Instant)>,
+    behind: VecDeque<(Command, Instant, To)>,
 }
 
 /// Whether a command starts its session, or starts it again.
@@ -66,31 +67,86 @@ pub(crate) struct Commands {
     /// By session; one with no command under way is not here.
     lines: Arc<Mutex<HashMap<String, Line>>>,
     asked: Arc<Asked>,
-    tasks: JoinSet<()>,
+    tasks: Mutex<JoinSet<()>>,
+}
+
+/// Who asked for a command, and hears what it came to.
+enum To {
+    Hub,
+    /// Somebody at the machine itself, with the labels of a session that is to start.
+    Here(oneshot::Sender<CommandResult>, Labels),
+}
+
+type Labels = HashMap<String, String>;
+
+impl To {
+    fn labels(&self) -> Option<&Labels> {
+        if let Self::Here(_, labels) = self { Some(labels) } else { None }
+    }
+
+    async fn hears(self, parts: &Parts, result: CommandResult) {
+        match self {
+            Self::Hub => parts.sessions.command_result(result).await,
+            // It may have hung up.
+            Self::Here(to, _) => drop(to.send(result)),
+        }
+    }
 }
 
 impl Commands {
     /// With what was asked of an earlier run, kept in `asked`.
     pub(crate) fn new(parts: Arc<Parts>, holder: Option<PathBuf>, asked: Option<PathBuf>) -> Self {
         let asked = Arc::new(Asked::kept_in(asked));
-        Self { parts, holder, lines: Default::default(), asked, tasks: JoinSet::new() }
+        Self { parts, holder, lines: Default::default(), asked, tasks: Default::default() }
     }
 
-    /// Takes a command that has just come: it starts now, or after those of its session before
+    /// Takes a command of the hub's that has just come: it starts now, or after those of its session before
     /// it. Its answer follows what the command itself sent.
-    pub(crate) fn take(&mut self, cmd: Command) {
-        while let Some(ended) = self.tasks.try_join_next() {
+    pub(crate) fn take(&self, cmd: Command) {
+        self.go(cmd, To::Hub);
+    }
+
+    /// Carries out what somebody at the machine asked for, in the same lines and once with what the hub asks for: what
+    /// it came to.
+    pub(crate) async fn ask(&self, cmd: Command, labels: Labels) -> CommandResult {
+        let (to, said) = oneshot::channel();
+        let id = cmd.id.clone();
+        self.go(cmd, To::Here(to, labels));
+        said.await.unwrap_or_else(|_| {
+            let result = CommandResult { command_id: id, ..Default::default() };
+            Refusal::unsure("the node is stopping").on(result)
+        })
+    }
+
+    pub(crate) fn asked(&self) -> &Asked {
+        &self.asked
+    }
+
+    fn go(&self, cmd: Command, to: To) {
+        let mut tasks = self.tasks.lock().expect("not poisoned");
+        while let Some(ended) = tasks.try_join_next() {
             ended.expect("a command panicked");
         }
         let came = Instant::now();
         let (parts, holder, asked) = (self.parts.clone(), self.holder.clone(), self.asked.clone());
         if makes(&cmd) {
-            match asked.take(&cmd.id, &cmd.session_id, cmd.again) {
+            let breaks = matches!(cmd.action, Some(command::Action::Interrupt(_)));
+            let own = parts.sessions.outbox().ids().own(&cmd.session_id).unwrap_or_default();
+            let place = parts.sessions.outbox().heard().before_a_prompt(&own, breaks);
+            match asked.take(&cmd, place) {
                 Known::New => {}
-                // Its answer is this one's.
-                Known::UnderWay => return,
+                Known::UnderWay => {
+                    tasks.spawn(async move { to.hears(&parts, asked.over(&cmd.id).await).await });
+                    return;
+                }
                 Known::Said(answer) => {
-                    self.tasks.spawn(async move { parts.sessions.command_result(*answer).await });
+                    tasks.spawn(async move { to.hears(&parts, *answer).await });
+                    return;
+                }
+                Known::Another => {
+                    let why = Refusal::invalid("something else was asked for by this request_id: take another");
+                    let result = failed(&cmd, why);
+                    tasks.spawn(async move { to.hears(&parts, result).await });
                     return;
                 }
             }
@@ -100,30 +156,30 @@ impl Commands {
         let mut lines = self.lines.lock().expect("not poisoned");
         let line = lines.get_mut(&session);
         // Before the session is there it cannot be stopped, and would start after it had been.
-        let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, _)| starts(c)));
+        let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, ..)| starts(c)));
         if at_once(&cmd) && !starting {
-            self.tasks.spawn(async move {
-                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref()).await);
-                parts.sessions.command_result(result).await;
+            tasks.spawn(async move {
+                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref(), to.labels()).await);
+                to.hears(&parts, result).await;
             });
             return;
         }
         if let Some(line) = line {
-            line.behind.push_back((cmd, came));
+            line.behind.push_back((cmd, came, to));
             return;
         }
         lines.insert(session.clone(), Line { starts: starts(&cmd), behind: VecDeque::new() });
         let lines = self.lines.clone();
-        self.tasks.spawn(async move {
-            let mut next = Some((cmd, came));
-            while let Some((cmd, came)) = next {
-                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref()).await);
-                parts.sessions.command_result(result).await;
+        tasks.spawn(async move {
+            let mut next = Some((cmd, came, to));
+            while let Some((cmd, came, to)) = next {
+                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref(), to.labels()).await);
+                to.hears(&parts, result).await;
                 let mut lines = lines.lock().expect("not poisoned");
                 let line = lines.get_mut(&session).expect("there while a command is under way");
                 next = line.behind.pop_front();
                 match &next {
-                    Some((cmd, _)) => line.starts = starts(cmd),
+                    Some((cmd, ..)) => line.starts = starts(cmd),
                     None => drop(lines.remove(&session)),
                 }
             }
@@ -132,7 +188,13 @@ impl Commands {
 }
 
 /// Carries out a command that came at `came`, giving it up when its time is over.
-async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Path>) -> CommandResult {
+async fn in_time(
+    cmd: &Command,
+    came: Instant,
+    parts: &Parts,
+    holder: Option<&Path>,
+    labels: Option<&Labels>,
+) -> CommandResult {
     // The hub has said that it failed, or is about to, and the person may have sent it again.
     if came.elapsed() >= COMMAND_WAIT {
         return failed(
@@ -142,7 +204,7 @@ async fn in_time(cmd: &Command, came: Instant, parts: &Parts, holder: Option<&Pa
     }
     use command::Action::*;
     let until = (came + COMMAND_WAIT).min(Instant::now() + COMMAND_TAKES);
-    let doing = act(cmd, parts, holder, until);
+    let doing = act(cmd, parts, holder, until, labels);
     match cmd.action {
         // Not dropped half way through starting a process. Nothing they wait for is outside the
         // node but the hub's copy of a transcript.
@@ -227,10 +289,10 @@ mod tests {
         let on = || parts.keep_awake.load(std::sync::atomic::Ordering::Relaxed);
         let came = Instant::now();
         tokio::time::advance(COMMAND_WAIT).await;
-        let r = in_time(&cmd, came, &parts, None).await;
+        let r = in_time(&cmd, came, &parts, None, None).await;
         assert!(!r.ok && r.error.contains("did not start it"), "{r:?}");
         assert!(!on());
-        assert!(in_time(&cmd, Instant::now(), &parts, None).await.ok);
+        assert!(in_time(&cmd, Instant::now(), &parts, None, None).await.ok);
         assert!(on());
     }
 
@@ -263,7 +325,7 @@ mod tests {
         };
         let switch = tokio::spawn({
             let parts = parts.clone();
-            async move { in_time(&cmd, Instant::now(), &parts, None).await }
+            async move { in_time(&cmd, Instant::now(), &parts, None, None).await }
         });
         tokio::time::sleep(COMMAND_TAKES + Duration::from_secs(1)).await;
         let mut typed = BufReader::new(wrapper).lines();
@@ -320,7 +382,7 @@ mod tests {
     async fn switch(parts: &Arc<Parts>, id: &str, model: &str) -> CommandResult {
         let action = command::Action::SetModel(SetModel { model: model.into(), effort: "low".into() });
         let cmd = Command { session_id: id.into(), action: Some(action), ..Default::default() };
-        in_time(&cmd, Instant::now(), parts, None).await
+        in_time(&cmd, Instant::now(), parts, None, None).await
     }
 
     async fn until(what: &str, done: impl Fn() -> bool) {
@@ -382,7 +444,7 @@ mod tests {
         let prompt = Prompt { text: "and then this".into(), queue: true, ..Default::default() };
         let cmd =
             Command { session_id: "s1".into(), action: Some(command::Action::Prompt(prompt)), ..Default::default() };
-        let r = in_time(&cmd, Instant::now(), &parts, None).await;
+        let r = in_time(&cmd, Instant::now(), &parts, None, None).await;
         assert!(r.ok && !r.queued.is_empty(), "{r:?}");
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(typed.lock().unwrap().is_empty());
@@ -399,7 +461,7 @@ mod tests {
 
     async fn carry_out(parts: &Arc<Parts>, action: command::Action) -> CommandResult {
         let cmd = Command { session_id: "s1".into(), action: Some(action), ..Default::default() };
-        in_time(&cmd, Instant::now(), parts, None).await
+        in_time(&cmd, Instant::now(), parts, None, None).await
     }
 
     fn prompt(text: &str, queue: bool) -> command::Action {
@@ -589,7 +651,7 @@ mod tests {
     }
 
     /// What a command of `s1` came to, taken as from the hub, beside those before it.
-    async fn takes(commands: &mut Commands, id: &str, action: command::Action) {
+    async fn takes(commands: &Commands, id: &str, action: command::Action) {
         commands.take(Command { id: id.into(), session_id: "s1".into(), action: Some(action), ..Default::default() });
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -606,8 +668,8 @@ mod tests {
         tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
         let typed = wrapped(&parts, &socket, 4270, "s1").await;
         registry_says(dir.path(), 4270, "idle", "");
-        let mut commands = Commands::new(parts.clone(), None, None);
-        let mut ask = |text: &str, id: &str, again| {
+        let commands = Commands::new(parts.clone(), None, None);
+        let ask = |text: &str, id: &str, again| {
             let action = Some(prompt(text, false));
             commands.take(Command { id: id.into(), session_id: "s1".into(), action, again, ..Default::default() });
         };
@@ -662,7 +724,7 @@ mod tests {
         let (parts, socket) = (parts_to(dir.path(), outbox), dir.path().join("w/node.sock"));
         tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
         let typed = wrapped(&parts, &socket, 4271, "s1").await;
-        let mut commands = Commands::new(parts.clone(), None, None);
+        let commands = Commands::new(parts.clone(), None, None);
         for (status, ok, again) in [("waiting", false, false), ("idle", true, true), ("idle", true, true)] {
             registry_says(dir.path(), 4271, status, if ok { "" } else { "input needed" });
             let action = Some(prompt("go on", false));
@@ -701,14 +763,14 @@ mod tests {
         while !parts.sessions.is_wrapped("s1").await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let mut commands = Commands::new(parts.clone(), None, None);
+        let commands = Commands::new(parts.clone(), None, None);
         // The first is more than the socket holds, and the wrapper reads none of it.
-        takes(&mut commands, "prompt", prompt(&"x".repeat(4 << 20), false)).await;
+        takes(&commands, "prompt", prompt(&"x".repeat(4 << 20), false)).await;
         for n in 0..12 {
             let interrupt = command::Action::Interrupt(Interrupt { then_prompt: None });
-            takes(&mut commands, &format!("interrupt {n}"), interrupt).await;
+            takes(&commands, &format!("interrupt {n}"), interrupt).await;
         }
-        takes(&mut commands, "kill", command::Action::Kill(Kill {})).await;
+        takes(&commands, "kill", command::Action::Kill(Kill {})).await;
         let ended = tokio::time::timeout(Duration::from_secs(8), program.wait()).await;
         ended.expect("the program lives").unwrap();
         drop(wrapper);

@@ -9,10 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2::{Event, Fact, Record};
-use saarthi_proto::node::v2::{Arrival, CommandResult, NodeMessage, node_message::Body};
+use saarthi_proto::node::v2::{Arrival, Begun, CommandResult, NodeMessage, node_message::Body};
 use tokio::sync::{Mutex, Notify, mpsc, watch};
 
-use crate::heard::Heard;
+use crate::heard::{Heard, News};
 use crate::ids::Ids;
 
 #[derive(Clone)]
@@ -509,6 +509,15 @@ impl Outbox {
         self.number_and_send(event, record, line).await;
     }
 
+    /// How a session was begun, for a hub that was away then.
+    pub(crate) async fn begun(&self, session: &str, begun: Begun) {
+        let mut seq = self.seq.lock().await;
+        *seq += 1;
+        let event = Event { session: session.into(), time_ms: now_ms(), ..Default::default() };
+        let arrival = Arrival { seq: *seq, event: Some(event), record: None, begun: Some(begun) };
+        self.send(Body::Event(arrival)).await;
+    }
+
     async fn number_and_send(&self, event: Event, record: Option<Record>, line: Option<(&Path, u64)>) {
         let bytes = record.as_ref().map_or(0, |r| r.body.len());
         // One reader at a time, or each would take the same room.
@@ -531,22 +540,26 @@ impl Outbox {
         }
         *seq += 1;
         self.heard.hears(&event, record.as_ref().map(|r| r.id.as_str()));
-        self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record })).await;
+        self.send(Body::Event(Arrival { seq: *seq, event: Some(event), record, begun: None })).await;
     }
 
     pub async fn session(&self, session: Session) {
+        self.heard.tell(News::Session(session.harness_session.clone()));
         self.send(Body::Session(session)).await;
     }
 
     pub async fn health(&self, sample: HealthSample) {
+        self.heard.sample(sample.clone());
         self.send(Body::Health(sample)).await;
     }
 
     pub async fn pending(&self, request: PendingRequest) {
+        self.heard.tell(News::Request(request.clone()));
         self.send(Body::Pending(request)).await;
     }
 
-    pub async fn pending_closed(&self, closed: PendingClosed) {
+    pub async fn pending_closed(&self, session: &str, closed: PendingClosed) {
+        self.heard.tell(News::Closed { session: session.into(), closed: closed.clone() });
         self.send(Body::PendingClosed(closed)).await;
     }
 

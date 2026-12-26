@@ -540,7 +540,15 @@ another identity without a restart. What it hears until it has one goes to stdou
 identity. A call on it is carried whole, as HTTP/2, over a connection to the hub that is for these calls alone, with the machine's client as
 its bearer unless it brings one. Only the calls of a list are carried (`CARRIED`; a test holds it against the protos), none of an admin's and none of
 invites, and only from the node's own uid. The directory is 0700 and made anew when something else was in its place, and is kept from every
-sandbox with the state directory (`containment/kept.rs`; `tests/boxes.rs` tries it from inside). While the link is down a call is told `Away`.
+sandbox with the state directory (`containment/kept.rs`; `tests/boxes.rs` tries it from inside).
+
+**While the hub is away** (`crates/node/src/local/`) the node serves on it the part of control v2 that is a machine's to answer, for its own sessions; the rest is `Away`. What is done goes through
+`Commands`, as the hub's commands do, in the same lines and by the same ids (`asked.rs`, which also keeps a hash of what was asked and where the session stood), so that what is asked at both ends is done once. What is
+read comes out of the harness's records (`read.rs`), of the latest turns and of what a list shows (`heard.rs`), and `crates/hub/tests/away.rs` holds it against what the hub says of the same session. The side changes with the link: *up* once
+the hub has what waited. What is followed ends with `Again` then and is opened again at the other side. A request is decided by whoever is first, and the node tells the other, and the hub as it registers (`Register.closed`), whose that was.
+
+**How a session was begun** is in none of its harness's records: its bounds, mode, profile, account and labels. The node writes it down before the start (`begun.rs`), for a resume without the hub and for one that a killed node finds again by its
+transcript. Of one started without the hub it tells the hub (`Arrival.begun`), which has it launched by the client that came with the machine.
 
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a

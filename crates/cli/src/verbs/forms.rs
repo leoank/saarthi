@@ -95,7 +95,7 @@ forms! {
     Sample { time_ms: i64, metrics: BTreeMap<String, f64>, }
     Shell { id: String, started_ms: Option<i64>, clients: u32, title: Said, }
     Closed { id: String, reason: Said, by: Said, decision: Said, }
-    Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, }
+    Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, hub_away: bool, }
     Account {
         name: String, provider: Said, kind: Said, person: Said, expires_ms: Option<i64>, default_model: Said,
         windows: Vec<Window>, windows_ms: Option<i64>,

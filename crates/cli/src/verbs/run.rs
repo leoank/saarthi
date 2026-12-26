@@ -30,6 +30,15 @@ pub(super) async fn hub(args: crate::HubArgs) -> Result<Hub, Broken> {
     Ok(Hub::over(channel, token))
 }
 
+/// How the hub is reached that the flags name, or else is found.
+fn way(args: crate::HubArgs) -> Result<crate::route::Route, Broken> {
+    let found = crate::to_the_hub(args.hub, args.token_file, args.direct);
+    found.map(|(route, _)| route).map_err(|e| Broken::usage(format!("{e:#}")))
+}
+
+/// What a person is told when a machine answers for itself.
+const AWAY: &str = "hub away: this machine only";
+
 fn text(given: String) -> Result<String, Broken> {
     match given.as_str() {
         "-" => std::io::read_to_string(std::io::stdin()).map_err(|e| Broken::usage(format!("reading stdin: {e}"))),
@@ -310,7 +319,12 @@ impl Verb {
             }
             Self::Ls(With { args, to }) => {
                 applies(&args)?;
+                let by = way(to.hub.clone())?;
                 let (hub, out) = at(to).await?;
+                // Not a line of the list, and nothing that a script reads.
+                if by.way() == "machine" && hub.hello().await?.hub_away {
+                    eprintln!("{AWAY}");
+                }
                 ls(out, &hub, args).await
             }
             Self::Watch(With { args, to }) => {
@@ -339,23 +353,26 @@ impl Verb {
                 Ok(code::DONE)
             }
             Self::Whoami(With { to, .. }) => {
-                let by = to.hub.clone();
+                let route = way(to.hub.clone())?;
                 let (hub, out) = at(to).await?;
                 let r = hub.hello().await?;
                 let you = r.you.unwrap_or_default();
-                let (route, _) =
-                    crate::to_the_hub(by.hub, by.token_file, by.direct).map_err(|e| Broken::usage(format!("{e:#}")))?;
                 let form = forms::Whoami {
                     launcher: forms::some(&you.launcher),
                     person: forms::some(&you.person),
                     node_id: forms::some(&you.node),
                     tailnet: forms::some(&you.tailnet),
-                    hub: forms::some(&r.version),
+                    hub: forms::some(&r.version).filter(|_| !r.hub_away),
                     revision: r.revision,
                     saarthi: env!("CARGO_PKG_VERSION").into(),
                     way: route.way().into(),
+                    hub_away: r.hub_away,
                 };
                 out.say(&form, || {
+                    if form.hub_away {
+                        let who = format!("{}, for {}", you.launcher, you.person);
+                        return format!("{who}\n{AWAY}, saarthi {}", form.saarthi);
+                    }
                     let way = match form.way.as_str() {
                         "machine" => "by this machine's node".into(),
                         "tailnet" => format!("at {}, over its tailnet", route.address),

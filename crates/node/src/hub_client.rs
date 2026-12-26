@@ -22,6 +22,8 @@ pub struct HubClient {
     /// Where it is and who this node is there; none before the machine has joined one.
     at: RwLock<Option<At>>,
     identity: Option<Source>,
+    /// What the hub calls this node; empty until it has said so.
+    node: Mutex<String>,
     channel: Kept,
     /// For what comes over the machine's own socket: a client that reads slowly holds up its own connection and not the
     /// requests of the sessions.
@@ -37,8 +39,9 @@ struct At {
     token: String,
     /// The secret of the client that came with the machine.
     client: Option<String>,
-    /// The name that the machine joined by.
+    /// The name that the machine joined by, and whose it is.
     name: Option<String>,
+    person: String,
     /// How often this was another.
     turn: u64,
 }
@@ -57,15 +60,27 @@ type Answer<T> = Result<T, String>;
 impl HubClient {
     /// The hub's node service at `addr`, `http://host:port`, and this node's token there.
     pub fn new(addr: HubAddr, token: String) -> Arc<Self> {
-        let at = Some(At { addr, token, client: None, name: None, turn: 0 });
-        Arc::new(Self { at: RwLock::new(at), identity: None, channel: Default::default(), clients: Default::default() })
+        let at = Some(At { addr, token, client: None, name: None, person: String::new(), turn: 0 });
+        Arc::new(Self {
+            at: RwLock::new(at),
+            identity: None,
+            node: Default::default(),
+            channel: Default::default(),
+            clients: Default::default(),
+        })
     }
 
     /// The hub that this machine's identity names, once there is one: it is read again by [`Self::look`]. `road` is how the
     /// hub is reached by it.
     pub fn of_the_machine(file: PathBuf, road: impl Fn(&Identity) -> HubAddr + Send + Sync + 'static) -> Arc<Self> {
         let identity = Some(Source { file, road: Box::new(road), last: Mutex::new(Ok(None)) });
-        let this = Self { at: Default::default(), identity, channel: Default::default(), clients: Default::default() };
+        let this = Self {
+            at: Default::default(),
+            identity,
+            node: Default::default(),
+            channel: Default::default(),
+            clients: Default::default(),
+        };
         this.look();
         Arc::new(this)
     }
@@ -96,6 +111,7 @@ impl HubClient {
                     name: Some(own.name).filter(|n| !n.is_empty()),
                     token: own.node.unwrap_or_default(),
                     client: own.client,
+                    person: own.person,
                     turn,
                 });
                 true
@@ -115,6 +131,21 @@ impl HubClient {
     /// The name that the machine joined by.
     pub(crate) fn name(&self) -> Option<String> {
         self.at().ok()?.name
+    }
+
+    /// Whose machine it is.
+    pub(crate) fn person(&self) -> String {
+        self.at().map(|at| at.person).unwrap_or_default()
+    }
+
+    pub(crate) fn calls_this_node(&self, id: &str) {
+        *self.node.lock().expect("not poisoned") = id.into();
+    }
+
+    /// This node's id at the hub; its name, before the hub has said that.
+    pub(crate) fn node(&self) -> String {
+        let id = self.node.lock().expect("not poisoned").clone();
+        if id.is_empty() { self.name().unwrap_or_default() } else { id }
     }
 
     pub(crate) async fn dial(&self) -> anyhow::Result<Channel> {

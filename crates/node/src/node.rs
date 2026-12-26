@@ -246,6 +246,8 @@ impl Node {
         outbox.ids().remember_in(state.join("session-ids"));
         let sessions =
             Arc::new(Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone()));
+        sessions.begun().remember_in(state.join("begun"));
+        sessions.tell_begun().await;
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
@@ -407,22 +409,11 @@ impl Node {
                     upload_roots: vec![uploads.clone()],
                 });
                 spawner.hold_gates(pending.clone(), opts.wrapped_hold);
-                // Of a machine that joined, or will. One with a token has no client that could be its own.
-                if joins {
-                    match crate::own_socket::bind(state) {
-                        Ok(listener) => {
-                            let carries = crate::own_socket::serve(listener, cfg.hub.clone(), outbox.hub());
-                            tasks.push(tokio::spawn(carries));
-                        }
-                        // The sessions and the link do without it.
-                        Err(e) => tracing::error!(error = %e, "this machine has no socket of its own"),
-                    }
-                }
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));
                 asking = Some((questions, pending.clone()));
-                let parts = link::Parts {
+                let parts = Arc::new(link::Parts {
                     sessions: sessions.clone(),
                     pending,
                     wrappers,
@@ -431,8 +422,22 @@ impl Node {
                     services: services.clone(),
                     queue: crate::queue::Queue::new(sessions.clone()),
                     uploads,
-                };
+                });
                 tasks.push(link::run_queue(&parts));
+                let commands = Arc::new(link::commands(&cfg, &parts));
+                // Of a machine that joined, or will. One with a token has no client that could be its own.
+                if joins {
+                    match crate::own_socket::bind(state) {
+                        Ok(listener) => {
+                            let (hub, parts, commands) = (cfg.hub.clone(), parts.clone(), commands.clone());
+                            let local = crate::local::Local { parts, commands, hub: hub.clone() };
+                            let carries = crate::own_socket::serve(listener, hub, outbox.hub(), local);
+                            tasks.push(tokio::spawn(carries));
+                        }
+                        // The sessions and the link do without it.
+                        Err(e) => tracing::error!(error = %e, "this machine has no socket of its own"),
+                    }
+                }
                 let rx = match cfg.hub.is_known() {
                     true => rx,
                     false => {
@@ -442,7 +447,7 @@ impl Node {
                         to_link
                     }
                 };
-                tokio::spawn(link::run(cfg, rx, parts))
+                tokio::spawn(link::run_by(cfg, rx, parts, commands))
             }
             None => tokio::spawn(sink::stdout(rx)),
         };

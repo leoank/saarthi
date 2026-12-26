@@ -57,12 +57,30 @@ there. `saarthi whoami` says when it was that way.
   with `--hub` and `--token-file`.
 - **What you give goes first**: `--hub`, `--token-file` or `--direct`, and their variables; then the socket that `SAARTHI_SOCKET` names; then a token file in `ctl.toml`; then the
   machine's socket. When one that is there fails, the next is not tried: a token that is no longer good is an error, and not a reason to be somebody else.
-- **While the hub is away** a call is told so at once.
+- **While the hub is away** the node answers for its own sessions: [see below](#when-the-hub-is-away).
 - **Two nodes on one machine** have a socket each, in their state directories. `saarthi` goes by the one in `~/.local/state/saarthi`, and by the other with
   `SAARTHI_SOCKET=<its state directory>/run/control.sock`. A node keeps its own state directory and `~/.local/state/saarthi` from its sandboxes and knows of no other: with a second one elsewhere, name that directory
   in the `denied` of each profile that is granted what is around it.
 
 A node with `--hub` and `--token-file` has no such socket, as its token is a node's and no client's: `saarthi` there needs [`ctl.toml`](../using/ctl.md), as before.
+
+### When the hub is away
+
+A machine that joined goes on without its hub. `saarthi ls` says *hub away: this machine only*, and there you can start, follow, prompt, interrupt, resume and end sessions, and allow
+or deny what they ask, as you do else. When the hub is back, some seconds after it is reached again, its record has all of it: what was said and decided and by whom, and of a session begun
+meanwhile that this machine's client began it, its labels, its mode and what it was held to. What you follow goes on by itself, and what you asked for at the moment of the change is done once.
+
+**It runs on the machine's own login**, the one that `claude` has there, and only when you say so: `saarthi start … --own-login`. Which account is usual on a machine the hub knows, and nobody's own subscription is
+used for the lack of that. A session under one of the hub's accounts cannot reach the model until the hub is back, since its token is only there. To go on with it, end it and resume it with `--own-login`.
+
+**What needs the hub is refused, and says so**: other machines and the phone, one of the hub's accounts, a fork, labels on a session that is there, drafts, statistics, deleting, the terminal and commands on a machine, an app's
+question, and lists by words, label or launcher. So is going on with a session of which the machine does not know what it is held to, or taking one out of a mode that it is kept in.
+
+**No policy is asked then**, as the hub has them. A machine without its hub does what a policy would have refused its client there, such as a start on the host or in `bypassPermissions`. That is no more than its user can do by typing
+`claude`: it is the same login, the same files and the same user. It gives nothing of what the hub guards, neither its accounts, and so none of its quotas, nor another machine, and the record shows afterwards what was
+begun and allowed. Who must be held to a policy on a machine must not be that machine's user.
+
+A session at a terminal has its permission dialogs back there after ten seconds. One that was started from elsewhere waits for `saarthi allow`.
 
 ### With a token
 

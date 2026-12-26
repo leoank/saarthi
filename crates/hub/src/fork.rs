@@ -21,8 +21,9 @@ use crate::control::{Attempt, Begun, Beside, LINE_WAIT, internal, kept_mode, mad
 use crate::db::{Db, Held};
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
-use crate::record::{Chain, REPLY_CHARS, add_up, find, opening, place};
+use crate::record::{Chain, add_up, find, place};
 use crate::who::Who;
+use saarthi_harness::wire::{REPLY_CHARS, opening};
 
 /// How much of a prompt names its turn.
 const NAMED_CHARS: usize = 60;

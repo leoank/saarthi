@@ -348,14 +348,23 @@ async fn a_machine_with_a_node_needs_no_configuration() {
         assert!(matches!(no, Err(Failure::Refused { .. })), "{no:?}");
     }
 
-    // The hub away: said at once, by the node.
+    // The hub away: the node answers, for this machine alone, and says so.
     hub.stop();
     let mut tries = 0;
-    while who(&[], &[]) != "fails: away" {
+    while !said(&rig.run(&["whoami"])).contains("client:box, for owner\nhub away: this machine only") {
         tries += 1;
-        assert!(tries < 100, "{}", who(&[], &[]));
+        assert!(tries < 100, "{}", said(&rig.run(&["whoami"])));
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    let ls = rig.run(&["ls"]);
+    assert!(ls.status.success() && said(&ls).contains("hub away") && said(&ls).contains("hello"), "{}", said(&ls));
+    assert!(!String::from_utf8_lossy(&ls.stdout).contains("hub away"), "it is no line of the list");
+    let no = rig.run(&["accounts", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&no.stdout).unwrap();
+    assert_eq!(
+        (v["error"]["kind"].as_str(), v["error"]["message"].as_str().unwrap().contains("needs it")),
+        (Some("away"), true)
+    );
     node.stop().await;
     other.stop().await;
 }

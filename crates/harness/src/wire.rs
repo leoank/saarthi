@@ -10,6 +10,19 @@ use crate::fact::{
 };
 use crate::{Caps, Origin, Record};
 
+/// How much of a session's first prompt and of its latest reply a list shows.
+pub const PROMPT_CHARS: usize = 300;
+pub const REPLY_CHARS: usize = 280;
+
+/// The start of a text on one line.
+pub fn opening(text: &str, chars: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(chars) {
+        Some((at, _)) => format!("{}…", &flat[..at]),
+        None => flat,
+    }
+}
+
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
 /// hub can read it a second time and put them in the place of the first.
 pub fn of_record(record: &Record, facts: &[Fact]) -> Vec<v2::Fact> {

@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
+use saarthi_harness::wire::{PROMPT_CHARS, REPLY_CHARS, opening};
 use saarthi_proto::control::v2::LastTurn;
 use saarthi_proto::event::v2::{
     Agent, AgentState, AtWork, Before, CloseReason, Ended, Event, Fact, From, Item, Reason, Record, RecordKind,
@@ -22,10 +23,6 @@ use crate::db::Db;
 use crate::finished::{self, Work};
 use crate::node_service::now_ms;
 use crate::quotas::refused_at;
-
-/// How much of a first prompt and of a reply a list shows.
-const PROMPT_CHARS: usize = 300;
-pub(crate) const REPLY_CHARS: usize = 280;
 
 /// How long after it was sent a prompt may arrive: one queued waits for its session to be idle.
 const SENT_MS: i64 = 86_400_000;
@@ -289,7 +286,8 @@ impl Db {
     /// Keeps an event that cannot be stored where a person can find it, and says so in its session.
     async fn set_one_aside(&self, node_id: &str, a: &Arrival, why: &anyhow::Error) -> Result<Vec<Stored>> {
         let (session, why) = (&a.event.session, format!("{why:#}"));
-        let whole = NodeArrival { seq: a.link_seq, event: Some(a.event.clone()), record: a.record.clone() };
+        let whole =
+            NodeArrival { seq: a.link_seq, event: Some(a.event.clone()), record: a.record.clone(), begun: None };
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query("INSERT INTO set_aside (node_id, session_id, time_ms, why, body) VALUES (?1, ?2, ?3, ?4, ?5)")
             .bind(node_id)
@@ -828,15 +826,6 @@ pub(crate) fn words_of(e: &Event) -> Vec<&str> {
     let said = bodies.filter_map(|b| if let Body::Item(i) = b { Some(i) } else { None });
     let words = said.filter(|i| matches!(i.role(), Role::User | Role::Assistant)).map(|i| i.text.as_str());
     words.filter(|t| !t.is_empty()).collect()
-}
-
-/// The start of a text on one line.
-pub(crate) fn opening(text: &str, chars: usize) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match flat.char_indices().nth(chars) {
-        Some((at, _)) => format!("{}…", &flat[..at]),
-        None => flat,
-    }
 }
 
 impl<'a> Batch<'a> {
