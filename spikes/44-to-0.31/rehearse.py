@@ -3,7 +3,8 @@
 
 The change from 0.30.1 to 0.31 with everything running, in the order `hub` (the hub, the machines one by one, the command line) or
 `nodes` (a machine before the hub), and back at each step. After each step the same checks. Loopback and a folder of its own.
-KEEP=1 leaves the folder and says where; UNTIL=<step> stops there and leaves all of it running."""
+KEEP=1 leaves the folder and says where; UNTIL=<step> stops there and leaves all of it running; UNTIL=record leaves the
+hub's files alone, in RECORD."""
 import fcntl, hashlib, http.server, json, os, pty, re, shutil, signal, socket, socketserver, sqlite3, struct, subprocess, sys, tempfile, termios, threading, time
 
 OLD, NEW, HUB30, HUB31, GRPC, V300 = sys.argv[1:7]
@@ -449,6 +450,13 @@ def cleanup():
 
 try:
     seed(); stops("seed")
+    if os.environ.get("UNTIL") == "record":
+        for name in ("box", "lap", "hub-log"):
+            end(name)
+        db = sqlite3.connect(DB); db.execute("PRAGMA wal_checkpoint(TRUNCATE)"); db.close()
+        for f in ("hub.db", "nodes", "clients", "accounts"):
+            shutil.copy(f"{D}/hub/{f}", os.environ["RECORD"])
+        cleanup(); shutil.rmtree(D, ignore_errors=True); os._exit(0)
     if ORDER == "hub":
         step("1. the hub at 0.31, while two sessions wait at a request")
         a, b = asks(live["own"], "ask over"), asks(live["terminal"], "ask over")
