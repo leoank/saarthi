@@ -188,7 +188,7 @@ impl Authz {
     /// Whether `who` may do `action` on `res` in `context`, and everybody whom they do it for: the first that may
     /// not is named. A refusal says which action on what kind of thing, and is logged.
     pub fn check(&self, who: &Who, action: &str, res: Res, context: Value) -> Result<(), Status> {
-        who.chain().into_iter().try_for_each(|one| self.check_as(one, action, res, context.clone()))
+        who.chain().try_for_each(|one| self.check_as(one, action, res, context.clone()))
     }
 
     /// The same for a node, by its hub id, asking the hub for something of its own (phase item 9).
@@ -293,7 +293,7 @@ impl Authz {
 
     /// [`Self::check`] as a yes or no, for what is listed or offered: a refusal there is not logged.
     pub fn allows(&self, who: &Who, action: &str, res: Res, context: Value) -> bool {
-        who.chain().into_iter().all(|one| self.decide(one, action, res, context.clone()).unwrap_or(false))
+        who.chain().all(|one| self.decide(one, action, res, context.clone()).unwrap_or(false))
     }
 
     /// Whether a notification about a session reaches `client`, or with `None` the owner,

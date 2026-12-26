@@ -44,9 +44,17 @@ impl Who {
         }
     }
 
-    /// Everybody whom it acts for, itself first. Each of them has to be allowed what it does (ADR-0110).
-    pub(crate) fn chain(&self) -> Vec<EntityUid> {
-        vec![self.principal()]
+    /// Itself, and then whomever it acts for: each of them has to be allowed what it does (ADR-0110). It is never empty:
+    /// with nobody to ask, nothing would be refused.
+    pub(crate) fn chain(&self) -> impl Iterator<Item = EntityUid> {
+        std::iter::once(self.principal()).chain(self.acts_for())
+    }
+
+    /// Whom it acts for beside itself. A client is in its person, whose rights the policies give it by that.
+    fn acts_for(&self) -> Vec<EntityUid> {
+        match self {
+            Self::Client { .. } | Self::Person(_) => Vec::new(),
+        }
     }
 }
 
@@ -55,6 +63,19 @@ impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Client { name, .. } | Self::Person(name) => f.write_str(name),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Of nobody everybody would be allowed everything.
+    #[test]
+    fn whoever_calls_is_asked_for_first() {
+        for who in [Who::client("phone", "ana"), Who::Person("ana".into())] {
+            assert_eq!(who.chain().next(), Some(who.principal()), "{who:?}");
         }
     }
 }
