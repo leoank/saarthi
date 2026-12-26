@@ -255,6 +255,16 @@ impl State {
         let Some(p) = self.waiting().get(self.waiting).cloned() else {
             return (Mode::Normal, None);
         };
+        // What was given and not taken.
+        let kept = self.answers.get(&p.id);
+        let again = match key {
+            Key::Char('d') => matches!(kept, Some(Mode::Input { .. })),
+            Key::Enter => matches!(kept, Some(Mode::Answer { .. })),
+            _ => false,
+        };
+        if again && let Some(mode) = self.answers.remove(&p.id) {
+            return (mode, None);
+        }
         let (node, question) = (p.node_id, p.question);
         match key {
             Key::Char('a') if !question => (Mode::Normal, Some(Action::Allow { node, pending: p.id })),

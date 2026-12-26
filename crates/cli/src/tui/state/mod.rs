@@ -31,7 +31,7 @@ use saarthi_core::{Change, HealthPoint, Live, SessionInfo};
 
 pub use action::Action;
 pub use agents::Row;
-use answer::answer;
+use answer::{answer, answered};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
 pub use form::{FORM_FIELDS, NewForm, form_account};
@@ -253,6 +253,9 @@ pub struct State {
     /// What is typed and not sent (ADR-0089), and the forms of the forks on their way.
     pub drafts: HashMap<DraftKey, saarthi_core::draft::Draft>,
     pub forks: HashMap<DraftKey, NewForm>,
+    /// What was picked and written for a request that was answered or denied, until the hub has taken it: by what
+    /// [`Action::answers`].
+    pub answers: HashMap<String, Mode>,
     /// The sheet a prompt was just sent from, until the next key.
     sheet: Option<(DraftKey, Mode)>,
 }
@@ -332,7 +335,7 @@ impl State {
         let box_before = boxed.map(|k| (self.draft(&k).text.clone(), k));
         self.sheet = None;
         let from = match self.mode() {
-            m @ (Mode::New(_) | Mode::Input { .. } | Mode::Resume { .. }) => m.clone(),
+            m @ (Mode::New(_) | Mode::Input { .. } | Mode::Resume { .. } | Mode::Answer { .. }) => m.clone(),
             _ => Mode::Normal,
         };
         let form_before = match self.mode() {
@@ -361,7 +364,12 @@ impl State {
             d.text = text;
             d.typed(now);
         }
-        self.sends(action?, from)
+        let action = action?;
+        if let Some(id) = action.answers() {
+            self.answers.insert(id, answered(from, &action));
+            return Some(action);
+        }
+        self.sends(action, from)
     }
 
     /// A scroll of the keys window kept within what was last drawn; as asked before any

@@ -123,6 +123,10 @@ impl State {
             && question
             && !matches!(key, Key::Esc | Key::Ctrl(_) | Key::PageUp | Key::PageDown | Key::Home | Key::End)
         {
+            // What was answered and not taken is looked at first.
+            if matches!(self.answers.get(&id), Some(Mode::Answer { .. })) {
+                return (self.answers.remove(&id).unwrap_or(Mode::Normal), None);
+            }
             // The question in the box, as Claude Code asks it: the key goes to its answer.
             self.waiting = self.waiting().iter().position(|p| p.id == id).unwrap_or(0);
             let (mode, _) = self.waiting_key(Key::Enter);

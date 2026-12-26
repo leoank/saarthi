@@ -992,3 +992,42 @@ fn a_form_or_a_sheet_that_was_not_taken_opens_again_as_it_was() {
     s.went(&sent, Err("it is gone".into()));
     assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "go on"), "{:?}", s.mode());
 }
+
+#[test]
+fn an_answer_or_a_denial_that_was_not_taken_stands_where_it_was_given() {
+    let mut s = state();
+    let q = r#"{"questions":[{"question":"Which?","options":[{"label":"A"},{"label":"B"}]},
+                             {"question":"Why?","options":[{"label":"X"}]}]}"#;
+    s.apply(Change::PendingOpened { pending: pending("p1", q) });
+    s.open("a", "s1", 3);
+    s.key(Key::Char('2'));
+    s.key(Key::Down);
+    s.paste("because");
+    let sent = s.key(Key::Enter).unwrap();
+    assert_eq!(s.mode(), &Mode::Normal);
+    s.not_taken(&sent, "the node is away".into());
+    let picked = |s: &State| match s.mode() {
+        Mode::Answer { at, picks, own, .. } => (*at, picks[0].clone(), own[1].clone()),
+        m => panic!("{m:?}"),
+    };
+    let was = (1, BTreeSet::from([1]), "because".to_string());
+    assert_eq!(picked(&s), was);
+    // Sent again, and something else is open when that fails too: it is there when the question is gone to again.
+    assert_eq!(s.key(Key::Enter), Some(sent.clone()));
+    s.key(Key::Ctrl('x'));
+    s.not_taken(&sent, "the node is away".into());
+    s.key(Key::Esc);
+    assert_eq!(s.key(Key::Down), None);
+    assert_eq!(picked(&s), was, "and that key did nothing to it");
+    s.key(Key::Esc);
+    s.apply(Change::PendingClosed { pending_id: "p1".into() });
+
+    s.screen = None;
+    s.apply(Change::PendingOpened { pending: pending("p2", r#"{"command":"ls"}"#) });
+    s.row = 1;
+    s.key(Key::Char('d'));
+    s.paste("not that");
+    let sent = s.key(Key::Enter).unwrap();
+    s.not_taken(&sent, "the node is away".into());
+    assert!(matches!(s.mode(), Mode::Input { text, .. } if text == "not that"), "{:?}", s.mode());
+}

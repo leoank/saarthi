@@ -27,8 +27,8 @@ use saarthi_core::{Change, HubState};
 use tokio::sync::mpsc;
 
 use actions::{
-    act_in_session, act_with_hub, arrived, copy, copy_from, edit_in_editor, hub_action, perform, save_draft, send,
-    session_action, went,
+    act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
+    went,
 };
 use loads::{Loaded, apply_loaded, fetch_output, fetch_projects, output};
 use state::{Action, Key, State};
@@ -160,7 +160,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             live.look_again();
                             fetch_projects(&hub, &loaded_tx);
                             if state.tab == state::Tab::History && state.history.query.is_empty() {
-                                act_with_hub(&hub, &mut state, Action::HistoryLoad { more: false }, &loaded_tx).await;
+                                load(&hub, &mut state, Action::HistoryLoad { more: false }, &loaded_tx);
                             }
                         }
                         Some(Action::FilterChanged) => {
@@ -172,13 +172,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                         Some(a) if a.prompt().is_some() => send(&hub, &mut state, a, &loaded_tx),
                         Some(Action::Copy { text, what }) => copy(&mut state, &text, &what),
                         Some(a @ (Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. })) => copy_from(&open, &mut state, a),
-                        Some(a) if hub_action(&a) => {
-                            let accounts = matches!(a, Action::SetExpiry { .. } | Action::SetAccountModel { .. });
-                            act_with_hub(&hub, &mut state, a, &loaded_tx).await;
-                            if accounts {
-                                load_accounts(&live);
-                            }
-                        }
+                        Some(a) if loads(&a) => load(&hub, &mut state, a, &loaded_tx),
                         Some(Action::EditDraft) => {
                             reading.store(false, std::sync::atomic::Ordering::SeqCst);
                             tokio::time::sleep(Duration::from_millis(150)).await;
@@ -203,7 +197,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                         Some(a) if session_action(&a) => {
                             act_in_session(&hub, &mut open, &mut state, a, &session_tx).await;
                         }
-                        Some(a) => perform(&hub, &mut state, a).await,
+                        Some(a) => perform(&hub, a, &loaded_tx),
                         None => {}
                     },
                     Some(Input::Redraw) => {}
@@ -226,7 +220,13 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             act_in_session(&hub, &mut open, &mut state, Action::Open { node, session }, &session_tx).await;
                         }
                     }
-                    l => apply_loaded(&mut state, l),
+                    l => {
+                        let accounts = matches!(&l, Loaded::Done { action: Action::SetExpiry { .. } | Action::SetAccountModel { .. }, .. });
+                        apply_loaded(&mut state, l);
+                        if accounts {
+                            load_accounts(&live);
+                        }
+                    }
                 },
                 Some(r) = preview_started.recv() => preview_ready(&mut open, &mut state, r),
                 // The previewed conversation moved on; the next drawing shows it.
@@ -272,6 +272,7 @@ pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Resu
                             sc.cost = cost(&t);
                         }
                     }
+                    Some(FromSession::Draft(d, asked)) => state.apply_draft(d, Some(asked)),
                     Some(FromSession::Queue(q)) => {
                         if let Some(sc) = &mut state.screen {
                             sc.queued = q.into_iter().map(|p| (p.id, p.text)).collect();

@@ -5,7 +5,7 @@ use saarthi_client::Failure;
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum CoreError {
     /// The hub could not be reached or the connection broke. Nothing was done.
-    #[error("{reason}")]
+    #[error("the hub is not reached: {reason}")]
     Connection { reason: String },
     /// It was asked for and nobody said what came of it: it may have been done.
     #[error("{reason}")]

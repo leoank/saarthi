@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use saarthi_core::opened::{OpenedListener, OpenedSession};
-use saarthi_core::{Change, ContextUsage, Hub, ModelInUse, ModelTotals, QueuedPrompt, StateListener};
+use saarthi_core::{Change, ContextUsage, DraftInfo, Hub, ModelInUse, ModelTotals, QueuedPrompt, StateListener};
 use tokio::sync::mpsc;
 
 use super::CALL;
@@ -20,6 +20,8 @@ pub(super) enum FromSession {
     Context(ContextUsage),
     Usage(Vec<ModelTotals>),
     Queue(Vec<QueuedPrompt>),
+    /// What the hub keeps of its draft, and the hub's time of the last word of it when that was asked for.
+    Draft(DraftInfo, i64),
 }
 
 /// Passes an open session's news to the event loop.

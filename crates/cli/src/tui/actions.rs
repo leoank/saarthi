@@ -7,7 +7,7 @@ use std::time::Duration;
 use saarthi_core::opened::{OpenedSession, SentPrompt};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::rows::RowKind;
-use saarthi_core::{CoreError, DraftInfo, Hub, SendWhen};
+use saarthi_core::{CoreError, DraftInfo, HealthPoint, Hub, SendWhen};
 use tokio::sync::mpsc;
 
 use super::CALL;
@@ -15,30 +15,12 @@ use super::loads::{Loaded, in_time};
 use super::state::{Action, DraftKey, State};
 use super::watch::{FromSession, Listen, Open, cache_dir, cost, end_preview};
 
-/// The actions on the history, which go through the core.
-pub(super) fn hub_action(a: &Action) -> bool {
-    matches!(
-        a,
-        Action::HistoryLoad { .. }
-            | Action::StatsLoad
-            | Action::Search { .. }
-            | Action::DeleteSession { .. }
-            | Action::Health { .. }
-            | Action::SetKeepAwake { .. }
-            | Action::SetDefaultAccount { .. }
-            | Action::SetExpiry { .. }
-            | Action::SetAccountModel { .. }
-    )
+/// What a tab shows, asked for beside the event loop; it comes back as [`Loaded`].
+pub(super) fn loads(a: &Action) -> bool {
+    matches!(a, Action::HistoryLoad { .. } | Action::StatsLoad | Action::Search { .. })
 }
 
-/// Loads, searches or deletes (phase item 9).
-/// Loads and searches run in the background and come back as [`Loaded`].
-pub(super) async fn act_with_hub(
-    hub: &Arc<Hub>,
-    state: &mut State,
-    action: Action,
-    loaded: &mpsc::UnboundedSender<Loaded>,
-) {
+pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &mpsc::UnboundedSender<Loaded>) {
     let hub = hub.clone();
     let hf = &state.history.filter;
     let filter = saarthi_core::SessionFilter {
@@ -93,74 +75,7 @@ pub(super) async fn act_with_hub(
                 let _ = tx.send(Loaded::Search { asked_gen, hits });
             });
         }
-        Action::Health { node } => {
-            let since = saarthi_node::outbox::now_ms() - 3_600_000;
-            match tokio::time::timeout(CALL, hub.health(node.clone(), since)).await {
-                Ok(Ok(points)) => {
-                    state.health.insert(node, points);
-                }
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
-            }
-        }
-        Action::SetKeepAwake { node, on } => {
-            let r = tokio::time::timeout(CALL, hub.set_keep_awake(node.clone(), on)).await;
-            report_core(state, r, if on { "keep awake on" } else { "keep awake off" });
-            // the node reports the switch in its next sample
-            state.health.remove(&node);
-        }
-        Action::SetDefaultAccount { node, name } => {
-            let r = tokio::time::timeout(CALL, hub.set_default_claude_token(node, name.clone()))
-                .await
-                .map(|r| r.map(|()| String::new()));
-            report_core(
-                state,
-                r,
-                &if name.is_empty() { "now on its own login".to_string() } else { format!("now under {name}") },
-            );
-        }
-        Action::SetExpiry { name, expires_ms } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_expiry(name, expires_ms))
-                .await
-                .map(|r| r.map(|_| String::new()));
-            report_core(state, r, if expires_ms == 0 { "expiry estimated again" } else { "expiry set" });
-        }
-        Action::SetAccountModel { name, model } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_model(name, model.clone()))
-                .await
-                .map(|r| r.map(|_| String::new()));
-            report_core(
-                state,
-                r,
-                &if model.is_empty() { "Claude Code's own default".to_string() } else { format!("starts on {model}") },
-            );
-        }
-        Action::DeleteSession { node, session } => {
-            match tokio::time::timeout(CALL, hub.delete_session(session.clone())).await {
-                Ok(Ok(_)) => {
-                    state.history.items.retain(|h| !(h.session.node_id == node && h.session.id == session));
-                    state.history.hits.retain(|h| !(h.session.node_id == node && h.session.id == session));
-                    state.say("deleted", false);
-                }
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
-            }
-        }
         _ => {}
-    }
-}
-
-/// Tells the person how a core call went: `done`, with the node's note if any.
-fn report_core(
-    state: &mut State,
-    r: Result<Result<String, saarthi_core::CoreError>, tokio::time::error::Elapsed>,
-    done: &str,
-) {
-    match r {
-        Ok(Ok(note)) if note.is_empty() => state.say(done, false),
-        Ok(Ok(note)) => state.say(format!("{done}: {note}"), false),
-        Ok(Err(e)) => state.say(e.to_string(), true),
-        Err(_) => state.say("the hub did not answer in time", true),
     }
 }
 
@@ -208,7 +123,7 @@ pub(super) async fn act_in_session(
             }
             follow(&o, hub, tx).await;
             open.session = Some(o);
-            ask_draft(hub, state).await;
+            ask_draft(hub, state, tx);
         }
         Action::OpenAgent { id } => {
             let Some(sc) = &state.screen else { return };
@@ -359,24 +274,6 @@ pub(super) fn copy_from(open: &Open, state: &mut State, action: Action) {
     }
 }
 
-/// Files sessions under a project, all or none of them.
-async fn file(hub: &Hub, state: &mut State, sessions: Vec<(String, String)>, project: String) {
-    let (set, remove) = match project.is_empty() {
-        true => (Vec::new(), vec![PROJECT.to_string()]),
-        false => (vec![(PROJECT.to_string(), project.clone())], Vec::new()),
-    };
-    let ids = sessions.iter().map(|(_, session)| session.clone()).collect();
-    let labels = hub.set_labels(ids, set.iter().cloned().collect(), remove.clone());
-    if let Err(e) = in_time(tokio::time::timeout(CALL, labels).await) {
-        return state.say(format!("not filed: {e}"), true);
-    }
-    for (node, session) in &sessions {
-        state.relabel(node, session, &set, &remove);
-    }
-    let n = if sessions.len() == 1 { "1 session".to_string() } else { format!("{} sessions", sessions.len()) };
-    state.say(if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }, false);
-}
-
 /// Sends a prompt, a start, a resume or a fork, off the event loop: the box is free at once, and takes the text back when
 /// the answer is that it was not taken, or when none comes.
 pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
@@ -500,45 +397,79 @@ pub(super) fn save_draft(hub: &Arc<Hub>, key: DraftKey, text: String, tx: &mpsc:
 }
 
 /// The draft the hub keeps for the open session when it has ended: of those that run it tells by itself.
-async fn ask_draft(hub: &Hub, state: &mut State) {
+fn ask_draft(hub: &Arc<Hub>, state: &mut State, tx: &mpsc::UnboundedSender<FromSession>) {
     let Some(key) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) else { return };
     if state.live.sessions.contains_key(&key.1) {
         return;
     }
-    let asked = state.draft(&key).at();
-    if let Ok(Ok(d)) = tokio::time::timeout(CALL, hub.get_draft(key.1.clone())).await {
-        state.apply_draft(DraftInfo { node_id: key.0, session_id: key.1, ..d }, Some(asked));
+    let (hub, tx, asked) = (hub.clone(), tx.clone(), state.draft(&key).at());
+    tokio::spawn(async move {
+        if let Ok(d) = hub.get_draft(key.1.clone()).await {
+            let _ = tx.send(FromSession::Draft(DraftInfo { node_id: key.0, session_id: key.1, ..d }, asked));
+        }
+    });
+}
+
+/// Carries out one action, beside the event loop: a link that is down is waited for, and no key with it.
+pub(super) fn perform(hub: &Arc<Hub>, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        let got = in_time(tokio::time::timeout(CALL, call(&hub, action.clone())).await);
+        let _ = tx.send(Loaded::Done { action, got });
+    });
+}
+
+/// How an action went.
+pub(super) fn done(state: &mut State, action: Action, got: Result<Did, String>) {
+    let said = match got {
+        Ok(Did::Health(points)) => {
+            if let Action::Health { node } = action {
+                state.health.insert(node, points);
+            }
+            return;
+        }
+        Ok(Did::Said(said)) => said,
+        Err(why) => return state.not_taken(&action, why),
+    };
+    state.answers.remove(&action.answers().unwrap_or_default());
+    match action {
+        Action::SetLabels { node, session, set, remove } => {
+            state.relabel(&node, &session, &set, &remove);
+            return state.say(noted(&said, state.labels_of(&node, &session)), false);
+        }
+        Action::SetProject { sessions, project } => {
+            let (set, remove) = under(&project);
+            sessions.iter().for_each(|(node, session)| state.relabel(node, session, &set, &remove));
+        }
+        // The node reports the switch in its next sample.
+        Action::SetKeepAwake { node, .. } => drop(state.health.remove(&node)),
+        Action::DeleteSession { session, .. } => {
+            state.history.items.retain(|h| h.session.id != session);
+            state.history.hits.retain(|h| h.session.id != session);
+        }
+        _ => {}
+    }
+    state.say(said, false);
+}
+
+/// Labels to set and to take off, to file a session under a project, or under none.
+fn under(project: &str) -> (Vec<(String, String)>, Vec<String>) {
+    match project.is_empty() {
+        true => (Vec::new(), vec![PROJECT.to_string()]),
+        false => (vec![(PROJECT.to_string(), project.to_string())], Vec::new()),
     }
 }
 
-pub(super) async fn perform(hub: &Hub, state: &mut State, action: Action) {
-    if let Action::SetProject { sessions, project } = action {
-        return file(hub, state, sessions, project).await;
-    }
-    let labels = match &action {
-        Action::SetLabels { node, session, set, remove } => {
-            Some((node.clone(), session.clone(), set.clone(), remove.clone()))
-        }
-        _ => None,
-    };
-    let outcome = tokio::time::timeout(CALL, call(hub, action)).await;
-    match outcome {
-        Ok(Ok(done)) => {
-            if let Some((node, session, set, remove)) = labels {
-                state.relabel(&node, &session, &set, &remove);
-                return state.say(noted(&done, state.labels_of(&node, &session)), false);
-            }
-            state.say(done, false)
-        }
-        Ok(Err(e)) => state.say(e.to_string(), true),
-        Err(_) => state.say("the hub did not answer in time", true),
-    }
+/// What came of an action: words for the person, or what they asked to see.
+pub(super) enum Did {
+    Said(String),
+    Health(Vec<HealthPoint>),
 }
 
 /// Carries out one action; Ok is what to tell the person.
-async fn call(hub: &Hub, action: Action) -> Result<String, CoreError> {
+async fn call(hub: &Hub, action: Action) -> Result<Did, CoreError> {
     let map = |answers: Vec<(String, Vec<String>)>| -> HashMap<String, Vec<String>> { answers.into_iter().collect() };
-    Ok(match action {
+    Ok(Did::Said(match action {
         Action::Unqueue { session, id, send, .. } => match (hub.unqueue(session, id, send).await?, send) {
             (false, _) => "it was no longer queued".into(),
             (true, true) => "sent now".into(),
@@ -582,9 +513,37 @@ async fn call(hub: &Hub, action: Action) -> Result<String, CoreError> {
             hub.kill(session).await?;
             "ended".into()
         }
+        Action::SetProject { sessions, project } => {
+            let (set, remove) = under(&project);
+            let n = if sessions.len() == 1 { "1 session".to_string() } else { format!("{} sessions", sessions.len()) };
+            hub.set_labels(sessions.into_iter().map(|(_, s)| s).collect(), set.into_iter().collect(), remove).await?;
+            if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }
+        }
+        Action::Health { node } => {
+            return Ok(Did::Health(hub.health(node, saarthi_node::outbox::now_ms() - 3_600_000).await?));
+        }
+        Action::SetKeepAwake { node, on } => {
+            noted(if on { "keep awake on" } else { "keep awake off" }, hub.set_keep_awake(node, on).await?)
+        }
+        Action::SetDefaultAccount { node, name } => {
+            hub.set_default_claude_token(node, name.clone()).await?;
+            if name.is_empty() { "now on its own login".into() } else { format!("now under {name}") }
+        }
+        Action::SetExpiry { name, expires_ms } => {
+            hub.set_claude_token_expiry(name, expires_ms).await?;
+            if expires_ms == 0 { "expiry estimated again" } else { "expiry set" }.into()
+        }
+        Action::SetAccountModel { name, model } => {
+            hub.set_claude_token_model(name, model.clone()).await?;
+            if model.is_empty() { "Claude Code's own default".into() } else { format!("starts on {model}") }
+        }
+        Action::DeleteSession { session, .. } => {
+            hub.delete_session(session).await?;
+            "deleted".into()
+        }
         // The rest is done where it is asked for.
         _ => String::new(),
-    })
+    }))
 }
 
 /// Edits `text` in `$VISUAL`, `$EDITOR` or `vi`, as git does, in a temporary file; the text

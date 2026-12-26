@@ -7,6 +7,7 @@ use saarthi_core::projects::PROJECT;
 use tokio::sync::mpsc;
 
 use super::CALL;
+use super::actions::{Did, done};
 use super::state::{Action, DraftKey, Projects, State};
 
 /// What a load run in the background brought back, for the loop to apply: the history's
@@ -47,6 +48,11 @@ pub(super) enum Loaded {
         got: Result<String, String>,
         went_on_as: Option<(String, String)>,
     },
+    /// How another action went.
+    Done {
+        action: Action,
+        got: Result<Did, String>,
+    },
     /// A draft was saved, at this time of the hub's.
     Kept {
         key: DraftKey,
@@ -85,6 +91,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Projects(p) => state.projects = p,
+        Loaded::Done { action, got } => done(state, action, got),
         Loaded::Kept { key, got } => {
             state.draft(&key).saved(got.as_ref().ok().copied(), saarthi_node::outbox::now_ms());
             if let Err(e) = got {
