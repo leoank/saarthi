@@ -222,7 +222,7 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                         }
                     }
                     l => {
-                        let accounts = matches!(&l, Loaded::Done { action: Action::SetExpiry { .. } | Action::SetAccountModel { .. }, .. });
+                        let accounts = matches!(&l, Loaded::Done { action: Action::SetExpiry { .. } | Action::SetAccountModel { .. } | Action::SendAgain { .. } | Action::RaiseQuota { .. }, .. });
                         apply_loaded(&mut state, l);
                         if accounts {
                             load_accounts(&live, &loaded_tx);
@@ -244,6 +244,7 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                             // a question left open in it (item 26)
                             if let Some(sc) = state.screen.as_mut() {
                                 sc.open_question = session::open_question(o);
+                                sc.prompt = o.view().stopped_prompt();
                             }
                             arrived(o, &mut state);
                         }

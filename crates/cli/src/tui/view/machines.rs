@@ -6,7 +6,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use saarthi_core::NodeInfo;
 use saarthi_core::format::{ago, short_path, until};
+use saarthi_core::quotas::{QuotaInfo, QuotaPeriod, QuotaState, quota_numbers, quota_state, quota_who};
 use std::collections::HashMap;
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui::state::State;
 use crate::tui::theme::{self as t, Ink};
@@ -156,6 +158,51 @@ fn machine_card(s: &State, n: &NodeInfo, now_ms: i64) -> Vec<Line<'static>> {
     lines
 }
 
+/// The quotas on an account, by what they run over, the nearest to its end first. Each bar is full when its quota is.
+fn quotas<'a>(all: impl Iterator<Item = &'a QuotaInfo>, now_ms: i64) -> Vec<Line<'static>> {
+    let mut all: Vec<_> = all.collect();
+    all.sort_by(|a, b| a.period.cmp(&b.period).then((b.used / b.most).total_cmp(&(a.used / a.most))));
+    let wide = all.iter().map(|q| quota_who(q).width()).max().unwrap_or(0).min(24);
+    let mut out = Vec::new();
+    let mut of = None;
+    for q in all {
+        if of.replace(q.period) != Some(q.period) {
+            let over = match q.period {
+                QuotaPeriod::FiveHours => "5 hours",
+                QuotaPeriod::SevenDays => "7 days",
+                QuotaPeriod::Day => "tokens today",
+                QuotaPeriod::Week => "tokens this week",
+                QuotaPeriod::Month => "tokens this month",
+            };
+            out.push(Line::from(""));
+            out.push(Line::from(format!("  quotas, {over}")).ink(t::dim()));
+        }
+        let (word, ink) = match quota_state(q) {
+            QuotaState::Spent => ("× used up, refuses", t::bad()),
+            QuotaState::SpentWarns => ("used up, only warns", t::asks()),
+            QuotaState::Nearly => ("nearly used up", t::asks()),
+            QuotaState::Quiet if q.only_warns => ("only warns", t::dim()),
+            QuotaState::Quiet => ("", t::works()),
+        };
+        let full = ((q.used / q.most).min(1.0) * 24.0).round() as usize;
+        let bar = if quota_state(q) == QuotaState::Quiet { t::works() } else { ink };
+        let (who, says) = (quota_who(q), quota_numbers(q));
+        let who = t::cut(&who, wide);
+        let mut l = vec![
+            Span::styled(format!("  {who}{}  ", " ".repeat(wide.saturating_sub(who.width()))), t::text()),
+            Span::styled("━".repeat(full), bar),
+            Span::styled("─".repeat(24 - full), t::rule()),
+            Span::styled(format!("  {says:<24}"), t::soft()),
+            Span::styled(format!(" {word:<20}"), ink),
+        ];
+        if let Some(ms) = Some(q.until_ms - now_ms).filter(|ms| *ms > 0) {
+            l.push(Span::styled(format!("anew in {}", until(ms)), t::dim()));
+        }
+        out.push(Line::from(l));
+    }
+    out
+}
+
 /// The Claude accounts with their usage, expiry and default model; `e` and `m` change them.
 pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let width = area.width as usize;
@@ -198,6 +245,7 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         } else {
             lines.push(Line::from("  no usage seen yet").ink(t::dim()));
         }
+        lines.extend(quotas(s.live.quotas.iter().filter(|q| q.account == a.name), now_ms));
         lines.push(Line::from(""));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);

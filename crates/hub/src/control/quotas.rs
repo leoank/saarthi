@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use saarthi_proto::control::v2::{Refused, Spent, failure::Why};
+use saarthi_proto::control::v2::{Refused, Spent, UsedBy, failure::Why, quota, used_by};
 use saarthi_proto::failure::fail;
 use serde_json::json;
-use tonic::Status;
+use tonic::{Code, Status};
 
 use super::{check_labels, internal};
 use crate::authz::Res;
@@ -13,6 +13,9 @@ use crate::labels::{from_rules, plain};
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Period, Quota, Spender, Stand, Whom};
 use crate::who::Who;
+
+/// The label that says what a session belongs to.
+const PROJECT: &str = "project";
 
 impl Hub {
     /// How the quotas stand of the accounts that a client may see, each with how much of it its own sessions used. Of an
@@ -41,6 +44,72 @@ impl Hub {
             out.push((stand, yours));
         }
         Ok(out)
+    }
+
+    /// Whose the windows were of the accounts that a client may see and that have a quota: by project, as far as it sees the
+    /// sessions. An admin who sets its quotas sees all its projects. Whoever an account is only shared with has one number
+    /// for all that is not its own (ADR-0113).
+    pub(crate) async fn windows_for(&self, client: &Who) -> Result<Vec<UsedBy>, Status> {
+        let mut out = Vec::new();
+        for w in self.quotas.windows(now_ms()).await.map_err(internal)? {
+            if !self.authz.allows(client, "ViewAccount", Res::Account(&w.account), json!({})) {
+                continue;
+            }
+            let admins = self.authz.allows(client, "ManageTokens", Res::Hub, json!({}));
+            let sees_all = admins && self.sets_quotas(client, &w.account);
+            let mut by: HashMap<Option<String>, f64> = HashMap::new();
+            let (mut unknown, mut others) = (0.0, 0.0);
+            for (session, spender, used) in w.sessions {
+                let Some(mut spender) = spender else {
+                    unknown += used;
+                    continue;
+                };
+                // Of one that is deleted, or was never heard of, there is left whom it was for.
+                let own = matches!(client, Who::Client { .. } | Who::Person(_))
+                    && spender.person == client.person()
+                    && self.db.launched_by(&session).await.map_err(internal)?.is_none();
+                if sees_all || own || self.finds(client, &session).await? {
+                    *by.entry(spender.labels.remove(PROJECT)).or_default() += used;
+                } else {
+                    others += used;
+                }
+            }
+            let mut elsewhere = w.elsewhere;
+            if !self.authz.knows_all(client, &w.account) {
+                others += std::mem::take(&mut unknown) + std::mem::take(&mut elsewhere);
+            }
+            let mut projects: Vec<_> = by.into_iter().map(|(name, used)| used_by::Project { name, used }).collect();
+            projects.sort_by(|a, b| b.used.total_cmp(&a.used).then_with(|| a.name.cmp(&b.name)));
+            out.push(UsedBy {
+                account: w.account,
+                period: match w.period {
+                    Period::FiveHour => quota::Period::FiveHours,
+                    _ => quota::Period::SevenDays,
+                }
+                .into(),
+                used: w.used,
+                until_ms: w.until_ms.unwrap_or_default(),
+                projects,
+                elsewhere,
+                unknown,
+                others,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Whether there is a session of this id that a client may see.
+    async fn finds(&self, client: &Who, session: &str) -> Result<bool, Status> {
+        match self.found(client, session).await {
+            Ok(_) => Ok(true),
+            Err(e) if e.code() == Code::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The same as a yes or no, for what is offered.
+    pub(crate) fn sets_quotas(&self, client: &Who, account: &str) -> bool {
+        self.authz.allows(client, "ManageQuotas", Res::Account(account), json!({}))
     }
 
     pub(crate) fn may_set_quotas(&self, client: &Who, account: &str) -> Result<(), Status> {

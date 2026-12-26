@@ -122,11 +122,31 @@ message ListQuotasRequest {}
 message ListQuotasResponse {
   repeated Quota quotas = 1;
   repeated Unread unread = 2;   // of the accounts that have a quota, where there are any
+  repeated UsedBy windows = 3;  // of the accounts that have a quota, each window that is not over
 
   // Answers that went through and are not counted, as the hub could not read what they used.
   message Unread {
     string account = 1;
     uint32 answers = 2;         // of the last 32 days
+  }
+}
+
+// Whose an account's window was, as its quotas count it. The projects and the three parts after them add up to what is used.
+message UsedBy {
+  string account = 1;
+  Quota.Period period = 2;      // FIVE_HOURS or SEVEN_DAYS
+  double used = 3;              // points, as the account said last
+  int64 until_ms = 4;           // when it starts anew; 0 when that is not known
+  repeated Project projects = 5; // that this caller sees, the most first
+  double elsewhere = 6;         // while nothing of the hub's was answered: used outside it
+  double unknown = 7;           // by requests of no session that the hub knows
+  // By sessions that this caller may not see. Of an account that is only shared with the caller, the two before are in here
+  // and are 0: one number for all that is not its own.
+  double others = 8;
+
+  message Project {
+    optional string name = 1;   // absent: the sessions without one
+    double used = 2;
   }
 }
 

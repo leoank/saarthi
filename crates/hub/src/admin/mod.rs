@@ -24,7 +24,7 @@ use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use saarthi_proto::control::v2::{App, Grant, Invited};
+use saarthi_proto::control::v2::{App, Grant, Invited, UsedBy, quota, used_by};
 use saarthi_proto::event::v1::HealthSample;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -36,6 +36,7 @@ use crate::authz::Res;
 use crate::db::Db;
 use crate::invites::{For, Wanted};
 use crate::node_service::{Hub, now_ms};
+use crate::quotas::{Period, Stand, Whom};
 use crate::who::Who;
 
 /// How long an enrolment link stays good.
@@ -1035,8 +1036,95 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
         });
         (x.name, of)
     };
-    let accounts: HashMap<String, Value> = a.hub.accounts_of(&who).await?.into_iter().map(account).collect();
-    ok(json!({"now_ms": now_ms(), "accounts": accounts, "running": a.hub.running(&who).await?}))
+    let mut accounts: HashMap<String, Value> = a.hub.accounts_of(&who).await?.into_iter().map(account).collect();
+    for (name, account) in &mut accounts {
+        account["may_set_quotas"] = a.hub.sets_quotas(&who, name).into();
+    }
+    let quotas: Vec<Value> = a.hub.quotas_for(&who).await?.iter().map(|(s, yours)| quota(s, *yours)).collect();
+    let project = |p: used_by::Project| json!({"name": p.name, "used": p.used});
+    let window = |w: UsedBy| {
+        json!({
+            "account": w.account, "week": w.period() == quota::Period::SevenDays, "used": w.used,
+            "projects": w.projects.into_iter().map(project).collect::<Vec<_>>(), "elsewhere": w.elsewhere,
+            "unknown": w.unknown, "others": w.others,
+        })
+    };
+    let windows: Vec<Value> = a.hub.windows_for(&who).await?.into_iter().map(window).collect();
+    // Of the accounts whose quotas this person sees.
+    let mut unread: HashMap<String, u32> = a.hub.quotas.unread().into_iter().collect();
+    unread.retain(|name, _| a.hub.authz.knows_all(&who, name) && quotas.iter().any(|q| q["account"] == **name));
+    let running = a.hub.running(&who).await?;
+    ok(json!({
+        "now_ms": now_ms(), "accounts": accounts, "running": running, "quotas": quotas, "windows": windows, "unread": unread,
+    }))
+}
+
+/// A quota and how it stands, for the page.
+fn quota(s: &Stand, yours: f64) -> Value {
+    let q = &s.quota;
+    let (label, value, client, person) = match &q.whom {
+        Whom::Label(key, value) => (key.as_str(), value.as_deref(), "", ""),
+        Whom::Client(name) => ("", None, name.as_str(), ""),
+        Whom::Person(name) => ("", None, "", name.as_str()),
+    };
+    json!({
+        "id": q.id, "account": q.account, "label": label, "value": value, "client": client, "person": person, "yours": yours, "period": q.period.name(),
+        "most": q.most, "zone": q.zone, "warns": q.warns, "used": s.used, "until_ms": s.until_ms,
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct NewQuota {
+    #[serde(default)]
+    id: String,
+    account: String,
+    /// A label, and its value or none for the sessions without one; or a client; or a person.
+    #[serde(default)]
+    label: String,
+    value: Option<String>,
+    #[serde(default)]
+    client: String,
+    #[serde(default)]
+    person: String,
+    period: String,
+    most: f64,
+    #[serde(default)]
+    zone: String,
+    #[serde(default)]
+    warns: bool,
+}
+
+async fn set_quota(State(a): S, Extension(who): Extension<Who>, Json(q): Json<NewQuota>) -> Answer {
+    let bad = |why: &str| ApiError::new(StatusCode::BAD_REQUEST, why);
+    let set = crate::quotas::Quota {
+        id: q.id,
+        account: q.account,
+        whom: match (q.label.is_empty(), q.person.is_empty()) {
+            (false, _) => Whom::Label(q.label, q.value),
+            (true, false) => Whom::Person(q.person),
+            (true, true) => Whom::Client(q.client),
+        },
+        period: Period::parse(&q.period).ok_or_else(|| bad("a quota has a period"))?,
+        most: q.most,
+        zone: if q.zone.is_empty() { "UTC".into() } else { q.zone },
+        warns: q.warns,
+        set_by: String::new(),
+        set_ms: 0,
+    };
+    let id = a.hub.set_quota(&who, set).await?.quota.id;
+    let now = a.hub.quotas_for(&who).await?.into_iter().find(|(s, _)| s.quota.id == id);
+    ok(now.map_or(Value::Null, |(s, yours)| quota(&s, yours)))
+}
+
+async fn remove_quota(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
+    a.hub.remove_quota(&who, &id).await?;
+    ok(json!({}))
+}
+
+/// What the sessions that a person sees belong to, the latest first: whom a quota may be for.
+async fn projects(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    let all = a.hub.label_values(&who, "project").await?;
+    ok(json!({"projects": all.into_iter().map(|v| v.value).collect::<Vec<_>>()}))
 }
 
 /// What was used in the last thirty days, as far as the person may see the sessions, by account, person, machine and
@@ -1093,6 +1181,9 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/accounts", post(add_account))
         .route("/api/accounts/{name}/share", post(share_account))
         .route("/api/accounts/{name}/revoke", post(revoke_account))
+        .route("/api/quotas", post(set_quota))
+        .route("/api/quotas/{id}", delete(remove_quota))
+        .route("/api/projects", get(projects))
         .route("/api/policies", get(policies))
         .route("/api/policies/check", post(check_policy))
         .route("/api/policies/try", post(try_policy))

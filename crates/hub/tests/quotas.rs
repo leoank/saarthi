@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use common::{HubProc, req};
 use flate2::{Compression, write::GzEncoder};
+use saarthi_hub::node_service::now_ms;
 use saarthi_hub::{accounts::Accounts, config::Config, db::Db};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::labels_client::LabelsClient;
@@ -44,6 +45,8 @@ async fn api() -> (String, Asked) {
             seen.lock().unwrap().push((who, encodings.clone()));
             let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
             let asks: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            // Its week, as far as the request says that it is used by now.
+            let week = asks["week"].as_f64().map(|pct| (pct / 100.0).to_string());
             let zips = encodings.split(',').any(|e| e.trim() == "gzip");
             let start = serde_json::json!({"type": "message_start", "message": {"model": "claude-opus-5-6",
                 "usage": {"input_tokens": 1, "cache_read_input_tokens": 5000, "output_tokens": 0}}});
@@ -65,8 +68,13 @@ async fn api() -> (String, Asked) {
                 tokio::time::sleep(Duration::from_millis(wait)).await;
                 Ok::<_, std::io::Error>(piece)
             });
-            axum::http::Response::builder()
-                .header("content-type", "text/event-stream; charset=utf-8")
+            let mut said = axum::http::Response::builder();
+            if let Some(week) = week {
+                said = said
+                    .header("anthropic-ratelimit-unified-7d-utilization", week)
+                    .header("anthropic-ratelimit-unified-7d-reset", (now_ms() / 1000 + 86_400).to_string());
+            }
+            said.header("content-type", "text/event-stream; charset=utf-8")
                 .header("content-encoding", if zips { "gzip" } else { "identity" })
                 .body(axum::body::Body::from_stream(body))
                 .unwrap()
@@ -121,7 +129,8 @@ impl Rig {
         let db = Db::open(&self.db()).await.unwrap();
         let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
         for (id, project) in all {
-            let labels = [("project".to_string(), project.to_string())].into();
+            let project = (!project.is_empty()).then(|| ("project".to_string(), project.to_string()));
+            let labels = project.into_iter().collect();
             db.record_launch(&node, id, "client:test-client", &labels, &Default::default(), &Default::default())
                 .await
                 .unwrap();
@@ -178,6 +187,17 @@ async fn relayed_by(
     most: u64,
     wait: u64,
 ) -> (u32, Vec<(String, String)>, Vec<u8>) {
+    asked(credential, addr, account, session, wait, serde_json::json!({"max_tokens": most})).await
+}
+
+async fn asked(
+    credential: &str,
+    addr: &str,
+    account: &str,
+    session: &str,
+    wait: u64,
+    body: serde_json::Value,
+) -> (u32, Vec<(String, String)>, Vec<u8>) {
     let mut api = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let header = |n: &str, v: String| HttpHeader { name: n.into(), value: v.into_bytes() };
     let head = ClaudeApiHead {
@@ -189,7 +209,7 @@ async fn relayed_by(
         // As a node of 0.30, which takes a first message without a head for a broken answer.
         hears_waits: false,
     };
-    let first = ClaudeApiRequest { head: Some(head), body: format!("{{\"max_tokens\": {most}}}").into_bytes() };
+    let first = ClaudeApiRequest { head: Some(head), body: body.to_string().into_bytes() };
     let mut request = tonic::Request::new(tokio_stream::iter([first]));
     request.metadata_mut().insert("authorization", format!("Bearer {credential}").parse().unwrap());
     let mut said = api.claude_api(request).await.unwrap().into_inner();
@@ -271,6 +291,60 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
     rig.asked.lock().unwrap().clear();
     relayed(&rig.addr, "work", "s_a", 1, 0).await;
     assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip, deflate, br, zstd");
+    rig.hub.take().unwrap().stop();
+}
+
+/// Of an account with a quota the hub says whose its week was, and all of it: what cannot be placed is said as such. Who may
+/// not see a session does not hear of its project.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_says_which_projects_its_week_went_to() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_b", "b"), ("s_c", "b"), ("s_n", "")]).await;
+    let windows = async |rig: &Rig| {
+        let got = rig.quotas().await.list(req(ListQuotasRequest {})).await.unwrap().into_inner();
+        got.windows.into_iter().map(|w| UsedBy { until_ms: w.until_ms.signum(), ..w }).collect::<Vec<_>>()
+    };
+    let ask = async |rig: &Rig, session: &str, week: f64| {
+        let body = serde_json::json!({"max_tokens": 1000, "week": week});
+        assert_eq!(asked("t-node", &rig.addr, "work", session, 0, body).await.0, 200);
+    };
+    ask(&rig, "s_a", 1.0).await;
+    assert_eq!(windows(&rig).await, [], "without a quota nothing is counted");
+    rig.set("a", 1_000_000.0).await;
+    // Each answer says first how much is used by now: what rose since the last is of whom was answered meanwhile.
+    for (session, week) in [("s_a", 2.0), ("s_b", 12.0), ("s_c", 16.0), ("s_n", 17.0), ("", 20.0), ("s_a", 21.0)] {
+        ask(&rig, session, week).await;
+    }
+    let project = |name: Option<&str>, used| used_by::Project { name: name.map(String::from), used };
+    let all = UsedBy {
+        account: "work".into(),
+        period: quota::Period::SevenDays.into(),
+        used: 21.0,
+        until_ms: 1,
+        projects: vec![project(Some("a"), 10.0), project(Some("b"), 5.0), project(None, 3.0)],
+        elsewhere: 0.0,
+        unknown: 1.0,
+        others: 0.0,
+    };
+    let got = windows(&rig).await;
+    // The time before the quota was set is as the transcripts and the readings have it: nothing of ours was there.
+    let before = got[0].elsewhere;
+    assert_eq!(got, [UsedBy { elsewhere: before, ..all.clone() }]);
+    let parts = |w: &UsedBy| w.projects.iter().map(|p| p.used).sum::<f64>() + w.elsewhere + w.unknown + w.others;
+    assert_eq!((parts(&got[0]), before), (21.0, 2.0));
+    rig.restart();
+    assert_eq!(windows(&rig).await, got);
+
+    // One that sets no quotas and does not see project a's sessions: neither its name nor that there is one of that name.
+    let policy = r#"
+        forbid (principal, action == Saarthi::Action::"ManageQuotas", resource);
+        forbid (principal, action == Saarthi::Action::"ViewSession", resource)
+        when { resource.hasTag("project") && resource.getTag("project") == "a" };"#;
+    let mut admin =
+        saarthi_proto::control::v2::admin_client::AdminClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    admin.set_policy(req(SetPolicyRequest { id: "not-a".into(), text: policy.into() })).await.unwrap();
+    let theirs = vec![project(Some("b"), 5.0), project(None, 3.0)];
+    assert_eq!(windows(&rig).await, [UsedBy { elsewhere: before, projects: theirs, others: 10.0, ..all }]);
     rig.hub.take().unwrap().stop();
 }
 
@@ -664,11 +738,11 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
     refused(there(1).await, NOT);
     assert!(matches!(share(&ana, "ana", false).await, Err(Failure::NotFound { .. })));
     assert!(share(&owner, "nobody", false).await.unwrap_err().to_string().contains("no person nobody"));
-    let asked = rig.asked.lock().unwrap().len();
+    let so_far = rig.asked.lock().unwrap().len();
     let now = share(&owner, "ana", false).await.unwrap();
     assert_eq!((now.shared_with, now.can_share), (vec!["ana".to_string()], true));
     assert_eq!((hers("s_hers", 1).await.0, there(1).await.0), (200, 200));
-    assert_eq!(rig.asked.lock().unwrap().len(), asked + 2, "what was refused was asked of nobody");
+    assert_eq!(rig.asked.lock().unwrap().len(), so_far + 2, "what was refused was asked of nobody");
     // She sees whose it is, and neither with whom it is shared nor that she could do anything to it.
     share(&owner, &bo_, false).await.unwrap();
     let seen =
@@ -723,19 +797,38 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
         async move { relayed(&addr, "work", "s_there", 1000, 0).await }
     });
     tokio::time::sleep(Duration::from_millis(250)).await;
-    let asked = rig.asked.lock().unwrap().len();
+    let so_far = rig.asked.lock().unwrap().len();
     share(&owner, "ana", true).await.unwrap();
     assert_eq!(written.await.unwrap().0, 200);
     refused(waits.await.unwrap(), NOT);
     refused(hers("s_hers", 1).await, NOT);
     refused(there(1).await, NOT);
-    assert_eq!(rig.asked.lock().unwrap().len(), asked);
+    assert_eq!(rig.asked.lock().unwrap().len(), so_far);
     assert!(quotas(&ana).await.is_empty());
     assert_eq!(relayed(&addr, "work", "s_owner", 1, 0).await.0, 200);
 
     // Shared again it goes on; and with her it ends, on the owner's machine too, over a restart.
     share(&owner, "ana", false).await.unwrap();
     assert_eq!(there(1).await.0, 200);
+    // How full it is she sees, and what of that is hers; all else is one number, whoever's and whatever it was.
+    for (credential, session, week) in
+        [("t-node", "s_owner", 10.0), ("sn_ana", "s_hers", 30.0), ("t-node", "", 33.0), ("t-node", "s_owner", 34.0)]
+    {
+        let body = serde_json::json!({"max_tokens": 1, "week": week});
+        assert_eq!(asked(credential, &addr, "work", session, 0, body).await.0, 200);
+    }
+    let week = async |by: &saarthi_client::Hub| {
+        let all = by.ask(ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await.unwrap().windows;
+        let w = all.into_iter().next().unwrap();
+        let of = w.projects.into_iter().map(|p| (p.name, p.used)).collect::<Vec<_>>();
+        (w.used, of, [w.elsewhere, w.unknown, w.others])
+    };
+    let ((all, of, [elsewhere, unknown, _]), (hers_all, hers_of, hers_not)) = (week(&owner).await, week(&ana).await);
+    assert_eq!((all, hers_all, of.len(), hers_of.len()), (34.0, 34.0, 2, 1));
+    assert_eq!((of[0].0.as_deref(), &of[1]), (Some("secret"), &hers_of[0]));
+    assert!(of[0].1 > 20.0 && hers_of[0].1 > 3.0 && unknown > 1.0, "{of:?} {unknown}");
+    assert_eq!(hers_not[..2], [0.0, 0.0]);
+    assert!((hers_not[2] - (of[0].1 + elsewhere + unknown)).abs() < 1e-6, "{hers_not:?}");
     let off = OffboardRequest { name: "ana".into() };
     owner.ask(off, |c, r| async move { c.admin().offboard(r).await }).await.unwrap();
     refused(there(1).await, NOT);

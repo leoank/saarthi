@@ -163,7 +163,7 @@ impl Hub {
     }
 
     /// A session by its id alone, if `client` may see it: of another it is not told that it is there.
-    pub(super) async fn found(&self, client: &Who, id: &str) -> Result<Known, Status> {
+    pub(crate) async fn found(&self, client: &Who, id: &str) -> Result<Known, Status> {
         let found = self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.pop();
         let found = found.filter(|k| self.sees(client, &k.session));
         found.ok_or_else(|| Status::not_found("no such session"))

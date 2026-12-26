@@ -13,6 +13,7 @@ use tokio::task::AbortHandle;
 use crate::error::CoreError;
 use crate::hub::Hub;
 use crate::models::ModelInfo;
+use crate::quotas::QuotaInfo;
 use crate::types::{ClaudeTokenInfo, DraftInfo, NodeInfo, PendingInfo, SessionInfo, draft, node, pending, session};
 
 // The bindings take no box, and one is sent at a time.
@@ -48,6 +49,10 @@ pub enum Change {
     /// The accounts, all of them.
     Accounts {
         accounts: Vec<ClaudeTokenInfo>,
+    },
+    /// The quotas on them, all that this client may see.
+    Quotas {
+        quotas: Vec<QuotaInfo>,
     },
     /// What an account can use.
     Models {
@@ -136,11 +141,18 @@ impl HubState {
         self.again.now();
     }
 
-    /// The accounts as they are now, with their windows, which no change tells of.
+    /// The accounts as they are now, with their windows and quotas, which no change tells of.
     pub async fn load_accounts(&self) -> Result<(), CoreError> {
         let accounts = self.hub.claude_tokens().await?;
         *self.accounts.lock().unwrap() = accounts.iter().map(|a| a.name.clone()).collect();
         self.listener.on_change(Change::Accounts { accounts });
+        self.load_quotas().await
+    }
+
+    /// The quotas as they stand now.
+    pub async fn load_quotas(&self) -> Result<(), CoreError> {
+        let quotas = self.hub.quotas().await?;
+        self.listener.on_change(Change::Quotas { quotas });
         Ok(())
     }
 
@@ -221,6 +233,7 @@ pub struct Live {
     /// Longest waiting first.
     pub pending: Vec<PendingInfo>,
     pub accounts: Vec<ClaudeTokenInfo>,
+    pub quotas: Vec<QuotaInfo>,
     /// By account; empty until they come.
     pub models: BTreeMap<String, Vec<ModelInfo>>,
     /// Whether the link holds.
@@ -246,6 +259,7 @@ impl Live {
             }
             Change::PendingClosed { pending_id } => self.pending.retain(|p| p.id != pending_id),
             Change::Accounts { accounts } => self.accounts = accounts,
+            Change::Quotas { quotas } => self.quotas = quotas,
             Change::Models { account, models } => drop(self.models.insert(account, models)),
             Change::Ready => self.linked = true,
             Change::Away { .. } | Change::Over { .. } => self.linked = false,

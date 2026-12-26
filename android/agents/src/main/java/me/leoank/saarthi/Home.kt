@@ -75,7 +75,8 @@ fun HomeScreen(
             // Only a request whose session this phone does not know shows here in full.
             val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
             val settling = remember { Settling(SystemClock::uptimeMillis) }
-            settling.show(orphans.map { it.id })
+            // The rows over them move them as well.
+            settling.show(asking.map { it.id } + orphans.map { it.id })
             LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
@@ -96,7 +97,8 @@ fun HomeScreen(
                     if (list.isEmpty()) continue
                     item(key = "t$pane") { Section(pane, list.size) }
                     items(list, key = { "s" + it.nodeId + it.id }) { s ->
-                        SessionRow(model, s, sign, s.startedMs, now(s)) { openSession(s) }
+                        val waits = waitsNow(s)
+                        SessionRow(model, s, if (waits != null) Sign.Waits else sign, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s)) { openSession(s) }
                     }
                 }
                 if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }

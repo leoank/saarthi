@@ -84,6 +84,21 @@ The third line is from ten and nine projects in one account's record. How the sh
 
 **9. Old and new side by side.** Nothing is needed of a node: one of 0.30 names the session already and passes the 402 on as it is. It is not told that a request waits, as it would take that for a broken answer. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The two migrations only add tables. A hub of 0.30.0 does not start on a record that has them; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version > 1` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the four new tables gone first, and the quotas set anew. The guide has the steps.
 
+**10. Whose a window was.** The owner chose to see on an account's page the week cut into the projects that it went to, beside the quotas (`docs/design/history.md`, *What is allowed, quotas and invites*). `Quotas.List` says it (`windows`, field 3 of its answer), from the same points that the quotas are held to, so the two never differ.
+- There is one for each window that is not over, five hours and seven days, **of an account that has a quota**. Of any other nothing is counted, so nothing is said.
+- Its parts add up to what the account said last: each project's points, those of sessions *without a project*, and three that are no project's and are named as what they are.
+
+| Part | What is in it |
+|---|---|
+| `elsewhere` | what rose while nothing of the hub's was answered: used outside it |
+| `unknown` | requests of no session that the hub knows: a program before its first hook, a usage probe |
+| `others` | sessions that whoever asks may not see. No names and no count of them |
+
+- A project is the label `project` as it is now, and a session that was deleted counts by the one it had last (2).
+- Whoever may set the quotas of an account (8) sees all its projects by name, as they set quotas on them. Anybody else sees by name those of the sessions that they may see; what is left is `others`.
+- Two things are not to be claimed of it: it is as good as the sharing (5), and what is used elsewhere at the same moment as here is counted as ours. For a quota that was set in the middle of a window, the part before is as good as the transcripts are (3).
+- `unknown` counts for a quota on the sessions *without a project* (2), so that quota may say more than the part *without a project* does.
+
 **What a quota is not.** It holds back what goes through the hub's accounts and nothing else: not a machine's own login, nor a profile's own `token_file`, nor the same account used elsewhere. It is no wall against somebody who may relabel sessions or run what they like on a node.
 
 ## Alternatives considered

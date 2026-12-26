@@ -29,6 +29,7 @@ import uniffi.saarthi_core.OpenedSession
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Photo
 import uniffi.saarthi_core.PromptSent
+import uniffi.saarthi_core.RefusedTurn
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SendWhen
@@ -596,6 +597,27 @@ class AgentsModel(val conn: Connection) {
             }
             open[key(s)]?.let(::arrived)
             keep(s.nodeId, s.id)
+        }
+    }
+
+    /** The turns refused at a quota that went on from here, by the session and when they ended. */
+    private val again = mutableStateMapOf<String, Long>()
+
+    /** A session's last turn if it was refused at a quota, till it goes on. */
+    fun refused(s: SessionInfo): RefusedTurn? = s.refused?.takeIf { !s.busy && s.endedMs == null && again[key(s)] != it.endedMs }
+
+    /** Sends a refused turn's [prompt] again: once its quota is raised to [most], or under another [account], else as things are.
+     *  The core sends nothing when that did not go through, and a turn's prompt once, however often it is asked for. */
+    fun sendAgain(s: SessionInfo, prompt: String, most: Double? = null, account: String? = null, done: (Boolean) -> Unit = {}) {
+        val turn = refused(s) ?: return done(false)
+        again[key(s)] = turn.endedMs
+        conn.withHub({ through ->
+            if (!through) again.remove(key(s))
+            conn.loadAccounts()
+            done(through)
+        }) { h ->
+            val r = h.sendAgain(s.id, turn, prompt, most, account)
+            open[key(s)]?.sent(Sent(prompt, System.currentTimeMillis(), r.note.ifEmpty { null }))
         }
     }
 

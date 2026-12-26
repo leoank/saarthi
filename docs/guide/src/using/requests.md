@@ -50,7 +50,7 @@ can allow a call only once its end was in view**, in the app and in the terminal
   write why not, *allow* steps aside.
 - In the terminal UI the box says how many lines there are, PgDn goes on, and so does
   Enter: by one page that you saw, however fast the keys come. For a moment after its end came into view a yes does nothing, and a key held down never says it. From the list `a` allows a call that its row has all of, and opens the session of any other; the row says what it has not
-  (`Bash, 3 lines`).
+  (`Bash, 3 lines`). When another request has just come under the cursor by itself, `a` and `d` do nothing for a moment.
 
 A command has its lines numbered, so that one that is only wrapped is not taken for two; an edit shows the lines it takes out and puts in, a
 written file all of it. What the agent says of the call stands under it, as its own words (*Claude: "List what was built"*). A hub of 0.30 does not

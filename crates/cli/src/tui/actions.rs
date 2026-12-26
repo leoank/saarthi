@@ -121,6 +121,7 @@ pub(super) async fn act_in_session(
             if let Some(sc) = &mut state.screen {
                 sc.cost = cost(&o.usage());
                 sc.open_question = super::session::open_question(&o);
+                sc.prompt = o.view().stopped_prompt();
             }
             follow(&o, hub, tx).await;
             open.session = Some(o);
@@ -486,6 +487,13 @@ async fn call(hub: &Hub, action: Action) -> Result<Did, CoreError> {
         }
         Action::SwitchAccount { session, account, .. } => {
             noted(&format!("now under {account}"), hub.switch_account(session, account).await?)
+        }
+        Action::SendAgain { session, refused, text, most, account } => {
+            noted("sent again", hub.send_again(session, refused, text, most, account).await?.note)
+        }
+        Action::RaiseQuota { quota, most } => {
+            hub.raise_quota(quota, most).await?;
+            "the quota is raised".into()
         }
         Action::SetModel { session, model, effort, .. } => {
             noted(&format!("now {model}"), hub.set_model(session, model, effort).await?)

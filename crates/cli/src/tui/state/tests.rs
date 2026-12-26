@@ -71,6 +71,11 @@ fn state() -> State {
     s
 }
 
+/// The person moves the cursor there.
+fn goes_to(s: &mut State, row: usize) {
+    (s.row, s.slipped) = (row, None);
+}
+
 /// A draft of a session on `a`, or with none of the new-session form.
 fn typed(session: &str, text: &str, updated_ms: i64) -> saarthi_core::DraftInfo {
     let node_id = if session.is_empty() { String::new() } else { "a".into() };
@@ -704,7 +709,7 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
     let q = r#"{"questions":[{"question":"Which?","multiSelect":false,"options":[{"label":"A"},{"label":"B"}]},
                              {"question":"Also?","multiSelect":true,"options":[{"label":"X"},{"label":"Y"},{"label":"Z"}]}]}"#;
     s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls"}"#) });
-    s.row = 1;
+    goes_to(&mut s, 1);
     // Its row had not all of it, or none was drawn yet: it is read first.
     let opened = Some(Action::Open { node: "a".into(), session: "s1".into() });
     assert_eq!(s.key(Key::Char('a')), opened);
@@ -722,7 +727,7 @@ fn a_request_is_allowed_denied_with_a_message_or_answered() {
     let mut question = pending("p2", q);
     question.created_ms = 0;
     s.apply(Change::PendingOpened { pending: question });
-    s.row = 1;
+    goes_to(&mut s, 1);
     assert_eq!(s.key(Key::Char('a')), None, "a question is answered, not allowed");
     assert!(matches!(s.mode(), Mode::Answer { .. }));
     s.key(Key::Down);
@@ -1033,7 +1038,7 @@ fn an_answer_or_a_denial_that_was_not_taken_stands_where_it_was_given() {
 
     s.screen = None;
     s.apply(Change::PendingOpened { pending: pending("p2", r#"{"command":"ls"}"#) });
-    s.row = 1;
+    goes_to(&mut s, 1);
     s.key(Key::Char('d'));
     s.paste("not that");
     let sent = s.key(Key::Enter).unwrap();
@@ -1090,4 +1095,104 @@ fn what_was_not_in_view_is_not_allowed_from_the_session_either() {
     assert_eq!(s.key(Key::Enter), None, "its end came into view just now");
     s.screen.as_ref().unwrap().asked.replace(end(SETTLES));
     assert_eq!(s.key(Key::Enter), allow);
+}
+
+#[test]
+fn a_request_that_moves_under_the_cursor_is_not_answered_by_a_key_meant_for_another() {
+    let mut s = state();
+    let ask = |id: &str, created_ms| PendingInfo { created_ms, ..pending(id, r#"{"command":"ls"}"#) };
+    let allow = |id: &str| Some(Action::Allow { node: "a".into(), pending: id.into() });
+    s.shown_whole.replace(["old", "mine", "more"].map(String::from).into());
+    s.apply(Change::PendingOpened { pending: ask("mine", 5) });
+    s.row = 1;
+    std::thread::sleep(SETTLES);
+    // One that waited longer comes in above it, where the cursor is.
+    s.apply(Change::PendingOpened { pending: ask("old", 1) });
+    assert_eq!(s.key(Key::Char('a')), None);
+    assert_eq!((s.key(Key::Char('d')), s.mode()), (None, &Mode::Normal));
+    // Each key too early begins the moment anew.
+    std::thread::sleep(SETTLES / 2);
+    assert_eq!(s.key(Key::Char('a')), None);
+    std::thread::sleep(SETTLES / 2);
+    assert_eq!(s.key(Key::Char('a')), None);
+    std::thread::sleep(SETTLES);
+    assert_eq!(s.key(Key::Char('a')), allow("old"));
+    // It is answered and goes: the next is where it was.
+    s.apply(Change::PendingClosed { pending_id: "old".into() });
+    assert_eq!(s.key(Key::Char('a')), None);
+    // Whoever goes there does not wait, and what changes nothing under the cursor changes nothing.
+    s.apply(Change::PendingOpened { pending: ask("more", 9) });
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Char('a')), allow("more"));
+    s.apply(Change::Node { node: node("c", true) });
+    assert_eq!(s.key(Key::Char('a')), allow("more"));
+}
+
+#[test]
+fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
+    use saarthi_core::{QuotaInfo, RefusedTurn};
+    let mut s = state();
+    let turn = RefusedTurn { quota: "q".into(), account: "work".into(), ended_ms: 7 };
+    let refused = SessionInfo {
+        claude_token: "work".into(),
+        labels: [("project".to_string(), "demo".to_string())].into(),
+        refused: Some(turn.clone()),
+        ..session("a", "s1", 1)
+    };
+    let quota = QuotaInfo {
+        id: "q".into(),
+        account: "work".into(),
+        label: "project".into(),
+        value: Some("demo".into()),
+        most: 30.0,
+        used: 30.0,
+        can_set: true,
+        ..Default::default()
+    };
+    s.open("a", "s1", 3);
+    s.key(Key::Ctrl('r'));
+    assert_eq!(s.mode(), &Mode::Normal, "nothing was refused");
+    s.told([refused.clone()]);
+    s.apply(Change::Quotas { quotas: vec![quota.clone()] });
+    let account = |name: &str| ClaudeTokenInfo { name: name.into(), seven_day_pct: Some(18.0), ..Default::default() };
+    s.live.accounts = ["work", "family"].map(account).to_vec();
+    s.screen.as_mut().unwrap().prompt = Some("move it over".into());
+    let ways = |s: &mut State| {
+        s.key(Key::Ctrl('r'));
+        let Mode::GoOn(g) = s.mode() else { panic!("{:?}", s.mode()) };
+        g.ways.iter().map(|w| g.says(w)).collect::<Vec<_>>()
+    };
+    let again = |most, account: Option<&str>| {
+        let (session, text) = ("s1".into(), "move it over".into());
+        Some(Action::SendAgain { session, refused: turn.clone(), text, most, account: account.map(String::from) })
+    };
+    let all = [
+        "raise it to ‹ 40% › and send the prompt again",
+        "send the prompt again, as things are",
+        "go on with family, 82% left",
+        "only raise it to ‹ 40% ›",
+    ];
+    assert_eq!(ways(&mut s), all);
+    s.key(Key::Right);
+    assert_eq!(s.key(Key::Enter), again(Some(50.0), None));
+    for (downs, action) in [
+        (1, again(None, None)),
+        (2, again(None, Some("family"))),
+        (3, Some(Action::RaiseQuota { quota: "q".into(), most: 40.0 })),
+    ] {
+        ways(&mut s);
+        (0..downs).for_each(|_| drop(s.key(Key::Down)));
+        assert_eq!(s.key(Key::Enter), action);
+    }
+    // Who may not raise it is not offered to; and of a turn that nobody's prompt began there is nothing to send.
+    s.apply(Change::Quotas { quotas: vec![QuotaInfo { can_set: false, ..quota }] });
+    assert_eq!(ways(&mut s), all[1..3]);
+    s.key(Key::Esc);
+    s.screen.as_mut().unwrap().prompt = None;
+    s.key(Key::Ctrl('r'));
+    assert_eq!((s.mode(), s.status.as_ref().unwrap().0.as_str()), (&Mode::Normal, "an admin can raise the quota"));
+    // Once it works again there is nothing to go on from.
+    s.told([SessionInfo { busy: true, ..refused }]);
+    s.key(Key::Ctrl('r'));
+    assert_eq!(s.mode(), &Mode::Normal);
 }

@@ -589,6 +589,40 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
         (names(&all["accounts"]).len() >= 2, all["running"]["person"].clone()),
         (true, json!({"ana": 1, "owner": 1}))
     );
+    // Quotas on an account: an admin's to set, on the page of whoever sees the account, and of nobody else.
+    let set = |account: &str, of: Value| {
+        let mut q = json!({"account": account, "period": "month", "most": 2e6, "zone": "Asia/Kolkata", "warns": true});
+        q.as_object_mut().unwrap().extend(of.as_object().unwrap().clone());
+        q
+    };
+    let (status, quota) = owner.post("/api/quotas", set("team", json!({"label": "project", "value": "demo"}))).await;
+    assert_eq!((status, quota["used"].as_f64(), quota["value"].as_str()), (StatusCode::OK, Some(0.0), Some("demo")));
+    let others = names(&all["accounts"]).into_iter().find(|n| n != "team").unwrap();
+    let (status, _) = owner.post("/api/quotas", set(&others, json!({"client": "test-client"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, no) = owner.post("/api/quotas", set("team", json!({"client": "x", "period": "decade"}))).await;
+    assert_eq!((status, no["error"].as_str()), (StatusCode::BAD_REQUEST, Some("a quota has a period")));
+    let (_, now) = ana.get("/api/now").await;
+    assert_eq!((now["quotas"].as_array().unwrap(), now["windows"].clone()), (&vec![quota.clone()], json!([])));
+    assert_eq!(now["accounts"]["team"]["may_set_quotas"], false);
+    let (_, now) = owner.get("/api/now").await;
+    assert_eq!(
+        (now["quotas"].as_array().unwrap().len(), &now["accounts"]["team"]["may_set_quotas"]),
+        (2, &json!(true))
+    );
+    let id = quota["id"].as_str().unwrap();
+    let hers = set("team", json!({"id": id, "label": "project", "value": "demo", "most": 9e9}));
+    assert_eq!(ana.post("/api/quotas", hers).await.0, StatusCode::FORBIDDEN);
+    let take = format!("/api/quotas/{id}");
+    assert_eq!(ana.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(owner.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::OK);
+    assert_eq!(owner.call(reqwest::Method::DELETE, &take, None).await.0, StatusCode::NOT_FOUND);
+    for (session, project) in [("s_hers", "ana-p"), ("s_his", "his-p")] {
+        let labels = "UPDATE sessions SET labels = json_object('project', ?2) WHERE id = ?1";
+        sqlx::query(labels).bind(session).bind(project).execute(&file).await.unwrap();
+    }
+    let (_, theirs) = ana.get("/api/projects").await;
+    assert_eq!(theirs, json!({"projects": ["ana-p"]}));
     let (status, day) = ana.get("/api/nodes/ana-mac/day").await;
     assert_eq!((status, day["last"]["cpu.util_pct"].as_f64()), (StatusCode::OK, Some(40.0)), "{day}");
     assert_eq!(day["mem"].as_array().map(|m| (m.len(), m[95].as_f64())), Some((96, Some(50.0))));

@@ -1023,7 +1023,7 @@ function claude() {
   }));
   sums(live, of);
   const rows = all.accounts.flatMap((c) => {
-    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, personOf(c.person)));
+    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, spentOf(c.name) ? el("span", {}, personOf(c.person, ","), " ", spentOf(c.name)) : personOf(c.person)));
     if (c.revoked_ms) {
       tr.append(td({ "data-but": 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
       return [tr];
@@ -1043,14 +1043,157 @@ function claude() {
         fact("begins with", s.model || "the harness's own model"),
         fact("token expires", expires),
         fact("added", c.bootstrap ? said("from the file", "", "from the accounts file") : ago(c.created_ms, now))),
+      ...quotasOf(c.name, s.may_set_quotas),
       ...useOf("account", c.name, ["model", "person", "node"]),
-      me.may.tokens ? doing(ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+      doing(s.may_set_quotas ? button("set a quota", "one moment", () => askQuota(c.name)) : null, me.may.tokens ? ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
         await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
         await load();
         toast(`${c.name} is revoked.`);
-      })) : doing());
+      }) : null));
   });
   fill("claude-rows", rows, "claude-empty", "No Claude accounts.");
+}
+
+// ---- Quotas (ADR-0111): whose an account's week was, and how far each quota is ----
+
+// What a quota runs over: what it is called over its lines, in the form, and in a sentence.
+const PERIODS = {
+  seven_day: ["7 days", "% of its 7 days", "7 days"],
+  five_hour: ["5 hours", "% of its 5 hours", "5 hours"],
+  day: ["tokens today", "million fresh tokens a day", "fresh tokens a day"],
+  week: ["tokens this week", "million fresh tokens a week", "fresh tokens a week"],
+  month: ["tokens this month", "million fresh tokens a month", "fresh tokens a month"],
+};
+const ofWindow = (q) => q.period === "seven_day" || q.period === "five_hour";
+const anew = (ms) => (ms ? `anew ${new Date(ms).toLocaleString("en-GB", ms - Date.now() < 6 * DAY ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "")}` : "");
+// So much of what it measures; a part of a percent is left out, as the account says none.
+const much = (q, n) => (ofWindow(q) ? `${Math.floor(n)}%` : n ? amount(n) : "0");
+const whom = (q) => (q.person ? [q.person, "person"] : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
+
+// How it stands: in a word and its colour.
+function stateOf(q) {
+  if (ofWindow(q) && !q.until_ms) return ["not heard yet", ""];
+  if (q.used >= q.most) return q.warns ? ["used up, only warns", "attention"] : ["used up, refuses", "bad"];
+  if (q.used >= 0.8 * q.most) return ["nearly used up", "attention"];
+  return [q.warns ? "only warns" : "", ""];
+}
+
+// Full at the quota's own end; what went over is past the mark.
+function quotaBar(q) {
+  const [, kind] = stateOf(q), full = Math.max(q.most, q.used), x = (v) => `${((100 * v) / full).toFixed(2)}%`;
+  return draw("svg", { "aria-hidden": "true" },
+    draw("line", { x1: 0, x2: "100%", y1: 15.5, y2: 15.5, stroke: "var(--theme-text-soft)" }),
+    draw("rect", { x: 0, y: 8, height: 7, width: x(q.used), fill: `var(--theme-${kind || "run"})` }),
+    draw("line", { x1: x(q.most), x2: x(q.most), y1: 4, y2: 16, stroke: "var(--theme-text)", "stroke-width": 2 }));
+}
+
+function quotaLine(q, may) {
+  const [word, kind] = stateOf(q), [who, what] = whom(q);
+  return el("div", { class: "quota" },
+    el("span", { class: "whom", title: who }, who, what ? el("small", {}, what) : null), quotaBar(q),
+    el("span", { class: "much" }, el("b", {}, much(q, q.used)), `, may use ${much(q, q.most)}`),
+    el("span", { class: `state ${kind}` }, kind === "bad" ? el("i", {}) : null, word || "\u00a0"),
+    // The form knows no person yet.
+    may && !q.person ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
+}
+
+// The week in the order of who used most of it. What is no project's is named as what it is, and stands at the end.
+function weekOf(w) {
+  const colours = ["text", "run-dot", "run-mid", "run-bright", "text-soft"];
+  const of = w.projects.map((p) => [p.name ?? "no project", p.used]);
+  const rest = of.splice(colours.length).reduce((a, [, n]) => a + n, 0);
+  const parts = [
+    ...of.map(([name, n], i) => [name, n, colours[i]]),
+    [`${w.projects.length - colours.length} more projects`, rest, "text-dim"],
+    ["sessions you do not see", w.others, "rule-strong"],
+    ["no session the hub knows", w.unknown, "rule-strong"],
+    ["elsewhere", w.elsewhere, "rule-strong"],
+  ].filter(([, n]) => n >= 0.05);
+  // By its properties, as the page's policy lets no element have a style in its text.
+  const part = (colour, width = "") => {
+    const i = el("i");
+    i.style.background = `var(--theme-${colour})`;
+    i.style.width = width;
+    return i;
+  };
+  const says = (n) => (n < 1 ? "<1%" : `${Math.floor(n)}%`); // as the quotas say it
+  return [
+    el("div", { class: "mix", "aria-hidden": "true" }, ...parts.map(([, n, c]) => part(c, `${n}%`))),
+    el("div", { class: "key" }, ...parts.map(([name, n, c]) => el("span", {}, part(c), name, el("b", {}, says(n))))),
+  ];
+}
+
+function quotasOf(name, may) {
+  const its = ((stands && stands.quotas) || []).filter((q) => q.account === name);
+  if (!its.length) return [];
+  const cap = (a, b = "", c = "") => el("div", { class: "cap" }, el("b", {}, a), el("span", {}, b), el("span", {}, c));
+  const out = el("div", { class: "quotas" });
+  const week = stands.windows.find((w) => w.account === name && w.week);
+  if (week) out.append(cap("7 days", `${Math.round(week.used)}% used, by project`, anew((its.find((q) => q.period === "seven_day") || {}).until_ms)), ...weekOf(week));
+  for (const [period, [title]] of Object.entries(PERIODS)) {
+    const of = its.filter((q) => q.period === period).sort((a, b) => b.used / b.most - a.used / a.most);
+    if (!of.length) continue;
+    const token = !ofWindow(of[0]);
+    out.append(cap(token ? "tokens" : "quotas", token ? title.replace("tokens ", "") : period === "seven_day" ? "of the 7 days, each to its own end" : "of the 5 hours, each to its own end", token || period === "five_hour" || !week ? anew(of[0].until_ms) : ""),
+      ...of.map((q) => quotaLine(q, may)));
+  }
+  const unread = stands.unread[name];
+  if (unread) out.append(el("p", {}, `${plural(unread, "answer")} of the last 32 days could not be read and ${unread === 1 ? "is" : "are"} not counted.`));
+  if (its.some((q) => ofWindow(q) && q.most < 5)) out.append(el("p", {}, "The account says whole percents, so a quota under 5% is held only roughly."));
+  return [out];
+}
+
+// How many of an account's quotas hold something up, beside whose it is.
+function spentOf(name) {
+  const n = ((stands && stands.quotas) || []).filter((q) => q.account === name && stateOf(q)[1] === "bad").length;
+  return n ? el("b", { class: "bad" }, `${plural(n, "quota")} used up`) : null;
+}
+
+// The form for a new quota on an account, or for one that there is.
+async function askQuota(account, q = null) {
+  const { projects } = await call("GET", "/api/projects");
+  const d = open("dlg-quota"), f = d.querySelector("form").elements;
+  const names = [...new Set([...(q && q.label === "project" && q.value !== null ? [q.value] : []), ...projects])];
+  const clients = [...new Set([...(q && q.client ? [q.client] : []), ...all.tokens.filter((t) => t.kind === "client" && !t.revoked_ms).map((t) => t.name)])];
+  f.project.replaceChildren(...names.map((n) => new Option(n, n)));
+  f.client.replaceChildren(...clients.map((n) => new Option(n, n)));
+  f.period.replaceChildren(...Object.entries(PERIODS).map(([k, [, text]]) => new Option(text, k)));
+  for (const [kind, of] of [["project", names], ["client", clients]]) d.querySelector(`[name=whom][value=${kind}]`).disabled = !of.length;
+  f.account.value = account;
+  f.id.value = q ? q.id : "";
+  f.whom.value = !q ? (names.length ? "project" : "without") : q.client ? "client" : q.label !== "project" ? "label" : q.value === null ? "without" : "project";
+  if (q && q.client) f.client.value = q.client;
+  else if (q && q.label === "project" && q.value !== null) f.project.value = q.value;
+  else if (q && q.label !== "project") f.label.value = q.value === null ? q.label : `${q.label}=${q.value}`;
+  if (q) f.period.value = q.period;
+  f.most.value = q ? (ofWindow(q) ? q.most : q.most / 1e6) : 30;
+  f.then.value = q && q.warns ? "warn" : "refuse";
+  $("quota-title").textContent = q ? `the quota of ${whom(q)[0]} on ${account}` : `a quota on ${account}`;
+  $("quota-does").textContent = q ? "change it" : "set it";
+  $("quota-remove").hidden = !q;
+  quotaSays();
+}
+
+// What the form asks for, or what is wrong with it.
+function quotaAsked() {
+  const f = $("dlg-quota").querySelector("form").elements;
+  const [key, ...value] = f.label.value.trim().split("=");
+  const of = {
+    project: { label: "project", value: f.project.value }, without: { label: "project", value: null }, client: { client: f.client.value },
+    label: { label: key, value: value.length ? value.join("=") : null },
+  }[f.whom.value];
+  const q = { id: f.id.value, account: f.account.value, client: "", label: "", value: null, ...of, period: f.period.value, warns: f.then.value === "warn" };
+  q.most = Number(f.most.value) * (ofWindow(q) ? 1 : 1e6);
+  q.zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return q;
+}
+function quotaSays() {
+  const d = $("dlg-quota"), q = quotaAsked(), [who] = whom(q);
+  for (const l of d.querySelectorAll(".line")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
+  const [, , of] = PERIODS[q.period], n = (x) => (ofWindow(q) ? `${+x.toFixed(1)}%` : amount(x));
+  const good = q.most > 0 && (!ofWindow(q) || q.most <= 100) && (q.client || q.label);
+  $("quota-says").textContent = !good ? "Say whom it counts, and how much." :
+    `${who} may use ${n(q.most)} ${ofWindow(q) ? `of ${q.account}'s` : "of its"} ${of}. At ${n(q.most * 0.8)} you are told. ${q.warns ? "Used up, you are told again, and it goes on." : "Used up, nothing more of it is answered until that begins anew, or you raise it."}`;
 }
 
 // Over the accounts: the window that is nearest its end, and what all of them did.
@@ -1287,6 +1430,21 @@ function wire() {
     await call("POST", "/api/accounts", d);
     await load();
     toast(`${d.name} is added.`);
+  });
+  $("dlg-quota").querySelector("form").addEventListener("input", quotaSays);
+  dialogForm("dlg-quota", async () => {
+    const q = quotaAsked();
+    await call("POST", "/api/quotas", q);
+    stands = await call("GET", "/api/now");
+    drawAnew();
+    toast(`${whom(q)[0]} has a quota on ${q.account}.`);
+  });
+  $("quota-remove").onclick = () => askHere($("quota-remove").parentElement, "Remove it? What it held up goes on.", "remove", "removing", "keep it", async () => {
+    await call("DELETE", `/api/quotas/${encodeURIComponent($("dlg-quota").querySelector("form").elements.id.value)}`);
+    stands = await call("GET", "/api/now");
+    $("dlg-quota").close();
+    drawAnew();
+    toast("The quota is removed.");
   });
   $("secret-copy").onclick = () =>
     navigator.clipboard.writeText($("secret-value").textContent).then(

@@ -5,13 +5,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use saarthi_client::v2::{self, set_node_request, terminal_up};
-use saarthi_client::{Calls, On};
+use saarthi_client::{Calls, Failure, On};
 use saarthi_proto::event::v2::Event;
 use tokio::sync::watch;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{Response, Status};
 
 use crate::models;
+use crate::quotas::{self, QuotaInfo, RefusedTurn};
 use crate::tailnet::{self, TailnetLogin};
 
 use super::error::{CoreError, error_chain};
@@ -452,6 +453,45 @@ impl Hub {
     pub async fn claude_tokens(&self) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
         let got = self.ask(v2::ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await?;
         Ok(got.accounts.into_iter().map(account).collect())
+    }
+
+    /// The quotas on the accounts that this client may see, and how they stand (ADR-0111); none from a hub that knows no
+    /// quotas.
+    pub async fn quotas(&self) -> Result<Vec<QuotaInfo>, CoreError> {
+        match self.hub.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await {
+            Ok(got) => Ok(got.quotas.into_iter().map(quotas::info).collect()),
+            Err(Failure::Outdated { .. }) => Ok(Vec::new()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Raises a quota to `most`, as it is by now: one that is gone, or has more already, stays as it is.
+    pub async fn raise_quota(&self, quota: String, most: f64) -> Result<(), CoreError> {
+        let all = self.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await?;
+        let Some(is) = all.quotas.into_iter().find(|q| q.id == quota && q.most < most) else { return Ok(()) };
+        let req = v2::SetQuotaRequest { quota: Some(v2::Quota { most, ..is }) };
+        self.ask(req, |c, r| async move { c.quotas().set(r).await }).await?;
+        Ok(())
+    }
+
+    /// Sends the prompt of a refused turn again: under the account that is named, else once the quota is raised to
+    /// `most`, else as things are. Nothing is sent unless that was done before. However often this client asks for it, the
+    /// hub takes the prompt of that turn once.
+    pub async fn send_again(
+        &self,
+        session_id: String,
+        refused: RefusedTurn,
+        text: String,
+        most: Option<f64>,
+        claude_token: Option<String>,
+    ) -> Result<PromptSent, CoreError> {
+        if let Some(claude_token) = claude_token {
+            self.switch_account(session_id.clone(), claude_token).await?;
+        } else if let Some(most) = most {
+            self.raise_quota(refused.quota.clone(), most).await?;
+        }
+        let id = refused.request_id(&session_id);
+        self.prompt(session_id, text, SendWhen::Now, Vec::new(), id).await
     }
 
     /// Sets a token's expiry by hand, or with 0 goes back to a year after first seen;

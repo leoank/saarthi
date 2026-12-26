@@ -256,6 +256,9 @@ pub struct ListQuotasResponse {
     /// of the accounts that have a quota, where there are any
     #[prost(message, repeated, tag = "2")]
     pub unread: ::prost::alloc::vec::Vec<list_quotas_response::Unread>,
+    /// of the accounts that have a quota, each window that is not over
+    #[prost(message, repeated, tag = "3")]
+    pub windows: ::prost::alloc::vec::Vec<UsedBy>,
 }
 /// Nested message and enum types in `ListQuotasResponse`.
 pub mod list_quotas_response {
@@ -267,6 +270,45 @@ pub mod list_quotas_response {
         /// of the last 32 days
         #[prost(uint32, tag = "2")]
         pub answers: u32,
+    }
+}
+/// Whose an account's window was, as its quotas count it. The projects and the three parts after them add up to what is used.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct UsedBy {
+    #[prost(string, tag = "1")]
+    pub account: ::prost::alloc::string::String,
+    /// FIVE_HOURS or SEVEN_DAYS
+    #[prost(enumeration = "quota::Period", tag = "2")]
+    pub period: i32,
+    /// points, as the account said last
+    #[prost(double, tag = "3")]
+    pub used: f64,
+    /// when it starts anew; 0 when that is not known
+    #[prost(int64, tag = "4")]
+    pub until_ms: i64,
+    /// that this caller sees, the most first
+    #[prost(message, repeated, tag = "5")]
+    pub projects: ::prost::alloc::vec::Vec<used_by::Project>,
+    /// while nothing of the hub's was answered: used outside it
+    #[prost(double, tag = "6")]
+    pub elsewhere: f64,
+    /// by requests of no session that the hub knows
+    #[prost(double, tag = "7")]
+    pub unknown: f64,
+    /// By sessions that this caller may not see. Of an account that is only shared with the caller, the two before are in here
+    /// and are 0: one number for all that is not its own.
+    #[prost(double, tag = "8")]
+    pub others: f64,
+}
+/// Nested message and enum types in `UsedBy`.
+pub mod used_by {
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Project {
+        /// absent: the sessions without one
+        #[prost(string, optional, tag = "1")]
+        pub name: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(double, tag = "2")]
+        pub used: f64,
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
