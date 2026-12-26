@@ -372,6 +372,9 @@ async fn what_makes_no_sense_is_refused_and_what_is_empty_was_not_said() {
         assert_eq!((e["error"]["kind"].as_str(), code), (Some("invalid"), 64), "{args:?}: {e}");
     }
 
+    let (e, code) = start(&["x", "--harness", "codex"]);
+    assert!(e["error"]["message"].as_str().unwrap().contains("runs no sessions of codex") && code == 1, "{e}");
+
     // One word for the mode in which it asks, whichever is said.
     let (s, _) = start(&["--mode", "default"]);
     let other = s["session"].as_str().unwrap();

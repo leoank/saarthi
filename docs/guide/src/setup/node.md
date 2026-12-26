@@ -284,8 +284,8 @@ PATH, or named with `--claude`. It runs with this machine's own Claude login.
 
 ### Pi
 
-Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…"` starts Claude Code, and an
-app says `harness: "pi"`. The node looks once, as it starts: restart it after you installed Pi. Its log says when there is none, and why.
+Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…" --harness pi --own-login`, and an
+app of yours names the `harness`. The phone's and the terminal's form for a new session start Claude Code alone, and show every session. The node looks once, as it starts: restart it after you installed Pi. Its log says when there is none, and why.
 
 - **It runs on this machine's own login or key**, those that `pi` has in a terminal here. The hub's accounts are none of its yet, so pick the machine's own login (`local`) when the node has another default; a start under one of the hub's says so.
 - **saarthi holds its calls**, as Pi asks nobody by itself. In `manual`, the mode when none is picked, it reads in its directory and asks you for everything else: every command, every change, every path that leads out of the directory, and every tool of a server. In `acceptEdits` it also writes there, but not where a name begins with a dot (`.git`, `.envrc`). `bypassPermissions` asks nothing. The mode is that of the

@@ -100,7 +100,11 @@ impl Verb {
             Self::Start(With { args, to }) => {
                 let prompt = prompted(args.prompt, &args.how.waits)?;
                 let (hub, out) = at(to).await?;
-                let (start, waits) = how(hub.start(On::node(args.node).dir(args.dir)), prompt, args.how);
+                let mut start = hub.start(On::node(args.node).dir(args.dir));
+                if let Some(h) = said(args.harness) {
+                    start = start.harness(h);
+                }
+                let (start, waits) = how(start, prompt, args.how);
                 begun(out, start.await?, waits).await
             }
             Self::Fork(With { args, to }) => {
