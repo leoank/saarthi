@@ -638,7 +638,12 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
         Some(command::Action::SetPermissionMode(m))
             if !sessions.harness_of(id).await.caps(Origin::Spawned).modes.contains(&m.mode) =>
         {
-            Err(Refusal::invalid(format!("not a permission mode Claude Code takes: {:?}", m.mode)))
+            let harness = sessions.harness_of(id).await;
+            let modes = harness.caps(Origin::Spawned).modes;
+            Err(match modes.is_empty() {
+                true => Refusal::unsupported("mode", format!("{} keeps the mode that it was started in", harness.id())),
+                false => Refusal::invalid(format!("{:?} is none of its modes: {}", m.mode, modes.join(", "))),
+            })
         }
         Some(command::Action::SetPermissionMode(m)) => controls.of(id, by).await.set_mode(&m.mode).await,
         Some(command::Action::TaskOutput(t)) if !crate::tasks::valid_id(&t.task_id) => {

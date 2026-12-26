@@ -526,7 +526,7 @@
         # aarch64 builders run none.
         (lib.mkIf (system == "x86_64-linux") {
           checks.boxes = import ./nix/boxes.nix {
-            inherit pkgs lib craneLib common;
+            inherit pkgs lib craneLib common pi;
             cargoArtifacts = devDeps;
           };
         }) ];

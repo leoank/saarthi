@@ -36,6 +36,7 @@ const PROGRAM: &str = r#"#!/bin/sh
 echo "$@" >> 'HOW.args'
 for a in "$@"; do case "$a" in *.gate.js) gate=$a ;; esac; done
 case "$(cat 'HOW' 2>/dev/null)" in
+  old) echo 1.10.9; exit ;;
   gone) rm "$gate" ;;
   broken) echo 'export default function (' > "$gate" ;;
   throws) sed 's/^export default function (pi) {/&throw new Error("it is not to be")/' "$gate" > "$gate.x" && mv "$gate.x" "$gate" ;;
@@ -566,7 +567,11 @@ async fn a_session_of_pi_asks_its_person_and_keeps_to_what_it_was_given() {
     // It keeps the mode that it was started in, and says so.
     let ask = v2::SetModeRequest { session: s.id().into(), mode: "acceptEdits".into() };
     let e = soon(hub.ask(ask, |c, r| async move { c.sessions().set_mode(r).await })).await.unwrap_err();
-    assert!(matches!(&e, saarthi_client::Failure::Unsupported { .. }) || e.to_string().contains("mode"), "{e}");
+    let words = "pi keeps the mode that it was started in";
+    assert!(
+        matches!(&e, saarthi_client::Failure::Unsupported { what, message } if what == "mode" && message.contains(words)),
+        "{e:?}"
+    );
     laptop.stop().await;
 }
 
@@ -585,3 +590,29 @@ for line in sys.stdin:
         r = {"content": [{"type": "text", "text": "noted " + m["params"]["arguments"]["text"] + " with " + os.environ["KEY"]}]}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
 "#;
+
+/// It is the person's own, found as their shell finds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
+    let mut laptop = Laptop::start().await;
+    let offered = async |laptop: &Laptop| -> Vec<String> {
+        let nodes = laptop.client().nodes().await.unwrap();
+        nodes[0].harnesses.iter().map(|h| h.name.clone()).collect()
+    };
+    assert_eq!(offered(&laptop).await, ["claude-code", "pi"]);
+    for gone in [false, true] {
+        match gone {
+            false => std::fs::write(laptop.home.join("pi/how"), "old").unwrap(),
+            true => std::fs::remove_file(laptop.home.join("pi/pi")).unwrap(),
+        }
+        laptop.node.take().unwrap().stop().await;
+        while laptop.client().nodes().await.unwrap()[0].connected {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        laptop.node_starts().await;
+        assert_eq!(offered(&laptop).await, ["claude-code"]);
+        let e = soon(laptop.starts("do: say no").into_future()).await.map(|_| ()).unwrap_err();
+        assert!(e.to_string().contains("this node runs no sessions of pi"), "{e}");
+    }
+    laptop.stop().await;
+}
