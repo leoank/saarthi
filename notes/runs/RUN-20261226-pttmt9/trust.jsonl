@@ -1,0 +1,9 @@
+{"case": "nobody", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": false}
+{"case": "itself", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": true}
+{"case": "its-parent", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": false}
+{"case": "what-is-below-it", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": false}
+{"case": "by-a-link-the-real-one-trusted", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": true}
+{"case": "by-a-link-the-link-trusted", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": false}
+{"case": "a-worktree-of-a-trusted-one", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": true}
+{"case": "a-directory-of-a-trusted-repository", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": true}
+{"case": "the-repository-of-a-trusted-directory", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "trusted": false}

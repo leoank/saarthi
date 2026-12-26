@@ -209,6 +209,7 @@
               ./android/app/src/main/assets/demo.json
               ./docs/guide/src/setup/hub.md
               ./docs/guide/src/setup/new-record.md
+              ./docs/guide/src/setup/to-0.31.md
               ./docs/guide/src/reference/json.md
               ./docs/guide/src/using/verbs.md
               ./spikes/35-pi/model.py

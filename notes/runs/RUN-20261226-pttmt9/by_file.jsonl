@@ -1,0 +1,5 @@
+{"case": "file-holds", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "file-holds-what-changes", "came to": {"mine": {"requests": 3, "token": true, "prompt": true}}, "ran": [], "results": ["written", "after"]}
+{"case": "file-and-our-hooks", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "asked": ["PermissionRequest", "PreToolUse", "Stop", "UserPromptSubmit"]}
+{"case": "file-is-gone-meanwhile", "came to": {"mine": {"requests": 5, "token": true, "prompt": true}}, "ran": [], "results": ["gone", "written", "after"]}
+{"case": "file-changes-meanwhile", "came to": {"mine": {"requests": 3, "token": true, "prompt": true}}, "ran": [], "results": ["changed", "after"]}

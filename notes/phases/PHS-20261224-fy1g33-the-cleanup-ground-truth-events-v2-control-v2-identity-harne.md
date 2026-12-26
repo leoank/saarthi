@@ -227,7 +227,12 @@ plan's.
   said in the guide.
   On Linux without sandhi if the experiment bears it out (the owner, 2026-12-26: "I am actively working
   on sandhi, and when I'll do a next pass on confinement, I'll think about integration with sandhi then").
-- [ ] F9. Modules, the threat model in the guide, profiles for the Linux nodes in neusis (edits only)
+- [x] F9. Modules, the threat model in the guide, profiles for the Linux nodes in neusis (edits only)
+  The node module's profiles are typed and refused at evaluation when the machine could not hold to them; `pi` is an option; the
+  hub's package is on its machine's PATH, for invites. `setup/trust.md` is the threat model, and names what nobody has tried.
+  The fleet's edits are a patch for the owner: a sandbox on ghost001, curiosity and the cslab servers with its list in audit, to be held
+  to by 2027-02-01 if the owner agrees. It evaluates against this tree, the fleet's own tests with it; no machine has run it.
+  What a repository's settings do without a terminal was found on the way: [[EXP-20261226-pd5shb]], [[EXP-20261226-phcx0z]], ADR-0114.
 
 ### G: the design system
 - [x] G1. ADR and the token source with its generator

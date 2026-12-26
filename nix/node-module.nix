@@ -25,7 +25,9 @@ let
   # saarthi-node from the home profile, for the shell holder (ADR-0078).
   holder = "${config.home.profileDirectory}/bin/saarthi-node";
   toml = pkgs.formats.toml { };
-  profilesFile = toml.generate "saarthi-profiles.toml" { profiles = cfg.profiles; };
+  # What a profile does not say is left to the node.
+  said = lib.filterAttrs (name: v: v != null && v != [ ] && v != { } && !(name == "audit" && !v));
+  profilesFile = toml.generate "saarthi-profiles.toml" { profiles = lib.mapAttrs (_: said) cfg.profiles; };
   servicesFile = toml.generate "saarthi-services.toml" {
     services = lib.mapAttrs (_: lib.filterAttrs (_: v: v != null)) cfg.services;
   };
@@ -67,6 +69,10 @@ let
     "--claude"
     cfg.claude
   ]
+  ++ lib.optionals (cfg.pi != null) [
+    "--pi"
+    cfg.pi
+  ]
   ++ lib.optionals cfg.tailnet.enable (
     [ "--tailnet" ]
     ++ lib.optionals (cfg.tailnet.authKeyFile != null) [
@@ -88,12 +94,26 @@ let
   ]
   ++ cfg.extraArgs;
   # What a sandbox of bubblewrap's is made with. After what is on the PATH, as Ubuntu's AppArmor knows its own bwrap.
-  boxed = lib.any (p: (p.backend or "") == "bubblewrap") (lib.attrValues cfg.profiles);
+  boxed = lib.any (p: p.backend == "bubblewrap") (lib.attrValues cfg.profiles);
   boxTools = lib.makeBinPath [
     pkgs.bubblewrap
     pkgs.passt
     pkgs.curl
   ];
+  # What this node could not hold a session to, which it would refuse at each start: said before the switch.
+  wrong =
+    name: p:
+    let
+      system = pkgs.stdenv.hostPlatform;
+      list = p.network == "allowlist";
+      dirs = lib.mapAttrsToList (_: q: q.state_dir) (removeAttrs cfg.profiles [ name ]);
+    in
+    lib.optional (p.backend == "seatbelt" && !system.isDarwin) "seatbelt is macOS's: on Linux it is bubblewrap"
+    ++ lib.optional (p.backend == "bubblewrap" && !system.isLinux) "bubblewrap is Linux's: on macOS it is seatbelt"
+    ++ lib.optional (p.backend != "host" && p.state_dir == null) "a sandbox needs state_dir"
+    ++ lib.optional (p.state_dir != null && lib.elem p.state_dir dirs) "another profile has the same state_dir"
+    ++ lib.optional (p.backend == "host" && (p.network != null || p.nix != null)) "network and nix need a sandbox"
+    ++ lib.optional (!list && (p.allow != [ ] || p.audit)) "allow and audit belong to network = \"allowlist\"";
   cmdline = lib.optionalString boxed ''PATH="$PATH:${boxTools}" '' + lib.escapeShellArgs args;
 in
 {
@@ -248,8 +268,87 @@ in
       description = "The `claude` spawned sessions run. Null: `claude` as the login shell finds it.";
     };
 
+    pi = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/etc/profiles/per-user/me/bin/pi";
+      description = ''
+        The `pi` that sessions of Pi run, 1.11 or later. Null: `pi` as the login shell finds
+        it. Where there is none, sessions are of Claude Code alone.
+      '';
+    };
+
     profiles = lib.mkOption {
-      type = lib.types.attrsOf toml.type;
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options =
+            let
+              paths =
+                description:
+                lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  inherit description;
+                };
+              maybe =
+                type: description:
+                lib.mkOption {
+                  type = lib.types.nullOr type;
+                  default = null;
+                  inherit description;
+                };
+            in
+            {
+              backend = lib.mkOption {
+                type = lib.types.enum [
+                  "host"
+                  "seatbelt"
+                  "bubblewrap"
+                ];
+                description = "What holds a session: nothing (`host`), macOS's `seatbelt`, or `bubblewrap` on Linux.";
+              };
+              description = maybe lib.types.str "One line for the app's form of a new session.";
+              state_dir = maybe lib.types.str ''
+                A directory for each of its sessions; a sandbox needs one. Keep it short, as a
+                socket's path has about 100 characters.
+              '';
+              token_file = maybe lib.types.str ''
+                A file with a token from `claude setup-token`, for a session that is under none of
+                the hub's accounts. The node adds it: it is not in the sandbox.
+              '';
+              path = paths "What goes before the system's directories on `PATH`. `saarthi` there lets an agent start others.";
+              readonly = paths "What it may read besides.";
+              readwrite = paths "What it may write besides, and the sockets there that it may speak to.";
+              denied = paths "What it may not see, however it was granted. On Linux directories, not files.";
+              claude_files = paths "What it has of `~/.claude`, as `CLAUDE.md`, `skills`.";
+              pi_files = paths "What it has of `~/.pi/agent`. A key in there is in the sandbox.";
+              network = maybe (lib.types.enum [
+                "open"
+                "none"
+                "allowlist"
+              ]) "`open`, every host but this machine and what is meant when this is null; `none`; or the hosts of `allow`.";
+              allow = paths ''
+                The hosts of an `allowlist`, `api.example.com:443`, or a word for those of a tool:
+                `github`, `cargo`, `npm`, `pypi`, `nix`.
+              '';
+              audit = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = "Tell what the list would refuse, and refuse nothing: `saarthi why` has it.";
+              };
+              nix = maybe lib.types.bool ''
+                Whether the Nix daemon is in reach. Null: with an open network and in an audit. It
+                downloads for whoever asks, past any list, and to one of its `trusted-users` it is
+                the whole machine.
+              '';
+              env = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                default = { };
+                description = "More variables. A socket that one names is in reach with an open network, as an SSH agent's.";
+              };
+            };
+        }
+      );
       default = { };
       example = lib.literalExpression ''
         {
@@ -257,36 +356,24 @@ in
             backend = "seatbelt";
             description = "Confined: the working directory, the nix store and git";
             state_dir = "~/.local/state/saarthi/sandbox";
-            token_file = "~/.config/saarthi/sandbox-claude-token";
             path = [ "/etc/profiles/per-user/me/bin" ];
           };
           listed = {
-            backend = "seatbelt";
-            description = "Confined, with GitHub, crates.io and one API alone";
+            backend = "bubblewrap";
+            description = "On Linux, with GitHub, crates.io and one API alone";
             state_dir = "~/.local/state/saarthi/listed";
             path = [ "/etc/profiles/per-user/me/bin" ];
             network = "allowlist";
             allow = [ "github" "cargo" "api.example.com:443" ];
-          };
-          offline = {
-            backend = "bubblewrap";
-            description = "On Linux, with no network at all";
-            state_dir = "~/.local/state/saarthi/offline";
-            path = [ "/run/current-system/sw/bin" ];
-            network = "none";
+            audit = true; # at first
           };
         }
       '';
       description = ''
-        Launch profiles a spawned session may run under, written to the TOML file
-        `--profiles` reads (ADR-0038): each a `host`, `seatbelt` (macOS) or `bubblewrap` (Linux)
-        backend, with its state directory, the file holding a token from `claude setup-token`,
-        `path`, `readonly`, `readwrite` and `denied` paths, `claude_files` linked from
-        `~/.claude`, `env`, `network` (`open`, the default, `none`, or
-        `allowlist` with the hosts of `allow`; with `audit` these are told and not held) and `nix` (whether the
-        Nix daemon is in reach; by default only with an open network). `~/` is the user's home.
-        What each backend holds is in the guide, under "Sandboxed sessions". The programs that
-        `bubblewrap` needs come with it. Empty: no profiles.
+        Launch profiles that a session may run under, written to the TOML file that `--profiles`
+        reads (ADR-0038, ADR-0105). `~/` is the user's home. What each holds, and what it does
+        not, is in the guide under "What you trust it with". The programs that `bubblewrap`
+        needs come with it. Empty: no profiles, and every session runs on the host.
       '';
     };
 
@@ -382,7 +469,16 @@ in
             assertion = cfg.hub != null || !cfg.tailnet.enable;
             message = "services.saarthi-node: `tailnet` goes with `hub`; an identity has the tailnet's key in it";
           }
-        ];
+        ]
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            name: p:
+            map (why: {
+              assertion = false;
+              message = "services.saarthi-node.profiles.${name}: ${why}";
+            }) (wrong name p)
+          ) cfg.profiles
+        );
       }
 
       (lib.mkIf (cfg.identityFile != null) {
