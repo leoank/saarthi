@@ -82,9 +82,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  account; empty until loaded, and then the pickers offer the aliases only. */
     val models = mutableStateMapOf<String, List<ModelInfo>>()
     private var modelsAt = 0L
-    /** Draft prompts as the hub last said (phase PHS-20261214-rk9bm8 item 7), by
-     *  "node/session"; "/" is this person's new-session form. */
-    val drafts = mutableStateMapOf<String, DraftInfo>()
+    /** A draft prompt as the hub says it (phase PHS-20261214-rk9bm8 item 7); without ids, this person's new-session form's. */
+    var onDraft: (DraftInfo) -> Unit = {}
 
     /** A reconnect that has gone on long enough to mention. */
     private var reconnectLong by mutableStateOf(false)
@@ -347,7 +346,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
             }
             is Change.PendingOpened -> pending.upsert(change.pending) { it.id == change.pending.id }
             is Change.PendingClosed -> pending.removeAll { it.id == change.pendingId }
-            is Change.Draft -> drafts["${change.draft.nodeId}/${change.draft.sessionId}"] = change.draft
+            is Change.Draft -> onDraft(change.draft)
         }
     }
 

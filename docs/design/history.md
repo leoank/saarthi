@@ -405,6 +405,7 @@ What is other than drawn, and why:
   to margin, as the hub's page has it in its tables; **B, the lit plate**, the text's colour as its ground; **C, the key**, no wider than its word, at the right, with an
   edge that goes down when it is pressed. A is in the eighth build. B is the loudest thing on any screen, louder than what needs
   the person; C is a small target and a new idea of depth in a flat design.
+- **Chosen:** *"For button, A looks fine."*
 - **Settled:** a session's agents as built, each by itself in the talk; दल; the Hindi words for now.
 
 ## Rejected, and why
