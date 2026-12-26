@@ -141,8 +141,14 @@ What the text above does not say, or said otherwise (2026-12-26):
 - The socket (8) carries the calls of a list, by name, of v2 and of v1, which `ctl` and `connect` still speak. Whatever is not on it is refused whoever's credential comes with it: all of `Admin`, `Invited` and `Redeem`, and what sets quotas and label rules, which are an admin's alone. So it does not rest on the hub's rule for the machine's client only.
 - Its calls go on a connection of their own and not on the one that the sessions' requests to the model take: a client that reads slowly would hold those up.
 - Root is refused as any other uid is. A node goes on without its socket when it cannot be made, and says so.
-- Only a node that goes by an identity has it. One with `--hub` and a node's token has no client to be, and gets a socket when the node answers by itself.
+- Only a node that goes by an identity has it. One with `--hub` and a node's token has no client to be: a socket comes with an identity.
 - What a caller names (11) is any of `--hub`, `--token-file` and `--direct`, and a token file in `ctl.toml` comes before the machine's socket. So a machine with a configuration goes on as it did, and a token that is not good is never made up for by the machine's. A session's `SAARTHI_SOCKET` comes before the file.
+- *The node by itself* (8) makes no fork, which goes on with what the hub has inherited, and starts nothing without an account named: which is usual here is the hub's to know, and the machine's own login is a person's own quota. It refuses to go on with a session of which it does not know what it is held to, and to take one out of a mode that it is kept in, as that needs a policy's word. It answers no credential, which only the hub can check.
+- **No policy is asked without the hub.** The node does what one would have refused the machine's client there; that is what the machine's user can do without saarthi, on the machine's own login. It gives none of what the hub guards: its accounts, and with them the quotas, and other machines.
+- A session begun without the hub is `client:<machine>`'s on the record, and not `node:<machine>`'s as the consequences below have it: it was asked for by the machine's client over the machine's socket, as with the hub there. The hub says so only where that client came with that node.
+- A call that is not followed is finished where it was begun, also when the side changes meanwhile; it is `Unsure` when its connection breaks. An id with something else asked by it is refused, at the node as at the hub.
+- `Hello` does not say that the hub refuses this machine; a call that needs the hub does not either. The node's log does.
+- Built with the socket alone is `local` as the machine's login. The node's own `token_file` (13) comes with the sessions' environment.
 - **Two nodes on one machine**: each keeps its own state directory and the usual one from its sandboxes, and does not know of another elsewhere. The guide says to deny that by hand.
 - A node that has not joined goes on printing what it hears to stdout, as one without a hub did, and keeps it for the hub too.
 
@@ -163,7 +169,7 @@ What the text above does not say, or said otherwise (2026-12-26):
 - A machine has one device on the tailnet, not two, once its command line goes by the node.
 - **Whoever is the machine's user is the owner at the hub, but for admin calls**, and now without a file to find. `saarthi invite` and `saarthi admin` are refused at a machine without a credential of one's own, and say where they are done. The threat table is in ADR-0110.
 - The state directory's path on macOS leaves 103 bytes for a socket's: `run/control.sock` is checked at start with the rest.
-- Sessions begun while the hub was away are `node:<machine>`'s there, as for all that a node started by itself; a filter by `me` does not show them.
+- Sessions begun while the hub was away are the machine's client's there, so a filter by `me` shows them (*As built*).
 - An old phone's pairing goes on until the token files go. Then it is paired again.
 - Not tried: a hub that vanishes in the middle; a node restarted while the hub is away; thousands of events at the change of sides; the real login of a machine; `saarthi join` of a node whose service manager has given up on it.
 

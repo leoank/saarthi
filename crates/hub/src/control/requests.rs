@@ -77,7 +77,11 @@ impl Hub {
         let action = Action::Resolve(Resolution { pending_id: id.into(), decision });
         let result = self.decided_by(client, node, &open.session_id, action).await?;
         if !result.ok && result.code == tonic::Code::NotFound as i32 {
-            // Another's was the first there, which is written down by now or in a moment.
+            // Another's was the first there: its node says whose, one of 0.31, and else it is written down by now or in
+            // a moment.
+            if let Some(Why::Closed(closed)) = result.failure.as_ref().and_then(|f| f.why.clone()) {
+                return Err(taken(closed));
+            }
             for _ in 0..20 {
                 if let Some(closed) = self.db.request(id).await.map_err(internal)?.and_then(|r| r.closed) {
                     return Err(taken(closed));

@@ -305,6 +305,8 @@ impl Db {
                prompt_suggestion = excluded.prompt_suggestion,
                launched_by = CASE WHEN launched_by = '' THEN excluded.launched_by ELSE launched_by END,
                labels = CASE WHEN launched_by = '' THEN excluded.labels ELSE labels END,
+               bounds = CASE WHEN launched_by = '' THEN excluded.bounds ELSE bounds END,
+               lent = CASE WHEN launched_by = '' THEN excluded.lent ELSE lent END,
                background_tasks = excluded.background_tasks, at_dialog = excluded.at_dialog,
                work = iif(excluded.ended_ms IS NULL, work, ''), waits = waits AND excluded.ended_ms IS NULL,
                caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
@@ -545,6 +547,50 @@ impl Db {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// The same of a session that its node started without the hub: before the node reports it as at a start, and once
+    /// after, beside the labels that its directory gave it. Whether it is there already.
+    pub(crate) async fn begun_there(
+        &self,
+        node_id: &str,
+        id: &str,
+        launched_by: &str,
+        labels: &HashMap<String, String>,
+        held: &Held,
+        begun: &Session,
+    ) -> Result<bool> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        // One that was started by way of the hub has all of it from there.
+        let there: Option<(String, String)> =
+            sqlx::query_as("SELECT launched_by, labels FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
+                .bind(node_id)
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        let Some((by, given)) = there else {
+            drop(tx);
+            self.record_launch(node_id, id, launched_by, labels, held, begun).await?;
+            return Ok(false);
+        };
+        if by != format!("node:{}", launched_by.split_once(':').map_or("", |(_, name)| name)) {
+            return Ok(false);
+        }
+        let mut all: HashMap<String, String> = serde_json::from_str(&given).unwrap_or_default();
+        all.extend(labels.clone());
+        sqlx::query(
+            "UPDATE sessions SET launched_by = ?3, labels = ?4, bounds = ?5, lent = ?6 WHERE node_id = ?1 AND id = ?2",
+        )
+        .bind(node_id)
+        .bind(id)
+        .bind(launched_by)
+        .bind(serde_json::to_string(&all)?)
+        .bind(held.bounds.encode_to_vec())
+        .bind(serde_json::to_string(&held.lent)?)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     /// Takes back that a session was launched, which came to nothing.

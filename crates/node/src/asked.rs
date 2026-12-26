@@ -10,9 +10,13 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use saarthi_proto::control::v2::Cursor;
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::node::v2::{Command, CommandResult, command::Action};
 use saarthi_proto::prost::{self, Message};
+
+use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 
 use crate::outbox::now_ms;
 use crate::refusal::Refusal;
@@ -43,6 +47,32 @@ struct Kept {
     /// It was refused, and nothing was done: asked again it is carried out.
     #[prost(bool, tag = "5")]
     not_done: bool,
+    /// Where the session stood before it.
+    #[prost(message, optional, tag = "6")]
+    place: Option<Cursor>,
+    /// What was asked, hashed; none of one that a node of 0.30 kept.
+    #[prost(bytes = "vec", tag = "7")]
+    what: Vec<u8>,
+}
+
+/// What a command asks for, by which the same id with something else is told from the same again. Nothing that the hub
+/// adds is in it, as an account's usual model: at a machine's own socket the same is asked without that.
+fn what(cmd: &Command) -> Vec<u8> {
+    let prompted = |text: &str, how: &str| vec![cmd.session_id.clone(), text.into(), how.into()];
+    let parts = match &cmd.action {
+        Some(Action::Spawn(s)) => vec![s.cwd.clone(), s.prompt.clone()],
+        Some(Action::Fork(f)) => vec![f.cwd.clone(), f.prompt.clone()],
+        Some(Action::Resume(r)) => prompted(&r.prompt, "resume"),
+        Some(Action::Prompt(p)) => prompted(&p.text, if p.queue { "queued" } else { "" }),
+        Some(Action::Interrupt(i)) => prompted(i.then_prompt.as_deref().unwrap_or_default(), "interrupt"),
+        _ => Vec::new(),
+    };
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part);
+    }
+    hash.finalize().to_vec()
 }
 
 /// What is known of a command that has just come.
@@ -52,6 +82,8 @@ pub(crate) enum Known {
     /// Its answer is on its way.
     UnderWay,
     Said(Box<CommandResult>),
+    /// Something else was asked for by this id.
+    Another,
 }
 
 #[derive(Default)]
@@ -65,7 +97,11 @@ struct All {
 }
 
 #[derive(Default)]
-pub(crate) struct Asked(Mutex<All>);
+pub(crate) struct Asked {
+    all: Mutex<All>,
+    /// One of them came to something.
+    learnt: Notify,
+}
 
 /// What is said to whoever asks, first or again, and nothing more.
 fn told(r: CommandResult) -> CommandResult {
@@ -106,16 +142,19 @@ impl Asked {
             all.path = Some(path);
             all.write_anew();
         }
-        Self(Mutex::new(all))
+        Self { all: Mutex::new(all), learnt: Notify::new() }
     }
 
-    /// Takes a command that has just come, for a session called so everywhere; `again` when whoever asks has asked
-    /// before.
-    pub(crate) fn take(&self, id: &str, session: &str, again: bool) -> Known {
-        let mut all = self.0.lock().expect("not poisoned");
+    /// Takes a command that has just come, its session called as everywhere, which stands at `place`; `again` in it when
+    /// whoever asks has asked before.
+    pub(crate) fn take(&self, cmd: &Command, place: Cursor) -> Known {
+        let Command { id, session_id: session, again, .. } = cmd;
+        let (what, again) = (what(cmd), *again);
+        let mut all = self.all.lock().expect("not poisoned");
         let now = now_ms();
         all.by_id.retain(|_, k| now - k.came_ms < KEPT_MS);
         match all.by_id.get(id) {
+            Some(k) if !k.not_done && !k.what.is_empty() && k.what != what => return Known::Another,
             Some(Kept { answer: Some(answer), session, .. }) => {
                 return Known::Said(Box::new(named(answer.clone(), id, session)));
             }
@@ -123,13 +162,53 @@ impl Asked {
             None if again => return Known::Said(Box::new(named(unsure(), id, session))),
             _ => {}
         }
-        all.keep(Kept { id: id.into(), came_ms: now, session: session.into(), ..Default::default() });
+        let (id, session) = (id.clone(), session.clone());
+        all.keep(Kept { id, came_ms: now, session, place: Some(place), what, ..Default::default() });
         Known::New
+    }
+
+    /// Where the session stood before a command, as it was when that first came; none for one that is not known.
+    pub(crate) fn place(&self, id: &str) -> Option<Cursor> {
+        self.all.lock().expect("not poisoned").by_id.get(id)?.place.clone()
+    }
+
+    /// Whether a command was asked for already, and may have been done.
+    pub(crate) fn knows(&self, id: &str) -> bool {
+        self.all.lock().expect("not poisoned").by_id.get(id).is_some_and(|k| !k.not_done)
+    }
+
+    /// What the session is called that a command is about.
+    pub(crate) fn session(&self, id: &str) -> Option<String> {
+        self.all.lock().expect("not poisoned").by_id.get(id).map(|k| k.session.clone())
+    }
+
+    /// What a command under way comes to.
+    pub(crate) async fn over(&self, id: &str) -> CommandResult {
+        loop {
+            let learnt = self.learnt.notified();
+            tokio::pin!(learnt);
+            learnt.as_mut().enable();
+            {
+                let all = self.all.lock().expect("not poisoned");
+                match all.by_id.get(id) {
+                    Some(k) if k.answer.is_none() && !k.not_done => {}
+                    Some(k) if k.answer.is_some() => {
+                        return named(k.answer.clone().expect("just seen"), id, &k.session);
+                    }
+                    // Refused, which only the one that was refused was told the words of.
+                    _ => {
+                        let why = "it was refused when it was asked for at the same moment: ask for it again";
+                        return named(Refusal::later(why).on(CommandResult::default()), id, "");
+                    }
+                }
+            }
+            learnt.await;
+        }
     }
 
     /// Takes in what one of them came to, and says with it which session it was about.
     pub(crate) fn learn(&self, result: CommandResult) -> CommandResult {
-        let mut all = self.0.lock().expect("not poisoned");
+        let mut all = self.all.lock().expect("not poisoned");
         let Some(k) = all.by_id.get(&result.command_id).cloned() else { return result };
         let unsure = matches!(result.failure.as_ref().and_then(|f| f.why.as_ref()), Some(Why::Unsure(_)));
         // For a resume that cannot go on here the hub makes a fork, and by the same answer the same one.
@@ -137,6 +216,7 @@ impl Asked {
         let answer = told(result);
         let result = named(answer.clone(), &k.id, &k.session);
         all.keep(Kept { answer: stands.then_some(answer), not_done: !stands, ..k });
+        self.learnt.notify_waiters();
         result
     }
 }
@@ -194,10 +274,18 @@ fn put(path: &Path, bytes: &[u8]) -> std::io::Result<File> {
 
 #[cfg(test)]
 mod tests {
+    use saarthi_proto::node::v2::{Prompt, Spawn};
+
     use super::*;
 
     fn answer(id: &str, ok: bool) -> CommandResult {
         CommandResult { command_id: id.into(), ok, note: "started".into(), ..Default::default() }
+    }
+
+    fn take(asked: &Asked, id: &str, session: &str, again: bool) -> Known {
+        let spawn = Some(Action::Spawn(Spawn { prompt: "go".into(), ..Default::default() }));
+        let (id, session_id) = (id.into(), session.into());
+        asked.take(&Command { id, session_id, again, action: spawn, ..Default::default() }, Cursor::default())
     }
 
     fn said(known: Known) -> CommandResult {
@@ -205,6 +293,7 @@ mod tests {
             Known::Said(r) => *r,
             Known::New => panic!("new"),
             Known::UnderWay => panic!("under way"),
+            Known::Another => panic!("another"),
         }
     }
 
@@ -215,9 +304,9 @@ mod tests {
         let open = || Asked::kept_in(Some(path.clone()));
         let asked = open();
         for id in ["done", "refused", "cut"] {
-            assert!(matches!(asked.take(id, &format!("s_{id}"), false), Known::New));
+            assert!(matches!(take(&asked, id, &format!("s_{id}"), false), Known::New));
         }
-        assert!(matches!(asked.take("done", "s_other", true), Known::UnderWay));
+        assert!(matches!(take(&asked, "done", "s_other", true), Known::UnderWay));
         assert_eq!(asked.learn(answer("done", true)).session_id, "s_done");
         asked.learn(answer("refused", false));
         // Something that nobody asks for twice is not its business.
@@ -231,20 +320,20 @@ mod tests {
         for _ in 0..2 {
             let asked = open();
             // Whoever asks calls the session as it likes: it is told which it is.
-            let r = said(asked.take("done", "s_other", false));
+            let r = said(take(&asked, "done", "s_other", false));
             assert_eq!((r.command_id.as_str(), r.session_id.as_str(), r.ok), ("done", "s_done", true));
-            let r = said(asked.take("cut", "s_cut", false));
+            let r = said(take(&asked, "cut", "s_cut", false));
             assert!(!r.ok && matches!(r.failure.unwrap().why, Some(Why::Unsure(_))));
         }
         let asked = open();
-        assert!(matches!(asked.take("refused", "s_again", true), Known::New));
-        assert!(!said(asked.take("never", "s_never", true)).ok, "it may have been");
+        assert!(matches!(take(&asked, "refused", "s_again", true), Known::New));
+        assert!(!said(take(&asked, "never", "s_never", true)).ok, "it may have been");
 
         // A day later there is nothing of it.
-        asked.0.lock().unwrap().by_id.values_mut().for_each(|k| k.came_ms -= KEPT_MS);
-        assert!(matches!(asked.take("done", "s_new", false), Known::New));
-        asked.0.lock().unwrap().write_anew();
-        assert_eq!(open().0.lock().unwrap().by_id.len(), 1);
+        asked.all.lock().unwrap().by_id.values_mut().for_each(|k| k.came_ms -= KEPT_MS);
+        assert!(matches!(take(&asked, "done", "s_new", false), Known::New));
+        asked.all.lock().unwrap().write_anew();
+        assert_eq!(open().all.lock().unwrap().by_id.len(), 1);
     }
 
     #[test]
@@ -253,11 +342,37 @@ mod tests {
         let path = dir.path().join("asked");
         let asked = Asked::kept_in(Some(path.clone()));
         for n in 0..MOST + 10 {
-            asked.take(&format!("{n:032}"), "s_000000000000000000000000", false);
+            take(&asked, &format!("{n:032}"), "s_000000000000000000000000", false);
             asked.learn(answer(&format!("{n:032}"), true));
         }
-        assert!(asked.0.lock().unwrap().by_id.len() <= MOST);
+        assert!(asked.all.lock().unwrap().by_id.len() <= MOST);
         assert!(path.metadata().unwrap().len() < 2 << 20, "{}", path.metadata().unwrap().len());
-        assert!(matches!(asked.take(&format!("{:032}", MOST + 9), "", false), Known::Said(_)));
+        assert!(matches!(take(&asked, &format!("{:032}", MOST + 9), "", false), Known::Said(_)));
+    }
+
+    /// The hub asks and somebody at the machine asks, by one id: it is the same or it is refused, whoever was first.
+    #[tokio::test]
+    async fn an_id_is_good_for_what_it_was_given_for_and_whoever_asks_for_that_hears_of_it() {
+        let asked = Asked::default();
+        let prompt = |session: &str, text: &str| {
+            let action = Some(Action::Prompt(Prompt { text: text.into(), ..Default::default() }));
+            Command { id: "r".into(), session_id: session.into(), action, ..Default::default() }
+        };
+        let place = |turn: &str| Cursor { turn: turn.into(), ..Default::default() };
+        assert!(matches!(asked.take(&prompt("s", "go"), place("one")), Known::New));
+        for other in [prompt("s", "stop"), prompt("t", "go")] {
+            assert!(matches!(asked.take(&other, place("two")), Known::Another));
+        }
+        assert!(matches!(asked.take(&prompt("s", "go"), place("two")), Known::UnderWay));
+        let (over, _) = tokio::join!(asked.over("r"), async { asked.learn(answer("r", true)) });
+        assert!(over.ok && over.session_id == "s");
+        assert!(asked.over("r").await.ok);
+        // Where it stood when that was first asked, though it stands elsewhere now.
+        assert_eq!(asked.place("r"), Some(place("one")));
+        // What was refused was not done, and its id is as new.
+        let refused = Command { id: "q".into(), ..prompt("s", "go") };
+        assert!(matches!(asked.take(&refused, place("")), Known::New));
+        asked.learn(answer("q", false));
+        assert!(matches!(asked.take(&Command { id: "q".into(), ..prompt("s", "stop") }, place("")), Known::New));
     }
 }

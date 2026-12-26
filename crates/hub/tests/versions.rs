@@ -96,7 +96,7 @@ async fn a_newer_node_is_understood_as_far_as_the_hub_goes() {
     let item = Item { id: "i".into(), role: Role::Assistant.into(), text: "Here.".into(), ..Default::default() };
     let facts = vec![Fact { body: None }, Fact { body: Some(fact::Body::Item(item)) }];
     let event = Event { session: "s_1".into(), time_ms: 5, facts, ..Default::default() };
-    say(Some(node_message::Body::Event(node::Arrival { seq: 1, event: Some(event), record: None }))).await;
+    say(Some(node_message::Body::Event(node::Arrival { seq: 1, event: Some(event), ..Default::default() }))).await;
     let Some(hub_message::Body::Ack(ack)) = from_hub.next().await.unwrap().unwrap().body else { panic!("no ack") };
     assert_eq!(ack.seq, 1);
     until(&app(&addr).session("s_1"), |s| s.last_reply == "Here.").await;

@@ -19,6 +19,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::begun::Ledger;
 use crate::containment;
 use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
@@ -50,6 +51,7 @@ pub struct Sessions {
     stopped: AtomicBool,
     /// Those a session can be of; the first is the one of a session that names none.
     harnesses: Vec<Arc<dyn Harness>>,
+    begun: Ledger,
 }
 
 /// The agents that work, as a session has them: who they are the hub knows.
@@ -135,6 +137,20 @@ impl Sessions {
             catching: Default::default(),
             stopped: Default::default(),
             harnesses: vec![Arc::new(Claude)],
+            begun: Default::default(),
+        }
+    }
+
+    /// How each that this node started was begun.
+    pub fn begun(&self) -> &Ledger {
+        &self.begun
+    }
+
+    /// Has the hub told, when it is there again, of those that somebody at the machine started.
+    pub async fn tell_begun(&self) {
+        for k in self.begun.untold() {
+            self.outbox.begun(&k.session, k.how).await;
+            self.begun.told(&k.session);
         }
     }
 
@@ -247,6 +263,11 @@ impl Sessions {
     /// Every session the node knows, for the registration message after a (re)connect.
     pub async fn snapshot(&self) -> Vec<Session> {
         self.entries.lock().await.values().map(|e| self.stated(e)).collect()
+    }
+
+    /// One of them, as the hub is told of it.
+    pub(crate) async fn stated_as(&self, id: &str) -> Option<Session> {
+        self.entries.lock().await.get(id).map(|e| self.stated(e))
     }
 
     /// Marks a pid as running under a wrapper, or no longer, and updates its session; a
@@ -815,6 +836,12 @@ impl Sessions {
         }
         if let Some((name, _)) = profiles.iter().find(|(_, dir)| file.starts_with(dir)) {
             session.profile.clone_from(name);
+        }
+        // Its transcript does not say how it was begun.
+        if let Some(k) = self.begun.get(&session.id) {
+            session.launch = Launch::Spawned.into();
+            (session.profile, session.account) = (k.how.profile, k.account);
+            (session.permission_mode, session.started_ms) = (k.how.permission_mode, k.began_ms);
         }
         let (id, (done, over)) = (session.id.clone(), oneshot::channel::<()>());
         {

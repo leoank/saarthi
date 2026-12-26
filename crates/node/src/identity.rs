@@ -86,11 +86,15 @@ impl Identity {
 
 /// Puts a file that has a secret in the place of the one there, for this user alone.
 pub fn write_private(path: &Path, text: &str) -> Result<()> {
+    write_whole(path, text.as_bytes())
+}
+
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> Result<()> {
     let write = || {
         let part = path.with_extension("part");
         let _ = std::fs::remove_file(&part);
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
-        file.write_all(text.as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         std::fs::rename(&part, path)
     };

@@ -1,26 +1,34 @@
 //! The machine's own socket (ADR-0109, 8 and 10): `<state>/run/control.sock`, by which whatever runs as this user calls
 //! the hub as the client that came with the machine. A call is carried whole and not read. It takes the calls of
 //! [`CARRIED`] and no other, whoever's credential comes with them: no admin's, and nothing of invites.
+//!
+//! While the hub is away the node answers by itself ([`crate::local`]). What is followed ends with `Again` when the side
+//! changes, so that it is opened again at the other; any other call is finished where it was begun, or broken off with its
+//! connection, and is then `Unsure`.
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
-use axum::http::{HeaderValue, Response};
-use saarthi_proto::control::v2::{Away, Refused, failure::Why};
+use axum::http::{HeaderMap, HeaderValue, Response};
+use saarthi_proto::control::v2::{Again, Away, Refused, failure::Why};
 use saarthi_proto::failure::fail;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::UnixListenerStream;
 use tonic::Status;
+use tonic::service::Routes;
 use tower::ServiceExt;
 
 use crate::hub_client::HubClient;
+use crate::local::{self, Local};
 use crate::outbox::Hub;
 
 /// Where it is in the state directory. Its directory has nothing in it but sockets that no sandbox may have.
@@ -114,6 +122,11 @@ const CARRIED: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// A call as a person reads it, `Admin.Invite`.
+fn called(path: &str) -> String {
+    path.rsplit_once('.').map_or(path, |(_, p)| p).replace('/', ".")
+}
+
 fn carried(path: &str) -> bool {
     let Some((service, call)) = path.strip_prefix('/').and_then(|p| p.split_once('/')) else { return false };
     CARRIED.iter().any(|(s, calls)| *s == service && calls.contains(&call))
@@ -139,13 +152,69 @@ pub fn bind(state: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
+/// Those that are followed, or wait for what comes.
+const FOLLOWS: [&str; 4] = [
+    "/saarthi.control.v2.Watch/Watch",
+    "/saarthi.control.v2.Sessions/Events",
+    "/saarthi.control.v2.Sessions/Wait",
+    "/saarthi.control.v2.Notifications/Subscribe",
+];
+
 struct Carrier {
     hub: Arc<HubClient>,
     link: watch::Receiver<Hub>,
+    local: Routes,
+}
+
+fn is_here(hub: &Hub) -> bool {
+    matches!(hub, Hub::Here)
+}
+
+/// Once the hub is away that was `here`, or here that was not.
+async fn sides_change(mut link: watch::Receiver<Hub>, here: bool) {
+    // A node that stops ends its calls with itself.
+    if link.wait_for(|hub| is_here(hub) != here).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+fn again() -> Status {
+    fail("another side of this machine's socket answers now: open it again from where you were", Why::Again(Again {}))
+}
+
+/// An answer that ends with [`again`] when the side changes.
+struct Until {
+    answer: Body,
+    changes: Pin<Box<dyn Future<Output = ()> + Send>>,
+    over: bool,
+}
+
+impl hyper::body::Body for Until {
+    type Data = bytes::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        if self.over {
+            return Poll::Ready(None);
+        }
+        // What was said by then goes first.
+        match Pin::new(&mut self.answer).poll_frame(cx) {
+            Poll::Pending => {}
+            ready => return ready,
+        }
+        std::task::ready!(self.changes.as_mut().poll(cx));
+        self.over = true;
+        let mut trailers = HeaderMap::new();
+        let _ = again().add_header(&mut trailers);
+        Poll::Ready(Some(Ok(hyper::body::Frame::trailers(trailers))))
+    }
 }
 
 /// Serves it until the task is dropped.
-pub async fn serve(listener: UnixListener, hub: Arc<HubClient>, link: watch::Receiver<Hub>) {
+pub(crate) async fn serve(listener: UnixListener, hub: Arc<HubClient>, link: watch::Receiver<Hub>, local: Local) {
     // SAFETY: it only reads.
     let own = unsafe { libc::geteuid() };
     let known = move |c: io::Result<UnixStream>| async move {
@@ -161,9 +230,9 @@ pub async fn serve(listener: UnixListener, hub: Arc<HubClient>, link: watch::Rec
         }
         Some(Ok::<_, io::Error>(c))
     };
-    let calls = axum::Router::new().fallback(carry).with_state(Arc::new(Carrier { hub, link }));
+    let calls = axum::Router::new().fallback(carry).with_state(Arc::new(Carrier { hub, link, local: local.routes() }));
     let served = tonic::transport::Server::builder()
-        .add_routes(tonic::service::Routes::from(calls))
+        .add_routes(Routes::from(calls))
         .serve_with_incoming(UnixListenerStream::new(listener).then(known).filter_map(|c| c));
     if let Err(e) = served.await {
         tracing::error!(error = %e, "this machine's own socket is gone");
@@ -175,10 +244,25 @@ async fn carry(State(carrier): State<Arc<Carrier>>, request: Request) -> Respons
 }
 
 impl Carrier {
-    async fn carry(&self, mut request: Request) -> Result<Response<Body>, Status> {
+    async fn carry(&self, request: Request) -> Result<Response<Body>, Status> {
+        let here = is_here(&self.link.borrow());
+        if !FOLLOWS.contains(&request.uri().path()) {
+            return self.answer(request, here).await;
+        }
+        let changes = sides_change(self.link.clone(), here);
+        let mut changes: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(changes);
+        let answer = tokio::select! {
+            answer = self.answer(request, here) => answer?,
+            () = &mut changes => return Err(again()),
+        };
+        Ok(answer.map(|answer| Body::new(Until { answer, changes, over: false })))
+    }
+
+    /// The hub's answer while it is `here`, and else the node's own.
+    async fn answer(&self, mut request: Request, here: bool) -> Result<Response<Body>, Status> {
         let path = request.uri().path();
         if !carried(path) {
-            let what = path.rsplit_once('.').map_or(path, |(_, p)| p).replace('/', ".");
+            let what = called(path);
             let message = format!(
                 "this machine's own socket does not carry {what}: what is an admin's, and invites, are done on the hub's \
                  page, by a client of your own (--hub, --token-file), or on the hub's machine with `saarthi-hub invite`"
@@ -189,10 +273,15 @@ impl Carrier {
         let away = |why: String| fail(why, Why::Away(Away { hub: true, node: String::new() }));
         let client =
             self.hub.machines_client().map_err(|e| away(format!("{e}: `saarthi join`, with an invite's link")))?;
-        match &*self.link.borrow() {
-            Hub::Here => {}
-            Hub::Away { refused: true, .. } => return Err(away("the hub refuses this machine's node".into())),
-            Hub::Away { .. } => return Err(away("this machine's node has no link to its hub now".into())),
+        if !here {
+            if request.headers().contains_key(AUTHORIZATION) {
+                return Err(local::away("only it knows this credential. Without one you are this machine's user"));
+            }
+            if !local::answers(path) {
+                return Err(local::away(format!("{} needs it", called(path))));
+            }
+            let answer = self.local.clone().oneshot(request).await;
+            return Ok(answer.unwrap_or_else(|never| match never {}).map(Body::new));
         }
         let headers = request.headers_mut();
         // A node's to say, of its sessions (ADR-0110).

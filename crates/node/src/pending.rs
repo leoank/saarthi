@@ -6,7 +6,7 @@
 //! session running out, the hub gone from a session with a terminal, or the session going away. All
 //! but the first end in [`Decision::Leave`], which leaves the dialog to the terminal.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,6 +29,9 @@ pub const HUB_AWAY: Duration = Duration::from_secs(10);
 /// transcript for some 120 (RUN-20261224-n6vw4q).
 const JUST_ANSWERED: Duration = Duration::from_secs(5);
 
+/// Of how many requests it is kept how they ended, for whoever answers one a moment too late.
+const OVER: usize = 200;
+
 pub struct Pending {
     outbox: Outbox,
     /// Since when the node has had no link to the hub; None while it has one.
@@ -37,6 +40,7 @@ pub struct Pending {
     /// When each session's question was last answered through its hook, which does not always say which
     /// call it is for.
     answered: std::sync::Mutex<HashMap<String, Instant>>,
+    over: std::sync::Mutex<VecDeque<PendingClosed>>,
 }
 
 struct Held {
@@ -52,6 +56,7 @@ impl Pending {
             unlinked: watch::Sender::new(None),
             held: Mutex::new(HashMap::new()),
             answered: Default::default(),
+            over: Default::default(),
         })
     }
 
@@ -129,18 +134,35 @@ impl Pending {
     /// Says that a request is over: at once, for whoever looks at it, and as facts of its session that wait for the
     /// hub while it is away, which has nothing else of one that came and went meanwhile. The hub takes in what it lacks.
     async fn over(&self, request: &PendingRequest, closed: PendingClosed) {
+        self.ended(&closed);
         let (asked, over) = (Fact::Request(wire::request(request)), Fact::Closed(wire::request_closed(&closed)));
-        self.outbox.pending_closed(closed).await;
+        self.outbox.pending_closed(&request.session_id, closed).await;
         self.outbox.said_at(&request.session_id, vec![wire::fact(asked)], request.created_ms).await;
         self.outbox.said(&request.session_id, vec![wire::fact(over)]).await;
     }
 
-    /// Applies a resolution from the hub, which `by` made. An error says why it was refused and leaves the
-    /// request held.
+    fn ended(&self, closed: &PendingClosed) {
+        let mut over = self.over.lock().expect("not poisoned");
+        if over.iter().any(|c| c.pending_id == closed.pending_id) {
+            return;
+        }
+        if over.len() == OVER {
+            over.pop_front();
+        }
+        over.push_back(closed.clone());
+    }
+
+    /// Applies a resolution from the hub or from the machine's own socket, which `by` made: the first of them counts,
+    /// and another is told whose that was. An error says why it was refused and leaves the request held.
     pub async fn resolve(&self, resolution: &Resolution, by: &str) -> Result<(), Refusal> {
         let mut held = self.held.lock().await;
         let Some(h) = held.get(&resolution.pending_id) else {
-            return Err(Refusal::missing("no such pending request on this node; it may have been released"));
+            let over = self.over.lock().expect("not poisoned");
+            let known = over.iter().find(|c| c.pending_id == resolution.pending_id);
+            return Err(known.map_or_else(
+                || Refusal::missing("no such pending request on this node; it may have been released"),
+                |c| Refusal::closed(wire::request_closed(c)),
+            ));
         };
         let decision = match &resolution.decision {
             Some(resolution::Decision::Allow(_)) => Decision::Allow,
@@ -167,7 +189,9 @@ impl Pending {
             _ => "answers",
         };
         let closed = closed(&resolution.pending_id, ReleaseReason::Resolved);
-        let _ = h.release.send((decision, PendingClosed { by: by.into(), decision: how.into(), ..closed }));
+        let closed = PendingClosed { by: by.into(), decision: how.into(), ..closed };
+        self.ended(&closed);
+        let _ = h.release.send((decision, closed));
         Ok(())
     }
 
@@ -193,6 +217,11 @@ impl Pending {
     /// Whether a request of the session is held.
     pub async fn holds(&self, session_id: &str) -> bool {
         self.held.lock().await.values().any(|h| h.request.session_id == session_id)
+    }
+
+    /// The latest that are over, and how, for the registration after a (re)connect.
+    pub fn over_lately(&self) -> Vec<PendingClosed> {
+        self.over.lock().expect("not poisoned").iter().cloned().collect()
     }
 
     /// The requests held now, for the registration after a (re)connect.

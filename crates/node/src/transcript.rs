@@ -468,6 +468,7 @@ impl Tailer {
                 self.outbox.record(&self.session_id, kept, said, time_ms, Some(at)).await;
             }
             if main {
+                self.outbox.heard().reads(&self.session_id, &facts);
                 self.state.last.clone_from(&record.id);
                 if self.state.meta.first_uuid.is_empty() && record.spoken {
                     self.state.meta.first_uuid.clone_from(&record.id);

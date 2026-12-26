@@ -369,7 +369,8 @@ async fn serve_node(
         asked(hub, &node_id, name, request).await?;
     }
     for (pending_id, session) in gone {
-        let gone = PendingClosed { pending_id, ..Default::default() };
+        let how = register.closed.iter().find(|c| c.pending_id == pending_id).cloned();
+        let gone = how.unwrap_or(PendingClosed { pending_id, ..Default::default() });
         closed(hub, &node_id, &session, &gone).await?;
         publish(hub, update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.clone(), closed: Some(gone) }));
     }
@@ -503,6 +504,13 @@ async fn store(
     tx: &ToNode,
 ) -> Result<()> {
     let last = events.last().map_or(0, |e| e.seq);
+    for a in &events {
+        if let (Some(begun), Some(event)) = (&a.begun, &a.event) {
+            let mut id = event.session.clone();
+            renamed.apply(&mut id);
+            passed_over(begun_there(hub, node_id, &id, begun).await, "how a session was begun", &id)?;
+        }
+    }
     let arrival = |a: node::Arrival| {
         let mut event = a.event.unwrap_or_default();
         renamed.apply(&mut event.session);
@@ -530,6 +538,33 @@ async fn store(
     send(tx, hub_message::Body::Ack(Ack { seq })).await?;
     if seq < last {
         bail!("the hub could not store all of it");
+    }
+    Ok(())
+}
+
+/// Takes in how a session was begun that somebody at the machine started while the hub was away. By whom is the hub's word:
+/// it was asked for over the machine's own socket, so by the client that came with the machine, as it is when the hub is
+/// there. What was known of it by then, or said of it since, is left as it is.
+async fn begun_there(hub: &Hub, node_id: &str, id: &str, begun: &node::Begun) -> Result<()> {
+    let node::Begun { mut labels, bounds, lent, profile, permission_mode } = begun.clone();
+    if let Err(e) = crate::control::check_labels(&labels) {
+        tracing::warn!(session = %id, error = %e.message(), "labels that a node gave a session are left out");
+        labels.clear();
+    }
+    let node = hub.db.node(node_id).await?.map(|n| n.name).unwrap_or_default();
+    let holders = hub.node_tokens.holders();
+    let person = holders.iter().find(|(_, h)| h.name == node).map(|(_, h)| h.person.clone());
+    let own = |h: &crate::tokens::Holder| h.machine && h.name == node && Some(&h.person) == person.as_ref();
+    let by = match hub.client_tokens.holders().iter().any(|(_, h)| own(h)) {
+        true => format!("client:{node}"),
+        false => format!("node:{node}"),
+    };
+    let held = crate::db::Held { bounds: bounds.unwrap_or_default(), lent };
+    let how = Session { profile, permission_mode, ..Default::default() };
+    if hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await?
+        && let Some(session) = hub.db.session(node_id, id).await?
+    {
+        publish_session(hub, node_id, session).await?;
     }
     Ok(())
 }

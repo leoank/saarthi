@@ -3,6 +3,7 @@
 
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Away, Failure, State, Unsupported, Unsure, WrongState};
+use saarthi_proto::event::v2::RequestClosed;
 use saarthi_proto::node::v2::CommandResult;
 use tonic::Code;
 
@@ -36,6 +37,12 @@ impl Refusal {
 
     pub fn state(is: State, message: impl Into<String>) -> Self {
         Self::new(message, Code::FailedPrecondition, Some(Why::State(WrongState { is: is.into() })))
+    }
+
+    /// Somebody has decided the request already, or it is over: who and how.
+    pub fn closed(closed: RequestClosed) -> Self {
+        let message = if closed.by.is_empty() { "it is closed".into() } else { format!("{} answered it", closed.by) };
+        Self::new(message, Code::NotFound, Some(Why::Closed(closed)))
     }
 
     /// Nothing was done, and later it may be. The hub knows what the machine is called.
