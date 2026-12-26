@@ -262,12 +262,19 @@ async fn story(seed: u64) {
         let with_node = matches!(c.ask, Ask::Send(_)) && node.is_some_and(|t| t > at);
         !queued(c) && !with_node && sessions.get(&of).is_none_or(|t| *t < at)
     };
-    for _ in 0..400 {
-        let log = read();
-        if calls.iter().filter(done).all(|c| log.contains(&c.words)) {
-            break;
+    for again in [true, false] {
+        for _ in 0..400 {
+            let log = read();
+            if calls.iter().filter(done).all(|c| log.contains(&c.words)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        // A fork was refused rightly while its parent was at its first turn. That is over by now, so it is to be made.
+        for call in calls.iter().filter(|c| again && refused_wrongly(c)) {
+            made.spawn(call.clone().made(addr.clone(), Duration::from_secs(25)));
+        }
+        while made.join_next().await.is_some() {}
     }
     let log = read();
     let mut wrong = Vec::new();
