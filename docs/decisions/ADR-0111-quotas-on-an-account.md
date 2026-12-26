@@ -12,6 +12,12 @@ The owner asked on 2026-12-25 for quotas on projects and clients, tied to the ac
 - [[EXP-20261216-jz81e0]]: an answer says its tokens in its events, and comes gzip-compressed, as claude accepts that. ADR-0092 therefore left answers unread and waits for the transcript. A transcript comes late, and has nothing of the titles and suggestions that claude asks for by itself.
 - In that record an answer is worth ten cents on average: 0.02 points of a week, 0.2 of five hours. One that writes a million tokens to the cache is worth five dollars: about a point of a week and ten of five hours.
 
+**The owner's, of 2026-12-26**, on four questions that this record had left to them:
+- Answers are read only of accounts that have a quota, and numbers alone are kept, never text.
+- A session counts for the project that it belongs to now.
+- What cannot be read lets the session go on, and the account's page says so.
+- Near the end requests take turns, "as long as the session shows that it's waiting".
+
 ## Decision
 **1. A quota** is: an account, whom it counts, a measure, a limit, and whether it refuses or only warns.
 
@@ -51,7 +57,7 @@ An account with an API key has no window, so a percent on it is refused when it 
 - A session under no quota does not wait, and nobody waits for it.
 - **One that hangs holds nobody up for long**: an answer of which nothing was heard for two minutes holds no room any more. Should it go on after all, what it uses may go over.
 - **Claude waits three minutes** for the first byte, then sends the request again by itself and gives that one ten ([[EXP-20261226-7e2y5h]]). The turn ends as any other. The second one is last in the line again.
-- **The wait is said.** After five seconds the session's conversation has a notice, once a turn: *Waits for its turn: the project demo has nearly used its 30% of the account work for this week, and other answers under it are being written.* The app and the TUI show it as they show any notice, those of 0.30 too. At claude's own terminal there is only its spinner: nothing that the hub may send there would not begin the answer.
+- **The wait is said.** After five seconds the session's conversation has a notice, once a turn: *Waits for its turn: the project demo has nearly used its 30% of the account work for this week, and other answers under it are being written.* The app and the TUI show it as they show any notice, those of 0.30 too. **At claude's own terminal that does not hold yet**: there is only its spinner, as nothing that the hub may send there would not begin the answer. Whoever sits there reads it in the app or the TUI. How to say it there too is open.
 
 **5. How exact it is.**
 
@@ -71,7 +77,7 @@ The third line is from ten and nine projects in one account's record. How the sh
 - One that only warns pushes at both marks and refuses nothing.
 - Raised or removed, the next request goes. Nothing goes on by itself.
 
-**7. When the hub cannot tell.** An answer under a quota whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account says how many there were. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
+**7. When the hub cannot tell.** An answer under a quota whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account's page says how many there were in the last 32 days. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
 
 **8. Who may.** `ManageQuotas` on an account is the admin's; a policy can give it to others. Whoever may see the account sees its quotas and what is left. An app sees those that count itself.
 
