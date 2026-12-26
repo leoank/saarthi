@@ -1017,8 +1017,8 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     assert_eq!((you.launcher, you.person.as_str()), (format!("session:{a_id}"), "ana"));
 
     // By a machine's credential alone, and for a session of its that runs.
-    let phone = as_session(&h.addr, &h.phone, &a_id).await;
-    assert_eq!(phone.hello().await.unwrap().you.unwrap().launcher, "client:anas-phone");
+    let phone = as_session(&h.addr, &h.phone, &a_id).await.hello().await.map(drop).unwrap_err();
+    assert!(phone.to_string().contains("a machine's to do"), "{phone}");
     let mut said = Vec::new();
     for (credential, id) in
         [("t-node", a_id.as_str()), (h.node.as_str(), h.theirs.as_str()), (h.node.as_str(), "s_none")]

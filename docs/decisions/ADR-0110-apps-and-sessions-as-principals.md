@@ -42,7 +42,7 @@ at the same time are refused, the second one, so that an app started twice hears
 - A session on the host starts from a cleared environment, on every node: `HOME`, `USER`, `LANG`, `TERM`, `SHELL` and what the login shell sets. What the node was started with, its own secrets among it, stays behind.
 
 **4. A session has no credential.** The node gives each that it starts, and each under `saarthi run`, a socket of its own, named by `SAARTHI_SOCKET`: `<state>/sessions/<id>/control.sock`, where a sandbox has it granted (ADR-0105). A call on it the node carries to the hub with its **own** credential and `saarthi-session: <id>`.
-- The hub takes that header from a node's or an app's credential alone, and only for a session that is live and on that node. A node's credential without it opens nothing of `control.v2`.
+- The hub takes that header from a node's or an app's credential alone, refuses a call that has it beside a client's (2026-12-26), and only for a session that is live and on that node. A node's credential without it opens nothing of `control.v2`.
 - One that a caller sent is taken off, on every socket.
 - Under `saarthi run` the socket is there before the session is known. Until it is, a call on it says to ask again.
 - A session that somebody started by hand, without `saarthi run`, has none: what it calls, it calls as the machine's owner.

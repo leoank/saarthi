@@ -270,15 +270,19 @@ impl Layer {
             let holder = self.node(request.headers())?;
             return Some((format!("node:{}", holder.name), holder, None));
         }
+        let v2 = request.uri().path().starts_with(V2);
+        // A call for a session that no machine of its makes is not whoever else's it is by the credential: they may more.
+        if v2 && request.headers().contains_key(SESSION) {
+            return None;
+        }
         let of = |h: &Holder| (h.name.clone(), h.person.clone(), h.id.clone());
         if let Some(holder) = self.0.client_tokens.holder(auth) {
             let (name, person, token) = of(&holder);
             let who = Who::Client { name, person, token };
             return Some((who.launcher(), holder, Some(who)));
         }
-        // What came after 0.30 has the calls of today alone. And a call for a session, of a node that the app does not have, or
-        // has no more, is not the app's own.
-        if !request.uri().path().starts_with(V2) || request.headers().contains_key(SESSION) {
+        // What came after 0.30 has the calls of today alone.
+        if !v2 {
             return None;
         }
         let holder = self.0.app_tokens.holder(auth)?;
@@ -303,6 +307,11 @@ impl Layer {
     /// Why somebody comes no further.
     fn unknown<B>(&self, request: &http::Request<B>) -> tonic::Status {
         let auth = request.headers().get("authorization").and_then(|a| a.to_str().ok()).unwrap_or_default();
+        if self.0.client_tokens.holder(auth).is_some() {
+            return tonic::Status::permission_denied(
+                "this names a session (`saarthi-session`), which is a machine's to do, with its own credential: a client's calls are its person's",
+            );
+        }
         match self.0.app_tokens.holder(auth) {
             Some(_) if request.headers().contains_key(SESSION) => tonic::Status::permission_denied(
                 "this comes from a session on a node of an app's own, and the app has no such node now",

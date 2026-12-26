@@ -530,7 +530,7 @@ an entity set that follows nodes, sessions, accounts and people.
   it (`Layer::node`), and it is the app's in the entities (`Node.app`), whose policies let the app start there. `Register.instance` tells a start of a node from
   another: a machine that links again takes its older link's place, but another start of an app's node is refused with `ALREADY_EXISTS` while the first is served.
   `Node::linked` gives that to the app, and `Node::client` is a `saarthi-client` by the same credential.
-- A session is the caller when its node says so: `saarthi-session: <id>` beside the node's own credential (`activity.rs`). It is read of nobody else, and taken only for a session
+- A session is the caller when its node says so: `saarthi-session: <id>` beside the node's own credential (`activity.rs`). Beside any other credential the call is refused, as that may more, and it is taken only for a session
   that runs on that node; the answer ends when the session does. What is refused it is refused with what it may instead (`line.rs`), as an agent reads it.
 - What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
   is *in* all above it, so the policies say `resource in principal`, and a deleted one between them breaks nothing. The line is what quotas and numbers count by.
