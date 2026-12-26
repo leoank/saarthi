@@ -175,6 +175,34 @@ pub struct Tool {
     pub made: Option<Made>,
 }
 
+/// A call that waits for a person, as they decide by it: all of it, and what it is besides its inputs.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Call {
+    /// What it is about, whole; empty where the harness does not know which of the inputs says that.
+    pub what: String,
+    /// What else it is given, by the harness's own names.
+    pub others: Vec<(String, String)>,
+    /// The agent's words of it.
+    pub about: String,
+    pub sandbox_off: bool,
+    /// The change that it would make, or the text of a file that it would write, is in [`Tool::detail`].
+    pub changes: bool,
+}
+
+impl Call {
+    /// `input` told apart by which of it is what: the one that it is `about`, those that `Tool` shows, which are `shown`, and
+    /// the others.
+    pub fn of(input: &serde_json::Value, what: &str, shown: &[&str], about: &str) -> Self {
+        let text = |v: &serde_json::Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        let one = |k: &str| input[k].as_str().unwrap_or_default().to_string();
+        let all = input.as_object().into_iter().flatten();
+        let known =
+            |k: &str| k == what && input[k].is_string() || k == about && input[k].is_string() || shown.contains(&k);
+        let others = all.filter(|(k, _)| !known(k)).map(|(k, v)| (k.clone(), text(v))).collect();
+        Self { what: one(what), others, about: one(about), ..Default::default() }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Made {
     pub duration_ms: Option<u64>,

@@ -35,6 +35,12 @@ reply() {
     *) echo "did: $1" ;;
   esac
 }
+held() {
+  case "$1" in
+    "ask two") printf %s 'make\nrm -rf ~/work \u001b[1A\u009b2K' ;;
+    *) printf make ;;
+  esac
+}
 "#;
 
 impl Laptop {
@@ -42,7 +48,8 @@ impl Laptop {
         let (tmp, home) = folder();
         let fake = std::fs::read_to_string(home.join("claude")).unwrap();
         let answers = fake.replacen("#!/bin/sh\n", REPLIES, 1).replace(r#"did: '"$text"'"#, r#"'"$(reply "$text")"'"#);
-        assert!(answers.contains(r#"$(reply "$text")"#));
+        let answers = answers.replace(r#"{"command":"make"}"#, r#"{"command":"'"$(held "$text")"'"}"#);
+        assert!(answers.contains(r#"$(reply "$text")"#) && answers.contains(r#"$(held "$text")"#));
         std::fs::write(home.join("claude"), answers).unwrap();
         std::fs::create_dir_all(home.join("workspace/app")).unwrap();
         std::fs::write(home.join("nodes"), "laptop t-node\n").unwrap();
@@ -262,6 +269,183 @@ async fn each_way_to_fail_has_its_code_and_its_object() {
     assert_eq!((e["error"]["kind"].as_str(), code), (Some("unreached"), 4));
 }
 
+/// That the session is at work nobody can say then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_that_is_over_while_the_hub_is_gone_says_that_and_not_that_it_is_at_work() {
+    let mut laptop = Laptop::start().await;
+    let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
+    let id = laptop.saarthi(&["start", "laptop", &dir, "ask one"]);
+    let mut c = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+    let mut waits = c.args(["wait", &id, "--timeout", "6"]).stderr(Stdio::piped()).spawn().unwrap();
+    let mut errors = BufReader::new(waits.stderr.take().unwrap());
+    // By then it listens.
+    let mut beside = String::new();
+    errors.read_line(&mut beside).unwrap();
+    assert!(beside.starts_with("waits for a person"), "{beside}");
+    laptop.hub.take().unwrap().stop();
+    std::io::Read::read_to_string(&mut errors, &mut beside).unwrap();
+    let out = waits.wait().unwrap();
+    assert_eq!(out.code(), Some(2), "{beside}");
+    assert!(beside.contains("; it is waited for") && beside.contains("the hub has not been heard for"), "{beside}");
+    assert!(!beside.contains("still at it"), "{beside}");
+    laptop.node.take().unwrap().stop().await;
+}
+
+/// A person allows what they read, and what a session wrote does nothing at their terminal.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_call_is_shown_whole_and_no_text_moves_the_cursor() {
+    let laptop = Laptop::start().await;
+    let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
+    let out = laptop.run(&["start", "laptop", &dir, "ask two", "--until", "request"]);
+    let beside = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        beside.contains("waits for a person: Bash: make … and 1 more line: saarthi ls requests (saarthi allow "),
+        "{beside}"
+    );
+    let list = laptop.saarthi(&["ls", "requests"]);
+    assert!(list.contains("Bash  make\n    rm -rf ~/work ␛[1A\\u{9b}2K"), "{list:?}");
+    let raw = laptop.saarthi(&["ls", "requests", "--json"]);
+    assert!(raw.contains("\\u009b") && !raw.contains('\u{9b}'), "{raw}");
+    let r: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!((&r["input"], &r["sandbox_off"]), (&json!("make"), &json!(false)));
+    assert_eq!(r["arguments"]["command"], "make\nrm -rf ~/work \u{1b}[1A\u{9b}2K");
+    // The clipboard's sequence, a line that is written over, and a title's.
+    let id = r["session"].as_str().unwrap();
+    let typed = "a\tb\nc\u{1b}]52;c;eA==\u{7}\rd\u{7f}\u{202e}";
+    laptop.json(&["draft", id, typed]);
+    assert_eq!(laptop.saarthi(&["draft", id]), "a\tb\nc␛]52;c;eA==␇␍d␡\\u{202e}");
+    assert_eq!(laptop.json(&["draft", id]).0["text"], typed);
+    laptop.stop().await;
+}
+
+/// What cannot be done as it was typed is not done in part, and what is empty was not said.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_makes_no_sense_is_refused_and_what_is_empty_was_not_said() {
+    let laptop = Laptop::start().await;
+    let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
+    let empty = ["--mode", "", "--profile", "", "--account", "", "--model", ""];
+    let start = |more: &[&str]| laptop.json(&[&["start", "laptop", &dir][..], more].concat());
+    let (s, code) = start(&[&["one", "--request-id", "r1", "--wait"][..], &empty].concat());
+    assert_eq!((code, s["reply"].as_str()), (0, Some("did: one")), "{s}");
+    let id = s["session"].as_str().unwrap();
+    // The same id with something else is not said to be done.
+    let (e, code) = start(&["two", "--request-id", "r1"]);
+    assert_eq!((e["error"]["kind"].as_str(), code), (Some("invalid"), 1), "{e}");
+    laptop.json(&["send", id, "one", "--request-id", "r2"]);
+    let (e, code) = laptop.json(&["send", id, "two", "--request-id", "r2"]);
+    assert_eq!((e["error"]["kind"].as_str(), code), (Some("invalid"), 1), "{e}");
+
+    let ask = |what: &str| laptop.json(&["ask", id, what, "Yes", "No", "--request-id", "r3", "--timeout", "1"]);
+    for (what, kind, is) in [("Go on?", "timeout", 2), ("Go on?", "timeout", 2), ("Delete it?", "invalid", 1)] {
+        let (e, code) = ask(what);
+        assert_eq!((e["error"]["kind"].as_str(), code), (Some(kind), is), "{what}: {e}");
+    }
+
+    for args in [
+        &["send", id, "x", "--queue", "--wait"][..],
+        &["send", id, "x", "--queue", "--until", "turn"],
+        &["send", id, "x", "--queue", "--timeout", "1"],
+        &["send", id, ""],
+        &["send", id, " \n"],
+        &["send", id, "x", "--request-id", ""],
+        &["send", "", "x"],
+        &["resume", id, "--wait"],
+        &["fork", id, "", "--timeout", "1"],
+        &["fork", id, ""],
+        &["resume", id, " "],
+        &["start", "laptop", &dir, ""],
+        &["start", "laptop", &dir, "--wait"],
+        &["start", "laptop", &dir, "x", "--request-id", ""],
+        &["start", "", &dir, "x"],
+        &["set", id, "--mode", ""],
+        &["ls", "nodes", "--dir", &dir],
+        &["ls", "nodes", "--all"],
+        &["ls", "nodes", "--limit", "1"],
+        &["ls", "nodes", "--node", "nolap"],
+        &["ls", "requests", "--limit", "0", "--all"],
+        &["ls", "requests", "--text", "x"],
+        &["ls", "requests", "--ended"],
+        &["ls", "--hub", "garbage"],
+        &["ls", "--hub", "ftp://host:1"],
+    ] {
+        let (e, code) = laptop.json(args);
+        assert_eq!((e["error"]["kind"].as_str(), code), (Some("invalid"), 64), "{args:?}: {e}");
+    }
+
+    // One word for the mode in which it asks, whichever is said.
+    let (s, _) = start(&["--mode", "default"]);
+    let other = s["session"].as_str().unwrap();
+    assert_eq!(laptop.json(&["about", other]).0["session"]["mode"], "manual");
+    // This claude answers no switch, so it is looked at what it was asked.
+    let mut set = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+    let mut set =
+        set.args(["set", other, "--mode", "manual"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let asked = async {
+        while !std::fs::read_to_string(laptop.home.join("log")).unwrap().contains(r#""mode":"default""#) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), asked).await.expect("it was asked in the word that it knows");
+    let _ = (set.kill(), set.wait());
+    // By a link, as a session knows its directory without.
+    let link = laptop.home.join("link").to_string_lossy().into_owned();
+    std::os::unix::fs::symlink(&dir, &link).unwrap();
+    assert_eq!(laptop.saarthi(&["ls", "--dir", &link]).lines().count(), 2);
+    laptop.stop().await;
+}
+
+/// Whoever read it is gone, as `head` goes: what came of it is said by the code all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_verb_whose_reader_has_gone_keeps_its_code_and_does_not_panic() {
+    let laptop = Laptop::start().await;
+    let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
+    let unheard = |args: &[&str], errors_too: bool| {
+        let mut c = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+        let mut child = c.args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(child.stdout.take());
+        let mut said = String::new();
+        let mut errors = child.stderr.take().unwrap();
+        if errors_too {
+            drop(errors);
+        } else {
+            std::io::Read::read_to_string(&mut errors, &mut said).unwrap();
+        }
+        let code = child.wait().unwrap().code();
+        assert!(!said.contains("panicked"), "{args:?}: {said}");
+        code
+    };
+    for errors_too in [false, true] {
+        assert_eq!(unheard(&["start", "laptop", &dir, "fail now", "--wait"], errors_too), Some(5));
+        assert_eq!(unheard(&["about", "s_nobody"], errors_too), Some(1));
+        assert_eq!(unheard(&["about", "s_nobody", "--json"], errors_too), Some(1));
+        assert_eq!(unheard(&["ls", "nodes"], errors_too), Some(0));
+        // What would go on for good ends.
+        assert_eq!(unheard(&["watch"], errors_too), Some(0));
+    }
+    // Also when its reader goes while nothing happens.
+    let mut c = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+    let mut child = c.args(["watch", "--json"]).stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+    assert!(lines.any(|l| l.unwrap().contains("\"ready\"")));
+    drop(lines);
+    let ended = (0..1500).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        child.try_wait().unwrap().is_some()
+    });
+    let _ = child.kill();
+    assert!(ended && child.wait().unwrap().code() == Some(0), "it watches for nobody");
+    #[cfg(target_os = "linux")]
+    {
+        let full = std::fs::OpenOptions::new().write(true).open("/dev/full").unwrap();
+        let mut c = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+        let out = c.args(["ls", "nodes"]).stdout(full).stderr(Stdio::piped()).output().unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(!said.contains("panicked") && said.contains("could not be written"), "{said}");
+    }
+    laptop.stop().await;
+}
+
 /// Everything that only looks, and what changes one thing.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_verb_does_its_call() {
@@ -386,6 +570,72 @@ impl Mcp {
         drop(self.to);
         assert!(self.child.wait().unwrap().success());
     }
+}
+
+/// Nothing that an agent leaves empty, or says in words of its own, gets it a session in which less is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
+    let laptop = Laptop::start().await;
+    let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
+    // The line of the `n`th claude, which writes it some time after its start is answered.
+    let started = |n: usize| {
+        for _ in 0..1500 {
+            let log = std::fs::read_to_string(laptop.home.join("log")).unwrap_or_default();
+            if let Some((line, _)) =
+                log.split_inclusive('\n').filter(|l| l.starts_with("started")).nth(n).and_then(|l| l.split_once('\n'))
+            {
+                return line.to_string();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("claude {n} never started")
+    };
+    let start = |more: Value| {
+        let mut args = json!({"node": "laptop", "dir": dir});
+        args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        args
+    };
+    let mut mcp = Mcp::start(&laptop, &["--name", "job"]);
+    for (n, mode) in [json!(null), json!(""), json!(" "), json!("manual"), json!("default")].into_iter().enumerate() {
+        let more = json!({"mode": mode, "account": "", "profile": "", "model": ""});
+        let (s, failed) = mcp.calls("start", start(more));
+        assert!(!failed, "{mode}: {s}");
+        assert!(started(n).contains("--permission-mode manual"), "{mode}: {}", started(n));
+    }
+    for mode in ["acceptEdits", "plan", "dontAsk"] {
+        assert!(!mcp.calls("start", start(json!({"mode": mode}))).1, "{mode}");
+    }
+    for mode in ["auto", "bypassPermissions", "yolo"] {
+        let (e, failed) = mcp.calls("start", start(json!({"mode": mode})));
+        assert!(failed && e["error"]["kind"] == "refused", "{mode}: {e}");
+    }
+    // An id of its own, once; an empty one is none, and neither is an empty prompt.
+    let by = |id: &str, prompt: &str| start(json!({"prompt": prompt, "request_id": id}));
+    let one = mcp.calls("start", by("r1", "one")).0["session"].clone();
+    assert_eq!(mcp.calls("start", by("r1", "one")).0["session"], one);
+    let send = |id: &str, prompt: &str| json!({"session": one, "prompt": prompt, "request_id": id});
+    mcp.calls("send", send("r2", "two"));
+    for (tool, args) in [
+        ("start", by("r1", "two")),
+        ("start", by("", "x")),
+        ("start", start(json!({"prompt": ""}))),
+        ("send", send("", "x")),
+        ("send", send("r2", "x")),
+        ("send", json!({"session": one, "prompt": " "})),
+    ] {
+        let (e, failed) = mcp.calls(tool, args);
+        assert!(failed && e["error"]["kind"] == "invalid", "{tool}: {e}");
+    }
+    // A line that is no text is answered as one that is no JSON, and the next is read.
+    mcp.to.write_all(b"{\"id\": \"\xff\xfe\"}\n").unwrap();
+    assert_eq!(mcp.hears()["error"]["code"], -32700);
+    assert_eq!(mcp.asks("ping", json!({}))["result"], json!({}));
+    mcp.stops();
+    let mut mcp = Mcp::start(&laptop, &["--name", "job", "--auto"]);
+    assert!(!mcp.calls("start", start(json!({"mode": "auto"}))).1);
+    assert!(mcp.calls("start", start(json!({"mode": "bypassPermissions"}))).1);
+    mcp.stops();
+    laptop.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

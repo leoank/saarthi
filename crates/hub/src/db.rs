@@ -406,7 +406,7 @@ impl Db {
     /// A request, open or closed. One that was decided is closed, though that may not have been said yet.
     pub async fn request(&self, id: &str) -> Result<Option<Asked>> {
         let row = sqlx::query(
-            "SELECT node_id, session_id, closed_ms IS NOT NULL OR decision <> '' AS over, reason, by, decision
+            "SELECT node_id, session_id, input, closed_ms IS NOT NULL OR decision <> '' AS over, reason, by, decision
              FROM requests WHERE id = ?1",
         )
         .bind(id)
@@ -415,6 +415,7 @@ impl Db {
         Ok(row.map(|r| Asked {
             node: r.get("node_id"),
             session: r.get("session_id"),
+            input: r.get("input"),
             closed: r.get::<bool, _>("over").then(|| RequestClosed {
                 id: id.into(),
                 reason: CloseReason::from_str_name(r.get("reason")).unwrap_or(CloseReason::Resolved).into(),
@@ -1059,6 +1060,8 @@ pub enum Asker {
 pub struct Asked {
     pub node: String,
     pub session: String,
+    /// What it asks, in its harness's words.
+    pub input: String,
     /// How it was closed, once it was.
     pub closed: Option<RequestClosed>,
 }

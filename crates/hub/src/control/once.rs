@@ -88,8 +88,18 @@ type Answer = Result<Vec<u8>, Status>;
 /// A client and its request.
 type Key = (String, String);
 
-/// One that is under way: the session it is about and its answer when it comes.
-type UnderWay = (String, watch::Receiver<Option<Answer>>);
+/// One that is under way: the session it is about, what was asked, and its answer when it comes.
+type UnderWay = (String, Hash, watch::Receiver<Option<Answer>>);
+
+/// What was asked, to tell another thing under the same id.
+pub(crate) type Hash = [u8; 32];
+
+pub(super) fn another(request: &str) -> Status {
+    Status::invalid_argument(format!(
+        "something else was asked for by the request id {request:?} within the last day, so nothing was done: give this one an \
+         id of its own"
+    ))
+}
 
 #[derive(Default)]
 pub struct Once(Mutex<HashMap<Key, UnderWay>>);
@@ -119,12 +129,13 @@ impl Hub {
     }
 
     /// Does `act`, or what it came to when `client` asked for it before by the same `request` of this kind of `call`,
-    /// which is empty for one that is not asked for again. Waits for it for `within`.
+    /// which is empty for one that is not asked for again. `what` was asked has to be the same. Waits for it for `within`.
     pub(crate) async fn once<T, F>(
         &self,
         client: &Who,
         call: &str,
         request: &str,
+        what: Hash,
         within: Duration,
         act: impl FnOnce(Attempt) -> F,
     ) -> Result<Came<T>, Status>
@@ -136,9 +147,22 @@ impl Hub {
         let (session, mut answer) = {
             let mut under_way = self.once.0.lock().await;
             if let Some(it) = under_way.get(&key).filter(|_| !key.1.is_empty()) {
-                it.clone()
+                let (session, asked, answer) = it.clone();
+                if asked != what {
+                    return Err(another(request));
+                }
+                (session, answer)
             } else {
-                let attempt = match self.db.asked(&key).await.map_err(internal)? {
+                let mut before = self.db.asked(&key).await.map_err(internal)?;
+                if before.is_some() && self.db.is_another(&key, &what).await.map_err(internal)? {
+                    if !matches!(before, Some((_, Some(Err(_))))) {
+                        return Err(another(request));
+                    }
+                    // Nothing came of that one.
+                    self.db.forget_asked(&key).await.map_err(internal)?;
+                    before = None;
+                }
+                let attempt = match before {
                     Some((_, Some(answer))) => {
                         // A refusal is told once: nothing was done, and asked again it may be.
                         if answer.is_err() {
@@ -155,12 +179,12 @@ impl Hub {
                     }
                 };
                 if !key.1.is_empty() && !attempt.again {
-                    self.db.note_asked(&key, &attempt).await.map_err(internal)?;
+                    self.db.note_asked(&key, &attempt, &what).await.map_err(internal)?;
                 }
                 let (tx, rx) = watch::channel(None);
                 let session = attempt.session.clone();
                 if !key.1.is_empty() {
-                    under_way.insert(key.clone(), (session.clone(), rx.clone()));
+                    under_way.insert(key.clone(), (session.clone(), what, rx.clone()));
                 }
                 let (hub, by, doing) = (self.clone(), attempt.clone(), act(attempt));
                 tokio::spawn(async move {
@@ -211,25 +235,47 @@ impl crate::db::Db {
         }))
     }
 
-    async fn note_asked(&self, (client, request): &Key, a: &Attempt) -> anyhow::Result<()> {
+    /// Whether something else was asked for by this; not known of what 0.30 wrote down.
+    async fn is_another(&self, (client, request): &Key, what: &Hash) -> anyhow::Result<bool> {
+        let was: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT hash FROM asked_hash JOIN asked USING (client, request, asked_ms) WHERE client = ?1 AND request = ?2",
+        )
+        .bind(client)
+        .bind(request)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(was.is_some_and(|was| was != what))
+    }
+
+    async fn note_asked(&self, (client, request): &Key, a: &Attempt, what: &Hash) -> anyhow::Result<()> {
+        let (mut tx, now) = (self.pool.begin().await?, now_ms());
         sqlx::query("INSERT INTO asked (client, request, command, session_id, asked_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
             .bind(client)
             .bind(request)
             .bind(&a.command)
             .bind(&a.session)
-            .bind(now_ms())
-            .execute(&self.pool)
+            .bind(now)
+            .execute(&mut *tx)
             .await?;
-        Ok(())
+        sqlx::query("INSERT OR REPLACE INTO asked_hash (client, request, asked_ms, hash) VALUES (?1, ?2, ?3, ?4)")
+            .bind(client)
+            .bind(request)
+            .bind(now)
+            .bind(&what[..])
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx.commit().await?)
     }
 
     async fn forget_asked(&self, (client, request): &Key) -> anyhow::Result<()> {
-        sqlx::query("DELETE FROM asked WHERE client = ?1 AND request = ?2")
-            .bind(client)
-            .bind(request)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        let mut tx = self.pool.begin().await?;
+        for sql in [
+            "DELETE FROM asked WHERE client = ?1 AND request = ?2",
+            "DELETE FROM asked_hash WHERE client = ?1 AND request = ?2",
+        ] {
+            sqlx::query(sql).bind(client).bind(request).execute(&mut *tx).await?;
+        }
+        Ok(tx.commit().await?)
     }
 
     /// Keeps what a call came to. One that was not done is forgotten, once its client is `told` why, and one that
@@ -271,6 +317,17 @@ mod tests {
     }
 
     async fn ask(hub: &Hub, id: &str, within: u64, takes: u64, answer: Result<&str, Status>) -> Result<String, Status> {
+        ask_for(hub, id, 0, within, takes, answer).await
+    }
+
+    async fn ask_for(
+        hub: &Hub,
+        id: &str,
+        what: u8,
+        within: u64,
+        takes: u64,
+        answer: Result<&str, Status>,
+    ) -> Result<String, Status> {
         let answer = answer.map(str::to_string);
         let act = |by: Attempt| async move {
             tokio::time::sleep(Duration::from_millis(takes)).await;
@@ -280,10 +337,50 @@ mod tests {
                 ..Default::default()
             })
         };
-        match hub.once(&Who::client("phone", "owner"), "Start", id, Duration::from_millis(within), act).await? {
+        match hub
+            .once(&Who::client("phone", "owner"), "Start", id, [what; 32], Duration::from_millis(within), act)
+            .await?
+        {
             Came::To(s) => Ok(s.note),
             Came::Not(session) => Ok(session),
         }
+    }
+
+    /// Else it would be told of as done, and nothing was.
+    #[tokio::test]
+    async fn another_thing_under_the_same_id_is_refused_and_not_answered_as_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub_ = hub(dir.path()).await;
+        let refused = |r: Result<String, Status>| {
+            let e = r.unwrap_err();
+            assert_eq!(e.code(), tonic::Code::InvalidArgument);
+            assert!(e.message().contains("something else was asked for by the request id"), "{e:?}");
+        };
+        // While the first is under way, once it is done, and by a hub that was started since.
+        assert!(ask_for(&hub_, "a", 1, 10, 300, Ok("made")).await.unwrap().starts_with("s_"));
+        refused(ask_for(&hub_, "a", 2, 9000, 0, Ok("another")).await);
+        assert_eq!(ask_for(&hub_, "a", 1, 9000, 0, Ok("another")).await.unwrap(), "made false");
+        refused(ask_for(&hub_, "a", 2, 9000, 0, Ok("another")).await);
+        let new = hub(dir.path()).await;
+        refused(ask_for(&new, "a", 2, 9000, 0, Ok("another")).await);
+        // One that may have been done is not taken for another either.
+        assert!(ask_for(&new, "u", 1, 9000, 0, Err(fail("no answer", Why::Unsure(Unsure {})))).await.is_err());
+        refused(ask_for(&new, "u", 2, 9000, 0, Ok("another")).await);
+        // Nothing came of the first, though its client was not there to be told: the id is free.
+        assert!(ask_for(&new, "r", 1, 10, 100, Err(Status::not_found("no such directory"))).await.is_ok());
+        while !new.once.0.lock().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(ask_for(&new, "r", 2, 9000, 0, Ok("made")).await.unwrap(), "made false");
+        // What 0.30 wrote down has no hash, or an old one that it did not know to delete.
+        sqlx::query("UPDATE asked_hash SET asked_ms = asked_ms - 1 WHERE request = 'Start a'")
+            .execute(&new.db.pool)
+            .await
+            .unwrap();
+        assert_eq!(ask_for(&new, "a", 2, 9000, 0, Ok("another")).await.unwrap(), "made false");
+        new.db.sweep(now_ms() + 25 * 3_600_000).await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM asked_hash").fetch_one(&new.db.pool).await.unwrap();
+        assert_eq!(left, 0);
     }
 
     #[tokio::test]

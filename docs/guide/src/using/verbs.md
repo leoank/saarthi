@@ -35,11 +35,16 @@ They say what the code does.
 - `wait` has the turn of the latest prompt that the hub knows of. **After a `send` or a `resume` say `--wait`, or give `wait --after` the `cursor` that they print with `--json`**: a `wait` right after them could
   have the turn before. A cursor is good in another script too, or in one begun anew.
 - `--timeout <seconds>` gives up the wait and not the session.
-- When the session comes to wait for a person meanwhile, stderr says for what. With `--until request` that ends the wait, with exit code 7.
+- When the session comes to wait for a person meanwhile, stderr says for what. With `--until request` that ends the wait, with exit code 7. It says too when the hub is not heard, and when it is back: the wait goes on by itself.
 - `send --queue` waits until the session is idle, `send --interrupt` comes in place of what it does. Plain `send` reaches a session at work at its next step.
+  `--queue` goes without `--wait`: nobody can say yet which turn will be that prompt's.
 - `fork <session> --to <node> <dir> "…"` starts another one with what was said in this one; without `--to` it is where the first ran. See [Forking](sessions.md#forking-a-session-onto-another-machine).
 - **Nothing is done twice.** An answer that is lost is asked for again by itself. For a script that may be begun again, `--request-id nightly-2026-12-26` is the same session however often it is started within a day.
-- A prompt of `-` is read from stdin: `git diff | saarthi send $s -`.
+  The same id with another prompt, place or option is refused, and nothing is done.
+- A prompt of `-` is read from stdin: `git diff | saarthi send $s -`. **One that a script did not write itself goes after `--`**, as it may begin with a dash: `saarthi send $s -- "$prompt"`.
+- An empty prompt is refused, as is an empty name or id. Any other option that is empty was not said: `--mode "$MODE"` with no `MODE` is as without it.
+
+`--mode manual` asks before it does something, whatever the settings on the machine say; `acceptEdits`, `plan`, `auto` and `bypassPermissions` ask less or do less.
 
 `start` takes `--create`, `--mode`, `--model`, `--account` or `--own-login`, `--profile`, `--label key=value`, and for what it is held to `--system-prompt`, `--allow-tool` and `--forbid-tool`.
 
@@ -79,6 +84,8 @@ $ saarthi wait $s
 It built.
 ```
 
+That line has the beginning of a long command, and says how much more there is. **`ls requests` shows each call whole**, with everything it was called with.
+
 `deny <request> "use the staging bucket"` refuses a call, and the agent reads why. `answer <request> Postgres` answers a question, with one answer for each when it asks several.
 
 ## In a script
@@ -99,6 +106,8 @@ code 5
 
 An object a line, one for a verb that gives one thing, and one each for a list or what is followed. A failure is an object too, on stdout, and its words go to stderr as they do without `--json`. The forms are in the
 [JSON reference](../reference/json.md): keys may be added to them, and none is renamed or taken away.
+
+Without `--json` it is for a person at a terminal. What a session wrote may hold characters that a terminal obeys, to clear a line or to fill the clipboard: they are printed to be seen, as `␛`, and do nothing. JSON has the text as it is.
 
 ### The exit code
 
@@ -128,8 +137,8 @@ It has `start`, `send`, `wait`, `show`, `ls` and `interrupt`.
 
 - **To the hub it is whoever the token is**, and can do what that client may, and no more. Give it a client of its own on the [admin page](../setup/hub.md#people-and-tokens), with `--token-file`, and [policies](../setup/hub.md#policies-of-your-own) for that client: then what it does is
   recorded under its name, and held by the hub.
-- **It keeps to the sessions that it started.** They have the label `mcp`, by which it has them again when it is begun anew in the same directory of the same machine, or with the same `--name`. `--every-session` opens the others that the client may see.
-- **It does not offer the mode `bypassPermissions`**, unless you say `--bypass`; a session whose mode is not said starts in `manual`, and not in the one of your settings. With `--profile sandbox` every session starts in that [profile](../setup/sandboxes.md).
+- **It keeps to the sessions that it started.** They have the label `mcp`, by which it has them again when it is begun anew in the same directory of the same machine, or with the same `--name`. A fork that you make of one of them is yours: the label stays behind. `--every-session` opens the others that the client may see.
+- **It starts sessions in `manual`, `acceptEdits`, `plan` and `dontAsk`.** `auto` it offers with `--auto`, and `bypassPermissions` with `--bypass`. A session whose mode is not said, or empty, starts in `manual`, and not in the one of your settings. With `--profile sandbox` every session starts in that [profile](../setup/sandboxes.md).
 - **It has no `allow` and no `deny`**, unless you say `--decide`: an agent that has them can let a call go on that is held for you.
 - It has nothing that touches policies, people, tokens, accounts or quotas, and nothing that ends, deletes or labels a session.
 

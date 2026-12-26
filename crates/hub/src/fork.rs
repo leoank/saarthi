@@ -48,6 +48,9 @@ pub struct Author {
     pub transcript_path: String,
 }
 
+/// The label by which `saarthi mcp` knows the sessions that an agent started with it.
+const OF_AN_AGENT: &str = "mcp";
+
 /// A fork about to be made.
 pub struct Child<'a> {
     pub id: &'a str,
@@ -121,7 +124,7 @@ impl Db {
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
                  account_label, status, started_ms, ended_ms, launched_by, labels, title, title_source, model, effort, forked_at, forked_from, bounds, lent,
                  account, profile, permission_mode)
-             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(labels, ?7), title, title_source, model, effort, ?5, node_id, ?8, ?9, ?10, ?11, ?12
+             SELECT ?1, ?2, '', '', '', '', '', 0, '', '', ?3, ?3, ?4, json_patch(?13, ?7), title, title_source, model, effort, ?5, node_id, ?8, ?9, ?10, ?11, ?12
              FROM sessions WHERE id = ?6 RETURNING n",
         )
         .bind(child.id)
@@ -136,6 +139,7 @@ impl Db {
         .bind(&child.begun.account)
         .bind(&child.begun.profile)
         .bind(&child.begun.permission_mode)
+        .bind(serde_json::to_string(&parent.labels)?)
         .fetch_one(&mut *tx)
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
@@ -418,7 +422,14 @@ impl Hub {
         beside: Beside,
         instead: Option<&str>,
     ) -> Result<Begun, Status> {
-        let mut parent = self.source(&r.node_id, &r.session_id).await?;
+        // An agent's own sessions are those that it started: a fork that somebody makes of one is theirs.
+        let of_nobody = |mut parent: Session| {
+            if instead.is_none() {
+                parent.labels.remove(OF_AN_AGENT);
+            }
+            parent
+        };
+        let mut parent = of_nobody(self.source(&r.node_id, &r.session_id).await?);
         let both = parent.labels.clone().into_iter().chain(beside.labels.clone()).collect();
         crate::control::check_labels(&both)?;
         let whose = "the session's last; pick another";
@@ -488,7 +499,7 @@ impl Hub {
 
         if r.at.is_none() {
             self.comes(&r.node_id, &r.session_id, None).await?;
-            parent = self.source(&r.node_id, &r.session_id).await?;
+            parent = of_nobody(self.source(&r.node_id, &r.session_id).await?);
         }
         let working = at_work(&parent);
         // The hub names the session and writes down what it is a fork of; the forker launched it, and it

@@ -9,7 +9,9 @@ use saarthi_proto::event::v1::{BackgroundTask, Launch, SessionStatus};
 use saarthi_proto::event::v2::{Caps, Ended, Event, Reason, Turn, fact::Body};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::prost::Message;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tokio_stream::StreamExt;
 use tonic::{Code, Request, Response, Status};
 
@@ -18,7 +20,7 @@ use super::{called, done, internal, unsupported};
 use crate::authz::{Res, account_context};
 use crate::control::events::{After, Span, Waited};
 use crate::control::requests::by_launcher;
-use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Onward, Outgoing, Stream_, leaves};
+use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Hash, Onward, Outgoing, Stream_, leaves};
 use crate::db::{Asker, Filter as Kept, Known};
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
@@ -266,6 +268,29 @@ impl Hub {
     }
 }
 
+/// What is asked for, to tell another thing under the same id. `rest` is what of it lies in maps, whose order on the wire is
+/// another each time.
+fn hash(ask: &impl Message, rest: serde_json::Value) -> Hash {
+    let ask = ask.encode_to_vec();
+    Sha256::new()
+        .chain_update(ask.len().to_be_bytes())
+        .chain_update(ask)
+        .chain_update(rest.to_string())
+        .finalize()
+        .into()
+}
+
+/// What a session is lent, by its names alone: a script that is begun again may have a new token to lend, and nothing is
+/// kept by which one that is short could be guessed.
+fn lent(extras: &Option<Extras>) -> serde_json::Value {
+    fn names<T>(of: Option<&HashMap<String, T>>) -> Vec<&String> {
+        let mut all: Vec<_> = of.into_iter().flat_map(HashMap::keys).collect();
+        all.sort();
+        all
+    }
+    json!([names(extras.as_ref().map(|e| &e.env)), names(extras.as_ref().map(|e| &e.mcp_servers))])
+}
+
 /// The machine itself, as a profile.
 const HOST: &str = "host";
 
@@ -296,6 +321,10 @@ impl sessions_server::Sessions for Hub {
         let mut r = request.into_inner();
         let (hub, who) = (self.clone(), client.clone());
         let id = std::mem::take(&mut r.request_id);
+        let mut labels: Vec<_> = r.labels.iter().collect();
+        labels.sort();
+        let same = StartRequest { labels: Default::default(), extras: None, ..r.clone() };
+        let what = hash(&same, json!([labels, lent(&r.extras)]));
         let act = |by: Attempt| async move {
             let prompted = !r.prompt.is_empty();
             let begun = match r.from.take() {
@@ -305,14 +334,15 @@ impl sessions_server::Sessions for Hub {
             hub.told(prompted).await;
             started("", begun)
         };
-        Ok(or_starting(self.once(&client, "Start", &id, ANSWERS_IN, act).await?, None))
+        Ok(or_starting(self.once(&client, "Start", &id, what, ANSWERS_IN, act).await?, None))
     }
 
     async fn resume(&self, request: Request<ResumeRequest>) -> Result<Response<Started>, Status> {
         let client = self.client(&request)?;
-        let r = request.into_inner();
+        let mut r = request.into_inner();
         let (hub, who, session) = (self.clone(), client.clone(), r.session.clone());
-        let id = r.request_id;
+        let id = std::mem::take(&mut r.request_id);
+        let what = hash(&ResumeRequest { extras: None, ..r.clone() }, lent(&r.extras));
         let act = |by: Attempt| async move {
             let node = hub.found(&who, &r.session).await?.session.node_id;
             let prompted = !r.prompt.is_empty();
@@ -328,7 +358,7 @@ impl sessions_server::Sessions for Hub {
             hub.told(prompted).await;
             started(&r.session, begun)
         };
-        Ok(or_starting(self.once(&client, "Resume", &id, ANSWERS_IN, act).await?, Some(session)))
+        Ok(or_starting(self.once(&client, "Resume", &id, what, ANSWERS_IN, act).await?, Some(session)))
     }
 
     async fn send(&self, request: Request<SendRequest>) -> Result<Response<SendResponse>, Status> {
@@ -339,6 +369,7 @@ impl sessions_server::Sessions for Hub {
         }
         let (hub, who) = (self.clone(), client.clone());
         let id = std::mem::take(&mut r.request_id);
+        let what = hash(&r, json!(null));
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
             let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
@@ -356,7 +387,7 @@ impl sessions_server::Sessions for Hub {
             hub.told(result.queued.is_empty()).await;
             Ok(SendResponse { queued: result.queued, note: result.note, cursor: Some(cursor) })
         };
-        match self.once(&client, "Send", &id, ANSWERS_IN, act).await? {
+        match self.once(&client, "Send", &id, what, ANSWERS_IN, act).await? {
             Came::To(sent) => Ok(Response::new(sent)),
             Came::Not(_) => Err(fail("the machine did not answer in time", Why::Unsure(Unsure {}))),
         }

@@ -573,6 +573,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `turns` | Where each turn began and ended, by seq |
 | `set_aside` | Events that could not be stored, whole, and why |
 | `asked` | What clients asked for under ids of their own, for a day, and what came of it |
+| `asked_hash` | A hash of what was asked under each such id, so that the same id with something else is refused |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
 | `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |
@@ -713,7 +714,8 @@ program what its message says to a person.
 
 A start, a resume and a prompt that a client asked for under an id of its own (`request_id`) are done once
 (`control/once.rs`): the call goes on when its client hangs up or the 18 s are over that it is waited for, and
-asked again within the day by the same id it is waited for again, or answered as it was (`asked`); a refusal is told
+asked again within the day by the same id it is waited for again, or answered as it was (`asked`); by the same id with
+something else it is refused, which a hash of what was asked tells (`asked_hash`); a refusal is told
 once and not kept, as nothing was done. After a restart
 of the hub its node is asked by the same command, which knows whether it has done it, also when it was restarted
 (`asked.rs` in the node, `asked` in its state directory); as long as that cannot be asked, the answer is that it may have
@@ -802,7 +804,7 @@ minutes (`Connection.once`).
 
 **The command line.** `saarthi tui` does everything through the core, over one connection. The verbs
 (`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
-for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. `saarthi ctl` is a
+for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. What is printed for a person goes through `plain.rs`, which leaves a terminal nothing to obey in what a session wrote. `saarthi ctl` is a
 command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each goes by the first of these that is there (`to_the_hub`): flags and their variables, `SAARTHI_SOCKET`, the token file that `~/.config/saarthi/ctl.toml` names,
 the machine's own socket, and who the machine joined as.

@@ -672,10 +672,15 @@ fn whose_tool(whole: String, shown: &saarthi_proto::event::v2::Tool) -> String {
 
 pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
     let input: Value = serde_json::from_str(&r.input_json).unwrap_or_default();
+    let question = r.kind() == RequestKind::Question;
     PendingInfo {
-        // Whole, as a person decides by it, where the hub has a line of it.
-        summary: key_input(&input).unwrap_or_default(),
-        question: r.kind() == RequestKind::Question,
+        // Whole, as a person decides by it, where the hub has a line of it. Of a tool that nobody here knows none of its
+        // inputs stands for all: then it is empty, and they are shown as they are.
+        summary: match r.call {
+            Some(call) if !question => call.what,
+            _ => key_input(&input).unwrap_or_default(),
+        },
+        question,
         questions: lists::questions(&input),
         node_id,
         id: r.id,

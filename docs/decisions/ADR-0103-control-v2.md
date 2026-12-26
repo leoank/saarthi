@@ -55,6 +55,9 @@ before it takes anything, so a restart in between changes nothing. Of what was u
 told is a repeat and does not know, it says `Unsure` and does not do it twice.
 Once it may have been done only its node can say that it was not: until that is linked again, as after a restart of the
 hub, or when the session is over since, the answer is `Unsure` and never `Away`, and the id is kept.
+The same id with something else asked is `INVALID_ARGUMENT`, and nothing is done: answered as the first was, a prompt that
+never went would be said to be sent. The hub keeps a hash of what was asked for that (`asked_hash`); of what a session is
+lent it goes by the names alone, as a token may be a new one each time.
 What was refused is not kept, as nothing was done: the refusal is told once, and the same call again is a new try, as
 after the dialog that stood in its way was answered. An id is its client's and its call's: another client's same one is
 another.
