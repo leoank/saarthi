@@ -114,6 +114,35 @@ impl std::fmt::Debug for SecretsKey {
     }
 }
 
+/// How long an enrolment link stays good.
+pub const ENROL_MS: i64 = 24 * 3600 * 1000;
+
+/// A random secret, base64url, with a prefix naming its kind.
+pub(crate) fn secret(prefix: &str) -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the OS's random source");
+    format!("{prefix}{}", URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Makes a one-time link that registers a passkey for `person` (`EnrolAdmin`), recorded as
+/// made by `by`.
+pub async fn enrol(db: &Db, origin: &str, person: &str, by: &str) -> Result<(String, i64)> {
+    let code = secret("se_");
+    let now = now_ms();
+    let expires = now + ENROL_MS;
+    sqlx::query(
+        "INSERT INTO enrolments (hash, person, created_by, created_ms, expires_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )
+    .bind(hash(&code))
+    .bind(person)
+    .bind(by)
+    .bind(now)
+    .bind(expires)
+    .execute(&db.pool)
+    .await?;
+    Ok((format!("{origin}/enrol#{code}"), expires))
+}
+
 /// At start: the token file's lines recorded as bootstrap rows (a line gone from the file
 /// takes its row with it), the revoked ones taken away, and the tokens added from the page
 /// put beside them. Each holder is told to the authorization entities.

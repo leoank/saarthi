@@ -579,6 +579,7 @@ impl Hub {
 
 impl Hub {
     /// Ends the invites that somebody made and nobody took.
+    #[cfg(feature = "admin")]
     pub(crate) async fn end_invites_of(&self, who: &Who) -> Result<(), Status> {
         let _changing = self.changing.lock().await;
         for sql in [

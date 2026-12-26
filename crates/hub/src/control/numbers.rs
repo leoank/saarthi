@@ -11,7 +11,7 @@ use super::internal;
 use crate::accounts::Account;
 use crate::authz::Res;
 use crate::db::Filter;
-use crate::node_service::{Hub, now_ms};
+use crate::node_service::Hub;
 use crate::stats::{DAYS, Scope};
 use crate::who::Who;
 
@@ -30,16 +30,6 @@ impl Hub {
             (a, on)
         };
         Ok(self.accounts_now(&names).await?.into_iter().map(usual).collect())
-    }
-
-    /// Accounts as anybody is told of them. The windows of one with a quota are as the relay heard them, by which the
-    /// quotas are held, so that there are no two numbers for one window.
-    pub(crate) async fn accounts_now(&self, names: &[String]) -> Result<Vec<Account>, Status> {
-        let mut all = self.db.accounts(names).await.map_err(internal)?;
-        for a in &mut all {
-            a.windows = self.quotas.as_counted(&a.name, a.windows.take(), now_ms());
-        }
-        Ok(all)
     }
 
     /// How many sessions run now, by machine, person, account and client.

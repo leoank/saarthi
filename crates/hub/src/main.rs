@@ -239,17 +239,21 @@ struct Serve {
     /// `--admin-origin`, and `--admin-cert` and `--admin-key` unless the origin is
     /// `http://localhost`.
     #[arg(long, requires = "admin_origin")]
+    #[cfg(feature = "admin")]
     admin_listen: Option<SocketAddr>,
     /// The admin page's address as the browser opens it, `https://<name>[:port]`: the
     /// certificate's name, and the passkeys' relying party. Enrolment links begin with it.
     #[arg(long)]
+    #[cfg(feature = "admin")]
     admin_origin: Option<String>,
     /// The admin page's certificate chain, PEM; read again every hour, so a renewal needs
     /// no restart.
     #[arg(long, requires = "admin_key")]
+    #[cfg(feature = "admin")]
     admin_cert: Option<PathBuf>,
     /// The certificate's private key, PEM.
     #[arg(long, requires = "admin_cert")]
+    #[cfg(feature = "admin")]
     admin_key: Option<PathBuf>,
 }
 
@@ -320,14 +324,17 @@ async fn main() -> Result<()> {
         cfg.policies = Some((text, path.display().to_string()));
     }
     (cfg.ntfy, cfg.no_notify) = (cli.ntfy.clone(), cli.no_notify.clone());
+    #[cfg(feature = "admin")]
     let admin_origin = match &cli.admin_origin {
         Some(o) => Some(saarthi_hub::admin::origin(o)?),
         None => None,
     };
+    #[cfg(feature = "admin")]
     let admin_tls = match (&cli.admin_cert, &cli.admin_key) {
         (Some(cert), Some(key)) => Some(saarthi_hub::admin::Tls { cert: cert.clone(), key: key.clone() }),
         _ => None,
     };
+    #[cfg(feature = "admin")]
     if let Some(o) = &admin_origin
         && o.scheme() == "https"
         && admin_tls.is_none()
@@ -337,8 +344,12 @@ async fn main() -> Result<()> {
             o.origin().ascii_serialization()
         );
     }
-    cfg.admin_origin = admin_origin.clone();
+    #[cfg(feature = "admin")]
+    {
+        cfg.admin_origin = admin_origin.clone();
+    }
     let hub = Hub::build(cfg).await?;
+    #[cfg(feature = "admin")]
     if let (Some(addr), Some(origin)) = (cli.admin_listen, &admin_origin) {
         let admin = saarthi_hub::admin::Admin::new(hub.clone(), origin)?;
         let listener =

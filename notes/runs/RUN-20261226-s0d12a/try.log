@@ -1,0 +1,91 @@
+holds  P1 anthropic: a turn over the socket  did: one  
+holds  P1 anthropic: the provider has the account's key and no other  [{"path": "/v1/messages?beta=true", "key": "sk-ant-api03-ACCOUNTSKEYA0123456789", "others": {}, "prompt": "one", "thread": {"type": "create"}, "messages": 1, "fields": ["max_tokens", "messages", "model", "output_config", "stream", "system", "thinking", "thread"]}]
+holds  P1 anthropic: the person's own login did not leave Pi  {"x-api-key": "saarthi-proxied"}  []
+holds  P4 anthropic: the reader counts as Pi does  reader  [1000, 300, 50, 70]  Pi  [1000, 300, 50, 70]
+        P4 anthropic: in truth [1000, 300, 50, 70]
+holds  P8 anthropic: a cost for each answer  {"input": 0.002, "output": 0.0007, "cacheRead": 6.000000000000001e-05, "cacheWrite": 0.000125, "total": 0.0028850000000000004, "totalFromProvider": false}
+        P2/P9 anthropic: called ["POST /v1/messages"] query ["beta=true"] fields ["max_tokens", "messages", "model", "output_config", "stream", "thinking", "thread"]
+holds  P3 threads: the second request goes on with the first and has only what is new  [[{"type": "create"}, 1], [{"type": "continue", "previous_message_id": "msg_1"}, 1]]
+holds  P3 another account: a new thread by itself, and the turn ends well  [["continue", 1, "OUNT0123456789"], ["create", 5, "OUNT0123456789"]]  
+holds  P1 openai: a turn over the socket  did: one  
+holds  P1 openai: the provider has the account's key and no other  [{"path": "/v1/responses", "key": "sk-proj-ACCOUNTSKEYO0123456789", "others": {}, "prompt": "one", "thread": null, "messages": 2, "fields": ["include", "input", "max_output_tokens", "model", "prompt_cache_key", "reasoning", "store", "stream"]}]
+holds  P1 openai: the person's own login did not leave Pi  {"authorization": "Bearer sk-saarthi-proxied"}  []
+holds  P4 openai: the reader counts as Pi does  reader  [1000, 300, 50, 70]  Pi  [1000, 300, 50, 70]
+        P4 openai: in truth [1000, 300, 50, 70]
+holds  P8 openai: a cost for each answer  {"input": 0.005, "output": 0.0021, "cacheRead": 0.00015, "cacheWrite": 0, "total": 0.00725, "totalFromProvider": false}
+        P2/P9 openai: called ["POST /v1/responses"] query [""] fields ["include", "input", "max_output_tokens", "model", "prompt_cache_key", "reasoning", "store", "stream"]
+holds  P1 google: a turn over the socket  did: one  
+holds  P1 google: the provider has the account's key and no other  [{"path": "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse", "key": "AIzaACCOUNTSKEYG0123456789", "others": {}, "prompt": "one", "thread": null, "messages": 1, "fields": ["contents", "generationConfig", "systemInstruction"]}]
+holds  P1 google: the person's own login did not leave Pi  {"x-goog-api-key": "saarthi-proxied"}  []
+holds  P4 google: the reader counts as Pi does  reader  [1050, 300, 0, 70]  Pi  [1050, 300, 0, 70]
+        P4 google: in truth [1000, 300, 50, 70]
+holds  P8 google: a cost for each answer  {"input": 0.00031499999999999996, "output": 0.000175, "cacheRead": 8.999999999999999e-06, "cacheWrite": 0, "total": 0.000499, "totalFromProvider": false}
+        P2/P9 google: called ["POST /v1beta/models/gemini-2.5-flash:streamGenerateContent"] query ["alt=sse"] fields ["contents", "generationConfig", "systemInstruction"]
+        P5 anthropic: cut in the middle, the relay knows [1000, 300, 50, 1] letters 110 whole false requests 4 Pi says Anthropic stream ended before message_stop 1
+        P5 openai: cut in the middle, the relay knows null letters 103 whole false requests 4 Pi says OpenAI Responses stream ended before a terminal response event 0
+        P5 google: cut in the middle, the relay knows [1050, 300, 0, 40] letters 0 whole false requests 4 Pi says Google stream ended without a finish reason after receiving 20 chunks 40
+        P6 as it is, anthropic, leaks-body: THE KEY IS THERE 401 {"type":"error","error":{"type":"invalid_api_key","message":"Incorrect API key provided: THE KEY."}} requests 1
+        P6 as it is, anthropic, leaks-masked: THE KEY IS THERE 401 {"type":"error","error":{"type":"invalid_api_key","message":"Incorrect API key provided: sk-ant-a*********6789."}} requests 1
+        P6 as it is, anthropic, leaks-header: not there  requests 1
+        P6 as it is, anthropic, leaks-stream: THE KEY IS THERE  requests 1
+        P6 as it is, anthropic, leaks-late: THE KEY IS THERE {"type": "error", "error": {"type": "server_error", "message": "while using THE KEY"}} requests 4
+        P6 as it is, anthropic, sends-on: not there 307 status code (no body) requests 1
+        P6 as it is, openai, leaks-body: THE KEY IS THERE OpenAI API error (401): {"message":"Incorrect API key provided: THE KEY.","type":"invalid_api_key","param":null,"code":"invalid_api_key"} requests 1
+        P6 as it is, openai, leaks-masked: THE KEY IS THERE OpenAI API error (401): {"message":"Incorrect API key provided: sk-proj-*********6789.","type":"invalid_api_key","param":null,"code":"invalid_api_key"} requests 1
+        P6 as it is, openai, leaks-header: not there  requests 1
+        P6 as it is, openai, leaks-stream: THE KEY IS THERE  requests 1
+        P6 as it is, openai, leaks-late: THE KEY IS THERE while using THE KEY requests 1
+        P6 as it is, openai, sends-on: not there OpenAI API error (307): 307 status code (no body) requests 1
+        P6 as it is, google, leaks-body: THE KEY IS THERE {"error":{"code":401,"message":"Incorrect API key provided: THE KEY.","status":"INVALID_API_KEY"}} requests 1
+        P6 as it is, google, leaks-masked: THE KEY IS THERE {"error":{"code":401,"message":"Incorrect API key provided: AIzaACCO*********6789.","status":"INVALID_API_KEY"}} requests 1
+        P6 as it is, google, leaks-header: not there  requests 1
+        P6 as it is, google, leaks-stream: THE KEY IS THERE  requests 1
+        P6 as it is, google, leaks-late: not there Google stream ended without a finish reason after receiving 3 chunks requests 4
+        P6 as it is, google, sends-on: not there Unexpected end of JSON input requests 1
+holds  P6 careful, anthropic, leaks-body: the key is nowhere  requests  1  403 {"type":"error","error":{"type":"permission_error","message":"saarthi: anthropic does not take the account's key: whoever added it has to look at it"}}
+holds  P6 careful, anthropic, leaks-masked: the key is nowhere  requests  1  403 {"type":"error","error":{"type":"permission_error","message":"saarthi: anthropic does not take the account's key: whoever added it has to look at it"}}
+holds  P6 careful, anthropic, leaks-header: the key is nowhere  requests  1  did: now leaks-header
+holds  P6 careful, anthropic, leaks-stream: the key is nowhere  requests  1  did: *********************************** and more
+holds  P6 careful, anthropic, leaks-late: the key is nowhere  requests  4  {"type": "error", "error": {"type": "server_error", "message": "while using ***********************************"}}
+holds  P6 careful, anthropic, sends-on: the key is nowhere  requests  1  403 {"type":"error","error":{"type":"permission_error","message":"saarthi: anthropic answered with another address, which saarthi does not follow"}}
+holds  P6 careful, openai, leaks-body: the key is nowhere  requests  1  OpenAI API error (403): {"message":"saarthi: openai does not take the account's key: whoever added it has to look at it","type":"permission_error","param":null,"code":"permission_error"}
+holds  P6 careful, openai, leaks-masked: the key is nowhere  requests  1  OpenAI API error (403): {"message":"saarthi: openai does not take the account's key: whoever added it has to look at it","type":"permission_error","param":null,"code":"permission_error"}
+holds  P6 careful, openai, leaks-header: the key is nowhere  requests  1  did: now leaks-header
+holds  P6 careful, openai, leaks-stream: the key is nowhere  requests  1  did: ****************************** and more
+holds  P6 careful, openai, leaks-late: the key is nowhere  requests  1  while using ******************************
+holds  P6 careful, openai, sends-on: the key is nowhere  requests  1  OpenAI API error (403): {"message":"saarthi: openai answered with another address, which saarthi does not follow","type":"permission_error","param":null,"code":"permission_error"}
+holds  P6 careful, google, leaks-body: the key is nowhere  requests  1  {"error":{"code":403,"message":"saarthi: google does not take the account's key: whoever added it has to look at it","status":"PERMISSION_ERROR"}}
+holds  P6 careful, google, leaks-masked: the key is nowhere  requests  1  {"error":{"code":403,"message":"saarthi: google does not take the account's key: whoever added it has to look at it","status":"PERMISSION_ERROR"}}
+holds  P6 careful, google, leaks-header: the key is nowhere  requests  1  did: now leaks-header
+holds  P6 careful, google, leaks-stream: the key is nowhere  requests  1  did: ************************** and more
+holds  P6 careful, google, leaks-late: the key is nowhere  requests  4  Google stream ended without a finish reason after receiving 3 chunks
+holds  P6 careful, google, sends-on: the key is nowhere  requests  1  {"error":{"code":403,"message":"saarthi: google answered with another address, which saarthi does not follow","status":"PERMISSION_ERROR"}}
+holds  P7 without a refusal, the request goes to the other provider with the person's own login  true  [{"url": "https://api.openai.com/v1/responses", "had": [["authorization", "Bearer sk--THEPERSONSOWN-openai"]]}]
+        P7 a handler that throws: the request went out all the same
+holds  P7 the extension refuses it, and the turn ends with its words  this session is on an account of anthropic's, and google is another provider: go on under an account of theirs  []
+holds  P7 and back at the account's the session goes on  
+        P8 anthropic: a model that it does not know did: one POST /v1/messages cost, of a model that is nowhere: 0.005710000000000001 
+        P8 openai: a model that it does not know did: one POST /v1/responses cost, of a model that is nowhere: 0.0028550000000000003 
+        P8 google: a model that it does not know did: one POST /v1beta/models/not-heard-of-7:streamGenerateContent cost, of a model that is nowhere: 0.00566 
+holds  P9 what Pi calls is one path a provider  {"anthropic": ["POST /v1/messages"], "openai": ["POST /v1/responses"], "google": ["POST /v1beta/models/gemini-2.5-flash:streamGenerateContent"]}
+holds  P9 every other call is refused  {"GET /v1/files": 403, "POST /v1/messages/batches": 403, "GET /v1/organizations/api_keys": 403, "GET /v1/messages": 403, "GET /v1/responses/resp_1": 403, "DELETE /v1/responses/resp_1": 403, "POST /v1/responses/": 403, "POST /v1/responses/../files": 403, "GET /v1/organization/admin_api_keys": 403, "GET /v1beta/files": 403, "POST /v1beta/cachedContents": 403, "POST /v1beta/models/a:batchGenerateCont
+holds  P10 a key that does not begin with sk- has Pi leave fields out  ["max_output_tokens"]
+        P10 anthropic: with no login of the person's own at all null [{'id': 'c62', 'type': 'response', 'command': 'prompt', 'success': False, 'error': 'No API key found for anthropic.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /nix/store/sy31i3
+        P10 openai: with no login of the person's own at all null [{'id': 'c63', 'type': 'response', 'command': 'prompt', 'success': False, 'error': 'No API key found for openai.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /nix/store/sy31i31k7
+        P10 google: with no login of the person's own at all null [{'id': 'c64', 'type': 'response', 'command': 'prompt', 'success': False, 'error': 'No API key found for google.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /nix/store/sy31i31k7
+holds  A anthropic: with `--api-key` and the dummy, no login is needed, for another of its models neither  
+holds  A openai: with `--api-key` and the dummy, no login is needed, for another of its models neither  
+holds  A google: with `--api-key` and the dummy, no login is needed, for another of its models neither  
+holds  A openai: nor is it taken for the ChatGPT login that is there  ["include", "input", "max_output_tokens", "model", "prompt_cache_key", "reasoning", "store", "stream"]
+holds  A Pi's list tells whether it knows a model, and so whether its cost is one  39
+holds  P11 anthropic, 402: ends after one request with the hub's words  requests  1  0.2 s  402 {"type":"error","error":{"type":"billing_error","message":"saarthi: the project x has used its 20% of the account"}}
+holds  P11 openai, 402: ends after one request with the hub's words  requests  1  0.2 s  OpenAI API error (402): {"message":"saarthi: the project x has used its 20% of the account","type":"billing_error","param":null,"code":"billing_error"}
+holds  P11 google, 402: ends after one request with the hub's words  requests  1  0.2 s  {"error":{"code":402,"message":"saarthi: the project x has used its 20% of the account","status":"BILLING_ERROR"}}
+        P11 anthropic, 403: ends after one request with the hub's words true requests 1 0.2 s 403 {"type":"error","error":{"type":"billing_error","message":"saarthi: the project x has used its 20% of the account"}}
+        P11 openai, 403: ends after one request with the hub's words true requests 1 0.3 s OpenAI API error (403): {"message":"saarthi: the project x has used its 20% of the account","type":"billing_error","param":null,"code":"billing_error"}
+        P11 google, 403: ends after one request with the hub's words true requests 1 0.2 s {"error":{"code":403,"message":"saarthi: the project x has used its 20% of the account","status":"BILLING_ERROR"}}
+        P11 anthropic, 429: ends after one request with the hub's words true requests 1 0.2 s 429 {"type":"error","error":{"type":"billing_error","message":"saarthi: the project x has used its 20% of the account"}}
+        P11 openai, 429: ends after one request with the hub's words true requests 1 0.2 s OpenAI API error (429): {"message":"saarthi: the project x has used its 20% of the account","type":"billing_error","param":null,"code":"billing_error"}
+        P11 google, 429: ends after one request with the hub's words true requests 1 0.2 s {"error":{"code":429,"message":"saarthi: the project x has used its 20% of the account","status":"BILLING_ERROR"}}
+left the machine: ['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses']
+===RESULT=== {"holds": 49, "of": 49, "failed": []}
