@@ -12,7 +12,8 @@ use tokio::io::AsyncWriteExt;
 fn a_sandbox_has_as_much_of_the_network_as_its_profile_says() {
     let Some(world) = World::new() else { return };
     let (named, unnamed) = (world.home.join("agent.sock"), world.home.join("tmux.sock"));
-    let env = format!("env = {{ SSH_AUTH_SOCK = \"{}\" }}", named.display());
+    let late = world.home.join("late.sock");
+    let env = format!("env = {{ SSH_AUTH_SOCK = \"{}\", LATE = \"{}\" }}", named.display(), late.display());
     let profiles = [
         world.profile("open", &env),
         world.profile("none", &format!("network = \"none\"\n{env}")),
@@ -67,6 +68,12 @@ fn a_sandbox_has_as_much_of_the_network_as_its_profile_says() {
         assert_eq!(session.run(&ask(&host)).0 == 0, network && there, "{profile}: {host}");
         assert!(!reaches(&unnamed), "{profile}: a socket nobody named");
         assert_eq!(reaches(&named), profile == "open", "{profile}: the one its environment names");
+        if cfg!(target_os = "macos") {
+            // An agent that is started after the session. On Linux what is not there cannot be given.
+            let _late = tokio::net::UnixListener::bind(&late).unwrap();
+            assert_eq!(reaches(&late), profile == "open", "{profile}: one that came later");
+            std::fs::remove_file(&late).unwrap();
+        }
         if daemon.exists() {
             assert_eq!(reaches(daemon), nix, "{profile}: the Nix daemon");
         }

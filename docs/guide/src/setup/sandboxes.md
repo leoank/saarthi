@@ -147,6 +147,46 @@ Restart the node after either.
 
 ## From 0.29 and before
 
+### Before you switch
+
+A sandboxed profile of 0.29 whose paths are written whole is not refused on macOS. There is no command yet that only checks a profiles
+file; a second node of the new build, with everything of its own and no hub, says the same and leaves the running one alone. The
+file is the one after `--profiles` in the command of the running node:
+
+```console
+$ T=$(mktemp -d /tmp/s.XXXX)
+$ saarthi-node serve --state-dir $T/st --claude-dir $T/claude --wrapper-socket $T/w.sock \
+    --hook-addr 127.0.0.1:0 --profiles <file>        # Ctrl-C once it says "node serving"
+```
+
+A line `launch profile refused` is a profile that no session starts under. A warning after a profile's line is something in it that comes to nothing.
+
+**Refused when the node starts**, and at each start under the profile, which then begins with *the launch profile … is refused on this node:*
+
+| In the profile | The node says | Write |
+|---|---|---|
+| a path in `state_dir`, `readonly`, `readwrite` or `denied` that has `..` in it or does not begin with `/` or `~/` | *~/a/../b: write the whole path, without ..* | the path itself. 0.29 refused `..` when a session started, and passed a relative path over |
+| `backend = "seatbelt"` on Linux | *seatbelt runs only on macOS; on Linux it is bubblewrap* | `backend = "bubblewrap"`, and the paths as they are on Linux |
+| `backend = "bubblewrap"` where no sandbox can be made | what is missing or which setting to change | see [Linux](#linux) |
+
+**Refused when a session starts**, for where it starts or for what is granted together:
+
+| | The node says | Do |
+|---|---|---|
+| a session in saarthi's own directories | *… is saarthi's own (…) and kept from every sandbox: start the session elsewhere* | start it in a project |
+| a session in `~/.claude` | *… has every conversation in it and is kept from every sandbox: start the session elsewhere* | the same, or start it in a directory in it |
+| on Linux a grant of the home, or a session in it, or a grant of any directory with a file directly in it that is kept: `~/.claude.json`, a `token_file`, a local service's socket | *… is not for a sandbox, and lies in …, which this one is given: on Linux a single file cannot be kept from it. Give it the directories there that it is to have, and not the one around them* | name the directories. On macOS such a grant holds, without what is kept |
+
+**Not refused, and other than before**, is the rest of this table. The first thing to be noticed is that each session begins with an empty
+home, so `nix develop` and package managers download again. To go on with the caches that a profile's sessions had, of which there is one copy:
+
+```toml
+readwrite = ["~/.local/state/saarthi/sandbox/home/.cache"]
+env = { XDG_CACHE_HOME = "~/.local/state/saarthi/sandbox/home/.cache" }     # with what is there already
+```
+
+### Option by option
+
 What a profile written for 0.29 means now, option by option. Nothing that was closed is open.
 
 | | 0.29 | Now |
@@ -154,7 +194,7 @@ What a profile written for 0.29 means now, option by option. Nothing that was cl
 | `state_dir` | one config directory, scratch and home for all its sessions | one for each. The old sessions stay in History, and one that you resume is moved to its own. A `settings.json`, `.claude.json` or anything else that you put into the shared `claude/` by hand is not read any more (name it in `claude_files`, from `~/.claude`), and the caches of the shared `home/` are fetched again |
 | `readonly`, `readwrite` | as written | the same, but for what is saarthi's own (its state directory, `~/.config/saarthi`, where it listens) and your own login and `~/.claude` but for what is named in it. That stays shut |
 | `denied` | as written; a denied socket could be reached by moving a directory above it, and what a link led to was not denied | holds against both. `denied = ["~/.local/state/saarthi/shells.sock"]` is no longer needed |
-| `env` | variables | the same, and the sockets that it names are the ones the session may use |
+| `env` | variables | the same, and the sockets that it names are the ones the session may use. A directory in `state_dir` that it names has to be in `readwrite` too, since `state_dir` is no longer open whole |
 | sockets of other programs | every one that was not denied | none but those that `env` or `readwrite` name, and the Nix daemon's |
 | terminals | those of all your windows could be opened | only one that the session made |
 | `path`, `env` of a `host` profile | ignored | used |

@@ -71,8 +71,9 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
     out.sort_by_key(|r| real(&r.path).components().count());
     let granted = out.clone();
     // Of the machine's sockets those that the profile's own environment names, as an SSH agent's. Whoever answers there may be
-    // on the network, so without one it has to be among what is granted.
-    let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && is_socket(v));
+    // on the network, so without one it has to be among what is granted. One that is not there yet may be later, as an
+    // agent is that the user starts after the session.
+    let named = p.env.values().map(PathBuf::from).filter(|v| v.is_absolute() && (is_socket(v) || !v.exists()));
     let named = named.filter(|v| p.network == Network::Open && !s.kept.never(v));
     out.extend(named.map(|v| rule(May::Connect)(real(&v))));
     out.push(rule(if p.nix() { May::Connect } else { May::Nothing })(NIX_DAEMON.into()));
