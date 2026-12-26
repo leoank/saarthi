@@ -1555,3 +1555,48 @@ async fn an_app_links_a_node_of_its_own() {
     its.stop().await;
     h.stop().await;
 }
+
+/// Whoever shows a credential that was good once is told that it is over, and whom to ask. Nobody else hears that there was
+/// one, or anything but the words that a made-up one gets.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_way_in_that_is_over_says_so_to_whom_it_was_alone() {
+    let h = Hub_::start().await;
+    let hub = |token: &str| saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token.into())).unwrap();
+    let told = async |token: &str| match hub(token).hello().await.map(drop).unwrap_err() {
+        saarthi_client::Failure::Unauthenticated { message } => message,
+        e => panic!("{e:?}"),
+    };
+    let laptop = joins(&h.ana, device("ana", "anas-laptop")).await.1;
+    hub(&laptop).hello().await.unwrap();
+    let all = h.asks(&h.owner, async |c| c.admin().credentials(CredentialsRequest {}).await).await.unwrap();
+    let id = all.credentials.into_iter().find(|c| c.name == "anas-laptop").unwrap().id;
+    let revoke = RevokeCredentialRequest { id, invited: false };
+    h.asks(&h.ana, async |c| c.admin().revoke_credential(revoke).await).await.unwrap();
+    let said = told(&laptop).await;
+    assert!(said.contains("was revoked") && said.contains("ana can invite it anew"), "{said}");
+
+    let off = OffboardRequest { name: "ana".into() };
+    h.asks(&h.owner, async |c| c.admin().offboard(off).await).await.unwrap();
+    for token in [&laptop, &h.phone] {
+        assert_eq!(told(token).await, "ana is no more on this hub: ask owner for an invite");
+    }
+    let near = format!("{}x", &h.phone[..h.phone.len() - 1]);
+    for made_up in ["sc_made-up", "", &near] {
+        assert_eq!(told(made_up).await, "unknown client token");
+    }
+    // Her machine says it too, to whoever sits at it.
+    let own = saarthi_client::over_socket(&h.dir.join("ana/state/run/control.sock"));
+    let own = saarthi_client::Hub::over(own, Token::None);
+    let hello = async {
+        loop {
+            let hello = own.hello().await.unwrap();
+            if hello.hub_refuses {
+                return hello;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let hello = tokio::time::timeout(Duration::from_secs(30), hello).await.unwrap();
+    assert_eq!(hello.hub_said, "ana is no more on this hub: ask owner for an invite");
+    h.stop().await;
+}

@@ -6787,6 +6787,9 @@ pub struct HelloResponse {
     /// and the hub is there, but knows this machine no more
     #[prost(bool, tag = "6")]
     pub hub_refuses: bool,
+    /// why, in the hub's words
+    #[prost(string, tag = "7")]
+    pub hub_said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "5")]
     pub you: ::core::option::Option<You>,
 }

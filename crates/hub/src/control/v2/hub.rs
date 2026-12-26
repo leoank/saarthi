@@ -25,6 +25,7 @@ impl hub_server::Hub for Hub {
             oldest: OLDEST,
             hub_away: false,
             hub_refuses: false,
+            hub_said: String::new(),
             you: Some(You {
                 person: client.person().into(),
                 launcher: client.launcher(),

@@ -188,6 +188,7 @@ impl hub_server::Hub for Local {
                 *self.parts.sessions.outbox().hub().borrow(),
                 crate::outbox::Hub::Away { refused: true, .. }
             ),
+            hub_said: self.hub.refusal(),
             you: Some(you),
         }))
     }

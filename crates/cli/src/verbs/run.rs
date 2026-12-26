@@ -38,11 +38,13 @@ fn way(args: crate::HubArgs) -> Result<crate::route::Route, Broken> {
 
 /// What a person is told when a machine answers for itself.
 const AWAY: &str = "hub away: this machine only";
-/// The hub is there, and the machine's credential is over: revoked, or its person was offboarded.
-const REFUSES: &str = "the hub knows this machine no more: this machine only. To join again, ask for an invite";
 
-fn away(refuses: bool) -> &'static str {
-    if refuses { REFUSES } else { AWAY }
+/// And when the hub is there, and the machine's credential is over: in the hub's words.
+fn away(hello: &v2::HelloResponse) -> String {
+    match hello.hub_refuses {
+        true => format!("the hub knows this machine no more: this machine only. {}", hello.hub_said),
+        false => AWAY.into(),
+    }
 }
 
 fn text(given: String) -> Result<String, Broken> {
@@ -335,7 +337,7 @@ impl Verb {
                 if by.way() == "machine" {
                     let hello = hub.hello().await?;
                     if hello.hub_away {
-                        eprintln!("{}", away(hello.hub_refuses));
+                        eprintln!("{}", away(&hello));
                     }
                 }
                 ls(out, &hub, args).await
@@ -369,7 +371,7 @@ impl Verb {
                 let route = way(to.hub.clone())?;
                 let (hub, out) = at(to).await?;
                 let r = hub.hello().await?;
-                let you = r.you.unwrap_or_default();
+                let you = r.you.clone().unwrap_or_default();
                 let form = forms::Whoami {
                     launcher: forms::some(&you.launcher),
                     person: forms::some(&you.person),
@@ -385,7 +387,7 @@ impl Verb {
                 out.say(&form, || {
                     if form.hub_away {
                         let who = format!("{}, for {}", you.launcher, you.person);
-                        return format!("{who}\n{}, saarthi {}", away(form.hub_refuses), form.saarthi);
+                        return format!("{who}\n{}, saarthi {}", away(&r), form.saarthi);
                     }
                     let way = match form.way.as_str() {
                         "machine" => "by this machine's node".into(),

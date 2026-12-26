@@ -179,8 +179,8 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
             },
         );
     }
-    let was: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, person FROM tokens WHERE kind = ?1 AND revoked_ms IS NOT NULL ORDER BY created_ms DESC, rowid DESC")
+    let was: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT name, person, hash FROM tokens WHERE kind = ?1 AND revoked_ms IS NOT NULL ORDER BY created_ms DESC, rowid DESC")
             .bind(kind.as_str())
             .fetch_all(&db.pool)
             .await?;
@@ -190,8 +190,9 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
     for (_, holder) in &holders {
         stands_for(authz, kind, holder)?;
     }
-    for (name, person) in &was {
-        authz.once_held(kind.as_str(), name, person);
+    for (name, person, hash) in was {
+        authz.once_held(kind.as_str(), &name, &person);
+        tokens.was(hash, person);
     }
     Ok(())
 }
