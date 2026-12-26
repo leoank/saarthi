@@ -7,10 +7,9 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, own_id, req, start_node, start_spawning_node};
+use common::{HubProc, own_id, req, start_node, start_spawning_node, write_program};
 use saarthi_node::containment::Profiles;
 use saarthi_node::spawner::Contained;
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
@@ -88,8 +87,7 @@ async fn a_client_spawns_prompts_and_kills_a_headless_session() {
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("input.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
 
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
     let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
@@ -242,8 +240,7 @@ async fn history_lists_a_session_with_its_first_prompt_and_usage_and_it_resumes_
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("input.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
     let claude_dir = dir.path().join(".claude");
 
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
@@ -334,8 +331,7 @@ async fn a_session_resumes_on_a_node_that_lost_its_transcript_from_the_hubs_copy
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("input.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
     let claude_dir = dir.path().join(".claude");
 
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
@@ -490,8 +486,7 @@ async fn a_session_that_changed_directory_resumes_where_its_transcript_is() {
     let root = dir.path().canonicalize().unwrap().join("work");
     std::fs::create_dir_all(root.join("repo/crates/node")).unwrap();
     let (log, fake) = (dir.path().join("log"), dir.path().join("claude"));
-    std::fs::write(&fake, SAYS_WHERE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, SAYS_WHERE.replace("LOG", &format!("'{}'", log.display())));
     let claude_dir = dir.path().join(".claude");
     let (hub, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
     let node_proc = start_spawning_node(

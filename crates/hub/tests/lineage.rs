@@ -5,11 +5,10 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use common::{HubProc, NodeProc, own_id, req, start_spawning_node};
+use common::{HubProc, NodeProc, own_id, req, start_spawning_node, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use serde_json::{Value, json};
@@ -68,8 +67,7 @@ impl Fleet {
             std::fs::create_dir_all(home.join("work/app")).unwrap();
             let claude = home.join("claude");
             let text = CLAUDE.replace("CONFIG", &home.join(".claude").to_string_lossy());
-            std::fs::write(&claude, text).unwrap();
-            std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+            write_program(&claude, text);
             // The first has the profiles.
             let profiles = if i == 0 { profiles } else { "" };
             let contained = saarthi_node::spawner::Contained {

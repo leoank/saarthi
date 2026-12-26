@@ -7,10 +7,9 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
-use common::{HubProc, req, start_spawning_node};
+use common::{HubProc, req, start_spawning_node, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{Session, SessionStatus};
@@ -71,8 +70,7 @@ async fn a_driven_session_is_prompted_switched_interrupted_and_killed() {
         shim += &format!("export {name}='{value}'\n");
     }
     shim += &format!("export CLAUDE_CONFIG_DIR='{}'\nexec claude \"$@\"\n", config.display());
-    std::fs::write(&claude, shim).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+    write_program(&claude, shim);
 
     let db = base.join("hub.db");
     let (hub, addr) = HubProc::start(&db, "127.0.0.1:0");

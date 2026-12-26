@@ -7,10 +7,9 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, own_id, req, start_spawning_node};
+use common::{HubProc, own_id, req, start_spawning_node, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
@@ -62,8 +61,7 @@ async fn a_session_forks_onto_another_node_with_its_paths_moved_and_its_memory()
     let (log_a, log_b) = (dir_path.join("a.log"), dir_path.join("b.log"));
     let fake = |log: &std::path::Path, name: &str| {
         let path = dir_path.join(name);
-        std::fs::write(&path, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, FAKE.replace("LOG", &format!("'{}'", log.display())));
         path.to_string_lossy().into_owned()
     };
     let (claude_a, claude_b) = (home_a.join(".claude"), dir_path.join("home-b/.claude"));
@@ -280,8 +278,7 @@ async fn a_fork_waits_for_the_last_lines_and_says_what_it_lacks() {
     let root = dir_path.join("work");
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let fake = dir_path.join("claude");
-    std::fs::write(&fake, SLOW).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, SLOW);
     let fake = fake.to_string_lossy();
     let (claude_a, claude_b) = (dir_path.join("a/.claude"), dir_path.join("b/.claude"));
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
@@ -496,8 +493,7 @@ async fn a_fork_of_a_session_that_changed_directory_is_of_the_one_it_belongs_to(
         std::fs::create_dir_all(d).unwrap();
     }
     let fake = dir_path.join("claude");
-    std::fs::write(&fake, SLOW).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, SLOW);
     // Not `.claude`, whose parent would be taken for the home, and moved.
     let claude = dir_path.join("claude-config");
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");

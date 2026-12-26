@@ -10,9 +10,7 @@ mod common;
 #[path = "../../node/examples/app.rs"]
 mod app;
 
-use std::os::unix::fs::PermissionsExt;
-
-use common::{HubProc, fake_claude_api};
+use common::{HubProc, fake_claude_api, write_program};
 use saarthi_proto::control::v2::{Grant, InviteRequest, RedeemRequest, invite_request};
 
 const FAKE: &str = r#"#!/bin/sh
@@ -39,8 +37,7 @@ done
 async fn the_example_app_runs_a_job_on_its_own_node_and_collects_the_reply() {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE);
     let root = dir.path().join("work");
     std::fs::create_dir_all(&root).unwrap();
     let (hub, addr) =

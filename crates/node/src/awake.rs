@@ -213,8 +213,8 @@ pub fn sample(enabled: bool, held: bool) -> saarthi_proto::event::v1::HealthSamp
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
+    use crate::program::write_program;
     use crate::registry::Record;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A stand-in `systemd-inhibit`: records its arguments, refuses when told to, then runs
     /// the command it was given, as the real one does.
@@ -230,22 +230,8 @@ exec "$@"
         let script = FAKE
             .replace("LOG", &dir.join("log").display().to_string())
             .replace("REFUSE", &dir.join("refuse").display().to_string());
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, script);
         path
-    }
-
-    /// `Hold::check` on the stand-in, again while it fails: on Linux a script just written
-    /// can fail to run ("Text file busy") while another test's thread forks with the
-    /// file still open for writing.
-    async fn held_by(inhibit: PathBuf) -> Hold {
-        for _ in 0..50 {
-            if let Some(h) = Hold::check(inhibit.clone()).await {
-                return h;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        panic!("the stand-in never ran");
     }
 
     async fn until(what: &str, mut done: impl FnMut() -> bool) {
@@ -295,13 +281,13 @@ exec "$@"
         std::fs::write(dir.path().join("refuse"), "").unwrap();
         assert!(Hold::check(inhibit.clone()).await.is_none());
         std::fs::remove_file(dir.path().join("refuse")).unwrap();
-        assert!(matches!(held_by(inhibit).await, Hold::Inhibit(_)));
+        assert!(matches!(Hold::check(inhibit).await, Some(Hold::Inhibit(_))));
     }
 
     #[tokio::test]
     async fn the_lock_is_held_while_a_session_is_busy_and_only_then() {
         let dir = tempfile::tempdir().unwrap();
-        let hold = held_by(fake(dir.path())).await;
+        let hold = Hold::check(fake(dir.path())).await.unwrap();
         let (outbox, _rx) = Outbox::new(64);
         let sessions =
             Arc::new(Sessions::new(dir.path().join(".claude"), outbox, Duration::from_millis(10), Vec::new()));

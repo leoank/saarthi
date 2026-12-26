@@ -50,7 +50,7 @@ impl Laptop {
         let answers = fake.replacen("#!/bin/sh\n", REPLIES, 1).replace(r#"did: '"$text"'"#, r#"'"$(reply "$text")"'"#);
         let answers = answers.replace(r#"{"command":"make"}"#, r#"{"command":"'"$(held "$text")"'"}"#);
         assert!(answers.contains(r#"$(reply "$text")"#) && answers.contains(r#"$(held "$text")"#));
-        std::fs::write(home.join("claude"), answers).unwrap();
+        common::write_program(home.join("claude"), answers);
         std::fs::create_dir_all(home.join("workspace/app")).unwrap();
         std::fs::write(home.join("nodes"), "laptop t-node\n").unwrap();
         let read = |name: &str| std::fs::read_to_string(home.join(name)).unwrap();

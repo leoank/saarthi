@@ -6,10 +6,9 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, req, start_spawning_node};
+use common::{HubProc, req, start_spawning_node, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tokio_stream::StreamExt;
@@ -39,8 +38,7 @@ async fn policies_refuse_calls_and_hide_what_may_not_be_read() {
     let root = dir.path().join("work");
     std::fs::create_dir_all(&root).unwrap();
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE);
     let policies = format!("{}\n{POLICIES}", saarthi_hub::authz::DEFAULT_POLICIES);
     let (hub, addr) = HubProc::start_as(
         saarthi_hub::config::Config {

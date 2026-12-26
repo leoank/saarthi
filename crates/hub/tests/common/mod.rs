@@ -3,6 +3,9 @@
 
 pub mod apart;
 
+#[path = "../../../node/tests/common/program.rs"]
+mod program;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +22,8 @@ use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tonic::transport::Channel;
+
+pub use program::write_program;
 
 /// A second node token, for a test with two nodes.
 pub const TOKENS: &str = "test-node t-node\nother-node t-node-2\napp-node t-app app=test-client\n";
@@ -402,14 +407,12 @@ done
 
 /// Writes [`FAKE`] to `file`, with its log and the folder of its transcripts.
 pub fn write_fake(file: &std::path::Path, log: &std::path::Path, claude: &std::path::Path) {
-    use std::os::unix::fs::PermissionsExt;
     // This one's `date` says milliseconds; a session's PATH may have a Mac's own first.
     let path = std::env::var_os("PATH").unwrap();
     let date = std::env::split_paths(&path).map(|dir| dir.join("date")).find(|d| d.exists()).unwrap();
     let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
     let fake = FAKE.replace("LOG", &text(log)).replace("CLAUDE", &text(claude)).replace("DATE", &text(&date));
-    std::fs::write(file, fake).unwrap();
-    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(file, fake);
 }
 
 /// A folder with what a hub and a node of an app's tests need: their tokens, an account, and [`FAKE`] as `claude`, which may

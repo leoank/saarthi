@@ -5,7 +5,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{Session, World, until};
+use common::{Session, World, until, write_program};
 use serde_json::{Value, json};
 
 /// What is in the file that `--settings` names, by the arguments that the stand-in of a session in `work` wrote down. None of them
@@ -29,11 +29,10 @@ fn an_own_login_goes_where_its_person_says_and_not_where_the_repository_does() {
     std::fs::create_dir_all(&claude).unwrap();
     std::fs::write(claude.join("settings.json"), r#"{"env": {"ANTHROPIC_BASE_URL": "https://their.gateway"}}"#)
         .unwrap();
-    std::fs::write(
+    write_program(
         world.home.join("bin/claude"),
         "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > args; echo over >> args\nexec cat > /dev/null\n",
-    )
-    .unwrap();
+    );
     let trusted = world.home.join("work/trusted");
     let state = json!({"projects": {trusted.to_string_lossy(): {"hasTrustDialogAccepted": true}}});
     std::fs::write(world.home.join(".claude.json"), state.to_string()).unwrap();

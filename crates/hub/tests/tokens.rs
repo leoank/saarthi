@@ -13,10 +13,9 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, own_id, req, start_spawning_node, through_socket};
+use common::{HubProc, fake_claude_api, own_id, req, start_spawning_node, through_socket, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::Session;
@@ -160,8 +159,7 @@ async fn sessions_run_under_named_tokens_chosen_or_by_default_and_report_their_u
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("starts.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
     let claude_dir = dir.path().join(".claude");
 
     let (hub, addr) =
@@ -373,8 +371,7 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("starts.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
     let claude_dir = dir.path().join(".claude");
     let (hub, addr) =
         HubProc::start_relaying(&dir.path().join("hub.db"), "127.0.0.1:0", TOKENS, &fake_claude_api().await);
@@ -563,8 +560,7 @@ async fn usage_probes_keep_every_account_fresh_without_listing_a_session() {
     std::fs::create_dir_all(&root).unwrap();
     let log = dir.path().join("probes.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", log.display())));
 
     let (hub, addr) = start_probing(dir.path());
     let _node = start_spawning_node(
@@ -620,9 +616,7 @@ async fn a_node_without_spawn_roots_takes_no_probes() {
     let (hub, addr) = start_probing(dir.path());
     // The stand-in that would answer a probe, so only the missing roots can stop one.
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", dir.path().join("probes.log").display())))
-        .unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, PROBE_FAKE.replace("LOG", &format!("'{}'", dir.path().join("probes.log").display())));
     let _node = start_spawning_node(
         &addr,
         "t-node",

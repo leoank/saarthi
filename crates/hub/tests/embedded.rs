@@ -7,11 +7,10 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use common::{HubProc, fake_claude_api, post_hook, req, through_socket};
+use common::{HubProc, fake_claude_api, post_hook, req, through_socket, write_program};
 use saarthi_node::node::{Hub, Node, Options};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
@@ -122,8 +121,7 @@ async fn two_embedded_nodes_in_one_process_keep_to_their_own_sessions() {
     std::fs::create_dir_all(root.join("repo")).unwrap();
     let log = dir.path().join("starts.log");
     let fake = dir.path().join("claude");
-    std::fs::write(&fake, FAKE.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, FAKE.replace("LOG", &format!("'{}'", log.display())));
     let (hub, addr) =
         HubProc::start_relaying(&dir.path().join("hub.db"), "127.0.0.1:0", "work tok-work\n", &fake_claude_api().await);
 

@@ -1,6 +1,8 @@
 //! A home of a test's own, a node in it, and sessions in sandboxes whose program runs what the test says.
 #![allow(dead_code)]
 
+mod program;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
@@ -9,6 +11,8 @@ use std::time::{Duration, Instant};
 use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Machine, Node, Options};
 use saarthi_node::spawner::Spawner;
+
+pub use program::write_program;
 
 /// A stand-in for claude: at each prompt it runs what is in `cmd` of its directory.
 const CLAUDE: &str = r#"#!/bin/sh
@@ -115,9 +119,7 @@ impl World {
             std::env::set_var("XDG_RUNTIME_DIR", dir.path().join("run"));
             std::env::remove_var("XDG_STATE_HOME");
         }
-        std::fs::write(home.join("bin/claude"), CLAUDE).unwrap();
-        let may = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        std::fs::set_permissions(home.join("bin/claude"), may).unwrap();
+        write_program(home.join("bin/claude"), CLAUDE);
         std::fs::write(home.join("token"), "tok-1").unwrap();
         // Outside a sandbox it is found by this home's login shell, before the one that the machine has.
         std::fs::write(home.join(".profile"), format!("PATH=\"{}:$PATH\"\n", home.join("bin").display())).unwrap();

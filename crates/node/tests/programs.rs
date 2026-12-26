@@ -1,5 +1,6 @@
 //! No test starts the `claude` or the `pi` of the machine that it runs on, which a login shell finds whatever PATH the test
-//! has: each names the program of its node, a stand-in or none at all.
+//! has: each names the program of its node, a stand-in or none at all. And a stand-in is written by
+//! `write_program`, or Linux may refuse to start it.
 
 use std::path::Path;
 
@@ -31,6 +32,9 @@ fn every_test_names_the_program_of_its_node() {
         let homes = text.contains(r#"set_var("HOME""#);
         if !homes && ["\"claude\".into()", "\"claude\",", "(\"claude\")"].iter().any(|bare| named(text, bare)) {
             wrong.push(format!("{file}: starts whatever `claude` there is"));
+        }
+        if text.contains("from_mode(0o7") {
+            wrong.push(format!("{file}: writes a program itself, and not by `write_program`"));
         }
         for (at, _) in text.match_indices("Options::new(\"") {
             // What is told in the same function, before or after.

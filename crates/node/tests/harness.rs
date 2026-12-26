@@ -2,6 +2,9 @@
 //! Codex's app-server are (a handshake, an agent that names the session and asks in its stream, no records,
 //! no hooks, no terminal) through the same spawner and the same holds.
 
+#[path = "common/program.rs"]
+mod program;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +27,8 @@ use saarthi_proto::node::v2::{NodeMessage, node_message};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use program::write_program;
+
 struct Node {
     dir: tempfile::TempDir,
     root: PathBuf,
@@ -34,13 +39,11 @@ struct Node {
 
 /// A node's parts on `harness`, whose agent is the shell script `agent`.
 fn node(harness: Arc<dyn Harness>, agent: &str) -> Node {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
     let (root, program) = (base.join("work"), base.join("agent"));
     std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(&program, agent.replace("DIR", &base.to_string_lossy())).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&program, agent.replace("DIR", &base.to_string_lossy()));
     let (outbox, out) = Outbox::new(1024);
     // A poll far apart, so nothing below comes right by chance.
     let poll = Duration::from_secs(30);

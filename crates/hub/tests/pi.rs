@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use common::{HubProc, free, linked};
+use common::{HubProc, free, linked, write_program};
 use saarthi_client::facts::Reason;
 use saarthi_client::{Hub, On, Waited};
 use saarthi_node::node::{Machine, Node, Options, Tuning};
@@ -77,13 +77,11 @@ impl Laptop {
         // The login shell is where the person says which directory Pi has.
         let shell = home.join("sh");
         let text = format!("#!/bin/sh\nexport PI_CODING_AGENT_DIR='{}'\nshift\nexec /bin/sh \"$@\"\n", agent.display());
-        std::fs::write(&shell, text).unwrap();
-        std::fs::set_permissions(&shell, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        write_program(&shell, text);
         // Pi itself, but for what a test has happen to our extension before it reads it.
         let real = std::env::var("SAARTHI_TEST_PI").expect("the dev shell and the check name it");
         let text = PROGRAM.replace("REAL", &real).replace("HOW", &home.join("pi/how").to_string_lossy());
-        std::fs::write(home.join("pi/pi"), text).unwrap();
-        std::fs::set_permissions(home.join("pi/pi"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        write_program(home.join("pi/pi"), text);
         let addr = free();
         let mut laptop = Self { home, addr, hub: None, node: None, _model: model, _tmp: tmp };
         laptop.hub_starts();
@@ -713,8 +711,7 @@ async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
     }
     // One that is put there while the node runs is found by the next start that wants it.
     std::fs::remove_file(laptop.home.join("pi/how")).unwrap();
-    std::fs::write(laptop.home.join("pi/new"), pi).unwrap();
-    std::fs::set_permissions(laptop.home.join("pi/new"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    write_program(laptop.home.join("pi/new"), pi);
     std::fs::rename(laptop.home.join("pi/new"), laptop.home.join("pi/pi")).unwrap();
     let mut s = soon(laptop.starts("do: say hello").into_future()).await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "hello");

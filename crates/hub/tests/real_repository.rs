@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use common::HubProc;
+use common::{HubProc, write_program};
 use saarthi_client::{On, Waited};
 use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
@@ -54,8 +54,7 @@ async fn what_a_repository_does_on_the_host_and_in_a_sandbox() {
         (deny process-exec (literal "/usr/bin/security"))
         (deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))"#;
     let host = home.join("claude-of-the-host");
-    std::fs::write(&host, format!("#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{shut}' '{real}' \"$@\"\n")).unwrap();
-    std::fs::set_permissions(&host, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    write_program(&host, format!("#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{shut}' '{real}' \"$@\"\n"));
     std::os::unix::fs::symlink(&real, home.join("bin/claude")).unwrap();
 
     let log = dir.path().join("model.jsonl");

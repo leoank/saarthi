@@ -1050,6 +1050,7 @@ pub fn login_shell() -> PathBuf {
 mod tests {
     use super::*;
     use crate::outbox::Outbox;
+    use crate::program::write_program;
     use saarthi_proto::event::v1::Launch;
     use saarthi_proto::node::v2::node_message::Body;
     use serde_json::json;
@@ -1095,15 +1096,13 @@ echo closed >> LOG
     }
 
     fn fixture() -> Fixture {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("work");
         std::fs::create_dir_all(root.join("repo")).unwrap();
         let log = dir.path().join("log");
         let fake = dir.path().join("claude");
         let script = FAKE.replace("LOG", &format!("'{}'", log.display()));
-        std::fs::write(&fake, script).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&fake, script);
         let (outbox, rx) = Outbox::new(256);
         let sessions =
             Arc::new(Sessions::new(dir.path().join(".claude"), outbox, Duration::from_millis(20), Vec::new()));
@@ -1422,7 +1421,6 @@ echo closed >> LOG
     #[cfg(all(target_os = "macos", feature = "sandbox"))]
     #[tokio::test]
     async fn a_sandboxed_profile_runs_confined_with_its_token_hooks_and_config_dir_and_resumes_in_it() {
-        use std::os::unix::fs::PermissionsExt;
         if !crate::containment::tests::seatbelt_available() {
             return;
         }
@@ -1436,8 +1434,7 @@ echo closed >> LOG
         let script = FAKE_INSIDE
             .replace("LOG", &format!("'{}'", log.display()))
             .replace("SECRET", &format!("'{}'", secret.display()));
-        std::fs::write(bin.join("claude"), script).unwrap();
-        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(bin.join("claude"), script);
         std::fs::write(base.join("token"), "tok-abc\n").unwrap();
         let profiles = Profiles::parse(
             &format!(
@@ -1702,13 +1699,11 @@ echo closed >> LOG
     /// configuration names: here a filter, which git runs to see whether a file changed.
     #[tokio::test]
     async fn how_a_directory_stands_is_what_git_says_and_a_sandboxed_one_runs_nothing_of_its_own() {
-        use std::os::unix::fs::PermissionsExt;
         let f = fixture();
         // One that does not read the login's profile: macOS's puts /usr/bin first, whose git is a stub that
         // does nothing in the checks' sandbox.
         let shell = f._dir.path().join("sh");
-        std::fs::write(&shell, "#!/bin/sh\nshift\nexec /bin/sh \"$@\"\n").unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&shell, "#!/bin/sh\nshift\nexec /bin/sh \"$@\"\n");
         let roots = std::slice::from_ref(&f.root);
         let spawner =
             Spawner::new("no claude here".into(), shell, roots, None, Contained::default(), f.sessions.clone(), None);
@@ -1758,11 +1753,9 @@ echo closed >> LOG
     async fn a_session_that_reads_nothing_is_killed() {
         use saarthi_proto::event::v2::{self, fact};
         use saarthi_proto::node::v2::node_message::Body as Said;
-        use std::os::unix::fs::PermissionsExt;
         let mut f = fixture();
         let deaf = f._dir.path().join("deaf");
-        std::fs::write(&deaf, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        std::fs::set_permissions(&deaf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&deaf, "#!/bin/sh\nexec sleep 60\n");
         let spawner = Spawner::new(
             deaf.to_string_lossy().into_owned(),
             PathBuf::from("/bin/sh"),

@@ -30,6 +30,9 @@ pub mod node;
 pub mod outbox;
 pub mod own_socket;
 pub mod pending;
+#[cfg(test)]
+#[path = "../tests/common/program.rs"]
+mod program;
 pub mod questions;
 pub mod queue;
 pub mod refusal;

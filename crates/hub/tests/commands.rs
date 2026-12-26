@@ -4,11 +4,10 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use common::{HubProc, NodeProc, own_id, req, start_node, start_spawning_node};
+use common::{HubProc, NodeProc, own_id, req, start_node, start_spawning_node, write_program};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
 use tonic::transport::Channel;
@@ -115,8 +114,7 @@ async fn a_prompt_said_to_have_failed_is_not_delivered_later() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (log, fake): (PathBuf, PathBuf) = (root.join("log"), root.join("claude"));
-    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display())));
     let work = root.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");
@@ -213,8 +211,7 @@ async fn a_fork_that_fetches_for_long_is_waited_for() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (log, fake) = (root.join("log"), root.join("claude"));
-    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display())));
     let (work, claude) = (root.join("work"), root.join(".claude"));
     std::fs::create_dir_all(&work).unwrap();
     let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");
@@ -345,8 +342,7 @@ async fn a_kill_does_not_wait_behind_what_its_session_does_not_answer() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (log, fake) = (root.join("log"), root.join("claude"));
-    std::fs::write(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display()))).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&fake, NO_ANSWERS.replace("LOG", &format!("'{}'", log.display())));
     let work = root.join("work");
     std::fs::create_dir_all(&work).unwrap();
     let (hub, addr) = HubProc::start(&root.join("hub.db"), "127.0.0.1:0");

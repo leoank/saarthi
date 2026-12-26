@@ -1,6 +1,9 @@
 //! A turn that was refused at a quota goes on (ADR-0111), under a real hub and node: what stands in the way is moved
 //! first, and the prompt goes once.
 
+#[path = "../../node/tests/common/program.rs"]
+mod program;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,8 +22,7 @@ done
 
 fn options(home: &Path, hub: &str) -> Options {
     let claude = home.join("claude");
-    std::fs::write(&claude, CLAUDE).unwrap();
-    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    program::write_program(&claude, CLAUDE);
     let mut o = Options::new("box", home.join("st"));
     o.hub = Some(node::Hub::direct(hub, "t-box".to_string()));
     o.claude = claude.to_string_lossy().into_owned();

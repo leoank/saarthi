@@ -3,6 +3,9 @@
 //! and onto the other machine. Its nodes start real sandboxes, so it runs where one can start; with `SAARTHI_BOXES` it
 //! has to.
 
+#[path = "../../node/tests/common/program.rs"]
+mod program;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -204,9 +207,7 @@ async fn sessions_of_a_sandbox_go_on_and_are_forked_each_in_a_directory_of_its_o
         std::fs::write(home.join("token"), "tok").unwrap();
         // On the host it is told no config directory.
         let host = format!(": \"${{CLAUDE_CONFIG_DIR:={}}}\"\n", home.join(".claude").display());
-        std::fs::write(home.join("bin/claude"), CLAUDE.replacen('\n', &format!("\n{host}"), 1)).unwrap();
-        let may = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        std::fs::set_permissions(home.join("bin/claude"), may).unwrap();
+        program::write_program(home.join("bin/claude"), CLAUDE.replacen('\n', &format!("\n{host}"), 1));
     }
     // One of the time when a profile's sessions shared a directory, which no node has read yet.
     let (a_home, b_home) = (dir.join("a"), dir.join("b"));
