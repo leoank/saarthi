@@ -5,7 +5,9 @@ use std::time::Instant;
 
 use saarthi_core::{NodeInfo, PendingInfo, SessionInfo};
 
-use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, at_work, filter::with_field, input::Purpose, screen::SETTLES};
+use super::{
+    Key, Mode, PAGE_ROWS, State, Tab, action::Action, at_work, filter::with_field, input::Purpose, screen::SETTLES,
+};
 
 /// A line of the agents list: a section's heading, a request waiting for the person, or a
 /// live session.
