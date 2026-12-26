@@ -147,7 +147,7 @@ pub async fn join(args: JoinArgs) -> Result<()> {
             let Some(made) = Joining::known(&joining, &link.code) else { return Err(said(e)) };
             let r = redeem(&link.code, &args.name.unwrap_or_default(), &made, link.machine);
             let joined = redeemed(&mut hub, r, &channel, &made).await?;
-            return keep(&own, &joining, &link, by_tailnet, made, joined);
+            return keep(&own, &joining, &link, by_tailnet, made, joined).await;
         }
         Err(e) => return Err(said(e)),
     };
@@ -178,7 +178,7 @@ pub async fn join(args: JoinArgs) -> Result<()> {
     }
     let made = Joining::of(&joining, &link.code)?;
     let joined = redeemed(&mut hub, redeem(&link.code, &name, &made, link.machine), &channel, &made).await?;
-    keep(&own, &joining, &link, by_tailnet, made, joined)
+    keep(&own, &joining, &link, by_tailnet, made, joined).await
 }
 
 fn redeem(code: &str, name: &str, made: &Joining, machine: bool) -> RedeemRequest {
@@ -238,7 +238,7 @@ async fn redeemed(
 }
 
 /// Keeps who this machine is now, and says it.
-fn keep(
+async fn keep(
     own: &Path,
     joining: &Path,
     link: &Link,
@@ -257,12 +257,28 @@ fn keep(
     is.save(own)?;
     let _ = std::fs::remove_file(joining);
     eprintln!("Joined: this is {}, {}'s. Kept in {}, for you alone.", joined.name, joined.person, own.display());
-    if link.machine {
+    if link.machine && linked(own.parent().expect("in a directory")).await {
+        eprintln!("Its node is linked, and `saarthi` here goes by it.");
+    } else if link.machine {
         eprintln!(
             "Its node links within seconds. If none runs yet: `saarthi-node serve`, with neither --hub nor --token-file."
         );
     }
     Ok(())
+}
+
+/// Whether a node runs on this state directory, and has taken who the machine is: it looks every five seconds.
+async fn linked(state: &Path) -> bool {
+    let socket = saarthi_node::own_socket::path(state);
+    let until = Instant::now() + Duration::from_secs(20);
+    while std::os::unix::net::UnixStream::connect(&socket).is_ok() && Instant::now() < until {
+        let hub = saarthi_client::Hub::over(saarthi_client::over_socket(&socket), Token::None);
+        if hub.patience(Duration::from_secs(2)).hello().await.is_ok() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    false
 }
 
 fn said(e: tonic::Status) -> anyhow::Error {

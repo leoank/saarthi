@@ -536,6 +536,12 @@ the hub has answered, and writes it into the state directory; or a secrets manag
 without `--hub` waits for it, reads it again before each attempt and every three seconds while linked (`HubClient::look`), and moves to
 another identity without a restart. What it hears until it has one goes to stdout and waits in the link's buffer. A file that cannot be read changes nothing. No sandbox may read either file.
 
+**The machine's own socket** (`crates/node/src/own_socket.rs`, ADR-0109, 8) is `<state>/run/control.sock`, of a node that goes by an
+identity. A call on it is carried whole, as HTTP/2, over a connection to the hub that is for these calls alone, with the machine's client as
+its bearer unless it brings one. Only the calls of a list are carried (`CARRIED`; a test holds it against the protos), none of an admin's and none of
+invites, and only from the node's own uid. The directory is 0700 and made anew when something else was in its place, and is kept from every
+sandbox with the state directory (`containment/kept.rs`; `tests/boxes.rs` tries it from inside). While the link is down a call is told `Away`.
+
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
@@ -787,7 +793,8 @@ minutes (`Connection.once`).
 (`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
 for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. `saarthi ctl` is a
 command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
-hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`, and when that names no token file, who the machine is.
+hub. Each goes by the first of these that is there (`to_the_hub`): flags and their variables, `SAARTHI_SOCKET`, the token file that `~/.config/saarthi/ctl.toml` names,
+the machine's own socket, and who the machine joined as.
 
 What the TUI looks like is in one file, `tui/theme.rs` (ADR-0106): a style for each meaning over the generated
 `tokens.rs`, in 24-bit colours, 256, 16 or none, the mark of what is chosen, the headings, the bar of keys. No screen
@@ -891,7 +898,7 @@ through libtailscale (ADR-0004, 0015, 0048, [[EXP-20261112-rq8kgc]]).
   so for the hub.
 - **The app** has an identity per hub that has an auth key, kept encrypted under the Android
   Keystore as the hub's client token is, and out of the phone's backups; without one it uses the phone's network (ADR-0049, [[EXP-20261113-1h4ztf]]).
-- **The command line** goes by default through `saarthi agent`, a process per user that holds one
+- **The command line** goes by the machine's node where that has a socket of its own; else through `saarthi agent`, a process per user that holds one
   identity and carries bytes from a private socket. It starts on demand and leaves after ten
   idle minutes (ADR-0085): two processes on one tsnet state knock each other off
   ([[EXP-20261211-j444nn]]). `--direct` uses the machine's network.

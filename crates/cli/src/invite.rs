@@ -69,9 +69,9 @@ fn minutes(text: &str) -> Result<u32, String> {
     whole.ok_or("a minute at least, and a day at most".into())
 }
 
-pub async fn invite(route: crate::route::Route, token: String, args: InviteArgs) -> Result<()> {
+pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) -> Result<()> {
     let channel = route.channel().await?;
-    let hub = saarthi_client::Hub::over(channel.clone(), Token::Text(token));
+    let hub = saarthi_client::Hub::over(channel.clone(), token);
     let me = async || anyhow::Ok(hub.hello().await?.you.unwrap_or_default().person);
     let mut own = false;
     let kind = match args.what {

@@ -2,12 +2,12 @@
 //! identity on the hub's tailnet, held by `saarthi agent`; with `--direct`, over this
 //! machine's own network, as before.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use hyper_util::rt::TokioIo;
-use saarthi_client::Client;
+use saarthi_client::{Client, Token};
 use tonic::transport::{Channel, Uri};
 
 /// The hub's address and the way to it.
@@ -23,18 +23,36 @@ pub enum Via {
     Direct,
     /// The CLI's tailnet identity, in the agent; the auth key for its first join.
     Agent(Option<PathBuf>),
+    /// This machine's node, by its own socket (ADR-0109).
+    Socket(PathBuf),
 }
 
 impl Route {
+    /// The way in a word.
+    pub fn way(&self) -> &'static str {
+        match self.via {
+            Via::Direct => "network",
+            Via::Agent(_) => "tailnet",
+            Via::Socket(_) => "machine",
+        }
+    }
+
     /// A gRPC channel to the hub.
     pub async fn channel(&self) -> Result<Channel> {
+        if let Via::Socket(path) = &self.via {
+            let there = tokio::net::UnixStream::connect(path).await;
+            there.with_context(|| format!("no node of this machine answers on {}", path.display()))?;
+            return Ok(saarthi_client::over_socket(path));
+        }
         let endpoint = saarthi_client::endpoint(&self.address)?;
         let how = match self.via {
+            Via::Socket(_) => unreachable!("above"),
             Via::Direct => "directly",
             Via::Agent(_) => "through the tailnet (--direct for this machine's network)",
         };
         let reaching = || format!("reaching the hub at {} {how}", self.address);
         let channel = match &self.via {
+            Via::Socket(_) => unreachable!("above"),
             Via::Direct => endpoint.connect().await,
             Via::Agent(key) => {
                 // The agent's first join takes longer than the endpoint gives a connection.
@@ -56,14 +74,25 @@ impl Route {
     }
 
     /// The hub's control service, as `ctl` calls it.
-    pub async fn client(&self, token: &str) -> Result<Client> {
-        Ok(Client::with_channel(self.channel().await?, token)?)
+    pub async fn client(&self, token: &Token) -> Result<Client> {
+        let channel = self.channel().await?;
+        Ok(match token {
+            Token::None => Client::of_the_machine(channel),
+            Token::Text(token) => Client::with_channel(channel, token)?,
+            Token::File(file) => Client::with_channel(channel, &read(file)?)?,
+        })
     }
 
     /// The core's hub, as the TUI uses it.
-    pub async fn core_hub(&self, token: &str) -> Result<Arc<saarthi_core::Hub>> {
-        Ok(saarthi_core::Hub::over(self.channel().await?, token.to_string()).await?)
+    pub async fn core_hub(&self, token: Token) -> Result<Arc<saarthi_core::Hub>> {
+        Ok(saarthi_core::Hub::over(self.channel().await?, token).await?)
     }
+}
+
+/// The token that a file has.
+fn read(file: &Path) -> Result<String> {
+    let token = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    Ok(token.trim().to_string())
 }
 
 /// An error with its causes, which tonic's transport error keeps underneath.

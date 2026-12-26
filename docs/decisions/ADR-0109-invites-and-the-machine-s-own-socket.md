@@ -138,6 +138,12 @@ What the text above does not say, or said otherwise (2026-12-26):
 - `saarthi join` takes the link from the terminal or its input and not as an argument, where `ps` and the shell's history have it. Until the hub has answered the secrets are in `joining.toml`, so that the same link goes on where it was, also after a crash.
 - `ctl.toml` goes before the identity where it names a token file, so that a machine that has both goes on as it did. A `tailnet_key` is in the identity only when `saarthi join` needed it to reach the hub; without one the machine's own network has it. The command line's agent reads the key from the same file.
 - With an `identityFile` the one in the state directory is not looked at, also while the first is missing: a secrets manager takes a file away for a moment, and the machine must not be another for that long.
+- The socket (8) carries the calls of a list, by name, of v2 and of v1, which `ctl` and `connect` still speak. Whatever is not on it is refused whoever's credential comes with it: all of `Admin`, `Invited` and `Redeem`, and what sets quotas and label rules, which are an admin's alone. So it does not rest on the hub's rule for the machine's client only.
+- Its calls go on a connection of their own and not on the one that the sessions' requests to the model take: a client that reads slowly would hold those up.
+- Root is refused as any other uid is. A node goes on without its socket when it cannot be made, and says so.
+- Only a node that goes by an identity has it. One with `--hub` and a node's token has no client to be, and gets a socket when the node answers by itself.
+- What a caller names (11) is any of `--hub`, `--token-file` and `--direct`, and a token file in `ctl.toml` comes before the machine's socket. So a machine with a configuration goes on as it did, and a token that is not good is never made up for by the machine's. A session's `SAARTHI_SOCKET` comes before the file.
+- **Two nodes on one machine**: each keeps its own state directory and the usual one from its sandboxes, and does not know of another elsewhere. The guide says to deny that by hand.
 - A node that has not joined goes on printing what it hears to stdout, as one without a hub did, and keeps it for the hub too.
 
 ## Alternatives considered

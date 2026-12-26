@@ -50,11 +50,13 @@ pub enum Error {
 
 /// Puts `authorization: Bearer <token>` on every request.
 #[derive(Clone)]
-pub struct Bearer(MetadataValue<Ascii>);
+pub struct Bearer(Option<MetadataValue<Ascii>>);
 
 impl tonic::service::Interceptor for Bearer {
     fn call(&mut self, mut request: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
-        request.metadata_mut().insert("authorization", self.0.clone());
+        if let Some(bearer) = &self.0 {
+            request.metadata_mut().insert("authorization", bearer.clone());
+        }
         Ok(request)
     }
 }
@@ -106,8 +108,17 @@ impl Client {
     /// A client over a channel made otherwise, such as through a tailnet identity.
     pub fn with_channel(channel: Channel, token: &str) -> Result<Self, Error> {
         let bearer = format!("Bearer {}", token.trim()).parse().map_err(|_| Error::Token)?;
+        Ok(Self::with(channel, Some(bearer)))
+    }
+
+    /// A client with no token, over a machine's own socket.
+    pub fn of_the_machine(channel: Channel) -> Self {
+        Self::with(channel, None)
+    }
+
+    fn with(channel: Channel, bearer: Option<MetadataValue<Ascii>>) -> Self {
         let control = ControlServiceClient::with_interceptor(channel, Bearer(bearer));
-        Ok(Self { control: control.max_decoding_message_size(proto::MESSAGE_MOST) })
+        Self { control: control.max_decoding_message_size(proto::MESSAGE_MOST) }
     }
 
     /// A node's hub id from its name, or its id.

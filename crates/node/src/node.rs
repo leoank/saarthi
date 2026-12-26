@@ -279,6 +279,7 @@ impl Node {
                 HubAddr::direct(&*own.hub)
             })
         };
+        let joins = opts.hub.is_none();
         let hub = match &opts.hub {
             Some(h) => Some(HubClient::new(h.addr.clone(), h.token.clone())),
             None => opts.identity.clone().map(of_the_machine),
@@ -406,6 +407,17 @@ impl Node {
                     upload_roots: vec![uploads.clone()],
                 });
                 spawner.hold_gates(pending.clone(), opts.wrapped_hold);
+                // Of a machine that joined, or will. One with a token has no client that could be its own.
+                if joins {
+                    match crate::own_socket::bind(state) {
+                        Ok(listener) => {
+                            let carries = crate::own_socket::serve(listener, cfg.hub.clone(), outbox.hub());
+                            tasks.push(tokio::spawn(carries));
+                        }
+                        // The sessions and the link do without it.
+                        Err(e) => tracing::error!(error = %e, "this machine has no socket of its own"),
+                    }
+                }
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));

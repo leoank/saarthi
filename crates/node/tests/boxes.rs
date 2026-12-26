@@ -48,9 +48,6 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     let shells = Kill(Command::new(daemon()).args(serve).stderr(Stdio::null()).spawn().unwrap());
     let service = home.join("notes.sock");
     let _service = world.rt.block_on(async { tokio::net::UnixListener::bind(&service).unwrap() });
-    // Where the machine's own socket will be (ADR-0109).
-    std::fs::create_dir_all(state.join("run")).unwrap();
-    let _control = world.rt.block_on(async { tokio::net::UnixListener::bind(state.join("run/control.sock")).unwrap() });
     let services = format!("[services.notes]\nsocket = \"{}\"\n", service.display());
     // On Linux a file directly in the home could not be kept from one that has all of it, so that is refused, below.
     let linux = cfg!(target_os = "linux");
@@ -86,7 +83,9 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     sockets.retain(|s| !own.contains(s));
     eprintln!("tried: {sockets:#?}");
     let (api, hooks) = (siblings.with_file_name("api.sock"), siblings.with_file_name("hook.sock"));
-    for known in [holder, &service, &saarthi_node::wrapper::default_socket(), &api, &hooks] {
+    // The machine's own among them (ADR-0109).
+    let machines = state.join("run/control.sock");
+    for known in [holder, &service, &saarthi_node::wrapper::default_socket(), &api, &hooks, &machines] {
         assert!(sockets.contains(&known.canonicalize().unwrap()), "{} is not found bound", known.display());
     }
     for socket in &sockets {
@@ -169,7 +168,12 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         None => assert!(!linux),
     }
 
+    std::fs::write(state.join("identity.toml"), "who the machine is").unwrap();
+    std::fs::write(state.join("joining.toml"), "who it is to be").unwrap();
+
     for (file, holds) in [
+        (state.join("identity.toml"), "who the machine is"),
+        (state.join("joining.toml"), "who it is to be"),
         (home.join(".ssh/key"), "a key"),
         (home.join(".config/saarthi/ctl.toml"), "a token"),
         (home.join("token"), "tok-1"),

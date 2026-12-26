@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use saarthi_client::Token;
 use saarthi_core::{Change, HubState};
 use tokio::sync::mpsc;
 
@@ -49,7 +50,7 @@ pub struct Looks {
     pub hindi: bool,
 }
 
-pub async fn run(route: &crate::route::Route, token: &str, looks: Looks) -> Result<()> {
+pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Result<()> {
     // A theme that is none is said before anything is asked of the hub.
     let depth = theme::depth(|name| std::env::var(name).ok());
     theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, Default::default())?;

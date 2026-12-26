@@ -93,7 +93,7 @@ async fn open(how: Hub) -> Try {
     let came = Came::default();
     let (hub, at) = serve("127.0.0.1:0".parse().unwrap(), Stub(how, came.clone())).await;
     let address = format!("http://{at}");
-    let client = crate::route::Route { address, via: crate::route::Via::Direct }.core_hub("t").await.unwrap();
+    let client = crate::route::Route { address, via: crate::route::Via::Direct }.core_hub("t".into()).await.unwrap();
     let mut state = State::new("h");
     let session = saarthi_core::SessionInfo { node_id: "a".into(), id: "s1".into(), ..Default::default() };
     state.apply(saarthi_core::Change::Session { session });
