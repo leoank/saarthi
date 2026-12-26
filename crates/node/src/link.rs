@@ -369,15 +369,20 @@ impl From<String> for HubAddr {
     }
 }
 
-/// Why the hub does not open the link, in words that say what to do.
+/// What a hub without this node's service says, which is nothing, in words that say what to do.
+pub(crate) fn of_an_old_hub(status: &tonic::Status) -> Option<&'static str> {
+    (status.code() == tonic::Code::Unimplemented && status.message().is_empty()).then_some(
+        "this hub is of 0.29 or before and takes no node of 0.30 or later: upgrade the hub, or run its version of \
+         saarthi-node here",
+    )
+}
+
+/// Why the hub does not open the link.
 fn refused(status: tonic::Status) -> anyhow::Error {
-    if status.code() == tonic::Code::Unimplemented && status.message().is_empty() {
-        return anyhow!(
-            "this hub is of 0.29 or before and takes no node of 0.30 or later: upgrade the hub, or run its version of \
-             saarthi-node here"
-        );
+    match of_an_old_hub(&status) {
+        Some(why) => anyhow!(why),
+        None => anyhow::Error::new(status).context("opening the link"),
     }
-    anyhow::Error::new(status).context("opening the link")
 }
 
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.

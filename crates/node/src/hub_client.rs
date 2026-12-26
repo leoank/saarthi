@@ -62,7 +62,7 @@ impl HubClient {
                 if status.code() == tonic::Code::Unavailable {
                     self.forget().await;
                 }
-                Err(status.message().to_string())
+                Err(crate::link::of_an_old_hub(&status).unwrap_or(status.message()).to_string())
             }
         }
     }
@@ -111,5 +111,21 @@ impl HubClient {
         }
         out.flush().await.map_err(|e| e.to_string())?;
         Ok(authors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hub that has no such service answers without a word.
+    #[tokio::test]
+    async fn what_an_older_hub_does_not_know_is_refused_in_words() {
+        let app = axum::Router::new().fallback(async || [("content-type", "application/grpc"), ("grpc-status", "12")]);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let why = HubClient::new(HubAddr::direct(addr), "t".into()).account(None).await.unwrap_err();
+        assert!(why.contains("upgrade the hub"), "{why:?}");
     }
 }
