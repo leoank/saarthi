@@ -47,6 +47,20 @@ pub fn under(cwd: &str, prefix: &str) -> bool {
     !prefix.is_empty() && (cwd == prefix || cwd.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')))
 }
 
+/// A directory as somebody typed it, without its `.`, `..` and doubled slashes. A link in it, and `~`, only its machine
+/// can follow.
+pub fn plain(cwd: &str) -> String {
+    let mut parts = Vec::new();
+    for part in cwd.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => drop(parts.pop()),
+            part => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
 /// The labels the rules give a session in `cwd`: a longer prefix wins a key over a shorter.
 pub fn from_rules(rules: &[LabelRule], cwd: &str) -> HashMap<String, String> {
     let mut matching: Vec<&LabelRule> = rules.iter().filter(|r| under(cwd, &r.cwd_prefix)).collect();
@@ -214,6 +228,9 @@ mod tests {
         );
         let rules =
             [rule("a", "/w", &[("project", "work"), ("team", "x")]), rule("b", "/w/app", &[("project", "app")])];
+        for (typed, is) in [("/w//x/../app/./", "/w/app"), ("/../w", "/w"), ("/", "/"), ("/w/..app", "/w/..app")] {
+            assert_eq!(plain(typed), is);
+        }
         let got = from_rules(&rules, "/w/app/crates");
         assert_eq!((got["project"].as_str(), got["team"].as_str()), ("app", "x"));
     }
