@@ -22,6 +22,11 @@ class Reply(kept: JSONObject = JSONObject()) {
     var denying by mutableStateOf(false)
     var why by mutableStateOf("")
 
+    /** The end of the call that is to be allowed was in view, since the app runs: till then it is not allowed. */
+    var seen by mutableStateOf(false)
+    /** It was gone on in: it has the height of the page. */
+    var grown by mutableStateOf(false)
+
     /** Which of several questions is shown; as many as there are: all of them, to be looked over before they go. */
     var at by mutableIntStateOf(0)
 

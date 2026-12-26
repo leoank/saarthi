@@ -15,7 +15,7 @@ pub struct CallInput {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AskedKind {
-    /// What it is about: a line of a command, with its number where there are several.
+    /// What it is about: a line of a command, or of a file that is written, with its number where there are several.
     What,
     /// The file it is about.
     Path,
@@ -74,6 +74,8 @@ pub fn asked(p: &PendingInfo) -> Vec<AskedLine> {
         for (n, line) in change.lines().enumerate() {
             let (kind, text) = match line.strip_prefix("- ") {
                 Some(text) => (AskedKind::Removed, text),
+                // Of a whole file every line is new, and that is said.
+                None if p.kind == ToolKind::Write => (AskedKind::What, line.strip_prefix("+ ").unwrap_or(line)),
                 None => (AskedKind::Added, line.strip_prefix("+ ").unwrap_or(line)),
             };
             say(kind, n as u32 + 1, "", text);
@@ -233,6 +235,8 @@ mod tests {
         assert_eq!(words[2..], [(Removed, 1, "old".into()), (Added, 2, "new".into()), (Added, 3, "".into())]);
         let file = PendingInfo { kind: ToolKind::Write, inputs: Vec::new(), ..p };
         assert!(lines(&file)[1].2.starts_with("The whole file"));
+        let file = PendingInfo { change: Some("+ new\n+ ".into()), ..file };
+        assert_eq!(lines(&file)[2..], [(What, 1, "new".into()), (What, 2, "".into())]);
         assert_eq!(asked_in_a_line(&file), None);
     }
 
