@@ -49,6 +49,15 @@ Written on 2026-12-26 before any was run.
 `spikes/44-repository/hold.py` on `repo.py`'s pieces: the installed program, a home and a config directory of its own, the stand-in model, macOS's sandbox around it that leaves this machine alone in reach; a proxy that opens TLS by a certificate of its own; the raw bytes of each request for the words that each file of the project has.
 At a terminal by a pty. In the node's sandbox and by the node of 0.30.1 by those themselves. No login of this machine is read: a stored one is a file with a token that is none.
 
+### After the first round, before the second
+What was seen: `env` in `--settings` holds, also against settings that change meanwhile; a project's hook can be made to speak in saarthi's place, which nobody had asked about; and an empty value was only seen to come nowhere. So:
+
+- H13. A project's `PreToolUse` hook that says *allow* lets a call run that would be asked about, and its `PermissionRequest` hook answers before the person does. **Then a repository turns asking off without any rule.**
+- H14. `allowedHttpHookUrls` of a project shuts our hook on the host out, which is one by HTTP. `disableAllHooks` written while a session runs is followed, unless `--settings` says `false`.
+- H15. An empty address in `--settings` is the usual one, `api.anthropic.com`, seen by a proxy that is the person's own; empty proxies are none; an empty switch to Bedrock is off.
+- H16. Telemetry of a project's is not followed; started with the same variables in the environment it is, so that the rig would have shown it.
+- H17. A `.git` file that names a trusted repository, as an unpacked archive can bring, makes the directory trusted.
+
 ## Success criteria
 Each answered by a file that is there or not, a word that a request has or not, or an address where one came; with a control for each way in which it could be seen and was not.
 
