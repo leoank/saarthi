@@ -28,7 +28,9 @@ pub fn hub(dir: &Path, addr: &str) -> Killed {
 /// Its node: this program again, told by its environment to run `the_node_that_is_killed`, a test that is [`run_node`].
 pub fn node(dir: &Path, addr: &str) -> Killed {
     let mut node = Command::new(std::env::current_exe().unwrap());
-    node.args(["--exact", "the_node_that_is_killed", "--ignored"]).env("NODE_DIR", dir).env("NODE_HUB", addr);
+    node.args(["--exact", "the_node_that_is_killed", "--ignored", "--nocapture"])
+        .env("NODE_DIR", dir)
+        .env("NODE_HUB", addr);
     Killed(node.stdout(Stdio::null()).stderr(log(dir, "node.log")).spawn().unwrap())
 }
 
