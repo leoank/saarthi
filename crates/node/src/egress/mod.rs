@@ -2,10 +2,12 @@
 //! connection itself, so it resolves the name, looks at the address that it dials, and tells what it refused.
 //!
 //! How a connection comes to the node is a system's own: on macOS by a proxy a session on a loopback port, the one address that
-//! its sandbox may dial, with a password that it alone is told ([`proxy`]). All that is decided and told is in [`Way`], whichever
-//! it came by. The Claude API is no part of it: that goes by the session's own socket (`claude_api`).
+//! its sandbox may dial, with a password that it alone is told ([`proxy`]); on Linux by the node's sockets inside the box
+//! (`inside`). All that is decided and told is in [`Way`], whichever it came by. The Claude API is no part of it: that goes by the session's own socket (`claude_api`).
 
 mod hello;
+#[cfg(target_os = "linux")]
+pub mod inside;
 mod log;
 mod proxy;
 pub mod rules;
@@ -33,14 +35,22 @@ const MOST: usize = 256;
 
 /// The way out of one session, which ends when this is dropped, and with it all that goes through it.
 pub struct Egress {
+    #[cfg(target_os = "linux")]
+    way: Arc<Way>,
     /// The proxy's port and password, where there is one.
     proxy: Option<(u16, String)>,
-    tasks: Vec<tokio::task::JoinHandle<()>>,
+    tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Drop for Egress {
     fn drop(&mut self) {
-        self.tasks.iter().for_each(|t| t.abort());
+        self.tasks.lock().unwrap().iter().for_each(|t| t.abort());
+    }
+}
+
+impl std::fmt::Debug for Egress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Egress")
     }
 }
 
@@ -63,17 +73,31 @@ impl Egress {
             let password = uuid::Uuid::new_v4().simple().to_string();
             let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
             proxy = Some((listener.local_addr()?.port(), password.clone()));
-            tasks.push(tokio::spawn(proxy::serve(listener, way, password)));
+            tasks.push(tokio::spawn(proxy::serve(listener, way.clone(), password)));
         }
-        Ok(Self { proxy, tasks })
+        Ok(Self {
+            #[cfg(target_os = "linux")]
+            way,
+            proxy,
+            tasks: tasks.into(),
+        })
     }
 
     pub fn port(&self) -> Option<u16> {
         self.proxy.as_ref().map(|(port, _)| *port)
     }
 
+    /// Opens it to the box that these namespaces are of, before anything of the session runs there.
+    #[cfg(target_os = "linux")]
+    pub fn open(&self, user: &impl std::os::fd::AsRawFd, net: &impl std::os::fd::AsRawFd) -> std::io::Result<()> {
+        let tasks = inside::open(self.way.clone(), user, net)?;
+        self.tasks.lock().unwrap().extend(tasks);
+        Ok(())
+    }
+
     /// What tells a session's programs of it. `reach` is the program that ssh goes through it by.
     pub fn env(&self, reach: Option<&Path>) -> Vec<(String, String)> {
+        // On Linux nothing needs to be told.
         let Some((port, password)) = &self.proxy else { return Vec::new() };
         let url = format!("http://s:{password}@127.0.0.1:{port}");
         let names = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];

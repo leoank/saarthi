@@ -24,12 +24,13 @@ mod sweep;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use saarthi_harness::Harness;
 use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
-use crate::egress::rules::Rules;
+use crate::egress::{Egress, rules::Rules};
 
 use bubblewrap::Bubblewrap;
 pub use host::Host;
@@ -63,8 +64,8 @@ pub struct Prepared {
     pub rules: Vec<Rule>,
     /// In a box: what it reaches by itself.
     pub network: Network,
-    /// The port on loopback by which it reaches more, by way of the node.
-    pub proxy: Option<u16>,
+    /// What it reaches by way of the node.
+    pub egress: Option<Arc<Egress>>,
 }
 
 /// What a box reaches of the network.
@@ -240,7 +241,7 @@ impl Profiles {
     /// Refuses the profiles that this machine cannot hold a session to.
     pub fn check(&mut self) {
         for p in self.all.values() {
-            if let Err(why) = p.backend.ready(p.network) {
+            if let Err(why) = p.backend.ready(p.by_itself()) {
                 self.refused.entry(p.name.clone()).or_insert(why);
             }
         }
@@ -288,13 +289,6 @@ impl Profile {
         }
         if self.network == Network::Allowlist {
             self.list()?;
-            if self.backend == Backend::Bubblewrap {
-                return Err(
-                    "network = \"allowlist\" is not built yet on Linux: say \"none\", or \"open\" for no limit at \
-                            all"
-                    .into(),
-                );
-            }
         } else if !self.allow.is_empty() || self.audit {
             return Err("`allow` and `audit` belong to network = \"allowlist\"".into());
         }

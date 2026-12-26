@@ -236,7 +236,7 @@ in
           };
           listed = {
             backend = "seatbelt";
-            description = "Confined, with GitHub and crates.io alone";
+            description = "Confined, with GitHub, crates.io and one API alone";
             state_dir = "~/.local/state/saarthi/listed";
             path = [ "/etc/profiles/per-user/me/bin" ];
             network = "allowlist";

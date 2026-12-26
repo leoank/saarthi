@@ -22,7 +22,7 @@ Three things are kept apart, and a profile may have the one without the other:
 | reads other sessions' conversations | yes | no | no |
 | reaches your other programs' sockets (a tmux server, Docker, an editor) | yes | only those that `env` or `readwrite` name | the same |
 | reaches what listens on this machine's ports | yes | no, by none of the addresses its interfaces have | no by `localhost`; by another address of the machine's, as any other host of that network does |
-| runs a TCP server, as a dev server or a test does | yes | **no, whatever its `network`**: `listen` is refused, on `localhost` too. One on a unix socket works | yes, on its own `localhost`, which nothing outside reaches |
+| runs a TCP server, as a dev server or a test does | yes | **no, whatever its `network`**: `listen` is refused, on `localhost` too. One on a unix socket works | yes, on its own `localhost`, which nothing outside reaches. **Not on a port that its list has**: with `api.example.com:8443` on it, 8443 is taken |
 | sees your other programs | yes | their arguments **and their environment** | no |
 | leaves programs running when it is killed | those that made a session of their own | the same | no |
 | your own Claude Code: its login, `~/.claude.json`, its conversations | reaches them | the first two never; of `~/.claude` only what the profile names in it | the same |
@@ -115,7 +115,7 @@ A `host` profile runs without a sandbox: its `path` goes before the login shell'
 lists of paths mean nothing there, and the node says so in its log.
 
 **A profile that this machine cannot hold to is refused**, with the reason in the node's log and at
-each start under it, and never started with less: the other system's backend, `"allowlist"` on Linux until it is built there, an entry of a list that cannot be read, a limit on a `host` profile, a
+each start under it, and never started with less: the other system's backend, an entry of a list that cannot be read, a limit on a `host` profile, a
 Linux machine that lets nobody make a sandbox. The other profiles of the file work.
 
 The app's *New session* offers the node's profiles under *Runs as*, with each one's
@@ -127,7 +127,7 @@ History.
 
 ```toml
 [profiles.listed]
-backend = "seatbelt"
+backend = "seatbelt"                             # on Linux "bubblewrap"; the rest is the same
 description = "Confined, with GitHub, crates.io and our API"
 state_dir = "~/.local/state/saarthi/listed"
 path = ["~/.nix-profile/bin", "/run/current-system/sw/bin"]
@@ -157,7 +157,7 @@ Claude's own requests need no entry: they go through the node. What claude fetch
 are closed always. So is a private network, your tailnet among them, unless the list has the *address* beside the name: with `db.lan:5432` alone the refusal says what to add,
 `"192.168.1.20:5432"`. Else whoever runs the name of a listed host could point it into your network.
 
-**What is refused is told.** The session shows a notice, once for each host, and the program gets an error. `saarthi why` on the machine where the session runs says of each connection
+**What is refused is told.** The session shows a notice, once for each host and for 20 of them at most, and the program gets an error. `saarthi why` on the machine where the session runs says of each connection
 which entry let it through, or why not:
 
 ```console
@@ -178,6 +178,14 @@ What does not work, or not without a word:
   For ssh: `ssh -o "ProxyCommand=saarthi-node reach %h %p" …`, which is what `GIT_SSH_COMMAND` says for git. A profile whose `env` has a `GIT_SSH_COMMAND` keeps its own.
 - UDP, and with it QUIC. Names are not looked up in the sandbox at all.
 
+**On Linux** the session's `localhost` and every other address are its own, and the node waits there on each port that the list has. Nothing has to be told of it, so every program that speaks TCP works,
+ssh too, and `saarthi why` has everything that was tried, in an audit as well. A listed name has an address of `198.18.0.0/15` in there, which means nothing outside. What does not work:
+
+- **a server of the session's own on a port above 1023 that the list has**, for any host: that port is taken, on `localhost` too.
+- UDP, and with it QUIC; programs go on by TCP.
+- an IPv6 address that is dialled as such, and nothing tells of that one. A name that leads to one works.
+- more than 64 different ports in one list, or 4096 names in one session.
+
 ### What a list does not hold
 
 - **What a listed host lets its users do.** With `github` a session can push to any repository that it has a key or a token for, and open a gist. It can send what it read there. Keep keys
@@ -189,7 +197,7 @@ What does not work, or not without a word:
 
 ## Linux
 
-`bubblewrap` needs three programs on the node's `PATH`: `bwrap`, `pasta` (of [passt](https://passt.top), for an open network) and `curl`,
+`bubblewrap` needs three programs on the node's `PATH`: `bwrap`, `pasta` (of [passt](https://passt.top), for an open network and an audit) and `curl`,
 which has to be in `/usr` or the Nix store. The home-manager module brings them when a profile names the backend. The session has its
 own network, processes and `/tmp`; what is not granted is not there at all, and when it ends, or the node does, so does everything it started.
 

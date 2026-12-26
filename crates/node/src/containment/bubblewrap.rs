@@ -192,11 +192,23 @@ impl Containment for Bubblewrap {
         given.extend(["--info-fd".into(), info.as_raw_fd().to_string()]);
         given.extend(["--block-fd".into(), held.as_raw_fd().to_string()]);
         let mut handed = vec![info.as_raw_fd(), held.as_raw_fd()];
-        let resolver = linux::in_memory(linux::resolver().as_bytes()).map_err(failed("its resolver"))?;
-        if let Some(at) = Path::new("/etc/resolv.conf").canonicalize().ok().filter(|_| open) {
-            handed.push(resolver.as_raw_fd());
-            given.extend(["--ro-bind-data".into(), resolver.as_raw_fd().to_string()]);
+        // With a list the names are those that the node gives, and the machine's hosts file is no part of them.
+        let files = match (open, &at.egress) {
+            (true, _) => vec![("/etc/resolv.conf", linux::resolver())],
+            (false, Some(_)) => vec![
+                ("/etc/resolv.conf", format!("nameserver {RESOLVER}\n")),
+                ("/etc/hosts", "127.0.0.1 localhost\n::1 localhost\n".into()),
+            ],
+            (false, None) => Vec::new(),
+        };
+        let mut data = Vec::new();
+        for (path, text) in files {
+            let Ok(at) = Path::new(path).canonicalize() else { continue };
+            let file = linux::in_memory(text.as_bytes()).map_err(failed("its resolver"))?;
+            handed.push(file.as_raw_fd());
+            given.extend(["--ro-bind-data".into(), file.as_raw_fd().to_string()]);
             given.push(at.to_string_lossy().into_owned());
+            data.push(file);
         }
         let given: Vec<u8> = given.iter().flat_map(|a| a.bytes().chain([0])).collect();
         let given = linux::in_memory(&given).map_err(failed("its arguments"))?;
@@ -223,8 +235,9 @@ impl Containment for Bubblewrap {
         }
         let mut child = linux::on_a_lasting_thread(move || command.spawn()).await.map_err(failed("bwrap"))?;
         // Its ends are its own now, so that an end of it is seen.
-        drop((info, held, resolver, given));
+        drop((info, held, data, given));
 
+        let egress = at.egress.clone();
         let ready = tokio::task::spawn_blocking(move || {
             let mut said = Vec::new();
             let mut byte = [0];
@@ -236,6 +249,10 @@ impl Containment for Bubblewrap {
             let pid = pid.ok_or_else(|| std::io::Error::other("bwrap made none"))?;
             if open {
                 linux::connect(pid)?;
+            }
+            if let Some(egress) = egress {
+                let (user, net) = linux::namespaces(pid)?;
+                egress.open(&user, &net)?;
             }
             go.write_all(b"1")
         });
@@ -302,26 +319,31 @@ mod linux {
         rx.await.expect("it answers")
     }
 
-    /// Joins the box whose first process is `pid` to the network. Its `pasta` ends with the namespace.
-    pub fn connect(pid: u64) -> Result<()> {
+    /// The network namespace of the box whose first process is `pid`, after the user namespace that it belongs to.
+    pub fn namespaces(pid: u64) -> Result<(OwnedFd, File)> {
         const NS_GET_USERNS: libc::c_ulong = 0xb701;
-        let pasta = on_the_path("pasta").ok_or_else(|| Error::other("pasta is not on the node's PATH"))?;
-        let network = format!("/proc/{pid}/ns/net");
-        let of = File::open(&network)?;
-        // SAFETY: it gives a new descriptor, of the user namespace that the network one belongs to.
+        let net = File::open(format!("/proc/{pid}/ns/net"))?;
+        // SAFETY: it gives a new descriptor.
         let owner = unsafe {
-            let fd = libc::ioctl(of.as_raw_fd(), NS_GET_USERNS as _);
+            let fd = libc::ioctl(net.as_raw_fd(), NS_GET_USERNS as _);
             if fd < 0 {
                 return Err(Error::last_os_error());
             }
             OwnedFd::from_raw_fd(fd)
         };
+        Ok((owner, net))
+    }
+
+    /// Joins the box whose first process is `pid` to the network. Its `pasta` ends with the namespace.
+    pub fn connect(pid: u64) -> Result<()> {
+        let pasta = on_the_path("pasta").ok_or_else(|| Error::other("pasta is not on the node's PATH"))?;
+        let (owner, _net) = namespaces(pid)?;
         let done = std::process::Command::new(pasta)
             .args(["--quiet", "--config-net", "-t", "none", "-u", "none", "-T", "none", "-U", "none", "--no-map-gw"])
             .args(["--dns-forward", RESOLVER])
             // By our own, as it closes what it inherits.
             .args(["--userns", &format!("/proc/{}/fd/{}", std::process::id(), owner.as_raw_fd())])
-            .args(["--netns", &network])
+            .args(["--netns", &format!("/proc/{pid}/ns/net")])
             .stdin(std::process::Stdio::null())
             .output()?;
         match done.status.success() {

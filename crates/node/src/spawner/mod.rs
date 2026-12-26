@@ -101,7 +101,7 @@ struct Running {
 /// What takes a sandboxed session's hooks, and what carries it to its list of hosts, for as long as it is there.
 struct Ways {
     _hooks: Option<Served>,
-    _egress: Option<Egress>,
+    _egress: Option<Arc<Egress>>,
 }
 
 /// A session's two ends.
@@ -552,15 +552,17 @@ impl Spawner {
                     None => env.push((name, value)),
                 }
             }
+            // On Linux ssh needs none.
+            let reach = reach.filter(|_| started.port().is_some());
             rules.extend(reach.map(|p| Rule { path: p.into(), may: May::Read }));
-            egress = Some(started);
+            egress = Some(Arc::new(started));
         }
         let at = Prepared {
             cwd: dir.to_path_buf(),
             env,
             rules,
             network: p.by_itself(),
-            proxy: egress.as_ref().and_then(|e| e.port()),
+            egress: egress.clone(),
             ..Default::default()
         };
         Ok((at, Some(proxy), Some(Ways { _hooks: hooked, _egress: egress })))

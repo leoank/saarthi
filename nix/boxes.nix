@@ -19,7 +19,7 @@ let
       nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.jq ];
       buildPhaseCargoCommand = ''
         cargo test --locked --no-run --message-format json-render-diagnostics -p saarthi-node -p saarthi-core \
-          --test boxes --test boxes_net --test boxes_linux --test boxes_sweep --test boxed > made.json
+          --test boxes --test boxes_net --test boxes_egress --test boxes_linux --test boxes_sweep --test boxed > made.json
       '';
       installPhase = ''
         mkdir -p $out/bin
@@ -31,14 +31,27 @@ let
       '';
     }
   );
+  # Of nobody that anything here trusts.
+  cert = pkgs.runCommand "saarthi-boxes-cert" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout $out/key -out $out/crt -subj /CN=two.example -days 3650
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "saarthi-boxes";
   nodes.two = {
     networking.firewall.enable = false;
+    services.openssh.enable = true;
     services.nginx = {
       enable = true;
-      virtualHosts.default.locations."/".return = "200 two";
+      virtualHosts.default = {
+        default = true;
+        addSSL = true;
+        sslCertificate = "${cert}/crt";
+        sslCertificateKey = "${cert}/key";
+        locations."/".return = "200 two";
+        locations."/away".return = "302 http://other.example/";
+      };
     };
   };
   nodes.one =
@@ -53,7 +66,16 @@ pkgs.testers.runNixOSTest {
       services.dnsmasq = {
         enable = true;
         settings = {
-          address = "/two.example/${nodes.two.networking.primaryIPAddress}";
+          # There is nobody else to ask, and a question to nobody is answered after 5 to 25 seconds.
+          no-resolv = true;
+          local = "/example/";
+          # The last two are this machine.
+          address = [
+            "/two.example/${nodes.two.networking.primaryIPAddress}"
+            "/other.example/${nodes.two.networking.primaryIPAddress}"
+            "/lo.example/127.0.0.1"
+            "/me.example/${nodes.one.networking.primaryIPAddress}"
+          ];
           listen-address = "127.0.0.1";
         };
       };
@@ -64,14 +86,17 @@ pkgs.testers.runNixOSTest {
         pkgs.passt
         pkgs.lsof
         pkgs.git
+        pkgs.curl
+        pkgs.openssh
         pkgs.python3
         tests
       ];
     };
-  testScript = ''
+  testScript = { nodes, ... }: ''
     def test(name, env="SAARTHI_BOXES=1", filter=""):
         code, _ = one.execute(
-            f"su -l tester -c 'env {env} SAARTHI_BOXES_HOST=http://two.example/ SAARTHI_NODE=${tests}/bin/saarthi-node "
+            f"su -l tester -c 'env {env} SAARTHI_BOXES_HOST=http://two.example/ "
+            f"SAARTHI_BOXES_TWO=${nodes.two.networking.primaryIPAddress} SAARTHI_NODE=${tests}/bin/saarthi-node "
             f"${tests}/bin/{name} {filter} --test-threads 1 2>&1' >&2",
             timeout=600,
         )
@@ -80,10 +105,11 @@ pkgs.testers.runNixOSTest {
 
     failed = []
     start_all()
-    two.wait_for_open_port(80)
+    two.wait_for_open_port(443)
+    two.wait_for_open_port(22)
     one.wait_for_unit("dnsmasq.service")
     one.wait_for_unit("default.target", "tester")
-    for name in ["boxes", "boxes_net", "boxes_linux", "boxes_sweep", "boxed"]:
+    for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxed"]:
         with subtest(name):
             test(name)
     with subtest("a machine that allows none"):

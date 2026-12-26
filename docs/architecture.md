@@ -787,8 +787,10 @@ What a sandbox adds:
   session's own ([[EXP-20261107-413q82]]). What comes there is that session's, and one that names another is refused.
 - A list of hosts (`egress/`): the node carries each connection itself. `Way` decides by the rules (`egress/rules.rs`), looks the name up, dials the address that it checked, reads the
   host that a TLS connection asks for (`egress/hello.rs`) and tells what it refused, as a notice of the session's and in `<state>/egress/<id>.json`, which `saarthi why` reads.
-  How a connection comes to it is the system's: on macOS a proxy a session on loopback (`egress/proxy.rs`), the one port that seatbelt lets it dial, with a password. This machine's and link-local
-  addresses are closed always, private ones unless the list has the address. With `audit` the network is open, and what the list would refuse is told.
+  How a connection comes to it is the system's: on macOS a proxy a session on loopback (`egress/proxy.rs`), the one port that seatbelt lets it dial, with a password; on Linux
+  sockets of the node's in the box's network namespace (`egress/inside.rs`, [[EXP-20261226-7bbc2e]]), made by a process that enters it before anything runs there: every address is the box's own, the node listens at all of them on
+  each port of the list, its resolver gives a listed name an address that stands for it, and a packet socket sees what is tried besides. This machine's and link-local
+  addresses are closed always, private ones unless the list has the address. With `audit` the network is open, on Linux by `pasta`, and what the list would refuse is told.
 - Sockets: on macOS open egress covers unix sockets too, so all are refused but those under what may be written, and with `open` the
   resolver's, the Nix daemon's and those that the profile's `env` names ([[EXP-20261225-n6ffnc]]). With `none` the daemon needs
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
@@ -894,7 +896,8 @@ Identity:
 
 Confinement:
 
-- A list of hosts is refused on Linux yet. No limits on CPU, memory or time.
+- No limits on CPU, memory or time.
+- On Linux a box with a list cannot listen on a port of the list, has no UDP, and an IPv6 address that it dials is refused without a word of it.
 - On Linux an open box dials the machine by its other addresses, as a tailnet's, as any host of that network does.
 - On macOS no box runs a TCP server, as `listen` is refused: no rule tells its own from another's ([[EXP-20261226-7c7rvj]]).
 - On macOS a box reads the arguments and the environment of the user's other processes, which the system gives to all of
