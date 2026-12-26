@@ -206,6 +206,8 @@
               ./design/web
               ./android/app/src/main/assets/demo.json
               ./docs/guide/src/setup/new-record.md
+              ./docs/guide/src/reference/json.md
+              ./docs/guide/src/using/verbs.md
               ./android/app/src/main/res/values/tokens.xml
               ./android/ui/src/main/java/me/leoank/saarthi/Tokens.kt
             ];
@@ -314,6 +316,7 @@
               pkgs.rustfmt
               pkgs.rust-analyzer
               pkgs.protobuf
+              pkgs.jq
               pkgs.sqlite
               pkgs.openssl
               pkgs.pkg-config
@@ -486,8 +489,8 @@
             # protoc for the test that the committed proto code is current, curl for the
             # stand-in claude that posts hooks (example_app.rs). On macOS a session's
             # background shells are seen to end by lsof, which the sandbox's PATH lacks. git, as a
-            # fork says how its directory stands.
-            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf pkgs.curl pkgs.git ]
+            # fork says how its directory stands. jq, as the guide's examples for scripts are run.
+            nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.protobuf pkgs.curl pkgs.git pkgs.jq ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.lsof ];
             # On Linux the tests' files are kept in memory: the hub commits event by event, and
             # with a disk's fsync for each the tests of a backlog measure the disk. A command

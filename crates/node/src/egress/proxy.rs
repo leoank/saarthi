@@ -11,13 +11,17 @@ use super::Way;
 
 /// The most that a request's head may have, and how long it may take to come.
 const HEAD: usize = 64 << 10;
-const HEAD_WAIT: Duration = Duration::from_secs(30);
+const HEAD_WAIT: Duration = Duration::from_secs(10);
+
+/// How many connections may be here at once that have not shown the password: any program of the machine can make one.
+const UNKNOWN: usize = 32;
 
 pub(super) async fn serve(listener: TcpListener, way: Arc<Way>, password: String) {
     let knows = format!("Basic {}", base64(format!("s:{password}").as_bytes()));
+    let door = Arc::new(tokio::sync::Semaphore::new(UNKNOWN));
     super::each(listener, way, move |conn, way| {
-        let knows = knows.clone();
-        async move { one(conn, &way, &knows).await }
+        let (knows, door) = (knows.clone(), door.clone());
+        async move { one(conn, &way, &knows, &door).await }
     })
     .await;
 }
@@ -30,10 +34,12 @@ struct Head {
     auth: String,
 }
 
-async fn one(mut conn: TcpStream, way: &Way, knows: &str) {
+async fn one(mut conn: TcpStream, way: &Way, knows: &str, door: &tokio::sync::Semaphore) {
     let _ = conn.set_nodelay(true);
+    let Ok(unknown) = door.acquire().await else { return };
     let read = tokio::time::timeout(HEAD_WAIT, head(&mut conn)).await;
     let Ok(Some((head, rest))) = read else { return };
+    drop(unknown);
     if head.auth != knows {
         let more = "Proxy-Authenticate: Basic realm=\"saarthi\"\r\n";
         return say(&mut conn, "407 Proxy Authentication Required", more, "this proxy is a sandbox's own").await;
@@ -68,10 +74,13 @@ async fn one(mut conn: TcpStream, way: &Way, knows: &str) {
 /// A request's head, and what came after it with it.
 async fn head(conn: &mut (impl AsyncRead + Unpin)) -> Option<(Head, Vec<u8>)> {
     let (mut got, mut buf) = (Vec::new(), [0; 4096]);
+    let mut from = 0;
     let end = loop {
-        if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-            break at;
+        // Only where it has not been looked for: a head may come a byte at a time.
+        if let Some(at) = got[from..].windows(4).position(|w| w == b"\r\n\r\n") {
+            break from + at;
         }
+        from = got.len().saturating_sub(3);
         let n = conn.read(&mut buf).await.ok().filter(|n| *n > 0 && got.len() < HEAD)?;
         got.extend_from_slice(&buf[..n]);
     };
@@ -219,6 +228,12 @@ mod tests {
         ] {
             assert!(of(bad).await.is_none(), "{bad:?}");
         }
+        // However it is cut.
+        let (mut to, mut from) = tokio::io::duplex(1);
+        let sends = tokio::spawn(async move { to.write_all(b"CONNECT a:1 HTTP/1.1\r\nX: 1\r\n\r\nmore").await });
+        let (cut, rest) = head(&mut from).await.unwrap();
+        assert_eq!((cut.target.as_str(), rest.is_empty()), ("a:1", true));
+        sends.abort();
         assert!(of(&format!("GET http://a/ HTTP/1.1\r\nX: {}\r\n\r\n", "x".repeat(HEAD * 2))).await.is_none());
     }
 }

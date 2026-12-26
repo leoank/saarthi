@@ -236,9 +236,9 @@ impl Way {
     ) {
         let (mut up_from, mut up_to) = up.into_split();
         let out = async {
-            let (mut sent, mut buf) = (Vec::new(), vec![0; 16 << 10]);
+            let (mut hello, mut sent, mut buf) = (hello::Reader::default(), Vec::new(), vec![0; 16 << 10]);
             loop {
-                match hello::read(&sent) {
+                match hello.read(&sent) {
                     hello::Said::More => {}
                     hello::Said::Other => break,
                     said => {

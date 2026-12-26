@@ -1,0 +1,208 @@
+//! The verbs: `saarthi start`, `send`, `wait`, `show`, `ls`, … Each is a call of control v2 by `saarthi-client`, for a person
+//! at a terminal and, with `--json`, for a script (ADR-0103). `saarthi ctl` stays beside them as it was.
+
+mod args;
+pub mod forms;
+mod mcp;
+mod run;
+
+pub use args::Verb;
+use saarthi_client::Failure;
+use serde::Serialize;
+
+/// The exit codes, which the guide lists.
+pub mod code {
+    pub const DONE: i32 = 0;
+    pub const CANNOT: i32 = 1;
+    pub const TIME_OVER: i32 = 2;
+    pub const REFUSED: i32 = 3;
+    pub const NOT_THERE: i32 = 4;
+    pub const BROKEN_OFF: i32 = 5;
+    pub const UNSURE: i32 = 6;
+    pub const FOR_A_PERSON: i32 = 7;
+    /// As sysexits.h has it, since 2, which clap gives, is the time's.
+    pub const USAGE: i32 = 64;
+}
+
+/// Why a verb did not do what it was asked, as it is printed.
+pub struct Broken {
+    why: Box<forms::Why>,
+    code: i32,
+}
+
+type Did = Result<i32, Broken>;
+
+impl From<Failure> for Broken {
+    fn from(f: Failure) -> Self {
+        let code = match f {
+            Failure::Refused { .. } | Failure::Unauthenticated { .. } | Failure::Spent { .. } => code::REFUSED,
+            Failure::Away { .. } | Failure::Unreached { .. } | Failure::Again { .. } => code::NOT_THERE,
+            Failure::Unsure { .. } => code::UNSURE,
+            _ => code::CANNOT,
+        };
+        Self { why: Box::new((&f).into()), code }
+    }
+}
+
+impl Broken {
+    fn new(kind: &str, message: impl Into<String>, code: i32) -> Self {
+        let why = forms::Why { kind: kind.into(), message: message.into(), ..Default::default() };
+        Self { why: why.into(), code }
+    }
+
+    /// What was typed, or what is read beside it, makes no sense.
+    fn usage(message: impl Into<String>) -> Self {
+        Self::new("invalid", message, code::USAGE)
+    }
+
+    /// It came to it with this session, which is there.
+    fn of(mut self, session: &saarthi_client::Session) -> Self {
+        self.why.session = Some(session.id().into());
+        self.why.cursor = forms::cursor(session.place());
+        self
+    }
+}
+
+/// Where a verb says what came of it.
+#[derive(Clone, Copy)]
+struct Out {
+    json: bool,
+}
+
+impl Out {
+    /// The object, or for a person the line; nothing when that is empty.
+    fn say(self, form: &impl Serialize, line: impl FnOnce() -> String) {
+        use std::io::Write;
+        let text = match self.json {
+            true => serde_json::to_string(form).expect("it has text for keys"),
+            false => line(),
+        };
+        if !text.is_empty() && writeln!(std::io::stdout(), "{text}").is_err() {
+            // Whoever read it has gone, as `head` does.
+            std::process::exit(code::DONE);
+        }
+    }
+
+    /// Beside it, for a person who looks on.
+    fn beside(self, words: &str) {
+        if !words.is_empty() {
+            eprintln!("{words}");
+        }
+    }
+}
+
+/// Does it, and gives the program's exit code.
+pub async fn run(verb: Verb) -> i32 {
+    let json = verb.json();
+    match verb.go().await {
+        Ok(code) => code,
+        Err(Broken { why, code }) => {
+            failed(json, *why);
+            code
+        }
+    }
+}
+
+fn failed(json: bool, why: forms::Why) {
+    eprintln!("saarthi: {}", why.message);
+    if json {
+        Out { json }.say(&forms::Failed { error: why }, String::new);
+    }
+}
+
+/// A command line that could not be read, when it was a verb's: `ctl` and the others end with clap's own code.
+pub fn misread(e: clap::Error) -> ! {
+    use clap::error::ErrorKind::*;
+    let mut words = std::env::args().skip(1);
+    let others = ["tui", "ctl", "run", "connect", "cp", "agent", "why"];
+    let other = words.next().is_none_or(|w| others.contains(&&*w));
+    if other || matches!(e.kind(), DisplayHelp | DisplayVersion | DisplayHelpOnMissingArgumentOrSubcommand) {
+        e.exit();
+    }
+    let _ = e.print();
+    if words.any(|w| w == "--json") {
+        let why = forms::Why { kind: "invalid".into(), message: e.to_string(), ..Default::default() };
+        Out { json: true }.say(&forms::Failed { error: why }, String::new);
+    }
+    std::process::exit(code::USAGE)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    /// The calls of control v2, each by its verb; or why it has none.
+    const CALLS: &[(&str, &str)] = &[
+        ("Hub.Hello", "whoami"),
+        ("Sessions.Start", "start"),
+        ("Sessions.Resume", "resume"),
+        ("Sessions.Send", "send"),
+        ("Sessions.Unqueue", "unqueue"),
+        ("Sessions.Interrupt", "interrupt"),
+        ("Sessions.Kill", "kill"),
+        ("Sessions.SetModel", "set"),
+        ("Sessions.SetMode", "set"),
+        ("Sessions.SetAccount", "set"),
+        ("Sessions.TaskOutput", "tasks"),
+        ("Sessions.StopTask", "tasks"),
+        ("Sessions.Get", "about"),
+        ("Sessions.List", "ls"),
+        ("Sessions.Events", "show"),
+        ("Sessions.Wait", "wait"),
+        ("Sessions.SetLabels", "label"),
+        ("Sessions.Delete", "rm"),
+        ("Sessions.GetDraft", "draft"),
+        ("Sessions.SetDraft", "draft"),
+        ("Sessions.Ask", "ask"),
+        ("Requests.List", "ls"),
+        ("Requests.Resolve", "allow"),
+        ("Watch.Watch", "watch"),
+        ("Nodes.List", "ls"),
+        ("Nodes.Health", "node"),
+        ("Nodes.Set", "node"),
+        ("Nodes.Shells", "node"),
+        ("Nodes.KillShell", "none: a shell is ended where it is open"),
+        ("Nodes.Terminal", "connect"),
+        ("Nodes.Exec", "connect"),
+        ("Nodes.Service", "none: `ctl service` has it"),
+        ("Accounts.List", "accounts"),
+        ("Accounts.Models", "models"),
+        ("Accounts.Set", "none: `ctl account-expiry` and `ctl account-model` have it"),
+        ("Quotas.List", "quotas"),
+        ("Quotas.Set", "none: `ctl set-quota` has it"),
+        ("Quotas.Remove", "none: `ctl remove-quota` has it"),
+        ("Stats.Query", "stats"),
+        ("Labels.Values", "labels"),
+        ("Labels.Rules", "rules"),
+        ("Labels.SetRule", "none: `ctl label-rule` has it"),
+        ("Labels.DeleteRule", "none: `ctl delete-label-rule` has it"),
+        ("Notifications.Subscribe", "none: a phone's"),
+        ("Notifications.RegisterPush", "none: a phone's"),
+        ("Admin.", "none: the admin page has them, and `ctl` some, until `saarthi admin` does"),
+    ];
+
+    #[test]
+    fn every_call_has_a_verb_or_a_reason_why_not() {
+        let mut calls = Vec::new();
+        for file in std::fs::read_dir("../proto/proto/saarthi/control/v2").unwrap() {
+            let mut service = String::new();
+            for line in std::fs::read_to_string(file.unwrap().path()).unwrap().lines() {
+                if let Some(s) = line.strip_prefix("service ") {
+                    service = s.trim_end_matches(" {").into();
+                } else if let Some(c) = line.trim_start().strip_prefix("rpc ") {
+                    calls.push(format!("{service}.{}", c.split_once('(').unwrap().0));
+                }
+            }
+        }
+        assert!(calls.len() > 50);
+        let of = |call: &str| CALLS.iter().find(|(c, _)| *c == call || c.ends_with('.') && call.starts_with(c));
+        let verbs: Vec<String> = crate::Cli::command().get_subcommands().map(|c| c.get_name().into()).collect();
+        for call in &calls {
+            let (_, verb) = of(call).unwrap_or_else(|| panic!("{call} has no verb"));
+            assert!(verb.starts_with("none: ") || verbs.contains(&verb.to_string()), "{call}: {verb}");
+        }
+        let gone = CALLS.iter().find(|(c, _)| !c.ends_with('.') && !calls.contains(&c.to_string()));
+        assert_eq!(gone, None);
+        crate::Cli::command().debug_assert();
+    }
+}

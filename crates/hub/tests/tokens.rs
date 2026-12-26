@@ -109,6 +109,22 @@ async fn nth_start(log: &std::path::Path, n: usize) -> Start {
     panic!("start {n} never reached the fake claude");
 }
 
+/// What is not the API's `/v1/`, some of it by what whoever sends it on makes of the path.
+const OUTSIDE: [&str; 12] = [
+    "/api/oauth/profile",
+    "/v1",
+    "/v1/../api/oauth/profile",
+    "/v1/x/../../api/oauth/profile",
+    "/v1/%2e%2e/api/oauth/profile",
+    "/v1/.%2E/api/oauth/profile",
+    "/v1/..%2fapi/oauth/profile",
+    "/v1/%252e%252e/api/oauth/profile",
+    "/v1/..\\api\\oauth\\profile",
+    "/v1/%5c..%5capi",
+    "/v1/..",
+    "/v1/./messages",
+];
+
 /// A start under one of the hub's tokens: the dummy, auto mode, and a socket through which
 /// a request reaches the API with the token the hub holds under that name.
 async fn under_hub_token(start: &Start, value: &str) {
@@ -121,8 +137,11 @@ async fn under_hub_token(start: &Start, value: &str) {
     assert_eq!(json["path"], "/v1/messages?beta=true");
     assert_eq!(json["body"], "hello");
     // Nothing outside the inference API.
-    let (status, _) = through_socket(std::path::Path::new(&start.socket), "/api/oauth/profile").await;
-    assert!(status.contains("403"), "{status}");
+    for path in OUTSIDE {
+        let (status, _) = through_socket(std::path::Path::new(&start.socket), path).await;
+        // What is no path at all the node's own server turns away.
+        assert!(status.contains("403") || status.contains("400"), "{path}: {status}");
+    }
 }
 
 /// A start under the node's own login: no dummy, no socket.
@@ -509,6 +528,21 @@ async fn a_node_asks_the_api_in_its_own_sessions_alone() {
         request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
         let code = api.claude_api(request).await.map(|_| ()).map_err(|e| e.code());
         assert_eq!(code, if allowed { Ok(()) } else { Err(tonic::Code::PermissionDenied) }, "{session}");
+    }
+    // Nor anything of an account but the API, whatever a node hands on: here nothing stands before the hub.
+    for path in OUTSIDE.into_iter().chain([
+        "/v1/.\t./api/oauth/profile",
+        "/v1/messages#/../x",
+        "v1/messages",
+        "@example.com/v1/x",
+    ]) {
+        let head =
+            ClaudeApiHead { account: "work".into(), method: "POST".into(), path: path.into(), ..Default::default() };
+        let mut request =
+            tonic::Request::new(tokio_stream::iter([ClaudeApiRequest { head: Some(head), body: vec![] }]));
+        request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+        let code = api.claude_api(request).await.map(|_| ()).map_err(|e| e.code());
+        assert_eq!(code, Err(tonic::Code::PermissionDenied), "{path:?}");
     }
     hub.stop();
 }

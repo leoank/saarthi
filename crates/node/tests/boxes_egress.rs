@@ -83,7 +83,7 @@ fn a_box_with_a_list_reaches_that_and_nothing_else_by_any_way() {
     let net = two.rsplit_once('.').unwrap().0;
     let allow = format!(
         "network = \"allowlist\"\nallow = [\"two.example:80\", \"two.example:443\", \"two.example:22\", \"*.two.example:80\", \
-         \"two.example:81\", \"lo.example:{port}\", \"me.example:{port}\", \"{net}.0/24:80\", \"{net}.0/24:443\", \
+         \"two.example:81\", \"rebinds.example:80\", \"lo.example:{port}\", \"me.example:{port}\", \"{net}.0/24:80\", \"{net}.0/24:443\", \
          \"{net}.0/24:22\", \"{net}.0/24:{port}\", \"two.example:8080\"]"
     );
     let looks = world.profile("looks", &format!("{allow}\naudit = true"));
@@ -139,6 +139,13 @@ fn a_box_with_a_list_reaches_that_and_nothing_else_by_any_way() {
     }
     assert_ne!(session.run(&get("http://two.example:81/")).0, 0);
     refused("two.example:81", &format!("the list has to name too: \"{two}:81\""));
+
+    // One whose answer is another each time: what was looked at is what is dialled, so it is the other host or nothing.
+    let asks = format!("for i in $(seq 40); do {} -s -m 9 http://rebinds.example/; echo; done", curl.display());
+    let answers = session.run(&asks).1;
+    let two_said = answers.lines().filter(|l| *l == "two").count();
+    assert!(two_said > 5 && two_said < 40 && !answers.contains("REACHED"), "{answers}");
+    refused("rebinds.example:80", "this machine");
 
     // By an address, on a port that the node listens on and on another, in every spelling.
     for (at, to, why) in [

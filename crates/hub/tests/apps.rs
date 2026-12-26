@@ -192,7 +192,7 @@ async fn a_start_that_was_lost_with_its_node_is_a_session_that_is_over() {
 async fn a_failure_says_what_became_of_the_call() {
     let mut fleet = Fleet::start().await;
     let road = Road::to(&fleet.addr).await;
-    let hub = road.client().patience(Duration::from_millis(500));
+    let hub = road.client();
     let mut s = hub.start(fleet.on()).account("work").prompt("begin").await.unwrap();
     within(s.wait()).await.unwrap();
 
@@ -210,7 +210,9 @@ async fn a_failure_says_what_became_of_the_call() {
 
     // Sent, and nobody says what came of it: by its id it is asked for again, and is done once.
     road.is(Way::Deaf);
-    let sent = async { s.send("deploy").request_id("d1").await };
+    // One that gives up soon, for what no answer comes to alone: how fast a busy machine answers is not what is tried.
+    let mut hasty = road.client().patience(Duration::from_millis(500)).session(s.id());
+    let sent = async { hasty.send("deploy").request_id("d1").await };
     let read = async || fleet.log().contains("deploy");
     let cut = async {
         while !read().await {
@@ -228,7 +230,7 @@ async fn a_failure_says_what_became_of_the_call() {
     .await;
     assert!(matches!(&e, Failure::Unsure { request_id: Some(id), .. } if id == "d1"), "{e:?}");
     // Nothing that only reads may have been done.
-    assert!(matches!(s.get().await.unwrap_err(), Failure::Unreached { .. }));
+    assert!(matches!(hasty.get().await.unwrap_err(), Failure::Unreached { .. }));
     road.is(Way::Open);
     s.send("deploy").request_id("d1").await.unwrap();
     assert_eq!(within(s.wait()).await.unwrap().reply, "did: deploy");

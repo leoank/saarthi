@@ -20,7 +20,7 @@ pub struct Session {
     pub(crate) hub: Hub,
     id: String,
     at: Option<Cursor>,
-    note: String,
+    made: Started,
 }
 
 /// A turn that is over, or a session that ended with none under way.
@@ -47,20 +47,41 @@ pub enum Waited {
 
 impl Session {
     pub(crate) fn new(hub: Hub, id: String, at: Option<Cursor>) -> Self {
-        Self { hub, id, at, note: String::new() }
+        Self { hub, id, at, made: Started::default() }
     }
 
     pub(crate) fn with(self, made: Started) -> Self {
-        Self { hub: self.hub, id: made.session, at: made.cursor, note: made.note }
+        Self { hub: self.hub, id: made.session.clone(), at: made.cursor.clone(), made }
     }
 
     pub fn id(&self) -> &str {
         &self.id
     }
 
+    /// The hub it is known by.
+    pub fn hub(&self) -> &Hub {
+        &self.hub
+    }
+
     /// What a person is to be told of how it was started or gone on with: what a fork left out, or what it has no more.
     pub fn note(&self) -> &str {
-        &self.note
+        &self.made.note
+    }
+
+    /// All that was said of how it was started or gone on with, a fork's memory files among it.
+    pub fn made(&self) -> &Started {
+        &self.made
+    }
+
+    /// Where this is in the session's turns: to be kept, for a program begun anew to wait from by
+    /// [`after`](Self::after). None for a session named by its id that nothing was waited for on yet.
+    pub fn place(&self) -> Option<&Cursor> {
+        self.at.as_ref()
+    }
+
+    /// The same session, at a [`place`](Self::place) that was kept.
+    pub fn after(self, place: Cursor) -> Self {
+        Self { at: Some(place), ..self }
     }
 
     /// The session as it is now.

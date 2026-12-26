@@ -32,6 +32,25 @@ whichever way) and `--token-file`, or the environment variables `SAARTHI_HUB` an
 `SAARTHI_TOKEN_FILE`, override the file for one call: a flag wins over its variable, and both
 win over the file.
 
+> [!NOTE]
+> What `ctl` does with sessions has a shorter way since 0.31: [`saarthi start`, `send`, `wait`](verbs.md) and the others, with JSON and exit codes for scripts. `ctl` stays as it
+> is, and what is an admin's is here alone.
+>
+> | `saarthi ctl` | `saarthi` |
+> |---|---|
+> | `spawn <node> <dir> …` | `start <node> <dir> …` |
+> | `prompt`, `interrupt`, `kill`, `resume`, `wait` `<node> <session>` | `send`, `interrupt`, `kill`, `resume`, `wait` `<session>` |
+> | `interrupt <node> <session> --then "…"` | `send <session> "…" --interrupt` |
+> | `fork <node> <session> <to> <dir> "…"` | `fork <session> "…" --to <node> <dir>` |
+> | `allow`, `deny`, `answer` `<node> <request>` | `allow`, `deny`, `answer` `<request>` |
+> | `sessions`, `history`, `nodes`, `pending`, `watch` | `ls`, `ls --all`, `ls nodes`, `ls requests`, `watch` |
+> | `mode`, `switch-account` | `set <session> --mode`, `--account` |
+> | `bg` | `tasks <session>` |
+> | `label` | `label <session> key=value` |
+> | `keep-awake`, `default-account` `<node>` | `node <node> --keep-awake`, `--account` |
+> | `stats --by <group>` | `stats --group <group>` |
+> | `accounts`, `quotas`, `label-rules` | `accounts`, `quotas`, `rules` |
+
 Commands that act on something take the node by name or by id, and the request or
 session by its id, as the listings print them.
 

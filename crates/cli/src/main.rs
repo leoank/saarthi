@@ -16,13 +16,14 @@ mod connect;
 mod ctl;
 mod route;
 mod tui;
+mod verbs;
 mod why;
 
 #[derive(Parser)]
 #[command(
     name = "saarthi",
     version,
-    about = "saarthi: the hub's sessions on every machine, in the terminal (tui) and for scripts (ctl); and Claude Code run where the node can reach it (run)"
+    about = "saarthi: sessions of a coding agent on every machine: start, send, wait, show and answer them, from a shell or a script (--json), in the terminal (tui), or for an agent (mcp); and Claude Code run where the node can reach it (run)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,11 +32,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(flatten)]
+    Verb(Box<verbs::Verb>),
     /// The hub in the terminal: sessions by node, what waits for you, the Claude accounts,
     /// and a session's conversation full screen; allow, deny, answer, prompt, interrupt, end
     /// and start sessions.
     Tui(TuiArgs),
-    /// Talk to the hub's control service as a client.
+    /// Talk to the hub's control service as a client, by the names that scripts had before the verbs above; and what is an
+    /// admin's.
     Ctl(CtlArgs),
     /// Run Claude Code under a PTY the node daemon can interrupt and kill.
     Run(RunArgs),
@@ -202,7 +206,8 @@ struct CtlArgs {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).with_ansi(std::io::stderr().is_terminal()).init();
-    match Cli::parse().command {
+    match Cli::try_parse().unwrap_or_else(|e| verbs::misread(e)).command {
+        Command::Verb(verb) => std::process::exit(verbs::run(*verb).await),
         Command::Run(mut args) => {
             extract_account_args(&mut args);
             let opts = saarthi_node::run::Options {

@@ -131,6 +131,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0109](ADR-0109-invites-and-the-machine-s-own-socket.md) | An invite makes every credential, and whoever joins makes the secret itself; the hub's own machine makes the first; a machine keeps its two in one file, `saarthi join`'s or `identityFile`; its node answers `control.v2` on a socket of the user's, through the hub or, while that is away, by itself | proposed |
 | [ADR-0110](ADR-0110-apps-and-sessions-as-principals.md) | An app acts within its grant and a session on itself and those it started, by a socket and with no credential; every call is asked of all whom the caller acts for; a session starts another only as it is itself, and answers no request; who holds what, and what a leak costs | proposed |
 | [ADR-0111](ADR-0111-quotas-on-an-account.md) | A quota gives a label, a project or a client so much of an account, in points of its window or in fresh tokens; the relay counts each answer as it passes, refuses the next request with a 402, and lets requests take turns near the end | proposed |
+| [ADR-0112](ADR-0112-the-command-line-s-verbs.md) | The command line has a verb for each thing beside `ctl`, JSON whose keys do not change, and exit codes that a script can go by; `saarthi mcp` keeps to the sessions that it started | proposed |
 
 Each record:
 

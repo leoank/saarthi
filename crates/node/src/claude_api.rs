@@ -231,7 +231,7 @@ fn copy(from: &HeaderMap, to: &mut HeaderMap) {
 
 async fn forward(State(route): State<Route>, req: Request) -> Response {
     let path = req.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/").to_string();
-    if !path.starts_with("/v1/") {
+    if !saarthi_proto::relayed::is_v1(&path) {
         tracing::warn!(path = %path, "refused a session's API request outside /v1/");
         return (StatusCode::FORBIDDEN, "saarthi forwards only the Claude API's /v1/ to Anthropic").into_response();
     }

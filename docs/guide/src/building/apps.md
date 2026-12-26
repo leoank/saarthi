@@ -37,6 +37,8 @@ a client of the hub's control service, `saarthi.control.v2`, a gRPC API defined 
 4. **Rotating or revoking** its token is a click on the page; a revoked token's open
    streams end at once.
 
+From a shell script the [verbs](../using/verbs.md) do it without any library: `saarthi start … --wait --json`.
+
 ## From Rust
 
 `saarthi-client` is the library for it. Depend on it by git revision, the same as your

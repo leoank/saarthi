@@ -8,6 +8,7 @@ pub use prost;
 pub mod asked;
 pub mod failure;
 pub mod prices;
+pub mod relayed;
 pub mod release;
 
 /// The most bytes a message between a node, the hub and a client holds, where a line of a session's is one: a

@@ -19,7 +19,7 @@ fn log(dir: &Path, name: &str) -> Stdio {
 
 /// The hub of a [`folder`](super::folder).
 pub fn hub(dir: &Path, addr: &str) -> Killed {
-    let mut hub = Command::new(env!("CARGO_BIN_EXE_saarthi-hub"));
+    let mut hub = Command::new(std::env::var("CARGO_BIN_EXE_saarthi-hub").expect("a test of the hub's own"));
     hub.args(["--listen", addr, "--db", "hub.db", "--node-tokens", "nodes", "--client-tokens", "clients"]);
     hub.args(["--accounts", "accounts"]);
     Killed(hub.current_dir(dir).stdout(Stdio::null()).stderr(log(dir, "hub.log")).spawn().unwrap())

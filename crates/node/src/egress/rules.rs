@@ -13,7 +13,9 @@ pub const TOOLS: [(&str, &[&str]); 5] = [
             "github.com:22",
             "api.github.com:443",
             "codeload.github.com:443",
-            "*.githubusercontent.com:443",
+            "raw.githubusercontent.com:443",
+            "objects.githubusercontent.com:443",
+            "release-assets.githubusercontent.com:443",
         ],
     ),
     ("cargo", &["index.crates.io:443", "static.crates.io:443"]),
@@ -318,10 +320,13 @@ mod tests {
     #[test]
     fn a_list_lets_through_what_it_names_and_nothing_that_looks_like_it() {
         let r = rules(&["github", "Example.com:443", "*.cdn.example:443", "10.1.0.0/16:8443", "[2001:db8::7]:443"]);
+        // A pattern lets data out in the names that are asked for: whoever wants one writes it.
+        assert!(TOOLS.iter().all(|(_, list)| !list.iter().any(|e| e.contains('*'))));
         for (host, port, is) in [
             ("github.com", 22, true),
             ("github.com", 80, false),
             ("raw.githubusercontent.com", 443, true),
+            ("data.githubusercontent.com", 443, false),
             ("githubusercontent.com", 443, false),
             ("evilgithubusercontent.com", 443, false),
             ("github.com.evil.example", 443, false),
