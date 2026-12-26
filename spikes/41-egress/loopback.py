@@ -72,6 +72,9 @@ RULES = {
     "+ all of it, inbound from localhost": P + '(allow network-bind (local tcp4 "localhost:*"))(allow network-inbound (remote tcp4 "localhost:*"))(allow network-outbound (remote tcp4 "localhost:*"))',
     "+ one named port": P + N,
     "+ one named port, bind on any": P + N + B,
+    # As crates/node/src/containment/seatbelt.rs has it in 0.30.
+    "network = open": '(allow network-outbound (remote tcp4 "*:*"))(allow network-outbound (remote udp4 "*:*"))(deny network-outbound (remote tcp4 "localhost:*"))'
+    '(deny network-outbound (remote udp4 "localhost:*"))(allow network-bind (local ip))',
 }
 for tries in ('(allow network-outbound (target same-sandbox))', '(allow network-outbound (require-all (remote tcp4 "localhost:*") (process-attribute is-sandboxed)))',
               '(allow network-inbound (target same-sandbox))', '(allow network-outbound (remote tcp4 "localhost:20000-20010"))'):
@@ -81,7 +84,7 @@ for name, rules in RULES.items():
     r = subprocess.run(["/usr/bin/sandbox-exec", "-p", base + rules, sys.executable, os.path.abspath(__file__), "in", json.dumps({"proxy": proxy, "other": other, "named": named})], capture_output=True, text=True)
     print(f"{name:36} {r.stdout.strip() or r.stderr[-300:]}")
 lan = [a for a in re.findall(r"inet (\S+)", subprocess.run(["/sbin/ifconfig"], capture_output=True, text=True).stdout) if not a.startswith("127.")]
-for name in ("+ bind and inbound", "+ all of it, inbound from localhost", "+ one named port"):
+for name in ("+ bind and inbound", "+ all of it, inbound from localhost", "+ one named port", "network = open"):
     p = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", base + RULES[name], sys.executable, os.path.abspath(__file__), "in", json.dumps({"proxy": proxy, "other": other, "named": named, "wait": 1})], stdout=subprocess.PIPE, text=True)
     p.stdout.readline()
     for what, to in (("127.0.0.1", "127.0.0.1"), ("the machine's other address", lan[0])):

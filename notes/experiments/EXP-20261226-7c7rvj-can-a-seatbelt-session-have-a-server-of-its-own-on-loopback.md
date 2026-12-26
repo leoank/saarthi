@@ -47,6 +47,8 @@ Listed from each run's `asks:` and `found:`.
   out, for whoever has somebody to connect from there. A rule on the remote end instead lets nothing start.
 - **P4 and P5 hold.** A port that is named works for server and client, with both of these at its price.
 
+**And `open` has it no better.** Added after the others, for the guide ([[RUN-20261226-7pk6te]]): with the rules that 0.30 has for `network = "open"` a socket can be bound and `listen` is refused, so no TCP server starts there either, today, on any address. A list takes nothing here that `open` gave.
+
 What it means: under `allowlist` and `none` a session on macOS runs no server that it can reach, and the guide says so in its first table. A profile could name a few ports, for a dev server; that opens what else listens there and lets the network in, so
 it is for the owner to say whether it is wanted. On Linux the box has a loopback of its own and none of this.
 
