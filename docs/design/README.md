@@ -548,6 +548,20 @@ touch; where several may be picked *go on to name* does it. A number or words on
 The last page has all of them with their answers, each of which a touch changes, and only there *answer* sends. What scrolls under a button has a hairline
 at its foot while there is more. A single question has none of this.
 
+**What is to be allowed is seen whole.** *allow* waits until the end of the call was in view, and *deny* never waits. The call scrolls between the question and the
+answers, which keep their place. While there is more, a line in `attention` stands over them with how many lines are not in view, and a touch goes on by a page and
+gives the pane the whole height; the text is cut in the middle of a line, and a bar of 4 at the edge says where one is. *allow* is then in `text-dim`, *once the rest was
+seen*. A call that fits, as `ls`, has none of this.
+
+- A command lies on `surface`; of several lines each has its number, so that a wrapped one is not taken for a command of its own. A change is its lines on their washes
+  under the file's name and path, a file its lines with *the whole file*. Every other input stands by its name, one a line, and a long one over the whole width.
+- **What the agent says of it** stands under it, in quotes and `text-dim`, and never in its place.
+- **Its sandbox off** is said first: a cross and *its sandbox is off for this command* on `bad-wash`, which does not scroll away, then the question, *Allow Bash without its
+  sandbox?*, then beside *allow*.
+- What does not show by itself, as an escape or a sign that turns the writing round, is written out.
+- While one writes why not, *allow* steps aside.
+- **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else it has *See all* and *Deny*.
+
 **The prompt**, निर्देश.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
@@ -773,6 +787,7 @@ new session.
 |---|---|---|---|---|
 | working | कार्यरत | kāryarat | engaged in work | **the owner** |
 | ready | परिणाम | pariṇām | the result | **the owner** |
+| waits for its turn | प्रतीक्षा | pratīkṣā | a wait | **the owner** agreed |
 | machines | यंत्र | yantra | machine | **the owner** |
 | apps | अनुप्रयोग | anuprayog | application | proposed |
 | permission mode | अनुमति | anumati | permission | **the owner** |
