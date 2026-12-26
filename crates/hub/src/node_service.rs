@@ -42,6 +42,8 @@ pub struct Hub {
     pub accounts: Arc<Accounts>,
     /// Relays nodes' Claude API requests under those tokens (ADR-0051).
     pub claude_api: Arc<crate::claude_api::ClaudeApi>,
+    /// What went through the accounts that have a quota, and who has room (ADR-0111).
+    pub quotas: Arc<crate::quotas::Quotas>,
     pub live: Arc<Live>,
     /// Push to registered phones and to the ntfy topic, if one is configured.
     pub notifier: Arc<Notifier>,

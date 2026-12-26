@@ -105,6 +105,7 @@ impl Hub {
             notifier: Arc::new(notifier),
             activity: crate::activity::Activity::new(db.clone()),
             secrets_key: cfg.secrets_key.map(Arc::new),
+            quotas: crate::quotas::Quotas::load(db.clone()).await?,
             db,
             node_tokens: Arc::new(node_tokens),
             client_tokens: Arc::new(client_tokens),

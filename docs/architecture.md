@@ -446,6 +446,15 @@ answers at once the later to be told of may say less.
 **Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
 request id, which the transcript names too (ADR-0092); switch times are the fallback.
 
+**Quotas** (`quotas.rs`, `spent.rs`, ADR-0111). A quota gives a label's value, the sessions without a label, or what a
+client launched so many points of an account's window, or so many fresh tokens a day, week or month. Of an account that has
+one, and of no other, the relay reads a copy of each answer: it undoes its gzip, takes the usage out of its events and
+writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
+last one, by their worth at list prices, and with none beside it to nobody (`Window`). All that asks at once is let in one
+after the other, each with what may still come of those under way; one that has room only without them waits for one to
+end, in its turn. One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
+([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
+
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
 `--claude-usage` (the login is read, never written; the endpoint answers 429 to more), else
@@ -530,6 +539,9 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `search_title` | Full-text index of titles and directories |
 | `accounts` | Each account: provider and kind, its token's fingerprint and dates, default model, latest windows, whether it is revoked; and the token, sealed, of one added on the admin page |
 | `readings` | What each account's windows said over time: a row for each whole percent and each new window |
+| `quotas` | Who may use how much of an account in what period, set by whom (ADR-0111) |
+| `spent` | An answer a row, of accounts that have a quota alone: its tokens as the relay read them and what its headers said of the windows, or, marked `told`, what the transcripts and readings had of the time before the first quota. What a quota has used is worked out of it alone, so a restart changes nothing |
+| `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |

@@ -1,11 +1,13 @@
 //! The Claude API relay (ADR-0051): a node sends a session's API request under one of the
 //! hub's token names over `ClaudeApi`; the hub adds the token, sends it to Anthropic and
 //! streams the answer back, so no token's value ever leaves the hub. Each answer's
-//! rate-limit headers become the token's usage windows (ADR-0042).
+//! rate-limit headers become the token's usage windows (ADR-0042). Of an account with a quota a copy of each
+//! answer is read for what it used, and one more is refused when that is used up (ADR-0111).
 
 use std::collections::HashMap;
 use std::pin::Pin;
 
+use reqwest::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, HeaderValue};
 use saarthi_proto::control::v1::Model;
 use saarthi_proto::node::v2::{ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
@@ -13,6 +15,7 @@ use tonic::{Status, Streaming};
 
 use crate::accounts::Windows;
 use crate::node_service::{Hub, now_ms};
+use crate::quotas::{Ask, Passing};
 
 /// Where the requests go.
 pub const UPSTREAM: &str = "https://api.anthropic.com";
@@ -219,6 +222,13 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             return Err(Status::resource_exhausted("the request body is too large"));
         }
     }
+    let mut passing = match costs(&method, &head.path) {
+        true => match enter(hub, &head.account, &head.session, &body).await? {
+            Ok(passing) => passing,
+            Err(refusal) => return Ok(refusal),
+        },
+        false => None,
+    };
     let mut headers = reqwest::header::HeaderMap::new();
     for h in &head.headers {
         if !passes(&h.name) {
@@ -234,6 +244,11 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     let bearer = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Status::internal("the account's token is not valid in a header"))?;
     headers.insert(reqwest::header::AUTHORIZATION, bearer);
+    // Of what claude takes, the one that can be read here too. It is what the API answers with anyway.
+    if passing.is_some() {
+        let zipped = headers.get_all(ACCEPT_ENCODING).iter().any(|v| v.to_str().is_ok_and(|v| v.contains("gzip")));
+        headers.insert(ACCEPT_ENCODING, HeaderValue::from_static(if zipped { "gzip" } else { "identity" }));
+    }
     let resp = hub
         .claude_api
         .client
@@ -248,7 +263,12 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         })?;
     let status = resp.status();
     tracing::debug!(%node, account = %head.account, path = %head.path, %status, "relayed a Claude API request");
-    if let Some(w) = windows(resp.headers(), now_ms())
+    let said = windows(resp.headers(), now_ms());
+    if let Some(passing) = &mut passing {
+        let of = |name| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default();
+        passing.head(status.is_success(), of(CONTENT_TYPE), of(CONTENT_ENCODING), said.clone()).await;
+    }
+    if let Some(w) = said
         && hub.claude_api.due(&head.account, &w)
     {
         record_usage(hub, node, &head.account, &head.session, w);
@@ -283,7 +303,75 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
             Err(Status::unavailable(format!("the Claude API's answer broke off: {e}")))
         }
     });
+    if let Some(passing) = passing {
+        return Ok(Box::pin(head.chain(counted(passing, Box::pin(body)))));
+    }
     Ok(Box::pin(head.chain(body)))
+}
+
+/// Whether a request uses something of its account: counting the tokens of one does not.
+fn costs(method: &reqwest::Method, path: &str) -> bool {
+    let path = path.split('?').next().unwrap_or_default();
+    method == reqwest::Method::POST && path.starts_with("/v1/messages") && path != "/v1/messages/count_tokens"
+}
+
+/// Waits until a request has room under every quota that it is under; with one that is used up, the answer that ends
+/// its turn ([[EXP-20261225-qemdsq]]).
+async fn enter(
+    hub: &Hub,
+    account: &str,
+    session: &str,
+    body: &[u8],
+) -> Result<Result<Option<Passing>, ResponseStream>, Status> {
+    #[derive(serde::Deserialize, Default)]
+    struct Asks {
+        #[serde(default)]
+        max_tokens: u64,
+    }
+    if !hub.quotas.counts(account) {
+        return Ok(Ok(None));
+    }
+    let most = serde_json::from_slice::<Asks>(body).unwrap_or_default().max_tokens;
+    let entered = hub.quotas.enter(Ask { account, session, bytes: body.len(), most }).await;
+    let stand = match entered.map_err(|e| Status::internal(format!("the quotas could not be read: {e:#}")))? {
+        Ok(passing) => return Ok(Ok(passing)),
+        Err(stand) => stand,
+    };
+    tracing::info!(%account, %session, quota = %stand.quota.id, "refused a Claude API request: the quota is used up");
+    let mut headers = vec![("content-type", "application/json".to_string()), ("x-should-retry", "false".into())];
+    if let Some(until) = stand.until_ms {
+        headers.push(("retry-after", ((until - now_ms()) / 1000).max(1).to_string()));
+    }
+    let named = |(name, value): (&str, String)| HttpHeader { name: name.into(), value: value.into_bytes() };
+    let head = ClaudeApiStatus { status: 402, headers: headers.into_iter().map(named).collect() };
+    let error = serde_json::json!({"type": "billing_error", "message": stand.words()});
+    let body = serde_json::json!({"type": "error", "error": error}).to_string().into_bytes();
+    Ok(Err(Box::pin(tokio_stream::iter([
+        Ok(ClaudeApiResponse { head: Some(head), body: Vec::new() }),
+        Ok(ClaudeApiResponse { head: None, body }),
+    ]))))
+}
+
+/// The same pieces, each counted before it goes on.
+fn counted(passing: Passing, body: ResponseStream) -> ResponseStream {
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    tokio::spawn(async move {
+        let (mut passing, mut body) = (passing, body);
+        while let Some(piece) = tokio::select! {
+            piece = body.next() => piece,
+            // Whoever asked has hung up.
+            () = tx.closed() => None,
+        } {
+            if let Ok(piece) = &piece {
+                passing.piece(&piece.body).await;
+            }
+            if tx.send(piece).await.is_err() {
+                break;
+            }
+        }
+        passing.end().await;
+    });
+    Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
 }
 
 /// Records the windows on the token and alerts on them, off the request's path.
