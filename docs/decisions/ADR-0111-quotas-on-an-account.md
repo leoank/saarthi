@@ -35,17 +35,23 @@ An account with an API key has no window, so a percent on it is refused when it 
 - A resume stays the session of who launched it, whoever goes on with it.
 - An account switched midway: each answer counts on the account that served it. What was used of the first stays used, and coming back finds it so.
 - Labels count as they are now, as in the statistics. **So whoever may change a session's label may take it out of a quota.** A deleted session keeps, for the count, the labels it had last.
-- A request of no known session (a program at a terminal, before its first hook) counts under *without*, and for no client. A usage probe is never held up.
+- A request of no known session (a program at a terminal, before its first hook) counts under *without*, and for no client. A usage probe looks the same to the hub and is held with them; the windows are then as an answer last said.
 
-**3. The relay counts.** It asks Anthropic for answers without compression and reads the usage out of a copy as it passes. For each answer it writes a row in `spent`: account, session, tokens, worth, and the readings of its headers. The row is there once the input is known and before that reaches claude, and is complete before the last piece does. So a hub that is killed has lost nothing that claude was told.
-- **Tokens** are added up from `spent` at each request that is under such a quota: 6 ms for a month of 25,000 answers.
-- **Points** are worked out of `spent` in its order, by one function, at the hub's start and then answer by answer. A rise goes to the sessions whose answers came since the last one, by their worth; one with nothing of ours beside it to *elsewhere*. Only `/v1/messages` costs; counting tokens is free and never refused.
+**3. The relay counts**, and only for an account that has a quota. Answers of any other account pass unread, as ADR-0092 has it.
+- It reads the usage out of a copy as the answer passes, and undoes the copy's gzip itself. The answer goes on as it came. Where claude would take several encodings the hub asks for gzip, which is what the API answers with anyway. It keeps numbers and no word of the answer.
+- Each answer is a row in `spent`: account, session, tokens, and the readings of its headers. The row is there once the input is known, before claude is told of it, and whole before the piece goes on that says the end. So a hub that is killed has lost nothing that claude was told.
+- **The first quota of an account begins from what the transcripts and the readings have told** of the 32 days before. That is copied into `spent` and marked as `told`. It lacks claude's own requests and sessions that were deleted. When the last quota goes, the counting ends; a later one takes the gap from the transcripts again.
+- **Tokens** are added up; **points** are worked out of the rows in their order, by one function, at the hub's start and then answer by answer. A rise goes to the sessions whose answers ended since the last one, by their worth; one with nothing of ours beside it to *elsewhere*.
+- Only what is sent to `/v1/messages` costs. Counting tokens is free, and never refused.
 - An answer that was broken off counts its input as said and its output by its length.
 
 **4. Room is given out under one lock.** Whoever asks at once is admitted one after the other, each with what may still come of those before it:
 - For tokens, a request holds its size and the most that it may answer, until its answer says what it is. For points, 0.1 of a week or 0.5 of five hours.
-- One that finds room only without those under way **waits** for one of them to end. It is not refused, and with nothing under way it goes. So near the end requests take turns, and what goes over is at most what one answer uses.
-- A session under no quota takes neither the lock nor the sum.
+- One that finds room only without those under way **waits** for one of them to end, first come first served. With nothing under way it goes. So near the end requests take turns, and what goes over is at most what one answer uses.
+- A session under no quota does not wait, and nobody waits for it.
+- **One that hangs holds nobody up for long**: an answer of which nothing was heard for two minutes holds no room any more. Should it go on after all, what it uses may go over.
+- **Claude waits three minutes** for the first byte, then sends the request again by itself and gives that one ten ([[EXP-20261226-7e2y5h]]). The turn ends as any other. The second one is last in the line again.
+- **The wait is said.** After five seconds the session's conversation has a notice, once a turn: *Waits for its turn: the project demo has nearly used its 30% of the account work for this week, and other answers under it are being written.* The app and the TUI show it as they show any notice, those of 0.30 too. At claude's own terminal there is only its spinner: nothing that the hub may send there would not begin the answer.
 
 **5. How exact it is.**
 
@@ -65,24 +71,25 @@ The third line is from ten and nine projects in one account's record. How the sh
 - One that only warns pushes at both marks and refuses nothing.
 - Raised or removed, the next request goes. Nothing goes on by itself.
 
-**7. When the hub cannot tell.** An answer whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account says how many there were. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
+**7. When the hub cannot tell.** An answer under a quota whose usage it cannot read goes through and counts nothing. The log says so as an error, and the account says how many there were. An account without a reading in the current window has used nothing of it that is known. Better a session let through than everybody's work stopped on the day that an answer changes its form.
 
 **8. Who may.** `ManageQuotas` on an account is the admin's; a policy can give it to others. Whoever may see the account sees its quotas and what is left. An app sees those that count itself.
 
-**9. Old and new side by side.** Nothing is asked of a node: one of 0.30 names the session already and passes the 402 on as it is. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The migration only adds tables. A hub of 0.30.0 does not start on a record that has it; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version = 2` lets it, tried with the real one, and it keeps everything else. Moving forward again then needs the tables gone first.
+**9. Old and new side by side.** Nothing is asked of a node: one of 0.30 names the session already and passes the 402 on as it is. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The migration only adds tables. A hub of 0.30.0 does not start on a record that has it; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version = 2` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the three new tables gone first, and the quotas set anew. The guide has the steps.
 
 **What a quota is not.** It holds back what goes through the hub's accounts and nothing else: not a machine's own login, nor a profile's own `token_file`, nor the same account used elsewhere. It is no wall against somebody who may relabel sessions or run what they like on a node.
 
 ## Alternatives considered
 - **Counting from the transcripts**, as the statistics do: late by a poll, blind to claude's own requests, and gone with a node that is off.
-- **Decompressing gzip in the hub**: one more dependency, and an answer in another encoding would go unread. Uncompressed answers cost only bytes, and answers are small beside requests.
+- **Asking for answers without compression**: no dependency for undoing it (`flate2`), but every session would pay in bytes on the way from Anthropic to its node.
+- **Reading every account's answers**, so that a quota has exact numbers from before it was set: more is read than anybody asked for.
 - **Labels as they were when an answer came**: nobody could leave a quota by a label, but a project's numbers would differ from the statistics', and filing a session late would not file its use.
 - **Refusing who finds the room taken by others under way**: a false *used up* for as long as an answer takes.
 - **Cutting the answer that crosses the limit**: loses the work it was at, and it is paid for anyway.
 - **A learnt price of a percent**: see the context.
 
 ## Consequences
-- Every answer under a hub account is read by the hub, whether there is a quota or not, so that one that is set today counts from the start of its period. What passed before 0.31 is not in it.
-- `spent` has a row an answer, some 20,000 a month here. The numbers of the statistics stay the transcripts'; the two differ by claude's own requests.
+- A quota that is set today counts from the start of its period, though the part before it is only as good as the transcripts are.
+- `spent` has a row an answer of such an account, some 20,000 a month here. The numbers of the statistics stay the transcripts'; the two differ by claude's own requests.
 - Near its end a small quota makes agents work one after the other.
-- **Not known**: that every kind of answer comes uncompressed when asked, seen only through a forwarder; how close the shares are with several sessions at once.
+- **Not known**: whether an answer always comes as gzip when asked, seen in two turns; how close the shares are with several sessions at once.
