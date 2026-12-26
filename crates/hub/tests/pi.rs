@@ -21,15 +21,19 @@ impl Drop for Model {
     }
 }
 
-fn model(home: &Path, api: &str) -> Model {
+/// The model that stands in, and its address.
+fn model(home: &Path) -> (Model, String) {
     let mut model = Command::new("python3");
     model.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/35-pi/model.py"));
-    model.arg(api.rsplit(':').next().unwrap()).arg(home.join("model.jsonl"));
-    let model = Model(model.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
-    while std::net::TcpStream::connect(api).is_err() {
+    model.arg("0").arg(home.join("model.jsonl"));
+    let mut model = Model(model.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    loop {
+        if let Ok(port) = std::fs::read_to_string(home.join("model.jsonl.port")) {
+            return (model, format!("127.0.0.1:{port}"));
+        }
+        assert!(model.0.try_wait().unwrap().is_none(), "the model is gone");
         std::thread::sleep(Duration::from_millis(20));
     }
-    model
 }
 
 const PROGRAM: &str = r#"#!/bin/sh
@@ -66,8 +70,7 @@ impl Laptop {
         let agent = home.join("pi/agent");
         std::fs::create_dir_all(&agent).unwrap();
         // Every test of this file has a directory of its own, and one process each reads it by its shell's environment.
-        let api = free();
-        let model = model(&home, &api);
+        let (model, api) = model(&home);
         let of = serde_json::json!({"providers": {"anthropic": {"baseUrl": format!("http://{api}"), "apiKey": "k"}}});
         std::fs::write(agent.join("models.json"), of.to_string()).unwrap();
         // The login shell is where the person says which directory Pi has.
@@ -215,8 +218,7 @@ fn a_call_that_was_held_is_not_run_once_nobody_holds_it() {
     let (_tmp, home) = common::folder();
     let agent = home.join("pi/agent");
     std::fs::create_dir_all(&agent).unwrap();
-    let api = free();
-    let _model = model(&home, &api);
+    let (_model, api) = model(&home);
     let of = serde_json::json!({"providers": {"anthropic": {"baseUrl": format!("http://{api}"), "apiKey": "k"}}});
     std::fs::write(agent.join("models.json"), of.to_string()).unwrap();
     let (work, id) = (home.join("work/app"), uuid::Uuid::new_v4().to_string());
