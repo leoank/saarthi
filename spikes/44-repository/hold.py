@@ -183,8 +183,9 @@ def more():
     case("a-forged-worktree", lambda b: rule, prepare=forged_tree, trust=lambda b: [b / "good"])
 
 
-try:
-    for w in which:
-        globals()[w]()
-finally:
-    over()
+if __name__ == "__main__":
+    try:
+        for w in which:
+            globals()[w]()
+    finally:
+        over()

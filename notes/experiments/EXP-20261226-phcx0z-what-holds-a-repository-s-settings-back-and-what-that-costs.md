@@ -58,6 +58,15 @@ What was seen: `env` in `--settings` holds, also against settings that change me
 - H16. Telemetry of a project's is not followed; started with the same variables in the environment it is, so that the rig would have shown it.
 - H17. A `.git` file that names a trusted repository, as an unpacked archive can bring, makes the directory trusted.
 
+### Before the third round
+Claude Code's own pages say most of what was found (*What runs before you trust a folder*, code.claude.com/docs/en/permissions, read on 2026-12-26): headless, a project's hooks, its `env`, its helpers and its servers are used though nobody trusted the folder, and `--setting-sources user` is the first thing it advises. And of several `PreToolUse` hooks
+*deny* goes before *defer*, before *ask*, before *allow*. `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` is there for a host that sees to where the requests go. So, can a hook of ours keep a project's *allow* from passing the person, without asking for more than today?
+
+- H18. Ours says *ask*, theirs *allow*: the call is asked about.
+- H19. Ours says *ask* where the person's own rule or their own hook allows: asked about too. Then ours would undo what the person allowed, and as it does not know who allowed a call it cannot be the way: **only not loading the project's hooks is.**
+- H20. The same for a `Read` in the directory, which nobody is asked about today.
+- H21. `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` keeps every address of the project's out, Bedrock's and its like too, and the person's own in their settings with them; not the proxies.
+
 ## Success criteria
 Each answered by a file that is there or not, a word that a request has or not, or an address where one came; with a control for each way in which it could be seen and was not.
 
