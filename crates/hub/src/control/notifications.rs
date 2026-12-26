@@ -59,6 +59,9 @@ impl Hub {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Status::invalid_argument("the endpoint must be http or https"));
         }
+        if crate::notify::names_this_machine(&url) && !self.authz.is_admin(&client.to_string()) {
+            return Err(Status::invalid_argument("the endpoint is the hub's own machine"));
+        }
         if unregister {
             self.db.remove_push_endpoint(endpoint).await.map_err(internal)?;
         } else {

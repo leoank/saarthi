@@ -494,6 +494,18 @@ pub async fn token_owner(db: &Db, id: &str) -> Result<(Kind, String, String), St
     Ok((kind, row.get("name"), row.get("person")))
 }
 
+/// By whom something was done, `Saarthi::Client::"phone"`, as `who` is told: of another person's client that it was theirs,
+/// as what they call their devices is no business of others.
+pub(crate) fn as_told(hub: &Hub, who: &crate::who::Who, by: String) -> String {
+    let client = by.strip_prefix("Saarthi::Client::\"").and_then(|c| c.strip_suffix('"'));
+    let Some(person) = client.map(|c| hub.client_tokens.person_of(c).unwrap_or_else(|| crate::authz::OWNER.into()))
+    else {
+        return by;
+    };
+    let all = hub.authz.allows(who, "ManageTokens", crate::authz::Res::Hub, serde_json::json!({}));
+    if all || person == who.person() { by } else { crate::authz::uid("Person", &person).to_string() }
+}
+
 /// Revokes a token: its next call fails, what it has open (a watch, a node's link) closes now, and its invites that
 /// nobody took are over. A token-file line's revocation holds while the line stays. With `invited` all that it invited
 /// goes too, and what that did; otherwise it is said what is left of that, by the ids.

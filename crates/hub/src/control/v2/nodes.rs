@@ -55,7 +55,11 @@ impl Hub {
             id: row.id,
             name: row.name,
             version: row.version,
-            account: called(row.default_account),
+            // One that an admin set may be nobody's that this client knows of.
+            account: match row.default_account {
+                name if !name.is_empty() && !self.views_account(client, &name) => String::new(),
+                name => called(name),
+            },
             tailnet: row.tailnet,
             tailnet_peer: row.tailnet_peer,
             app: row.app,

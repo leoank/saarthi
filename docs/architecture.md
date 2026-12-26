@@ -503,6 +503,9 @@ an entity set that follows nodes, sessions, accounts and people.
   sessions' transcripts.
 - Lists, search, history, statistics and the watch leave out what the caller may not see. Who
   is notified of a session (`Notify`) and who may answer for it (`Resolve`) are policy too.
+- What somebody may not see is not there for them: the same words as for what nobody has, and no count or mark that others move (`Ready.mark` is the newest session that the
+  caller sees). `tests/member.rs` makes every call of control v2 as a member and holds it to that, and a call that comes new has to be added there. A push is heard by who may see what it is about: a session, an account, a machine's health.
+  Of a node only what is its own is believed: an account that it may not use is taken out of what it says.
 - A refusal names the action and the kind of thing, and is recorded (the last 10,000).
 - What goes on for long ends with the right that it was begun by: a session's events, a wait and a tunnel are
   asked for again when the policies change, and when the session's labels do, and a `Watch` looks at all it shows.
