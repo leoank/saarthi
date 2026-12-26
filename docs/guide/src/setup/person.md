@@ -4,12 +4,14 @@ Somebody else can use your hub with machines of their own, and see [nothing of y
 whole way, for `ana`. You need 0.31 on the hub, the hub's [admin page](hub.md#the-admin-page), and a client of your own that is no machine's: a laptop's from
 `saarthi-hub invite client`, as [the client that comes with a machine](node.md#1-joining-the-hub) invites nobody and shares nothing.
 
-## 1. Onboard her
+## 1. Invite her
 
-On the page, *people*, *onboard a person*: `ana`, *member*. Send her the link. It works once, for a day, and registers a passkey. The page is hers too then: her
+On the page, *people*, *invite a person*: `ana`, *member*. Send her the link. It works once, for a day, and registers a passkey. The page is hers too then: her
 machines and clients, the accounts she may use and how full they are.
 
 ## 2. Her laptop
+
+She invites it herself on the page, *machines*, *invite a machine*, once she has signed in. Or you do it for her:
 
 ```console
 $ saarthi invite machine anabook --person ana            # the link is good for ten minutes; --for 24h for longer
@@ -47,7 +49,7 @@ What she sees of it, and what you do, is in [Sharing an account](hub.md#sharing-
 
 ## 4. Her phone
 
-She adds it on the page, *clients*, *add a client*, which shows a token once, and [pairs the app](app.md) with that. The app reads no invite yet.
+She invites it on the page, *clients*, *invite a phone or a laptop*, and points its camera at the code; [the app](app.md) opens and asks before it joins. It acts as her, on every machine of hers.
 
 ## What each of you sees
 

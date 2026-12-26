@@ -253,10 +253,22 @@ impl Node {
         let mut sessions =
             Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone());
         if let Some(m) = &opts.machine {
-            match pi(&opts.shell, &opts.pi, &m.home).await {
-                Ok(config) => sessions = sessions.and_harness(Arc::new(Pi), opts.pi.clone(), config),
-                Err(why) => tracing::info!("no sessions of Pi: {why}"),
-            }
+            let (shell, program, home) = (opts.shell.clone(), opts.pi.clone(), m.home.clone());
+            // Where it was, for the next node to know its files by before it has answered.
+            let kept = state.join("pi-directory");
+            let was = std::fs::read_to_string(&kept).ok().map(PathBuf::from).filter(|d| d.is_absolute());
+            let likely = was.unwrap_or_else(|| Pi.config(&home));
+            let ask: crate::sessions::Ask = Box::new(move || {
+                let (shell, program, home, kept) = (shell.clone(), program.clone(), home.clone(), kept.clone());
+                Box::pin(async move {
+                    let config = pi(&shell, &program, &home).await?;
+                    if let Err(e) = std::fs::write(&kept, &*config.to_string_lossy()) {
+                        tracing::warn!(file = %kept.display(), error = %e, "where Pi keeps its own is not kept");
+                    }
+                    Ok(config)
+                })
+            });
+            sessions = sessions.and_harness(Arc::new(Pi), opts.pi.clone(), likely, ask);
         }
         let sessions = Arc::new(sessions);
         sessions.begun().remember_in(state.join("begun"));
@@ -469,6 +481,7 @@ impl Node {
             None => tokio::spawn(sink::stdout(rx)),
         };
 
+        tasks.push(tokio::spawn(offers(sessions.clone(), spawner.clone())));
         spawner.take_hooks(hooks::Hooks::new(outbox.clone(), sessions.clone(), hold.clone()));
         tracing::info!(name = %opts.name, addr = %hook_addr, claude_dir = %claude_dir.display(), "node serving");
         let mut app = hooks::router(outbox.clone(), sessions.clone(), hold);
@@ -642,8 +655,30 @@ async fn lock(state: &Path) -> Result<Lock> {
     Ok(lock)
 }
 
-/// How long Pi may take to say its version.
-const PI_WAIT: Duration = Duration::from_secs(10);
+/// Asks for the harnesses that have a program of their own, which nothing waits for: a login shell may hang, and a machine that
+/// has just started is slow. The hub is told of each that is found, then or later, and what its sessions wrote is read.
+async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>) {
+    let (mut answered, asking) = (sessions.answered(), sessions.clone());
+    let mut offered = sessions.harnesses();
+    let answers = async {
+        let mut first = true;
+        while answered.changed().await.is_ok() {
+            let now = sessions.harnesses();
+            let more = now != offered;
+            if more {
+                offered.clone_from(&now);
+                sessions.outbox().harnesses(now).await;
+            }
+            if more || std::mem::take(&mut first) {
+                sessions.catch_up_again(spawner.boxed_dirs());
+            }
+        }
+    };
+    tokio::join!(asking.ask_all(), answers);
+}
+
+/// How long Pi may take to say its version before it is asked anew.
+const PI_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Where the user's Pi keeps its own, asked of their login shell, or why no sessions of it are run.
 async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String> {
@@ -651,8 +686,12 @@ async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String>
     let mut asking = tokio::process::Command::new(shell);
     asking.args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
     asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let said = tokio::time::timeout(PI_WAIT, asking.output()).await;
-    let said = said.map_err(|_| format!("{program} did not say its version"))?.map_err(|e| e.to_string())?;
+    let said = loop {
+        match tokio::time::timeout(PI_WAIT, asking.output()).await {
+            Ok(said) => break said.map_err(|e| e.to_string())?,
+            Err(_) => tracing::warn!("{program} has not said its version in {} s: it is asked anew", PI_WAIT.as_secs()),
+        }
+    };
     let said = String::from_utf8_lossy(&said.stdout).into_owned();
     let mut said = said.lines().filter_map(|l| l.strip_prefix("saarthi:"));
     let version = said.next().filter(|v| !v.is_empty()).ok_or(format!("there is no {program}"))?;

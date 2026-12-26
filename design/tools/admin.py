@@ -44,6 +44,10 @@ def answers():
         id=str(i), kind=kind, name=name, person=person, app=app, device=DEVICES.get(name, ""), created_ms=made, created_by='Saarthi::Person::"maya"',
         revoked_ms=revoked, revoked_by='Saarthi::Person::"maya"' if revoked else None, bootstrap=file,
     )  # fmt: skip
+    invite = lambda id, kind, name, state, made, until, by='Saarthi::Person::"maya"', at="": dict(
+        id=id, kind=kind, person="maya", name=name if state != "taken" else "", replaces=False, by=by, by_credential="", created_ms=made,
+        expires_ms=until or made + 600_000, state=state, taken_ms=made + 60_000 if at else None, taken_as=name if at else "", taken_from=at, credentials=[],
+    )  # fmt: skip
     refusal = lambda i, at, who, action, on, why: dict(id=i, time_ms=at, principal=who, action=action, resource=on, reason=why)
     nobody = "no policy permits it"
     nodes = [
@@ -104,8 +108,18 @@ unless { principal in Saarthi::Person::"maya" };"""
                 refusal(2, ago(d=6), 'Saarthi::Client::"ines-tui"', "SetModel", 'Saarthi::Session::"laptop/91be"', nobody),
             ]
         ),
+        "/api/invites": dict(
+            now_ms=now, address="http://saarthi-hub:7700", tailnet=True,
+            invites=[
+                invite("i_1", "client", "", "open", ago(m=3), now + 444_000),
+                invite("i_2", "client", "phone", "taken", ago(h=3), 0, by='Saarthi::Client::"desk"', at="192.0.2.7"),
+                invite("i_3", "machine", "heron", "taken", ago(d=2), 0, by="hub:socket", at="192.0.2.9"),
+                invite("i_4", "client", "ines-tui", "withdrawn", ago(d=6), 0),
+                invite("i_5", "client", "", "over", ago(d=9), 0),
+            ],
+        ),
         "/api/policies": dict(
-            bootstrap=(web.ROOT / "crates/hub/src/authz/default.cedar").read_text(),
+            bootstrap=(web.ROOT / "crates/hub/src/authz/default.cedar").read_text(), always=(web.ROOT / "crates/hub/src/authz/always.cedar").read_text(),
             bootstrap_source="the hub's own", may_edit=True, person="maya",
             stored=[
                 dict(id="no-spawn-on-kestrel", text=policy, updated_ms=ago(d=8), updated_by='Saarthi::Person::"maya"'),

@@ -114,7 +114,7 @@ pub struct AccountReply {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct NodeMessage {
-    #[prost(oneof = "node_message::Body", tags = "1, 2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "node_message::Body", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
     pub body: ::core::option::Option<node_message::Body>,
 }
 /// Nested message and enum types in `NodeMessage`.
@@ -137,7 +137,16 @@ pub mod node_message {
         Health(super::super::super::event::v1::HealthSample),
         #[prost(message, tag = "7")]
         CommandResult(super::CommandResult),
+        /// In place of the register's: one may be found on the machine after that.
+        #[prost(message, tag = "8")]
+        Harnesses(super::Harnesses),
     }
+}
+/// Those it can start a session of, the first when none is named.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Harnesses {
+    #[prost(string, repeated, tag = "1")]
+    pub names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// An event on its way to the hub, with the record its facts were read from.
 #[derive(Clone, PartialEq, ::prost::Message)]

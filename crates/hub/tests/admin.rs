@@ -870,6 +870,10 @@ async fn the_page_makes_lists_and_takes_back_invites() {
     let (status, made) = page.post("/api/invites", ask).await;
     assert_eq!(status, StatusCode::OK, "{made}");
     assert!(made["link"].as_str().unwrap().contains("&kind=machine&code=si_"));
+    let (side, path) = (made["qr"]["side"].as_u64().unwrap(), made["qr"]["path"].as_str().unwrap());
+    assert!(side >= 33 && path.starts_with("M0 0h1v1h-1z"), "{side}: {path}");
+    let left = made["expires_ms"].as_i64().unwrap() - made["now_ms"].as_i64().unwrap();
+    assert!((590_000..=600_000).contains(&left), "{left}");
     let (status, said) = page.post("/api/invites", json!({"kind": "client", "person": "owner"})).await;
     assert_eq!(status, StatusCode::CONFLICT, "this hub was not told where it is reached: {said}");
     let (_, all) = page.get("/api/invites").await;

@@ -9,7 +9,7 @@ use saarthi_client::v2::{Grant, InviteRequest, RedeemRequest, RedeemResponse, in
 use saarthi_client::{Failure, Token};
 use saarthi_node::identity::{Identity, secret};
 
-use crate::join::{Link, hash};
+use saarthi_core::join::{join_link, secret_hash};
 
 /// Makes an invite: a link that is good once, printed as text and, at a terminal, as a QR code. It takes a client that
 /// may manage clients, an admin's or one's own; a machine's client may not, and there it is done on the hub's page or, on
@@ -136,9 +136,9 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
         e => e.into(),
     })?;
     if own {
-        let link = Link::parse(&made.link)?;
+        let link = join_link(&made.link)?;
         let (node, client) = (secret("sn_"), secret("sc_"));
-        let joined = redeem(channel, link.code, hash(&client), hash(&node)).await?;
+        let joined = redeem(channel, link.code, secret_hash(&client), secret_hash(&node)).await?;
         let is = Identity {
             hub: link.hub,
             name: joined.name,
@@ -155,7 +155,7 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
     }
     if token {
         let secret = secret("sa_");
-        let joined = redeem(channel, code(&made.link)?, hash(&secret), String::new()).await?;
+        let joined = redeem(channel, code(&made.link)?, secret_hash(&secret), String::new()).await?;
         eprintln!("The app is {}, {}'s. Its token is printed this once:", joined.name, joined.person);
         println!("{secret}");
         return Ok(());
@@ -179,7 +179,7 @@ async fn redeem(
     Ok(HubClient::new(channel).redeem(r).await.map_err(|e| anyhow::anyhow!("{}", e.message()))?.into_inner())
 }
 
-/// The code in an app's link, which [`Link`] is not for.
+/// The code in an app's link, which [`join_link`] is not for.
 fn code(link: &str) -> Result<String> {
     link.split(['?', '&']).find_map(|p| p.strip_prefix("code=")).map(str::to_string).context("the link has no code")
 }

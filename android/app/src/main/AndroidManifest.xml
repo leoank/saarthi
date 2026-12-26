@@ -47,6 +47,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="saarthi" android:host="pair" />
             </intent-filter>
+            <!-- An invite of a hub's (ADR-0109). Any app or page can open one: the person is asked before anything is joined. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="saarthi" android:host="join" />
+            </intent-filter>
         </activity>
 
         <!-- The hub's notifications, held open (ADR-0075). -->

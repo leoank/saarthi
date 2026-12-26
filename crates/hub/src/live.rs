@@ -199,6 +199,14 @@ impl Live {
         self.nodes.lock().await.get(node_id).map(|n| n.offers.clone())
     }
 
+    /// The harnesses that the node linked through `tx` offers from now on.
+    pub async fn offers_now(&self, node_id: &str, tx: &ToNode, harnesses: Vec<String>) {
+        let mut nodes = self.nodes.lock().await;
+        if let Some(n) = nodes.get_mut(node_id).filter(|n| n.tx.same_channel(tx)) {
+            n.offers.harnesses = harnesses;
+        }
+    }
+
     /// Asks a node to open something for a client: it waits under a fresh id until the node dials its
     /// tunnel back, and is answered with a failure if it does not in time. What the node says comes, and beside it
     /// something else may be said to the client while the tunnel stands.

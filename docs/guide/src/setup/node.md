@@ -47,7 +47,7 @@ with the same link: it goes on where it was.
 - **From a secrets manager:** `saarthi invite machine box --identity` joins for the machine and prints its `identity.toml`, which you put into
   a secret, and `saarthi-node serve --identity-file <path>` reads it there, and again when it changes. Set `SAARTHI_IDENTITY_FILE` to the same path for `saarthi`; the home-manager module
   does both by `identityFile`.
-- **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone is [paired](app.md) as before: the app does not read an invite yet.
+- **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone takes the same invite: [the app](app.md#connect) reads its code.
 
 The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody.
 
@@ -92,7 +92,7 @@ A session at a terminal has its permission dialogs back there after ten seconds.
 ### With a token
 
 Tokens go on as before, and a machine that has one needs no invite. On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
-(*machines*, *add a machine*: a name such as `laptop`, and whose machine it is); the page shows
+(*machines*, and at its foot *make a token*: a name such as `laptop`, and whose machine it is); the page shows
 the token once. Or add a line for it to the hub's node-token file and restart the hub:
 
 ```text
@@ -374,7 +374,7 @@ login shell's profile. A variable that you set in the service for your sessions,
 ### Pi
 
 Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…" --harness pi --own-login`, and an
-app of yours names the `harness`. The phone's and the terminal's form for a new session start Claude Code alone, and show every session. The node looks once, as it starts: restart it after you installed Pi. Its log says when there is none, and why.
+app of yours names the `harness`. The phone's and the terminal's form for a new session start Claude Code alone, and show every session. The node looks for Pi as it starts, and offers it once `pi --version` has answered, which may take a while on a machine that is starting itself. One that you installed or updated since is found by the next start that asks for `--harness pi`, and offered from then on. Its log says when there is none, and why.
 
 - **It runs on this machine's own login or key**, those that `pi` has in a terminal here. The hub's accounts are none of its yet, so pick the machine's own login (`local`) when the node has another default; a start under one of the hub's says so.
 - **saarthi holds its calls**, as Pi asks nobody by itself. In `manual`, the mode when none is picked, it reads in its directory and asks you for everything else: every command, every change, every path that leads out of the directory, and every tool of a server. In `acceptEdits` it also writes there without asking, but not to a place with a name that begins with a dot (`.git`, `.envrc`), as something runs what is there by itself. `bypassPermissions` asks nothing. The mode is that of the

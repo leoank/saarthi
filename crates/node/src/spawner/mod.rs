@@ -212,7 +212,7 @@ impl Spawner {
     /// the node reads beside its own.
     pub fn boxed_dirs(&self) -> Vec<(String, PathBuf)> {
         let of = |p: &Profile| {
-            let dirs: Vec<_> = self.sessions.all().flat_map(|h| p.dirs_of(&**h)).collect();
+            let dirs: Vec<_> = self.sessions.ever().flat_map(|h| p.dirs_of(&**h)).collect();
             dirs.into_iter().map(|d| (p.name.clone(), d)).collect::<Vec<_>>()
         };
         self.contained.profiles.all().flat_map(of).collect()
@@ -256,7 +256,7 @@ impl Spawner {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err(Refusal::invalid("the session id is not a UUID"));
         }
-        let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
+        let harness = self.sessions.harness_wanted(harness).await?;
         let profile = self.contained.profiles.get(profile).map_err(Refusal::invalid)?.cloned();
         let dir = self.allowed(cwd, create).map_err(Refusal::invalid)?;
         self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account, given).await

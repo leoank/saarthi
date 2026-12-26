@@ -144,7 +144,16 @@ class HubStore(private val prefs: SharedPreferences) {
             .apply()
     }
 
+    /** What was made for an invite of which no answer came yet; none once there was one. */
+    var asked: Asked?
+        get() = prefs.getString(ASKED, null)?.let(Sealed::open)?.let(Asked::read)
+        set(value) {
+            val sealed = value?.let { runCatching { Sealed.seal(it.write()) }.getOrNull() }
+            prefs.edit().run { if (sealed == null) remove(ASKED) else putString(ASKED, sealed) }.commit()
+        }
+
     private companion object {
+        const val ASKED = "asked_to_join"
         const val HUBS = "hubs"
         const val ACTIVE = "active_hub"
         const val ADDRESS = "address"

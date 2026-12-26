@@ -113,7 +113,14 @@ message NodeMessage {
     saarthi.event.v1.PendingClosed pending_closed = 5;
     saarthi.event.v1.HealthSample health = 6;
     CommandResult command_result = 7;
+    // In place of the register's: one may be found on the machine after that.
+    Harnesses harnesses = 8;
   }
+}
+
+// Those it can start a session of, the first when none is named.
+message Harnesses {
+  repeated string names = 1;
 }
 
 // An event on its way to the hub, with the record its facts were read from.

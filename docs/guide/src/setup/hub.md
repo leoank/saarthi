@@ -70,6 +70,12 @@ which its own user and root can open, and takes nothing else there.
 joining again from the same device goes on where it was; anybody else is told that the invite was used, or is over. An invite
 nobody took ends with whoever made it: when their credential is revoked, or a passkey of theirs is removed.
 
+**On the [admin page](#the-admin-page)**, *clients* has *invite a phone or a laptop*: the code stands there at once, for yourself and for ten minutes, to be scanned with the
+phone's camera (the app has to be 0.31 or newer) or pasted into `saarthi join`. Beside it you change for whom it is, its name and how long it is good; each change makes a new
+code and ends the one before. Somebody who took it is shown there, with a button to revoke them. **Closed, the code is withdrawn** if nobody took it; *leave it open* keeps it
+for as long as it is good, and the list under the button shows it. *machines* has the same for a machine, whose name you say first. A member invites to
+themselves. When you revoke somebody, the page says what they had invited and asks whether that goes too.
+
 ## Reading the record again
 
 A release that reads Claude Code's lines better says so in its notes. What the hub has already stored is
@@ -516,13 +522,14 @@ opens a form over the page; a new token or link is shown once in a box with a *C
 button. What cannot be undone (revoking, offboarding, removing a passkey, deleting a policy) is in the
 opened row and asks there first.
 
-- **Onboard** a person by name and role ([the whole way](person.md)): the page shows a one-time link that registers
+- **Invite a person** by name and role ([the whole way](person.md)): the page shows a one-time link that registers
   their first passkey; *New link* makes another, for a further device. **Offboard** one, and
   every token they hold is revoked (what it has open, a phone's watch or a node's link,
   closes at once), their passkeys, sign-ins and unused links go, and their Claude accounts
   stop. Their sessions stay in history under them, and what ran on their machines is over there, as the hub hears of it no more. You cannot offboard the owner, or
   yourself.
-- **Add a token** for a client or a node of a person's, by name, and for a client what it is: the page shows it once, as
+- **Invite** a phone, a laptop or a machine: [above](#the-first-invite). A machine that joined so has *invite it anew* in its row, and what gets it in: its node, and `saarthi` there.
+- **Make a token**, at the foot of *clients* and *machines*, for a program or a node that takes one, of a person's, by name, and for a client what it is: the page shows it once, as
   `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`
   (`token_file` in `ctl.toml`) or the app; a node's to `saarthi-node serve --token-file`. A
   node's token may name an app it is embedded in. **Rotate** one for a new token under the

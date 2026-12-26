@@ -478,6 +478,10 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
             db.store_health(node_id, &h).await?;
             hub.notifier.health(name, node_id, &h).await;
         }
+        Body::Harnesses(h) => {
+            hub.live.offers_now(node_id, tx, h.names).await;
+            hub.show_node(node_id).await?;
+        }
         Body::Pending(mut p) => {
             renamed.apply(&mut p.session_id);
             if db.is_deleted(node_id, &p.session_id) {
