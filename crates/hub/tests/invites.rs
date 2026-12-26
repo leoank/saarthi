@@ -479,7 +479,7 @@ async fn a_machines_client_stays_one_over_a_way_back_and_forward() {
     let (code, _) = rig.invite(machine("owner", "box", false)).await;
     rig.joins().await.redeem(redeem(&code, "", "sc_box", "sn_box")).await.unwrap();
     rig.hub.take().unwrap().stop();
-    let guide = include_str!("../../../docs/guide/src/setup/hub.md");
+    let guide = include_str!("../../../docs/guide/src/setup/to-0.31.md");
     let steps: Vec<&str> =
         guide.lines().filter_map(|l| l.strip_prefix("$ sqlite3 hub.db '")?.strip_suffix('\'')).collect();
     assert_eq!(steps.len(), 2, "{steps:?}");
