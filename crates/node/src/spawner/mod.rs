@@ -142,7 +142,8 @@ pub struct Contained {
     pub lent: PathBuf,
     /// Where it is written what the sandboxed ones reached.
     pub state_dir: PathBuf,
-    /// The program by which ssh in a sandbox goes through its proxy: `saarthi-node`, which has `reach`.
+    /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy, and whose `hold` starts a session under the
+    /// machine's own login.
     pub reach: Option<PathBuf>,
 }
 
@@ -370,13 +371,15 @@ impl Spawner {
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
         }
-        let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
+        let (mut invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
         let first = !prompt.trim().is_empty();
         let mut opening = driver.open();
         let shakes = !opening.is_empty();
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
+        // The machine's own login goes where its person has their requests go, whatever the project says ([`crate::held`]).
+        let own_login = contained.is_none() && hub.is_none() && harness.takes_accounts();
         let making = match contained {
             Some(_) => Some(self.homes.read().await),
             None => None,
@@ -407,7 +410,12 @@ impl Spawner {
             Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
-        let child = way.spawn(&at, self.program(&*harness), &invocation.args).await?;
+        let mut program = self.program(&*harness).to_string();
+        if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
+            let before = ["hold".to_string(), "--".into(), std::mem::replace(&mut program, text(saarthi))];
+            invocation.args.splice(0..0, before);
+        }
+        let child = way.spawn(&at, &program, &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let mut out = BufReader::new(stdout).lines();
         let (name, words) = (harness.id(), LastWords::of(id, harness.id(), stderr));

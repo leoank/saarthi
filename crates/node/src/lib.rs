@@ -17,6 +17,7 @@ pub mod exec;
 pub mod fork;
 pub mod health;
 pub mod heard;
+pub mod held;
 pub mod hooks;
 pub mod hub_client;
 pub mod identity;

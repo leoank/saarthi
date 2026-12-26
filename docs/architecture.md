@@ -134,7 +134,8 @@ model, chooses the session's id, refuses it where a quota of the account is used
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
 missing one when asked. A spawned session gets the node's hooks with `--settings`, which goes before a project's own
 settings: `disableAllHooks` and `allowedHttpHookUrls` of a project do not keep them from being called (`claude/held.rs`), and the person's own `disableAllHooks`
-is left as it is and told in the session. So its
+is left as it is and told in the session. One under the machine's own login is started by `saarthi-node hold -- claude …` (`held.rs`), from within the login shell: it repeats the person's own address, proxies and certificates of the API
+by `--settings`, or that there are none, as a project's `env` would else send the credential elsewhere ([[EXP-20261226-pd5shb]]). It does not where `.claude.json` has the folder as trusted. So its
 requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]], ADR-0037).
 
 **Requests** (ADR-0013). A PermissionRequest hook blocks Claude Code until it is answered, and
