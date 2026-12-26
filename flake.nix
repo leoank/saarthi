@@ -205,6 +205,7 @@
               ./design/tokens.css
               ./design/web
               ./android/app/src/main/assets/demo.json
+              ./docs/guide/src/setup/hub.md
               ./docs/guide/src/setup/new-record.md
               ./docs/guide/src/reference/json.md
               ./docs/guide/src/using/verbs.md
