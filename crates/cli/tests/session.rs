@@ -288,7 +288,8 @@ async fn a_program_under_saarthi_run_calls_as_the_session_that_it_is_in() {
     // What the person's shell has there leads the session nowhere.
     run.env("SAARTHI_HUB", format!("http://{}", world.addr)).env("SAARTHI_TOKEN_FILE", world.home.join("clients"));
     run.env("SAARTHI_DIRECT", "true").env("SAARTHI_SOCKET", "/another");
-    for (name, value) in std::env::vars().filter(|(name, _)| name == "XDG_RUNTIME_DIR") {
+    // By these the node, which is in this process, and the wrapper know the same directory for sockets.
+    for (name, value) in std::env::vars().filter(|(name, _)| ["XDG_RUNTIME_DIR", "TMPDIR"].contains(&&**name)) {
         run.env(name, value);
     }
     run.args(["run", "--command", "sh", "--wrapper-socket"]).arg(world.home.join("wrap/node.sock"));
