@@ -270,7 +270,7 @@ way. See [An app's requests](../setup/hub.md#an-apps-requests). An app that deci
 `tool_name`, which has an MCP tool's server in it (`mcp__mail__send`); `tool.name` is for showing and
 has only `send`. A hub of 0.30 leaves `tool_name` empty.
 **Show a person all of what they allow.** `call.what` is what it is about, every line of it, `call.others` all that it is
-given besides, and `call.sandbox_off` says that it is made outside the agent's own sandbox. `call.about` is the agent's
+given besides, and `call.sandbox_off` says that it is made outside the agent's own sandbox. `call.change` has what an edit or a write would change, whole, where `tool.detail` is cut when it is long. `call.about` is the agent's
 word of it, and no more than that. A hub of 0.30 has no `call`: `input_json` has everything there.
 
 An app can put a question of its own to people, on a session of its own. It shows on the

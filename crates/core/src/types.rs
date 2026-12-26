@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use crate::agents::Agent;
-use crate::conversation::{ModelTotals, by_model, key_input};
+use crate::asked::{self, CallInput};
+use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
 use crate::lists;
 use crate::vocabulary::network_word;
 use saarthi_client::v2;
@@ -398,6 +399,15 @@ pub struct PendingInfo {
     /// The one input a person decides on: the command, the path, the question.
     pub summary: String,
     pub tool_input_json: String,
+    pub kind: ToolKind,
+    /// What else the call is given, by the harness's names.
+    pub inputs: Vec<CallInput>,
+    /// What it would change or write, whole: a line each, behind "- " or "+ ".
+    pub change: Option<String>,
+    /// The agent's own words of it, and nothing that runs.
+    pub about: String,
+    /// It is made outside the agent's own sandbox.
+    pub sandbox_off: bool,
     /// It asks something, and does not wait for a permission.
     pub question: bool,
     /// What it asks; empty for a permission request.
@@ -673,19 +683,22 @@ fn whose_tool(whole: String, shown: &saarthi_proto::event::v2::Tool) -> String {
 pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
     let input: Value = serde_json::from_str(&r.input_json).unwrap_or_default();
     let question = r.kind() == RequestKind::Question;
+    let tool = r.tool.unwrap_or_default();
+    // Of a tool that nobody here knows none of its inputs stands for all: then what it is about is empty.
+    let call = asked::call_of(r.call.filter(|_| !question), &input, key_input(&input));
     PendingInfo {
-        // Whole, as a person decides by it, where the hub has a line of it. Of a tool that nobody here knows none of its
-        // inputs stands for all: then it is empty, and they are shown as they are.
-        summary: match r.call {
-            Some(call) if !question => call.what,
-            _ => key_input(&input).unwrap_or_default(),
-        },
+        summary: call.what,
+        kind: crate::conversation::kind(tool.kind()),
+        inputs: call.others.into_iter().map(|i| CallInput { name: i.name, value: i.value }).collect(),
+        change: call.change,
+        about: call.about,
+        sandbox_off: call.sandbox_off,
         question,
         questions: lists::questions(&input),
         node_id,
         id: r.id,
         session_id: r.session,
-        tool_name: whose_tool(r.tool_name, &r.tool.unwrap_or_default()),
+        tool_name: whose_tool(r.tool_name, &tool),
         tool_input_json: r.input_json,
         created_ms: r.created_ms,
     }

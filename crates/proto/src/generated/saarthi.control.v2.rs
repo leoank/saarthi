@@ -3430,6 +3430,9 @@ pub struct Call {
     /// It is made outside the agent's own sandbox.
     #[prost(bool, tag = "4")]
     pub sandbox_off: bool,
+    /// What it would change or write, whole: a line each, behind "- " or "+ ". `tool.detail` has the same, cut when it is long.
+    #[prost(string, optional, tag = "5")]
+    pub change: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Input {

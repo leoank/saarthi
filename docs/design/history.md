@@ -418,6 +418,25 @@ What is other than drawn, and why:
 - **Seen on the way**, and changed: a row of names whose ticks came as one answered grew from one line to two under the finger; at 1.3 letters three lines of names
   left one answer to be read; a fourth answer under the button's edge could not be known to be there.
 
+## What is allowed, quotas and invites
+
+Three rounds of drawings at once, on 2026-12-26, before anything of them was built: [ART-20261226-hfgmf9](../../notes/artifacts/ART-20261226-hfgmf9-what-one-sees-before-one-allows-drawn.md),
+[ART-20261226-hfgry8](../../notes/artifacts/ART-20261226-hfgry8-the-quotas-screens-drawn.md) and [ART-20261226-hfgww6](../../notes/artifacts/ART-20261226-hfgww6-invites-and-joining-drawn.md). Eight questions, each with our pick.
+
+- **The owner:** *"go will all your picks except 3: A"*.
+- **What one allows** (questions 1 and 2, both A). *allow* waits until the end of the call was in view, and *deny* never waits. A notification has *Allow* only
+  where its one line is all of the call; else *See all* and *Deny*. Not chosen: *allow* that says "with lines you have not seen", and one that is there because the
+  notification could be opened.
+- **The account's page** (question 3, **A, against our pick**): the week cut into the projects it went to, and under it each quota with a bar of its own, full when it
+  is used up. We had picked one scale for all, every bar the account's week with a mark at its limit, as it is right for quotas that overlap. What the owner chose says at a
+  look how near each one is to its end.
+- **A session that waits for its turn** has a word of its own, प्रतीक्षा (question 4), over कार्यरत with a line under it.
+- **After a refusal** one button raises the quota and sends the prompt again, with *only raise it* beside it (question 5).
+- **An invite's code** stands there at once with its options beside it, over a form that is filled in first (question 6). Closing it withdraws an invite that nobody used.
+- **`saarthi join` in lines**, over the sentences it had (question 7). Question 8 was not about looks.
+- **Changed before they were shown:** "29% of its 30%" can be read as 29 percent *of* the 30, so it is "has used 29% of work, may use 30%". A line that is only wrapped
+  looked like a command of its own, so several lines have their numbers.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -455,6 +474,11 @@ What is other than drawn, and why:
 | History by day | the undrawn screens | Work is remembered by project |
 | Settings on one page, or as a list that leads | the undrawn screens | There will be more of them, and today's four sections are good |
 | A shell on the whole screen, without the borders | the undrawn screens | Four rows more were not worth the page's look |
+| Every quota's bar on one scale, the account's week, with a mark at its limit | the quotas | The owner, against our pick: the week by project, and each quota full at its own end |
+| *working* with "waits for its turn" as the line under it | the quotas | Nothing is being done then |
+| *allow* before the end of a call was in view, with a word that it was not | what is allowed | One decides by what one sees |
+| *Allow* on a notification that has to be opened to be read whole | what is allowed | Closed, its line is cut and the button stands under it |
+| A form before an invite's code | the invites | One step more each time, and a second way for one's own phone |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),

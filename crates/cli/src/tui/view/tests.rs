@@ -295,7 +295,10 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
     }
     let screen = shown(&s, Some(&o), 100, 30);
     assert!(screen.contains("Opus 5.5 high   42% context   $1.50"), "{screen}");
-    assert!(screen.contains("Bash  nix flake check") && screen.contains("▐ 1  Yes"), "the request's box: {screen}");
+    assert!(
+        screen.contains("Allow Bash?") && screen.contains("  nix flake check") && screen.contains("▐ 1  Yes"),
+        "the request's box: {screen}"
+    );
     assert!(screen.contains("▹ and then the docs") && screen.contains("and then the docs"), "{screen}");
     assert!(screen.contains("❯ fix the test"), "{screen}");
     assert!(screen.contains("› 4s, 1 command"), "{screen}");

@@ -185,13 +185,14 @@ pub struct Call {
     /// The agent's words of it.
     pub about: String,
     pub sandbox_off: bool,
-    /// The change that it would make, or the text of a file that it would write, is in [`Tool::detail`].
-    pub changes: bool,
+    /// The change that it would make, or the text of a file that it would write: a line each, behind `- ` or `+ `. Whole, where
+    /// [`Tool::detail`] is cut.
+    pub change: Option<String>,
 }
 
 impl Call {
-    /// `input` told apart by which of it is what: the one that it is `about`, those that `Tool` shows, which are `shown`, and
-    /// the others.
+    /// `input` told apart by which of it is what: the one that it is `about`, those that [`Self::change`] shows, which are `shown`,
+    /// and the others.
     pub fn of(input: &serde_json::Value, what: &str, shown: &[&str], about: &str) -> Self {
         let text = |v: &serde_json::Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
         let one = |k: &str| input[k].as_str().unwrap_or_default().to_string();

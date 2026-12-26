@@ -140,7 +140,13 @@ impl Local {
             created_ms: p.created_ms,
             can_resolve: true,
             asked_by: String::new(),
-            call: Some(Call { what: call.what, others, about: call.about, sandbox_off: call.sandbox_off }),
+            call: Some(Call {
+                what: call.what,
+                others,
+                about: call.about,
+                sandbox_off: call.sandbox_off,
+                change: call.change,
+            }),
         }
     }
 

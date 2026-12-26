@@ -1530,16 +1530,27 @@ mod tests {
             })
         };
         let places = || q.counted.lock().unwrap()["work"].waiting.keys().copied().collect::<Vec<_>>();
+        // Until that many stand in the line: the record is read first, which takes its time on a busy machine.
+        let in_line = async |f: &mut std::pin::Pin<Box<_>>, n: usize| {
+            for _ in 0..150 {
+                assert!(still_waits(f).await);
+                if places().len() == n {
+                    return;
+                }
+            }
+            panic!("it never came into the line: {:?}", places());
+        };
         let first = ask(b"first").await;
         let (mut second, mut third) = (ask(b"second"), ask(b"third"));
-        assert!(still_waits(&mut second).await && still_waits(&mut third).await);
+        in_line(&mut second, 1).await;
+        in_line(&mut third, 2).await;
         let before = places();
         drop(second);
         assert_eq!(places(), before[1..], "it is gone from the line at once");
         let (mut other, mut second) = (ask(b"another"), ask(b"second"));
-        assert!(still_waits(&mut other).await && still_waits(&mut second).await);
+        in_line(&mut other, 2).await;
+        in_line(&mut second, 3).await;
         assert_eq!(places()[..2], before[..], "and back in its place");
-        assert_eq!(places().len(), 3);
         answer(first, 1, 0, None).await;
         answer(second.await, 1, 0, None).await;
         answer(third.await, 1, 0, None).await;

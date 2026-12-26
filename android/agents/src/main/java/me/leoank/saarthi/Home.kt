@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.pendingLine
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.agentsSaid
 import uniffi.saarthi_core.sessionWorking
@@ -209,7 +210,7 @@ private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: 
 /** What a request asks, on one line: the question, or the tool and what it would act on. */
 private fun askLine(p: PendingInfo): String =
     p.questions.firstOrNull()?.question?.let { "asks: $it" }
-        ?: listOf("allow", p.toolName.takeIf { it != "Bash" || p.summary.isBlank() }.orEmpty(), p.summary.trim().replace('\n', ' ')).filter { it.isNotBlank() }.joinToString(" ")
+        ?: "allow ${pendingLine(p).removePrefix("Bash  ")}"
 
 /** How many agents work while Claude waits for them, else what it said last. */
 private fun now(s: SessionInfo): String = if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }

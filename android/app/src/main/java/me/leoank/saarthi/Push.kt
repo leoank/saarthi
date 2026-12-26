@@ -25,7 +25,7 @@ import uniffi.saarthi_core.Hub
 
 /** Notifications through UnifiedPush (ADR-0026): the ntfy app on the phone is the
  *  distributor; saarthi registers with it, gives the endpoint to the hub, and shows each
- *  message as its own notification, with Allow and Deny on a permission request. */
+ *  message as its own notification, with Deny on a permission request, and Allow where all of the call can be seen there. */
 object Push {
     private const val TAG = "saarthi.push"
     private const val CHANNEL = "waiting"
@@ -105,7 +105,10 @@ object Push {
             .setContentIntent(open)
             .setAutoCancel(true)
         if (m.optString("kind") == "permission") {
-            for (decision in listOf("allow", "deny")) {
+            val said = { name: String -> if (m.has(name)) m.optBoolean(name) else null }
+            val here = allowedFromNotification(m.optString("title"), m.optString("body"), said("whole"), said("sandbox_off"), context.resources.configuration.fontScale)
+            if (!here) builder.addAction(android.app.Notification.Action.Builder(null, "See all", open).build())
+            for (decision in if (here) listOf("allow", "deny") else listOf("deny")) {
                 val intent = Intent(context, ActionReceiver::class.java)
                     .setAction("me.leoank.saarthi.$decision")
                     .putExtra("pending_id", m.getString("pending_id"))

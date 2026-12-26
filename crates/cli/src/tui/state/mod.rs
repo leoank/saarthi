@@ -21,8 +21,8 @@ mod team;
 #[cfg(test)]
 mod tests;
 
-use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// One question of an AskUserQuestion, as the core reads it (phase item 6).
 pub use saarthi_core::Question;
@@ -39,7 +39,7 @@ pub use history::History;
 pub use input::Purpose;
 use input::input;
 pub use project::Projects;
-pub use screen::{AccountUsage, Screen};
+pub use screen::{AccountUsage, Asked, Screen};
 use select::select_key;
 pub use shells::{running_shells, shells};
 pub use stats::{STATS_BY, STATS_RANGE, StatsView};
@@ -237,6 +237,8 @@ pub struct State {
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
     /// or moves the output only while the person still waits for it; one fetch at a time.
     pub output_asked: Option<(String, String, String)>,
+    /// The requests of which the last drawing has all in their row.
+    pub shown_whole: RefCell<HashSet<String>>,
     /// Background shells' commands shown whole rather than folded (`e`, item 11).
     pub shell_whole: bool,
     /// When `r` asked for everything again, until it came (a spinner on the status line).

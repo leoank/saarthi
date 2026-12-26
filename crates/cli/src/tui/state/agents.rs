@@ -216,9 +216,22 @@ impl State {
                 Some((node, session)) if self.live.sessions.contains_key(&session) => {
                     (Mode::Normal, Some(Action::Open { node, session }))
                 }
+                // Its session is not listed here.
+                _ => self.request_key(id, Key::Char('a')),
+            },
+            // It is allowed from its row when that has all of it, else where it can be read.
+            Key::Char('a') => match self.waiting().get(self.waiting).map(|p| (p.question, p.id.clone())) {
+                Some((false, id)) if !self.shown_whole.borrow().contains(&id) => match self.selected_session() {
+                    Some((node, session)) if self.live.sessions.contains_key(&session) => {
+                        (Mode::Normal, Some(Action::Open { node, session }))
+                    }
+                    _ => {
+                        self.say("not all of it is in view: saarthi ctl pending has it, and saarthi ctl allow", true);
+                        (Mode::Normal, None)
+                    }
+                },
                 _ => self.waiting_key(Key::Enter),
             },
-            Key::Char('a') => self.waiting_key(Key::Enter),
             Key::Char('d') => self.waiting_key(Key::Char('d')),
             Key::Char('P') => {
                 let from = self.selected_session();

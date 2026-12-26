@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -118,7 +119,7 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Questio
 /** What is asked, with the sign of what waits when it is the first, in the [niche] or without; over it what
  *  it is about, and whether [several] answers may be chosen. */
 @Composable
-private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false, named: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
+internal fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false, named: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
     Row(Modifier.step(if (first && !tight()) (if (niche) (if (named) 36.dp else 46.dp) else if (named) 25.dp else 35.dp) else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Column(Modifier.weight(1f)) {
@@ -132,20 +133,20 @@ private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = 
 /** One answer of the list: its number, which is what one would type in a terminal, and under it
  *  what it means. Chosen, it has the crimson leaf. */
 @Composable
-private fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, onClick: () -> Unit) {
+private fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = paint
     val more = meaning.isNotBlank()
-    Lines(Modifier.press(onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
+    Lines(Modifier.press(enabled = enabled, onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
         Line(
             Modifier.step(if (more) 21.dp else 29.dp),
-            sign = { Words("$number", color = p.attention, strong = true) },
+            sign = { Words("$number", color = if (enabled) p.attention else p.textDim, strong = true) },
             end = {
                 Row {
                     if (note.isNotEmpty()) Words(note, Modifier.alignByBaseline(), color = p.textDim)
                     if (chosen) SignMark(Sign.Here, Modifier.padding(start = 8.dp).beside().alignByBaseline(), back = true)
                 }
             },
-        ) { Words(label, strong = true, lines = 3) }
+        ) { Words(label, color = if (enabled) p.text else p.textDim, strong = true, lines = 3) }
         if (more) Line(Modifier.step(20.dp)) { Words(meaning, color = p.textDim, lines = MANY) }
     }
 }
@@ -183,20 +184,21 @@ internal fun low(): Boolean = height() < 640
 @Composable
 internal fun tight(): Boolean = height() < 450
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.PermissionForm(p: PendingInfo, reply: Reply, bounded: Boolean, niche: Boolean, act: (() -> Unit) -> Unit, allow: () -> Unit, deny: (String) -> Unit) {
-    Column(within(bounded).padding(bottom = 11.dp)) {
-        Asked("Allow ${p.toolName}?", first = true, niche)
-        // Wrapped whatever the choice for code: all of it has to be seen before it is allowed.
-        Lines { CodeBlock(p.summary.ifBlank { p.toolInputJson }, Modifier.step(24.dp), wrap = true) }
-    }
+    // What is in view for the first time when its end comes takes no touch for a moment either.
+    val since = remember(reply.seen) { SystemClock.uptimeMillis() }
+    val allowed = { if (reply.seen && SystemClock.uptimeMillis() - since >= Settling.WAIT) act(allow) }
+    AskedCall(p, reply, niche, if (bounded) Modifier.weight(1f, fill = false) else Modifier.heightIn(max = 400.dp))
     if (bounded && low() && !reply.denying) Row {
-        Box(Modifier.weight(1f)) { Answer(1, "allow", "") { act(allow) } }
+        Box(Modifier.weight(1f)) { Answer(1, "allow", "", enabled = reply.seen, onClick = allowed) }
         Box(Modifier.weight(1f)) { Answer(2, "deny", "") { act { reply.denying = true } } }
     } else {
-        Answer(1, "allow", "") { act(allow) }
+        // While one writes why not it steps aside, so that it is not met by mistake.
+        if (!(reply.denying && WindowInsets.isImeVisible)) Answer(1, "allow", "", note = if (!reply.seen) (if (enlarged) "once seen" else "once the rest was seen") else if (p.sandboxOff && !enlarged) "without its sandbox" else "", enabled = reply.seen, onClick = allowed)
         if (!reply.denying) Answer(2, "deny", "", note = "and say why") { act { reply.denying = true } }
-        else OwnWords(reply.why, { reply.why = it }, "why not? Claude sees it", send = { act { deny(reply.why.trim()) } }, label = "Deny")
+        else OwnWords(reply.why, { reply.why = it }, "deny: why not? Claude sees it", send = { act { deny(reply.why.trim()) } }, label = "Deny")
     }
 }
 
