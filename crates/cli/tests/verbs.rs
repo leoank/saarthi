@@ -568,9 +568,20 @@ impl Mcp {
 async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
     let laptop = Laptop::start().await;
     let dir = laptop.home.join("workspace/app").to_string_lossy().into_owned();
-    let started = || {
-        let log = std::fs::read_to_string(laptop.home.join("log")).unwrap();
-        log.lines().rfind(|l| l.starts_with("started")).unwrap().to_string()
+    // What its claude was started with writes it down a moment after the start is answered for.
+    let started = |id: &Value| {
+        let id = laptop.saarthi(&["about", id.as_str().unwrap(), "--json"]);
+        let its = serde_json::from_str::<Value>(&id).unwrap()["session"]["harness_session"].clone();
+        let since = std::time::Instant::now();
+        loop {
+            let log = std::fs::read_to_string(laptop.home.join("log")).unwrap_or_default();
+            let line = log.lines().find(|l| l.starts_with(&format!("started {}", its.as_str().unwrap())));
+            if let Some(line) = line {
+                return line.to_string();
+            }
+            assert!(since.elapsed() < Duration::from_secs(30), "{its} is not in the log: {log}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     };
     let start = |more: Value| {
         let mut args = json!({"node": "laptop", "dir": dir});
@@ -582,7 +593,8 @@ async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
         let more = json!({"mode": mode, "account": "", "profile": "", "model": ""});
         let (s, failed) = mcp.calls("start", start(more));
         assert!(!failed, "{mode}: {s}");
-        assert!(started().contains("--permission-mode manual"), "{mode}: {}", started());
+        let how = started(&s["session"]);
+        assert!(how.contains("--permission-mode manual"), "{mode}: {how}");
     }
     for mode in ["acceptEdits", "plan", "dontAsk"] {
         assert!(!mcp.calls("start", start(json!({"mode": mode}))).1, "{mode}");
