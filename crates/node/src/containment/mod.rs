@@ -212,7 +212,11 @@ impl Profiles {
             p.env = p
                 .env
                 .into_iter()
-                .map(|(k, v)| (k, expand(Path::new(&v), home).to_string_lossy().into_owned()))
+                // Else as it is written: most are no paths, and an address has two slashes.
+                .map(|(k, v)| match v == "~" || v.starts_with("~/") {
+                    true => (k, expand(Path::new(&v), home).to_string_lossy().into_owned()),
+                    false => (k, v),
+                })
                 .collect();
             if p.backend != Backend::Host {
                 let Some(state) = &p.state_dir else {
@@ -482,7 +486,7 @@ token_file = "~/.config/saarthi/claude-oauth-token"
 path = ["~/.nix-profile/bin", "/etc/profiles/per-user/me/bin"]
 readonly = ["~/.config/git"]
 claude_files = ["CLAUDE.md", "skills"]
-env = { GIT_CONFIG_GLOBAL = "~/.config/git/config" }
+env = { GIT_CONFIG_GLOBAL = "~/.config/git/config", INDEX = "https://pypi.example/simple/" }
 
 [profiles.plain]
 backend = "host"
@@ -506,6 +510,7 @@ backend = "host"
         assert_eq!(own.claude(), Path::new("/home/me/.local/state/saarthi/sandbox/s/0a1b2c3d4e5f4789/claude"));
         assert_eq!(s.path[0], "/home/me/.nix-profile/bin");
         assert_eq!(s.env["GIT_CONFIG_GLOBAL"], "/home/me/.config/git/config");
+        assert_eq!(s.env["INDEX"], "https://pypi.example/simple/");
         assert!(p.get("").unwrap().is_none(), "the empty name is the host");
         assert!(p.get("plain").unwrap().unwrap().own("x").is_none());
         assert!(p.get("nope").is_err());
