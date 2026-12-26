@@ -527,7 +527,15 @@ pub fn asks(full: &str, input: &Value) -> Call {
     };
     let mut call = Call::of(input, what, shown, about);
     call.sandbox_off = input[SANDBOX_OFF] == true;
-    call.changes = !shown.is_empty();
+    let text = |k: &str| input[k].as_str().unwrap_or_default();
+    call.change = match full {
+        "Edit" => Some(diff(text("old_string"), text("new_string"))),
+        "Write" => Some(diff("", text("content"))),
+        _ => None,
+    };
+    // One that is no text is shown as it is.
+    let odd = shown.iter().filter(|k| !input[**k].is_string() && !input[**k].is_null());
+    call.others.extend(odd.map(|k| (k.to_string(), input[*k].to_string())));
     // Said already, or as it is when it is not said.
     call.others.retain(|(name, value)| !(name == SANDBOX_OFF && call.sandbox_off) && value != "false");
     call
@@ -608,10 +616,10 @@ fn tool_use(full: &str, input: &Value) -> (String, String, Option<String>) {
 
 fn diff(old: &str, new: &str) -> String {
     let mut out = Vec::new();
-    for l in old.trim_end().lines() {
+    for l in old.lines() {
         out.push(format!("- {l}"));
     }
-    for l in new.trim_end().lines() {
+    for l in new.lines() {
         out.push(format!("+ {l}"));
     }
     out.join("\n")
@@ -704,7 +712,16 @@ mod tests {
         let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": "true"}));
         assert_eq!((c.sandbox_off, other(&c).as_str()), (false, "dangerouslyDisableSandbox=true"));
         let c = asks("Edit", json!({"file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true}));
-        assert_eq!((c.what.as_str(), c.changes, other(&c).as_str()), ("/a", true, "replace_all=true"));
+        assert_eq!(
+            (c.what.as_str(), c.change.as_deref(), other(&c).as_str()),
+            ("/a", Some("- x\n+ y"), "replace_all=true")
+        );
+        // However long it is, and with its empty lines, as more may stand under them.
+        let long = format!("{}\n\n", "x\n".repeat(150_000));
+        let c = asks("Write", json!({"file_path": "/a", "content": long}));
+        assert_eq!(c.change.unwrap().lines().count(), 150_002);
+        let c = asks("Edit", json!({"file_path": "/a", "old_string": ["x"], "new_string": "y"}));
+        assert_eq!((c.change.as_deref(), other(&c).as_str()), (Some("+ y"), r#"old_string=["x"]"#));
         // A server's tool may mean anything by its names, and by a no too.
         let c = asks("mcp__mail__send", json!({"to": "crew@example.org", "url": "https://x", "dry_run": false}));
         assert_eq!((c.what.as_str(), other(&c).as_str()), ("", "to=crew@example.org url=https://x dry_run=false"));
