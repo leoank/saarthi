@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use saarthi_harness::{Harness, Server};
 use saarthi_proto::control::v2::{Bounds, Extras, McpServer, mcp_server::Way};
 
+use crate::own_socket::VARIABLE;
 use crate::refusal::Refusal;
 
 #[derive(Clone, Default)]
@@ -47,6 +48,11 @@ impl Given {
             let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
             if name.is_empty() || !name.chars().all(word) || name.starts_with(|c: char| c.is_ascii_digit()) {
                 return Err(Refusal::invalid(format!("not a variable's name: {name:?}")));
+            }
+            if name == VARIABLE {
+                return Err(Refusal::invalid(format!(
+                    "{name} is not a session's to be lent: it has a socket of its own"
+                )));
             }
             if harness.owns(name) {
                 return Err(Refusal::invalid(format!("{name} is not a session's to be lent: its account is picked")));

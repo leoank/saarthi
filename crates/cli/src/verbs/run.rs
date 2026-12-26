@@ -36,6 +36,9 @@ fn way(args: crate::HubArgs) -> Result<crate::route::Route, Broken> {
     found.map(|(route, _)| route).map_err(|e| Broken::usage(format!("{e:#}")))
 }
 
+/// How the launcher begins that a session is to the hub.
+pub(super) const SESSIONS: &str = "session:";
+
 /// What a person is told when a machine answers for itself.
 const AWAY: &str = "hub away: this machine only";
 
@@ -361,6 +364,7 @@ impl Verb {
                 let (hub, out) = at(to).await?;
                 let r = hub.hello().await?;
                 let you = r.you.unwrap_or_default();
+                let of_a_session = you.launcher.starts_with(SESSIONS);
                 let form = forms::Whoami {
                     launcher: forms::some(&you.launcher),
                     person: forms::some(&you.person),
@@ -369,7 +373,7 @@ impl Verb {
                     hub: forms::some(&r.version).filter(|_| !r.hub_away),
                     revision: r.revision,
                     saarthi: env!("CARGO_PKG_VERSION").into(),
-                    way: route.way().into(),
+                    way: if of_a_session { "session" } else { route.way() }.into(),
                     hub_away: r.hub_away,
                 };
                 out.say(&form, || {
@@ -379,6 +383,7 @@ impl Verb {
                     }
                     let way = match form.way.as_str() {
                         "machine" => "by this machine's node".into(),
+                        "session" => "by this session's own socket".into(),
                         "tailnet" => format!("at {}, over its tailnet", route.address),
                         _ => format!("at {}", route.address),
                     };

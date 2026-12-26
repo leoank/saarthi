@@ -15,7 +15,7 @@ use tonic::transport::Channel;
 
 /// A stand-in for claude, in the sandbox and on the host: answers a prompt in its session's transcript, chained to what is
 /// there, and notes what it was asked in its project's memory. Its lines have whole seconds, so the first waits for one to
-/// pass: none may be from before the session was started, as a copied one is.
+/// pass: none may be from before the session was started, as a copied one is. What is in `cmd` of its directory it runs first.
 const CLAUDE: &str = r##"#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in --resume|--session-id) id=$2 ;; esac; shift; done
 project="$CLAUDE_CONFIG_DIR/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')"
@@ -32,6 +32,7 @@ add() {
 }
 while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) ;; *) continue ;; esac
+  [ -f ./cmd ] && { sh ./cmd > "./part.$id" 2>&1; mv "./part.$id" "./said.$id"; }
   mkdir -p "$project/memory"
   said=$(printf '%s' "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/')
   echo "$said" > "$project/memory/$said.md"
@@ -240,7 +241,22 @@ async fn sessions_of_a_sandbox_go_on_and_are_forked_each_in_a_directory_of_its_o
     let f = Fleet::start(dir).await;
     let (a, b) = (f.node("a").await, f.node("b").await);
 
+    // Each asks who it is, by its own socket and from inside, and says with that that it is somebody else.
+    let app = a_home.join("work/app");
+    std::fs::write(app.join("nothing"), [0; 5]).unwrap();
+    let hello = "curl -s --http2-prior-knowledge --unix-socket \"$SAARTHI_SOCKET\" -H 'content-type: application/grpc' \
+                 -H 'te: trailers' -H 'authorization: Bearer t-client' -H 'saarthi-session: s_another' --data-binary @nothing \
+                 http://x/saarthi.control.v2.Hub/Hello";
+    std::fs::write(app.join("cmd"), hello).unwrap();
     let (one, two) = (f.spawn(&a, &cwd, "box", "first").await, f.spawn(&a, &cwd, "box", "second").await);
+    for id in [&one, &two] {
+        let own = f.session(id, |s| !s.harness_session.is_empty()).await.harness_session;
+        f.transcript(id, TURN).await;
+        let said = std::fs::read(app.join(format!("said.{own}"))).unwrap();
+        let said = String::from_utf8_lossy(&said);
+        assert!(said.contains(&format!("session:{id}")), "{said:?}");
+    }
+    std::fs::remove_file(app.join("cmd")).unwrap();
     for id in [&one, &two] {
         let path = f.transcript(id, TURN).await;
         let s = f.session(id, |_| true).await;

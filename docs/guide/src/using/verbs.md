@@ -135,12 +135,33 @@ $ claude mcp add saarthi -- saarthi mcp          # not run here
 
 It has `start`, `send`, `wait`, `show`, `ls` and `interrupt`.
 
-- **To the hub it is whoever the token is**, and can do what that client may, and no more. Give it a client of its own on the [admin page](../setup/hub.md#people-and-tokens), with `--token-file`, and [policies](../setup/hub.md#policies-of-your-own) for that client: then what it does is
+- **In a session that saarthi runs it is [that session](#in-a-session)**, needs no token, and starts others in the mode that the session is in.
+- **Elsewhere it is to the hub whoever the token is**, and can do what that client may, and no more. Give it a client of its own on the [admin page](../setup/hub.md#people-and-tokens), with `--token-file`, and [policies](../setup/hub.md#policies-of-your-own) for that client: then what it does is
   recorded under its name, and held by the hub.
 - **It keeps to the sessions that it started.** They have the label `mcp`, by which it has them again when it is begun anew in the same directory of the same machine, or with the same `--name`. A fork that you make of one of them is yours: the label stays behind. `--every-session` opens the others that the client may see.
 - **It starts sessions in `manual`, `acceptEdits`, `plan` and `dontAsk`.** `auto` it offers with `--auto`, and `bypassPermissions` with `--bypass`. A session whose mode is not said, or empty, starts in `manual`, and not in the one of your settings. With `--profile sandbox` every session starts in that [profile](../setup/sandboxes.md).
 - **It has no `allow` and no `deny`**, unless you say `--decide`: an agent that has them can let a call go on that is held for you.
 - It has nothing that touches policies, people, tokens, accounts or quotas, and nothing that ends, deletes or labels a session.
 
-**All but the first of these are habits and no wall.** An agent that has a shell on your machine can read the token's file, and run `saarthi` itself. What holds is the client's policies, and a [sandbox](../setup/sandboxes.md) that has neither the file nor the hub.
-A session is no caller of its own yet, so the hub cannot tell an agent's calls from those of whoever else has the token.
+**All but the first of these are habits and no wall.** An agent that has a shell on your machine can read the token's file, and run `saarthi` itself. What holds is the client's policies, and a [sandbox](../setup/sandboxes.md), in which the session's own socket is the only way to the hub.
+
+## In a session
+
+Every session that a node starts, and every one under `saarthi run`, has a socket of its own, which `SAARTHI_SOCKET` names. `saarthi` and `saarthi mcp` go by it with nothing set up, and an app's
+[`connect()`](../building/apps.md#from-rust) too: what an agent calls there it calls as its session, whatever else it says it is. `saarthi whoami` says `session:s_…`.
+
+```console
+$ saarthi start laptop ~/workspace/app "run the slow tests" --wait          # not run here
+```
+
+- **It sees itself and the sessions that it started**, with all that those started. It steers those: `send`, `interrupt`, `kill`, `resume`, `fork`, `label`. Itself it can only fork and label. Its machine it knows by name, and no other.
+- **It starts another as it is itself**: on its machine, in its mode, profile, account and with what it is held to. `--mode`, `--profile` and `--account` are left out. It may forbid the other more tools.
+- **At most 8 live at once below the first session, 3 deep.** One that is done goes on living until it is ended (`saarthi kill`).
+- **It answers no request**, neither its own nor of one that it started: those are for you, and come to your phone as any other.
+- `saarthi ctl`, `connect`, `cp`, `invite` and what is an admin's are not for a session.
+- **With the hub away it is refused**, as only the hub knows what a session may. Nothing is done as somebody else. So it is when the session has ended, or its node does not run.
+- Agents inside a session, and a `claude` that it starts by hand, have the session's socket, and are that session. A `claude` that you start in a terminal without `saarthi run` has none, and is you by [the machine's socket](../setup/node.md#the-machines-own-socket).
+- A session is started without the `SAARTHI_HUB`, `SAARTHI_TOKEN_FILE` and `SAARTHI_DIRECT` of whoever starts it, which go before the socket. A file that your shell reads each time, as `.zshenv` or a login's profile, puts them back: the agent is then whoever they name. Leave them out there.
+
+**On the host this is a habit and no wall.** Whatever you can do there a session can too, by the machine's socket or a token that it finds. In a [sandbox](../setup/sandboxes.md) it is a wall. A policy of yours can give sessions
+[more or less](../setup/hub.md#policies-of-your-own).

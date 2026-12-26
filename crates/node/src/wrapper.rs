@@ -22,6 +22,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 use tokio::time::{Duration, Instant};
 
 use crate::hub_client::HubClient;
+use crate::own_socket::OfSession;
 use crate::pending::Pending;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
@@ -42,6 +43,9 @@ pub enum FromWrapper {
         account: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         api_socket: String,
+        /// The socket by which its session calls the hub as itself, which the daemon serves as long (ADR-0110).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        control_socket: String,
     },
     /// First and only message on a connection of its own, before the wrapper starts its
     /// program: which Claude account to start it under, `name` or the node's default without
@@ -334,7 +338,10 @@ impl Wrappers {
     }
 
     pub async fn serve(self: Arc<Self>, listener: UnixListener) {
+        // A node that stops leaves its wrappers to the next one, and serves nothing for them any more.
+        let mut connections = tokio::task::JoinSet::new();
         loop {
+            while connections.try_join_next().is_some() {}
             let Ok((stream, _)) = listener.accept().await else {
                 continue;
             };
@@ -344,7 +351,7 @@ impl Wrappers {
                 continue;
             }
             let this = self.clone();
-            tokio::spawn(async move {
+            connections.spawn(async move {
                 if let Err(e) = this.connection(stream).await {
                     tracing::info!(error = %format!("{e:#}"), "wrapper connection ended");
                 }
@@ -358,8 +365,10 @@ impl Wrappers {
         let Some(first) = lines.next_line().await? else {
             return Ok(());
         };
-        let (pid, account, api_socket) = match serde_json::from_str(&first)? {
-            FromWrapper::Hello { pid, account, api_socket } => (pid, account, api_socket),
+        let (pid, account, api_socket, control_socket) = match serde_json::from_str(&first)? {
+            FromWrapper::Hello { pid, account, api_socket, control_socket } => {
+                (pid, account, api_socket, control_socket)
+            }
             FromWrapper::Account { name } => {
                 let reply = self.account(name).await;
                 if let Some(e) = &reply.error {
@@ -382,6 +391,7 @@ impl Wrappers {
         // Held for as long as the wrapper is connected, and started again when it says hello
         // to a restarted daemon.
         let (tx, mut rx) = mpsc::channel::<ToWrapper>(8);
+        let _control = self.control(pid, &control_socket, tx.clone());
         let _proxy = self.proxy(pid, &account, &api_socket, tx.clone());
         if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(pid, account);
@@ -422,6 +432,19 @@ impl Wrappers {
         self.sessions.set_wrapped(pid, false, "").await;
         tracing::info!(pid, "wrapper disconnected");
         outcome
+    }
+
+    /// The socket of whichever session the wrapped program `pid` is in; None, logged, when it cannot be.
+    fn control(&self, pid: u32, socket: &str, commands: mpsc::Sender<ToWrapper>) -> Option<OfSession> {
+        let hub = self.hub.clone().filter(|_| !socket.is_empty())?;
+        let path = Path::new(socket);
+        if !crate::own_socket::is_a_sessions(path) {
+            tracing::warn!(socket, "refused a wrapper's session a socket outside the node's directory");
+            return None;
+        }
+        let of = crate::claude_api::Whose::Program(self.sessions.clone(), pid, commands);
+        let served = OfSession::start(path, hub, self.sessions.outbox().hub(), of);
+        served.map_err(|e| tracing::error!(socket, error = %e, "a wrapped session has no socket of its own")).ok()
     }
 
     /// The proxy the wrapped program `pid` under the hub's token `name` sends its API requests to,
@@ -639,7 +662,7 @@ mod tests {
         let (work, api) = (|| "work".to_string(), || "/run/x.sock".to_string());
         for (now, then) in [
             (
-                FromWrapper::Hello { pid: 7, account: work(), api_socket: api() },
+                FromWrapper::Hello { pid: 7, account: work(), api_socket: api(), control_socket: String::new() },
                 Then::Hello { pid: 7, claude_token: work(), api_socket: api() },
             ),
             (FromWrapper::Account { name: Some(work()) }, Then::ClaudeToken { name: Some(work()) }),
@@ -713,11 +736,20 @@ mod tests {
 
     #[test]
     fn wire_messages_are_tagged_json_lines() {
-        let hello =
-            serde_json::to_string(&FromWrapper::Hello { pid: 7, account: String::new(), api_socket: String::new() })
-                .unwrap();
+        let hello = serde_json::to_string(&FromWrapper::Hello {
+            pid: 7,
+            account: String::new(),
+            api_socket: String::new(),
+            control_socket: String::new(),
+        })
+        .unwrap();
         assert_eq!(hello, r#"{"type":"hello","pid":7}"#);
-        let named = FromWrapper::Hello { pid: 7, account: "work".into(), api_socket: "/run/s.sock".into() };
+        let named = FromWrapper::Hello {
+            pid: 7,
+            account: "work".into(),
+            api_socket: "/run/s.sock".into(),
+            control_socket: String::new(),
+        };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),
             r#"{"type":"hello","pid":7,"claude_token":"work","api_socket":"/run/s.sock"}"#

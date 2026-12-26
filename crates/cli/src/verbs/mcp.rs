@@ -1,7 +1,7 @@
 //! `saarthi mcp`: an MCP server on stdin and stdout, a JSON-RPC message a line, for an agent that starts sessions and works with
 //! them.
 //!
-//! To the hub it is the client whose token it has, and may do no more. Within that it keeps itself to the sessions that it
+//! To the hub it is the client whose token it has, or the session that it was started in, and may do no more. Within that it keeps itself to the sessions that it
 //! started, which have its label, unless it was started to see all; that and what else it leaves out is no wall, as an agent
 //! with a shell has the token too, but keeps one that goes by its tools out of its owner's other work.
 
@@ -44,6 +44,8 @@ struct Server {
     name: String,
     /// Who it is to the hub.
     launcher: String,
+    /// Whether that is a session, which starts others as it is itself.
+    in_a_session: bool,
     decide: bool,
     auto: bool,
     bypass: bool,
@@ -64,6 +66,7 @@ pub async fn serve(args: Mcp) -> Did {
         hub,
         own: (!args.every_session).then(|| name.clone()),
         name,
+        in_a_session: launcher.starts_with(run::SESSIONS),
         launcher,
         decide: args.decide,
         auto: args.auto,
@@ -257,10 +260,17 @@ impl Server {
             Some(_) => "You see and steer the sessions that you started here, and no others.",
             None => "You see every session that this client may, others' too: steer none that you were not asked to.",
         };
+        let itself = match self.in_a_session {
+            true => {
+                " You run in a session yourself: one that you start runs on your machine, in your mode, profile and account, so \
+                 leave those out; and what it asks, a person answers."
+            }
+            false => "",
+        };
         format!(
             "Sessions of a coding agent on the machines of a saarthi hub. `ls` with `what: nodes` says where one may start. \
              `start` gives a session and a cursor; `wait` with that cursor gives its reply, or says that it is still at it, and \
-             then `wait` again with the new cursor. A session that waits for a person is told of as a `request`. {whose}"
+             then `wait` again with the new cursor. A session that waits for a person is told of as a `request`. {whose}{itself}"
         )
     }
 
@@ -275,7 +285,8 @@ impl Server {
         };
         let text = |about: &str| json!({"type": "string", "description": about});
         let session = || text("Its id, s_…");
-        let mode = format!("The permission mode: {}; manual, which asks, when not given", self.modes().join(", "));
+        let usual = if self.in_a_session { "your own, and no other," } else { "manual, which asks," };
+        let mode = format!("The permission mode: {}; {usual} when not given", self.modes().join(", "));
         let again = || text("An id of your own for this call: made again with it within a day, it is done once");
         let profile = match &self.profile {
             Some(p) => format!("The launch profile: {p}, and no other"),
@@ -452,7 +463,10 @@ impl Server {
         let s = self.hub.session(id);
         let Some(own) = &self.own else { return Ok(s) };
         let is = s.get().await?;
-        if is.launched_by == self.launcher && is.labels.get(LABEL).is_some_and(|l| l.value == *own) {
+        // As which session it calls may change while it runs, as with `/clear`, and none is shown another's.
+        if (self.in_a_session || is.launched_by == self.launcher)
+            && is.labels.get(LABEL).is_some_and(|l| l.value == *own)
+        {
             return Ok(s);
         }
         let message = format!(
@@ -498,9 +512,11 @@ impl Server {
     }
 
     async fn start(&self, args: Start) -> Result<Value, Broken> {
-        // What is not said would be its person's own setting, which may be the one that asks for nothing.
-        let mode = said(args.mode).map_or("manual".into(), |m| forms::mode(&m));
-        if !self.modes().contains(&mode.as_str()) {
+        // What is not said would be its person's own setting, which may be the one that asks for nothing; or of a session the
+        // mode that it is in.
+        let usual = if self.in_a_session { "" } else { "manual" };
+        let mode = said(args.mode).map_or(usual.into(), |m| forms::mode(&m));
+        if !mode.is_empty() && !self.modes().contains(&mode.as_str()) {
             let flag = match mode.as_str() {
                 "auto" => ", unless whoever set this server up starts it with --auto",
                 "bypassPermissions" => ", unless whoever set this server up starts it with --bypass",

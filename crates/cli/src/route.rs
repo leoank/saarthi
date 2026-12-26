@@ -41,7 +41,13 @@ impl Route {
     pub async fn channel(&self) -> Result<Channel> {
         if let Via::Socket(path) = &self.via {
             let there = tokio::net::UnixStream::connect(path).await;
-            there.with_context(|| format!("no node of this machine answers on {}", path.display()))?;
+            there.with_context(|| {
+                format!(
+                    "no node of this machine answers on {}: the session whose socket it is has ended, or the node does not \
+                     run. Nothing was done",
+                    path.display()
+                )
+            })?;
             return Ok(saarthi_client::over_socket(path));
         }
         let endpoint = saarthi_client::endpoint(&self.address)?;

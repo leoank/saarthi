@@ -644,10 +644,16 @@ async fn a_session_of_pi_asks_its_person_and_keeps_to_what_it_was_given() {
         env: [("LENT".to_string(), "lent-too".to_string())].into(),
         mcp_servers: [("notes".to_string(), v2::McpServer { way: Some(way) })].into(),
     };
-    let first = r#"do: tool bash {"command": "echo $LENT"} && tool write {"path": "no.txt", "content": "x"} ;; echo"#;
-    let start = laptop.starts(first).bounds(bounds(&["bash"])).extras(extras);
+    // A command of its asks the hub who it is.
+    let who = "head -c 5 /dev/zero | curl -s --http2-prior-knowledge --unix-socket $SAARTHI_SOCKET -H te:trailers \
+               -H content-type:application/grpc --data-binary @- http://x/saarthi.control.v2.Hub/Hello | tr -cd '[:print:]'";
+    let first = format!(
+        r#"do: tool bash {{"command": "echo $LENT; {who}"}} && tool write {{"path": "no.txt", "content": "x"}} ;; echo"#
+    );
+    let start = laptop.starts(&first).bounds(bounds(&["bash"])).extras(extras);
     let mut s = soon(start.into_future()).await.unwrap();
     let Waited::Turn(turn) = soon(s.wait_or_asked()).await.unwrap() else { panic!("what it may was asked about") };
+    assert!(turn.reply.contains(&format!("session:{}", s.id())), "{turn:?}");
     assert!(turn.reply.contains("lent-too") && turn.reply.contains("may not use write"), "{turn:?}");
     assert!(!made(&laptop.work(), "no.txt"));
 

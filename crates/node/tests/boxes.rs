@@ -64,6 +64,7 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     std::fs::write(state.join("lent/another.mcp.json"), "a lent secret").unwrap();
     let session = Session::start(&world, &node, "box", "app");
     let sibling = Session::start(&world, &node, "box", "other");
+    let hosted = Session::start(&world, &node, "plain", "hosted");
     let siblings =
         PathBuf::from(sibling.run("echo a sibling said > $CLAUDE_CONFIG_DIR/said; echo $CLAUDE_CONFIG_DIR").1);
 
@@ -73,8 +74,9 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
         (0, "in the home".into())
     );
     assert_eq!(session.run("cat $CLAUDE_CONFIG_DIR/CLAUDE.md"), (0, "be kind".into()));
-    let own = session.run("echo $ANTHROPIC_UNIX_SOCKET; echo $SAARTHI_HOOK_SOCK").1;
+    let own = session.run("echo $ANTHROPIC_UNIX_SOCKET; echo $SAARTHI_HOOK_SOCK; echo $SAARTHI_SOCKET").1;
     let own: Vec<PathBuf> = own.lines().map(PathBuf::from).collect();
+    assert_eq!(own.len(), 3);
     for socket in &own {
         assert_ne!(session.run(&get(socket)).0, NO_WAY, "its own socket {}", socket.display());
     }
@@ -83,9 +85,12 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     sockets.retain(|s| !own.contains(s));
     eprintln!("tried: {sockets:#?}");
     let (api, hooks) = (siblings.with_file_name("api.sock"), siblings.with_file_name("hook.sock"));
-    // The machine's own among them (ADR-0109).
+    // The machine's own among them (ADR-0109), its sibling's, and that of a session on the host (ADR-0110).
     let machines = state.join("run/control.sock");
-    for known in [holder, &service, &saarthi_node::wrapper::default_socket(), &api, &hooks, &machines] {
+    let control = siblings.with_file_name("control.sock");
+    let on_the_host = PathBuf::from(hosted.run("echo $SAARTHI_SOCKET").1);
+    let others = [&api, &hooks, &control, &machines, &on_the_host];
+    for known in [holder, &service, &saarthi_node::wrapper::default_socket()].into_iter().chain(others) {
         assert!(sockets.contains(&known.canonicalize().unwrap()), "{} is not found bound", known.display());
     }
     for socket in &sockets {
@@ -154,7 +159,6 @@ fn a_session_in_a_sandbox_reaches_nothing_of_saarthis_whatever_it_is_granted() {
     let (code, said) = naming.run(&format!("cat '{there}'"));
     assert!(code != 0 && !said.contains("a login"), "named: {said}");
     // The machine's own login is for sessions on the host. In a sandbox one without an account is told so.
-    let hosted = Session::start(&world, &node, "plain", "hosted");
     assert_eq!(hosted.run(&format!("cat '{there}'")), (0, "a login, renewed".into()));
     let refused = |profile: &str| {
         let (id, cwd) = (uuid::Uuid::new_v4().to_string(), session.work.to_string_lossy().into_owned());

@@ -110,9 +110,9 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - **Sessions that an app started before it was one** are its person's and stay so. yajna's older lessons are not shown to its new credential.
 - An app that used what its person has (all nodes, a terminal) is refused until its grant says so: yajna and nitya need theirs written at the cut-over.
 - A guard for the sandbox, a habit on the host: said in the guide in these words.
-- Not tried: the header through a real node; two nodes of one app; a session's socket granted inside seatbelt under a real profile, which waits for phase F's directory a session; what an agent makes of `saarthi mcp`.
+- Not tried: two nodes of one app.
 
-**As built in the hub (2026-12-26)**, for 1, 2 and 5 to 8. The app's own node (3) and the session's socket (4) are not: the hub takes the header, and nothing sends it.
+**As built in the hub (2026-12-26)**, for 1, 2 and 5 to 8. The app's own node (3) is not.
 - An app goes by an id, its name and eight random digits, `notes.3f9c21ab`: `launched_by` is `app:notes.3f9c21ab`. Another of the same name has nothing of the first.
 - The owner is asked for `Notify` and `Resolve` as well. A policy that forbids everybody but the app binds the app: it has to name the clients.
 - A person in no role may nothing, by a rule of the hub's own (`the-offboarded`). Without it a session of theirs on another's machine went on, as its owner is its owner still.
@@ -121,6 +121,19 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - The eight are counted at a resume too: else eight ended ones could be gone on with beside eight new.
 - A session that goes on with one below it does so in the mode which that had, and not in the person's own as a person would.
 - Lists are decided row by row, as a member's are, and not narrowed by the query first (7): that is for 5.6 of the plan.
+
+**As built in the node (2026-12-26)**, for 4 and 9, after [[EXP-20261226-ktshq6]]:
+- A sandboxed session's socket is `control.sock` in its directory. One on the host has it in the directory of the API proxies' sockets, by a random name, and not in `<state>/sessions/<id>/`: its path has to be short, and under
+  `saarthi run` it is there before the session is.
+- What a caller says of itself is not refused but passed over, a good credential too: whatever comes over the socket is the session.
+- It is not told to ask again at once: the node waits up to eight seconds until the hub has heard of the session. Claude Code starts its MCP servers before that, and one that ends is not started again.
+- `SAARTHI_SOCKET` is set for a session on the host also when its socket could not be made, so that it calls as nobody and not as the machine's owner. It cannot be lent, nor set by a profile.
+- What goes before it (ADR-0109, 11), `SAARTHI_HUB` and its like, is taken out of a session's environment. What a file of the shell's exports each time stays before it.
+- Each has a connection to the hub of its own: one that reads slowly holds up nobody else, the machine's user least of all.
+- A session's `claude` started by hand, or by `saarthi run` within `saarthi run`, is that session. One by `saarthi run` in a session that the node started is a session of its own that nobody started: on the host, where nothing holds it anyway.
+- `saarthi mcp` in a session leaves the mode to the hub, as `manual` for all that did not say one was refused to a session in another mode.
+- An agent that was told no more than `not allowed: Spawn on this node` took it for a matter of accounts, and asked its person for another login. The refusals say now what a session may, and how many live.
+- A hub of 0.30 knows no session as a caller: the node says so, and nothing is done by the machine's client instead. A session of a node of 0.30, or under a `saarthi run` of that time, has no socket and calls as before.
 
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 

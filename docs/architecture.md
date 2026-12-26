@@ -517,7 +517,7 @@ an entity set that follows nodes, sessions, accounts and people.
   random digits, which no other ever has (`app:notes.3f9c21ab`), so neither its sessions nor its record pass to one of the same name. It has the
   calls of control v2 and not v1. What a person types and has not sent is told to no app.
 - A session is the caller when its node says so: `saarthi-session: <id>` beside the node's own credential (`activity.rs`). It is read of nobody else, and taken only for a session
-  that runs on that node; the answer ends when the session does. Nothing sends it yet (ADR-0110, 4).
+  that runs on that node; the answer ends when the session does. What is refused it is refused with what it may instead (`line.rs`), as an agent reads it.
 - What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
   is *in* all above it, so the policies say `resource in principal`, and a deleted one between them breaks nothing. The line is what quotas and numbers count by.
 - A session starts another as it is itself (`Hub::like_itself`): what it does not say is filled in with its own, and what it says otherwise the policies refuse. How deep
@@ -574,6 +574,13 @@ identity. A call on it is carried whole, as HTTP/2, over a connection to the hub
 its bearer unless it brings one. Only the calls of a list are carried (`CARRIED`; a test holds it against the protos), none of an admin's and none of
 invites, and only from the node's own uid. The directory is 0700 and made anew when something else was in its place, and is kept from every
 sandbox with the state directory (`containment/kept.rs`; `tests/boxes.rs` tries it from inside).
+
+**A session's own socket** (the same file, ADR-0110, 4) is served for as long as its process is there (`OfSession`): of a sandboxed one `control.sock` in its directory, of one on the host `session-<random>.sock` in the directory
+of the API proxies' sockets, which is this user's alone and no sandbox's. `SAARTHI_SOCKET` names it to the session, over whatever its profile or its starter said, and is there also when the socket could not be made: then nobody
+answers. What comes over it is carried with the node's own credential and `saarthi-session: <id>`, by the id that the node knows the session by, in place of both as the caller sent them; the calls are those of `CARRIED`, of control v2 alone, over a
+connection to the hub that is this session's alone. The first call as a session is preceded by a `Hello` as it, tried again for eight seconds: a program in it, an MCP server above all, may be up before the hub has heard of the session.
+While the hub is away all is `Away`. Under `saarthi run` the wrapper picks the path before there is a session and tells it with its hello (`FromWrapper::Hello.control_socket`); a call there is of whichever session the program is in at that moment,
+as after `/clear`. `crates/cli/tests/session.rs` holds this together, `boxed.rs` and `boxes.rs` from inside the sandboxes.
 
 **While the hub is away** (`crates/node/src/local/`) the node serves on it the part of control v2 that is a machine's to answer, for its own sessions; the rest is `Away`. What is done goes through
 `Commands`, as the hub's commands do, in the same lines and by the same ids (`asked.rs`, which also keeps a hash of what was asked and where the session stood), so that what is asked at both ends is done once. What is
@@ -917,7 +924,7 @@ What a sandbox adds:
 - Terminals: only one that was made inside can be opened.
 - Environment: only the profile's, not the node's.
 - A directory per session, `<state_dir>/s/<id>/` (`containment/own.rs`): its Claude config directory, scratch and home, its
-  hook socket and its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]). A project's memory is the profile's, in
+  hook socket, its API proxy's (ADR-0050, [[EXP-20261110-g5mh89]]) and the one by which it calls the hub. A project's memory is the profile's, in
   `<state_dir>/claude/`, where all sessions of a profile were until 0.29; one of those is moved to its own directory when
   it is resumed. Where a session was started is written beside its directory, `s/<id>.cwd`, as what is in it is the session's to
   write. Once a day the node deletes `home/` and `tmp/` of those that were last there 30 days ago (`containment/sweep.rs`): moved by descriptors to
@@ -1031,7 +1038,8 @@ The hub:
 
 Clients and releases:
 
-- An agent that uses `saarthi mcp` is to the hub the client whose token it has: what it is kept from there is the server's own doing, until sessions are callers (ADR-0110).
+- A session on the host is held to its own socket by its environment alone (ADR-0109, 12): it can go by the machine's, and is then the machine's user.
+- An agent that uses `saarthi mcp` outside a session is to the hub the client whose token it has: what it is kept from there is the server's own doing.
 - No licence, tagged release or published binary; the APK is built by hand, for arm64 only.
 - yajna does not serve `changes` yet, so the app shows no *Changes*.
 - saarthi, sandhi and nitya each have a copy of the tailnet crate (ADR-0098, proposed).

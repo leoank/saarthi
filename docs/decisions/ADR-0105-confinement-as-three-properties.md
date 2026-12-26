@@ -51,7 +51,7 @@ all three, so it waits for a backend in which a path or a socket is another insi
 
 **3. A state directory a session**: `<state_dir>/s/<id>/{claude,tmp,home}`, and it alone is granted. `<id>` is 16 digits of the session's, and `s` is short, as `$TMPDIR` and the
 sockets are in it and a socket's path has 103 bytes on macOS; so no `state_dir` that worked in 0.29 is too long now. In it are its API socket and
-its hook socket, `$SAARTHI_HOOK_SOCK`; the node takes what comes on a hook socket as that session's and refuses another id, and follows a file that a hook names only in
+its hook socket, `$SAARTHI_HOOK_SOCK`, and since 2026-12-26 the one by which it calls the hub, `$SAARTHI_SOCKET` (ADR-0110, 4); the node takes what comes on a hook socket as that session's and refuses another id, and follows a file that a hook names only in
 that directory. The node knows such a session by the process it started, and does not read claude's registry there at all. A project's memory is one a
 profile, where it is today (`<state_dir>/claude/projects/<project>/memory`), and that directory alone of the old one is given to each session of that project, with a link to it in its own ([[EXP-20261225-n6fjn9]]).
 The old directory of a profile is still read, so its sessions stay in history; one that is resumed is moved to its own.

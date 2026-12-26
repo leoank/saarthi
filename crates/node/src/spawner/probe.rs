@@ -48,7 +48,8 @@ impl Spawner {
     }
 
     async fn probe_in(&self, hub: crate::claude_api::Upstream, model: &str, state: &Path) -> Result<Windows, String> {
-        let socket = self.api_socket().map_err(|e| format!("the probe's API socket: {e}"))?;
+        let socket =
+            self.new_socket(crate::claude_api::socket_name()).map_err(|e| format!("the probe's API socket: {e}"))?;
         let proxy = crate::claude_api::Proxy::start(&socket, hub)
             .map_err(|e| format!("starting the probe's Claude API proxy: {e}"))?;
         let (harness, work) = (self.sessions.harness(), state.join("work"));
