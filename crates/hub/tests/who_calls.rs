@@ -76,8 +76,14 @@ async fn no_call_of_control_is_answered_before_it_is_known_who_makes_it() {
 }
 
 /// Those of the page's calls that somebody makes who is not signed in yet, or is no more.
-const OPEN: [&str; 5] =
-    ["/api/enrol/start", "/api/enrol/finish", "/api/signin/start", "/api/signin/finish", "/api/signout"];
+const OPEN: [&str; 6] = [
+    "/api/enrol/whom",
+    "/api/enrol/start",
+    "/api/enrol/finish",
+    "/api/signin/start",
+    "/api/signin/finish",
+    "/api/signout",
+];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_call_of_the_page_is_answered_before_it_is_known_who_is_signed_in() {

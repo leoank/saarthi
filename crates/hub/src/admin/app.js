@@ -1760,6 +1760,15 @@ function start() {
   if (code) {
     gate("enrol");
     $("enrol-go").onclick = () => act(async () => {
+    $("enrol-go").disabled = true;
+    act(async () => {
+      const to = await call("POST", "/api/enrol/whom", { code }).catch((e) => {
+        $("enrol-whom").textContent = `${e.message[0].toUpperCase()}${e.message.slice(1)}.`;
+        throw e;
+      });
+      $("enrol-whom").replaceChildren("As ", el("strong", {}, to.person), ", at the hub ", el("strong", {}, to.hub), `, ${location.host}.`);
+      $("enrol-go").disabled = false;
+    });
       await register(code);
       // The code is spent: keep it out of the address bar and history.
       history.replaceState(null, "", "/");
