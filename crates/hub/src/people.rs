@@ -328,10 +328,48 @@ pub async fn add_token(
     if tokens.names().iter().any(|n| n == name) {
         return Err(conflict(format!("a {} named {name} has a token: rotate or revoke it", kind.as_str())));
     }
+    not_anothers(&hub.db, kind, name, person).await?;
     if !app.is_empty() && !hub.client_tokens.names().iter().any(|n| n == app) {
         return Err(Status::not_found(format!("no client {app} for the node to be in")));
     }
     issue(hub, kind, name, person, app, device, by).await
+}
+
+/// Refuses a name that somebody else held before: what a client launched is its person's by its name, and a machine keeps by
+/// its name all that it has on the record.
+async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) -> Result<(), Status> {
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT person FROM tokens WHERE kind = ?1 AND name = ?2 ORDER BY created_ms DESC, rowid DESC LIMIT 1",
+    )
+    .bind(kind.as_str())
+    .bind(name)
+    .fetch_optional(&db.pool)
+    .await
+    .map_err(internal)?;
+    // Of a line that is gone from a token file, which was the owner's, only what it did says that it was there.
+    let was = match (last, kind) {
+        (Some(person), _) => Some(person),
+        (None, Kind::Client) => {
+            sqlx::query_scalar("SELECT ?2 FROM sessions WHERE launched_by = 'client:' || ?1 LIMIT 1")
+                .bind(name)
+                .bind(OWNER)
+                .fetch_optional(&db.pool)
+                .await
+                .map_err(internal)?
+        }
+        (None, Kind::Node) => sqlx::query_scalar("SELECT ?2 FROM nodes WHERE name = ?1")
+            .bind(name)
+            .bind(OWNER)
+            .fetch_optional(&db.pool)
+            .await
+            .map_err(internal)?,
+    };
+    match was {
+        Some(was) if was != person => {
+            Err(conflict(format!("{name} was another's, and what it did stays theirs: pick another name")))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What a client may be said to be; the empty one is not said.
