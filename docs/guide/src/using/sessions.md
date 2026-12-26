@@ -97,7 +97,8 @@ profile's token), as `claude -p` with its input and output owned by the node, so
 - its permission requests come to the app like any other, and wait as long as a wrapped
   session's (`--wrapped-hold-secs`); one left unanswered is denied, and Claude carries on
   without the tool. The node gives the session its hooks itself, so this works even if
-  your `~/.claude/settings.json` has lost them;
+  your `~/.claude/settings.json` has lost them, or the project's settings turn hooks off. If your own turn them all off
+  (`disableAllHooks`) that stands: what the session would ask about is refused, and it says so at its beginning;
 - it asks you its questions as any session does, over the prompt: AskUserQuestion does
   not exist in that mode, so the node gives the session a question tool of its own that
   waits for your answer (in a sandbox profile it has none, and asks in its messages);
