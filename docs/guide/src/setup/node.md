@@ -92,7 +92,7 @@ A session at a terminal has its permission dialogs back there after ten seconds.
 ### With a token
 
 Tokens go on as before, and a machine that has one needs no invite. On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
-(*machines*, *add a machine*: a name such as `laptop`, and whose machine it is); the page shows
+(*machines*, and at its foot *make a token*: a name such as `laptop`, and whose machine it is); the page shows
 the token once. Or add a line for it to the hub's node-token file and restart the hub:
 
 ```text

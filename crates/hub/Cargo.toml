@@ -30,6 +30,8 @@ saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet" }
 flate2 = "1"
+# An invite's link on the admin page, for a phone's camera.
+qrcode = { version = "0.14.1", default-features = false }
 # A quota's day begins somewhere, and the hub's machine may know no zones.
 jiff = { version = "0.2.38", default-features = false, features = ["std", "tzdb-bundle-always"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }

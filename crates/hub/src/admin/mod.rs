@@ -703,7 +703,18 @@ async fn invite(State(a): S, Extension(who): Extension<Who>, Json(i): Json<NewIn
     let for_ms = i64::from(i.minutes) * 60_000;
     let made =
         a.hub.make_invite(&who, Wanted { kind, person, name, device, replace, for_ms, tailnet, address }).await?;
-    ok(json!({"id": made.id, "link": made.link, "expires_ms": made.expires_ms}))
+    ok(json!({
+        "id": made.id, "link": made.link, "expires_ms": made.expires_ms, "now_ms": now_ms(), "qr": qr(&made.link)?,
+    }))
+}
+
+/// A text as a QR code, for the page to draw: how many squares a side has, and the dark ones as a path.
+fn qr(text: &str) -> Result<Value, ApiError> {
+    let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::L).map_err(ApiError::internal)?;
+    let side = code.width();
+    let dark = code.to_colors().into_iter().enumerate().filter(|(_, c)| *c == qrcode::Color::Dark);
+    let path: String = dark.map(|(i, _)| format!("M{} {}h1v1h-1z", i % side, i / side)).collect();
+    Ok(json!({"side": side, "path": path}))
 }
 
 async fn invites(State(a): S, Extension(who): Extension<Who>) -> Answer {

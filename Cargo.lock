@@ -3457,6 +3457,7 @@ dependencies = [
  "jiff 0.2.38",
  "libc",
  "openssl",
+ "qrcode",
  "reqwest",
  "rustls",
  "saarthi-client",
