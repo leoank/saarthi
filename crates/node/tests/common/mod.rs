@@ -139,25 +139,22 @@ impl World {
     pub fn node(&self, profiles: &str, services: &str) -> Node {
         let mut opts = Options::new("t", self.state.clone());
         opts.spawn_roots = vec![self.home.join("work")];
-        opts.shell = "/bin/sh".into();
+        opts.tuning.shell = "/bin/sh".into();
         opts.profiles = Profiles::parse(profiles, &self.home).unwrap();
         let file = self.home.join("services.toml");
         std::fs::write(&file, services).unwrap();
         opts.services = saarthi_node::services::Services::load(&file, &self.home).unwrap();
-        opts.reach = Some(daemon());
-        // That of the flake, and not one that this machine may have; the dev shell and the checks name it.
-        opts.pi = std::env::var("SAARTHI_TEST_PI").unwrap_or("no pi here".into());
-        // As a machine that has yet to join, which has its own socket already.
-        opts.identity = Some(self.state.join("identity.toml"));
         opts.machine = Some(Machine {
-            home: self.home.clone(),
-            claude_dir: self.home.join(".claude"),
-            claude_json: self.home.join(".claude.json"),
             registry_every: Duration::from_millis(100),
             wrapper_socket: saarthi_node::wrapper::default_socket(),
             terminal: true,
             shells_socket: self.holder.clone(),
-            usage: None,
+            reach: Some(daemon()),
+            // That of the flake, and not one that this machine may have; the dev shell and the checks name it.
+            pi: std::env::var("SAARTHI_TEST_PI").unwrap_or("no pi here".into()),
+            // As a machine that has yet to join, which has its own socket already.
+            identity: Some(self.state.join("identity.toml")),
+            ..Machine::of(&self.home)
         });
         self.rt.block_on(Node::start(opts)).unwrap()
     }

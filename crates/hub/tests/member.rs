@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::{HubProc, node_of};
 use saarthi_client::Token;
 use saarthi_node::identity::{Identity, secret};
-use saarthi_node::node::{Machine as Its, Node as Running, Options};
+use saarthi_node::node::{Machine as Its, Node as Running, Options, Tuning};
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v2::Question;
 use saarthi_proto::failure::why;
@@ -103,20 +103,16 @@ async fn anas(dir: &Path, addr: &str, node: &str) -> Running {
     };
     is.save(&home.join("state/identity.toml")).unwrap();
     let opts = Options {
-        identity: Some(home.join("state/identity.toml")),
         claude: home.join("claude").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![home.join("work")],
-        transcript_poll: Duration::from_millis(20),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
         machine: Some(Its {
-            home: home.clone(),
+            identity: Some(home.join("state/identity.toml")),
             claude_dir: home.join("claude-home"),
-            claude_json: home.join(".claude.json"),
             registry_every: Duration::from_millis(100),
             wrapper_socket: home.join("wrap/node.sock"),
             terminal: true,
-            shells_socket: home.join("shells.sock"),
-            usage: None,
+            ..Its::of(&home)
         }),
         ..Options::new("anabox", home.join("state"))
     };
@@ -1481,9 +1477,12 @@ async fn an_app_links_a_node_of_its_own() {
         let opts = Options {
             hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", h.addr), token.to_string())),
             claude: claude.to_string_lossy().into_owned(),
-            shell: "/bin/sh".into(),
             spawn_roots: vec![h.dir.join("its/work")],
-            transcript_poll: Duration::from_millis(20),
+            tuning: Tuning {
+                shell: "/bin/sh".into(),
+                transcript_poll: Duration::from_millis(20),
+                ..Default::default()
+            },
             ..Options::new("worker", state)
         };
         Running::start(opts).await.unwrap()

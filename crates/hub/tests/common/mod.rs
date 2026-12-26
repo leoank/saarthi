@@ -443,14 +443,12 @@ pub fn free() -> String {
 
 /// The node of a [`folder`], for the hub at `addr`.
 pub async fn node_of(dir: &std::path::Path, addr: &str) -> saarthi_node::node::Node {
-    use saarthi_node::node::{Hub, Node, Options};
+    use saarthi_node::node::{Hub, Node, Options, Tuning};
     let opts = Options {
         hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
         claude: dir.join("claude").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![dir.join("work")],
-        user_claude: dir.join("nobody's"),
-        transcript_poll: Duration::from_millis(20),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
         ..Options::new("test-node", dir.join("state"))
     };
     Node::start(opts).await.unwrap()

@@ -31,10 +31,10 @@ async fn node(state: &Path, name: &str, token: &str, hub: &str, claude: &Path, r
     let mut o = Options::new(name, state.to_path_buf());
     o.hub = Some(Hub::direct(format!("http://{hub}"), token));
     o.claude = claude.to_string_lossy().into_owned();
-    o.shell = "/bin/sh".into();
+    o.tuning.shell = "/bin/sh".into();
+    o.tuning.user_claude = state.join("no-user-claude");
     o.spawn_roots = vec![root.to_path_buf()];
-    o.user_claude = state.join("no-user-claude");
-    o.transcript_poll = Duration::from_millis(20);
+    o.tuning.transcript_poll = Duration::from_millis(20);
     Node::start(o).await.unwrap()
 }
 

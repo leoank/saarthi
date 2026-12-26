@@ -10,7 +10,7 @@ use std::time::Duration;
 use common::{HubProc, free, linked};
 use saarthi_client::facts::Reason;
 use saarthi_client::{Hub, On, Waited};
-use saarthi_node::node::{Machine, Node, Options};
+use saarthi_node::node::{Machine, Node, Options, Tuning};
 
 /// The model that answers Pi, gone with the test.
 struct Model(Child);
@@ -109,20 +109,9 @@ impl Laptop {
         let opts = Options {
             hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", self.addr), "t-node".to_string())),
             claude: home.join("claude").to_string_lossy().into_owned(),
-            pi: home.join("pi/pi").to_string_lossy().into_owned(),
-            shell: home.join("sh"),
             spawn_roots: vec![home.join("work")],
-            transcript_poll: Duration::from_millis(20),
-            machine: Some(Machine {
-                home: home.clone(),
-                claude_dir: home.join(".claude"),
-                claude_json: home.join(".claude.json"),
-                registry_every: Duration::from_secs(60),
-                wrapper_socket: home.join("w.sock"),
-                terminal: false,
-                shells_socket: home.join("shells.sock"),
-                usage: None,
-            }),
+            tuning: Tuning { shell: home.join("sh"), transcript_poll: Duration::from_millis(20), ..Default::default() },
+            machine: Some(Machine { pi: home.join("pi/pi").to_string_lossy().into_owned(), ..Machine::of(&home) }),
             ..Options::new("test-node", home.join("state"))
         };
         self.node = Some(Node::start(opts).await.unwrap());

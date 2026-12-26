@@ -167,8 +167,8 @@ fn options(home: &Path, name: &str, hub: &str) -> Options {
     o.hub = Some(Hub::direct(hub, format!("t-{name}")));
     o.claude = "claude".into();
     o.spawn_roots = vec![home.join("work")];
-    o.shell = "/bin/sh".into();
-    o.transcript_poll = Duration::from_millis(20);
+    o.tuning.shell = "/bin/sh".into();
+    o.tuning.transcript_poll = Duration::from_millis(20);
     let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
     // What the script calls is where the tests' own PATH has it.
     let path: Vec<String> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -180,16 +180,7 @@ fn options(home: &Path, name: &str, hub: &str) -> Options {
         path.join(", ")
     );
     o.profiles = Profiles::parse(&profiles, home).unwrap();
-    o.machine = Some(Machine {
-        home: home.into(),
-        claude_dir: home.join(".claude"),
-        claude_json: home.join(".claude.json"),
-        registry_every: Duration::from_secs(60),
-        wrapper_socket: home.join("w.sock"),
-        terminal: false,
-        shells_socket: home.join("shells.sock"),
-        usage: None,
-    });
+    o.machine = Some(Machine { wrapper_socket: home.join("w.sock"), ..Machine::of(home) });
     o
 }
 

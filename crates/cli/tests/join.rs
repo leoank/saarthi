@@ -110,14 +110,18 @@ fn code(link: &str) -> String {
 async fn waiting_node(home: &Path, state: &Path) -> saarthi_node::node::Node {
     std::fs::create_dir_all(state).unwrap();
     common::write_fake(&state.join("fake"), &home.join("log"), &state.join("claude"));
-    use saarthi_node::node::{Node, Options};
+    use saarthi_node::node::{Machine, Node, Options, Tuning};
     let opts = Options {
-        identity: Some(state.join(FILE)),
-        user_claude: state.join("nobody's"),
         claude: state.join("fake").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![home.join("work")],
-        transcript_poll: Duration::from_millis(20),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
+        machine: Some(Machine {
+            identity: Some(state.join(FILE)),
+            claude_dir: state.join("claude"),
+            // A home may have two.
+            wrapper_socket: state.join("w.sock"),
+            ..Machine::of(home)
+        }),
         ..Options::new("the-host", state.to_path_buf())
     };
     Node::start(opts).await.unwrap()
