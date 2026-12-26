@@ -21,6 +21,8 @@ pub struct Draft {
     /// Came back, and nobody knows whether it arrived all the same.
     unsure: Option<String>,
     sent_ms: i64,
+    /// What the prompt went by. One that came back unsure and is sent again as it was goes by the same, and out once.
+    request_id: String,
 }
 
 /// Typing pauses after this long without a key.
@@ -113,6 +115,9 @@ impl Draft {
         if self.going.is_some() {
             return false;
         }
+        if self.unsure.as_deref() != Some(prompt) || prompt.is_empty() {
+            self.request_id = saarthi_client::new_id();
+        }
         self.going = Some(prompt.to_string());
         self.sent_ms = now_ms;
         self.text.clear();
@@ -123,6 +128,11 @@ impl Draft {
     /// The prompt on its way.
     pub fn going(&self) -> Option<&str> {
         self.going.as_deref()
+    }
+
+    /// The id that the prompt on its way goes by.
+    pub fn request_id(&self) -> &str {
+        &self.request_id
     }
 
     /// When the last prompt was sent.
@@ -260,6 +270,20 @@ mod tests {
         d.heard(String::new(), 11, None);
         d.back("no answer".into());
         assert_eq!((d.text.as_str(), d.why.as_deref()), ("", None));
+    }
+
+    #[test]
+    fn a_prompt_that_nobody_knows_of_goes_again_as_the_same() {
+        let mut d = Draft::default();
+        let mut goes = |prompt: &str| {
+            assert!(d.goes(prompt, 0));
+            let id = d.request_id().to_string();
+            d.back("no answer".into());
+            id
+        };
+        let first = goes("fix it");
+        assert_eq!(goes("fix it"), first);
+        assert_ne!(goes("fix it all"), first);
     }
 
     #[test]

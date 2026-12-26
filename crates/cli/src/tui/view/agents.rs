@@ -5,12 +5,12 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
 use saarthi_core::format::{ago, amount, short_path};
+use saarthi_core::lists::pending_line;
 use saarthi_core::projects::PROJECT;
-use saarthi_core::session_info;
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
-use saarthi_proto::event::v1::{Launch, Session};
+use saarthi_core::{PendingInfo, SessionInfo};
 
-use crate::tui::state::{PAGE_ROWS, Row, State, summary};
+use crate::tui::state::{PAGE_ROWS, Row, State};
 use crate::tui::theme::{self as t, Ink};
 
 /// The last part of a path, and the rest with the home directory as `~`.
@@ -30,25 +30,26 @@ pub(super) fn agents(
     now_ms: i64,
 ) {
     let [summary_area, list_area] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area);
-    let up = s.nodes.values().filter(|n| n.connected).count();
+    let up = s.live.nodes.values().filter(|n| n.connected).count();
     let mut counts = vec![Span::styled(
         format!(
             " {up}/{} machines up · {} live session{}",
-            s.nodes.len(),
-            s.sessions.len(),
-            if s.sessions.len() == 1 { "" } else { "s" }
+            s.live.nodes.len(),
+            s.live.sessions.len(),
+            if s.live.sessions.len() == 1 { "" } else { "s" }
         ),
         t::dim(),
     )];
-    if !s.pending.is_empty() {
-        counts.push(Span::styled(format!(" · {} waiting for you", s.pending.len()), t::asks()));
+    if !s.live.pending.is_empty() {
+        counts.push(Span::styled(format!(" · {} waiting for you", s.live.pending.len()), t::asks()));
     }
-    let shells: usize = s.sessions.values().map(crate::tui::state::running_shells).sum();
+    let shells: usize = s.live.sessions.values().map(crate::tui::state::running_shells).sum();
     if shells > 0 {
         counts.push(Span::styled(format!(" · {} in the background", crate::tui::state::shells(shells)), t::works()));
     }
     let phrases = {
-        let name = s.nodes.get(&s.filter.node_id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+        let name =
+            s.live.nodes.get(&s.filter.node_id).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
         saarthi_core::lists::filter_phrases(&s.filter, name, s.you.clone(), true)
     };
     let filter = if phrases.is_empty() {
@@ -93,8 +94,11 @@ pub(super) fn agents(
         .map(|(k, row)| {
             let mut lines = match row {
                 Row::Section(label, n) => return ListItem::new(section(label, *n, width, k > 0, airy)),
-                Row::Waiting(node, id) => request_row(s, node, id, now_ms, width - 1),
-                Row::Session(node, id) => match s.sessions.get(&(node.clone(), id.clone())) {
+                Row::Waiting(_, id) => match s.waiting().iter().find(|p| p.id == *id) {
+                    Some(p) => request_row(s, p, now_ms, width - 1),
+                    None => Vec::new(),
+                },
+                Row::Session(_, id) => match s.live.sessions.get(id) {
                     Some(sess) => session_row(s, sess, now_ms, width - 1),
                     None => Vec::new(),
                 },
@@ -165,16 +169,14 @@ fn whence(machine: &str, age: String) -> Vec<Span<'static>> {
     ]
 }
 
-fn request_row(s: &State, node: &str, id: &str, now_ms: i64, width: usize) -> Vec<Line<'static>> {
-    let Some((_, p)) = s.pending.iter().find(|(n, p)| n == node && p.id == id) else { return Vec::new() };
-    let machine = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
-    let sess = s.sessions.get(&(node.to_string(), p.session_id.clone()));
+fn request_row(s: &State, p: &PendingInfo, now_ms: i64, width: usize) -> Vec<Line<'static>> {
+    let machine = s.live.nodes.get(&p.node_id).map(|n| n.name.clone()).unwrap_or_default();
+    let sess = s.live.sessions.get(&p.session_id);
     let title = sess.map(card_title).unwrap_or_else(|| "a session".into());
-    let asks = match p.kind() {
-        saarthi_proto::event::v1::PendingKind::Question => {
-            format!("asks: {}", summary(p).trim_start_matches("Question").trim())
-        }
-        _ => format!("allow {}", summary(p)),
+    let line = pending_line(p);
+    let asks = match p.question {
+        true => format!("asks: {}", line.trim_start_matches("Question").trim()),
+        false => format!("allow {line}"),
     };
     row(
         Span::styled(state_sign(SessionState::NeedsYou), t::asks()),
@@ -209,13 +211,13 @@ pub(super) fn preview(
         f.render_widget(Paragraph::new(Line::from("Nothing under the cursor.").ink(t::dim())), inner);
         return;
     };
-    let Some(sess) = s.sessions.get(&(node.clone(), id.clone())) else {
+    let Some(sess) = s.live.sessions.get(&id) else {
         f.render_widget(Paragraph::new(Line::from("Its session is not listed.").ink(t::dim())), inner);
         return;
     };
     let width = inner.width as usize;
-    let waiting = s.waiting_for(&node, &id);
-    let state = session_state(&session_info(sess.clone()), waiting as u32);
+    let waiting = s.waiting_for(&id);
+    let state = session_state(sess, waiting as u32);
     let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
     let state = Span::styled(format!("{sign} {}", standing(sess, state)), t::state(state));
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
@@ -223,10 +225,10 @@ pub(super) fn preview(
         Line::from(vec![Span::styled(format!("{label:<9} "), t::dim()), Span::styled(value, t::soft())])
     };
     let mut head = vec![Line::from(vec![Span::styled(format!("{}  ", card_title(sess)), t::strong()), state])];
-    let machine = s.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
-    let how = match sess.launch() {
-        Launch::Wrapper => "at a terminal, under saarthi run",
-        Launch::Spawned => "headless, started from saarthi",
+    let machine = s.live.nodes.get(&node).map(|n| n.name.clone()).unwrap_or_else(|| "a gone machine".into());
+    let how = match sess {
+        s if s.wrapped => "at a terminal, under saarthi run",
+        s if s.spawned => "headless, started from saarthi",
         _ => "at a terminal, plain claude",
     };
     head.push(field("machine", format!("{machine}, {how}")));
@@ -241,7 +243,7 @@ pub(super) fn preview(
     ));
     head.push(field(
         "account",
-        if sess.account.is_empty() { "the machine's own login".into() } else { sess.account.clone() },
+        if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() },
     ));
     // Its tokens so far, by the accounts that served it (item 21): a switch shows as two.
     if let Some((_, usage)) = s.preview_usage.as_ref().filter(|(k, _)| k == &(node.clone(), id.clone()))
@@ -262,9 +264,9 @@ pub(super) fn preview(
         head.push(field("labels", labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")));
     }
     // What waits on the person.
-    for (_, p) in s.pending.iter().filter(|(n, p)| n == &node && p.session_id == id) {
+    for p in s.waiting().iter().filter(|p| p.session_id == id) {
         head.push(Line::from(Span::styled(
-            format!("{} {}", state_sign(SessionState::NeedsYou), summary(p)),
+            format!("{} {}", state_sign(SessionState::NeedsYou), pending_line(p)),
             t::asks(),
         )));
     }
@@ -340,22 +342,22 @@ pub(super) fn preview(
 }
 
 /// How a session stands, in words: with its turn over, what works is its agents.
-fn standing(sess: &Session, state: SessionState) -> String {
+fn standing(sess: &SessionInfo, state: SessionState) -> String {
     match state {
-        SessionState::Working if !crate::tui::state::busy(sess) && !sess.agents.is_empty() => {
-            saarthi_core::agents::agents_said(&session_info(sess.clone()).agents)
+        SessionState::Working if !sess.busy && !sess.agents.is_empty() => {
+            saarthi_core::agents::agents_said(&sess.agents)
         }
         state => state_word(state),
     }
 }
 
 /// A session's title: its own, else its directory's name.
-fn card_title(sess: &Session) -> String {
+fn card_title(sess: &SessionInfo) -> String {
     if sess.title.is_empty() { place(&sess.cwd).0 } else { sess.title.clone() }
 }
 
 /// What a session works on, `parcel:retry-queue`, and the project it is of, or that it has none.
-fn works_on(sess: &Session) -> Vec<Span<'static>> {
+fn works_on(sess: &SessionInfo) -> Vec<Span<'static>> {
     let (mut place, _) = place(&sess.cwd);
     if !sess.git_branch.is_empty() {
         place = format!("{place}:{}", sess.git_branch);
@@ -369,11 +371,11 @@ fn works_on(sess: &Session) -> Vec<Span<'static>> {
 }
 
 /// A live session: how it stands and its title, and the start of Claude's last reply.
-fn session_row(s: &State, sess: &Session, now_ms: i64, width: usize) -> Vec<Line<'static>> {
-    let waiting = s.waiting_for(&sess.node_id, &sess.id);
-    let state = session_state(&session_info(sess.clone()), waiting as u32);
+fn session_row(s: &State, sess: &SessionInfo, now_ms: i64, width: usize) -> Vec<Line<'static>> {
+    let waiting = s.waiting_for(&sess.id);
+    let state = session_state(sess, waiting as u32);
     let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
-    let machine = s.nodes.get(&sess.node_id).map(|n| n.name.clone()).unwrap_or_default();
+    let machine = s.live.nodes.get(&sess.node_id).map(|n| n.name.clone()).unwrap_or_default();
     let running = crate::tui::state::running_shells(sess);
     let reply = sess.last_reply.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
     // What the section over it does not say: that it waits, its agents, its shells.
@@ -381,7 +383,7 @@ fn session_row(s: &State, sess: &Session, now_ms: i64, width: usize) -> Vec<Line
     if state == SessionState::NeedsYou {
         notes.push(state_word(state));
     } else if !sess.agents.is_empty() {
-        notes.push(saarthi_core::agents::agents_said(&session_info(sess.clone()).agents));
+        notes.push(saarthi_core::agents::agents_said(&sess.agents));
     }
     if running > 0 {
         notes.push(crate::tui::state::shells(running));

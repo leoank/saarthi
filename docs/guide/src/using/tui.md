@@ -258,7 +258,7 @@ at once.
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
 | | Ctrl-Y, Ctrl-V | copy the row under the cursor; select lines to copy from it (see *Copying*) |
 | | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless something stands in it that the hub does not have yet |
-| | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When no answer came it may have arrived: it leaves the box by itself once the session shows it |
+| | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When the link breaks on the way it is asked for again for half a minute, and goes out once. If no answer came then either, it may have arrived: it leaves the box by itself once the session shows it, and sent again as it is it still goes out once |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |
 | | Enter (box empty) | on a turn's line, fold or open the turn; on a tool call, thinking or a compaction, show it whole or fold it again |
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |

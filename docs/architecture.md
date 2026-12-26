@@ -41,7 +41,7 @@ others can be onboarded, in roles.
 | Command line | `cli` | `saarthi`: `tui`, `ctl`, `run`, `connect`, `cp`, `agent` |
 | Harness | `harness` | What one coding agent is, with no IO: how it is started, what is said to it and what it says, its records and what they mean (ADR-0100). Claude Code is the only one |
 | Shared client logic | `core` | Used by the app through UniFFI and by the TUI directly |
-| Client | `client` | The library for apps, on control v2; beside it v1's client, which `core` and `cli` still use |
+| Client | `client` | The library for apps, on control v2; beside it v1's client, which `saarthi ctl` and `connect` still use |
 | Wire | `proto` | The `.proto` files and the Rust generated from them, committed so that no build needs `protoc`; a test holds the two together |
 | Tailnet | `tailnet` | One tailnet identity in the process, through libtailscale |
 | Chores | `xtask`, `uniffi-bindgen` | `cargo xtask bump` and `cargo xtask tokens`; the Kotlin bindings |
@@ -696,10 +696,15 @@ the app and the TUI:
   follow each other as one row; the whole talk can also be asked for as its steps, sifted and searched. An event that comes again replaces what it said.
   Rows are asked for by range, as passing the whole list to Kotlin costs about 150 ms at 5,000
   items ([[EXP-20261209-gmkec8]]).
-- `opened.rs`: a session a client has open: its stream, older pages, prompts sent and not yet back in
+- `opened.rs`: a session a client has open: its stream, which goes on by itself after a link that broke, older pages, prompts sent and not yet back in
   its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
   reading they are of.
-- `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong.
+- `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong. They are
+  control v2's, through `saarthi-client`, so a call whose answer was lost is made again by itself where that is safe, and a
+  prompt or a start by its `request_id`. A hub before 0.30 has no v2, and is said to be too old at the first call.
+- `live.rs`: everything that is, for both clients. `HubState` follows the hub's `Watch` and tells each change, the link's too,
+  with the accounts and their models when they are asked for; `Live` is what the changes come to, which the TUI draws. The
+  app puts them into Compose's lists. Neither lists, connects again or waits by itself any more.
 - `agents.rs`: a session's agents, their order in a list and the words for how each stands. An agent's own conversation is
   an `OpenedSession` too, of which the app draws the same rows; where one was started stands by itself between the
   stretches of steps, in the app and in the TUI.
@@ -715,7 +720,8 @@ the app and the TUI:
 **The app** (`android/`, ADR-0077): `:core` has the bindings, the native libraries and the one
 connection to the active hub; `:ui` the theme and shared pieces; `:agents`, `:yajna` and
 `:machines` are a workspace each and depend on those two only; `:app` is the shell around them.
-A session open on the phone keeps its own stream. Notifications come over a stream held by a
+A session open on the phone keeps its own stream. What the app was told while its link was down it asks for as it comes to the
+front (`HubState.lookAgain`). Notifications come over a stream held by a
 foreground service, with UnifiedPush as the fallback. Notebooks are web pages in a web view
 whose requests are answered from the relay; it cannot stream and never sees a request's body,
 so a bridge carries event streams and bodies (ADR-0056, 0058). What decides whom a touch or a prompt is for is in `:agents`' `Rules.kt`,
@@ -728,8 +734,7 @@ names and counts come from the hub's statistics grouped by it, a project's sessi
 with that label. The hub has no filter for sessions *without* a label, so the app reads pages of all
 and keeps those.
 
-**The command line.** `saarthi tui` lists, watches and acts through the control client; an open
-session, history, search, statistics and health come through the core. `saarthi ctl` is a
+**The command line.** `saarthi tui` does everything through the core, over one connection. `saarthi ctl` is a
 command per call, for scripts. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
 
@@ -762,7 +767,7 @@ have been done (`failure.rs`, which tells what never left this machine from what
 in a session's turns, the cursor that a start or a prompt gave, for the next `Wait`. `follow.rs` and `watch.rs` run on tasks of
 their own, which open a stream again from where they were, after a wait that grows to 15 s, until nobody holds them or the right to it is
 lost. A `Watch` opened again names the sessions it knew, holds what comes against what it had, and tells the difference as changes. `v1.rs` is the
-older API's client, until C7. `crates/hub/tests/never_lost.rs` kills a hub and its node at random under apps on it and compares what
+older API's client, for `saarthi ctl`. `crates/hub/tests/never_lost.rs` kills a hub and its node at random under apps on it and compares what
 they were told with what claude read and with what the record says; `apps.rs` cuts the way between them.
 
 ## 10. Confinement

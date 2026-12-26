@@ -24,16 +24,13 @@ mod tests;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 
-use saarthi_core::HealthPoint;
 /// One question of an AskUserQuestion, as the core reads it (phase item 6).
 pub use saarthi_core::Question;
 use saarthi_core::lists::SessionsFilter;
-use saarthi_core::models::ModelInfo;
-use saarthi_proto::control::v1::{ClaudeToken, Node, update};
-use saarthi_proto::event::v1::{PendingRequest, Session, SessionStatus};
+use saarthi_core::{Change, HealthPoint, Live, SessionInfo};
 
 pub use action::Action;
-pub use agents::{Row, summary};
+pub use agents::Row;
 use answer::answer;
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
@@ -194,15 +191,9 @@ fn now_ms() -> i64 {
 
 #[derive(Default)]
 pub struct State {
-    /// Each account's models as the hub lists them (ADR-0093), by account; empty until they
-    /// come, and then the pickers offer the aliases only.
-    pub models: std::collections::BTreeMap<String, Vec<ModelInfo>>,
+    /// The machines, sessions, requests and accounts, as the hub told of them last.
+    pub live: Live,
     pub hub: String,
-    pub linked: bool,
-    pub nodes: HashMap<String, Node>,
-    pub sessions: HashMap<(String, String), Session>,
-    pub pending: Vec<(String, PendingRequest)>,
-    pub tokens: Vec<ClaudeToken>,
     pub tab: Tab,
     pub row: usize,
     pub waiting: usize,
@@ -275,60 +266,29 @@ impl State {
         self.mode.as_ref().unwrap_or(&Mode::Normal)
     }
 
-    /// Everything at once, after (re)connecting.
-    pub fn load(
-        &mut self,
-        nodes: Vec<Node>,
-        sessions: Vec<Session>,
-        pending: Vec<(String, PendingRequest)>,
-        tokens: Vec<ClaudeToken>,
-    ) {
-        self.nodes = nodes.into_iter().map(|n| (n.id.clone(), n)).collect();
-        self.sessions = sessions
-            .into_iter()
-            .filter(|s| s.ended_ms.is_none())
-            .map(|s| ((s.node_id.clone(), s.id.clone()), s))
-            .collect();
-        self.pending = pending;
-        self.tokens = tokens;
-        self.linked = true;
-        self.clamp();
-    }
-
-    pub fn apply(&mut self, body: update::Body) {
-        match body {
-            update::Body::Node(n) => {
-                self.nodes.insert(n.id.clone(), n);
+    /// Takes in what the hub tells.
+    pub fn apply(&mut self, change: Change) {
+        match &change {
+            Change::Draft { draft } => return self.apply_draft(draft.clone(), None),
+            // An answer screen for a request that went away has nothing to answer.
+            Change::PendingClosed { pending_id } if matches!(self.mode(), Mode::Answer { pending, .. } if pending == pending_id) =>
+            {
+                self.mode = Some(Mode::Normal);
+                self.say("answered elsewhere", false);
             }
-            update::Body::Draft(d) => self.apply_draft(d, None),
-            update::Body::Session(s) => {
-                let key = (s.node_id.clone(), s.id.clone());
-                if s.ended_ms.is_some() {
-                    self.sessions.remove(&key);
-                } else {
-                    self.sessions.insert(key, s);
+            Change::Ready => {
+                // It is not lost any more.
+                self.status.take_if(|(_, error)| *error && !self.live.linked);
+                if self.reloading_since.take().is_some() {
+                    self.say("reloaded", false);
                 }
+                // What was typed while the link was down.
+                self.drafts.values_mut().for_each(|d| d.linked());
             }
-            update::Body::Pending(p) => {
-                if let Some(r) = p.request {
-                    self.pending.retain(|(n, q)| !(n == &p.node_id && q.id == r.id));
-                    self.pending.push((p.node_id, r));
-                }
-            }
-            update::Body::PendingClosed(c) => {
-                if let Some(closed) = c.closed {
-                    self.pending.retain(|(n, q)| !(n == &c.node_id && q.id == closed.pending_id));
-                    // An answer screen for a request that went away has nothing to answer.
-                    if let Mode::Answer { node, pending, .. } = self.mode()
-                        && node == &c.node_id
-                        && pending == &closed.pending_id
-                    {
-                        self.mode = Some(Mode::Normal);
-                        self.say("answered elsewhere", false);
-                    }
-                }
-            }
+            Change::Away { why } | Change::Over { why } => self.say(why.clone(), true),
+            _ => {}
         }
+        self.live.apply(change);
         self.clamp();
     }
 
@@ -484,7 +444,7 @@ impl State {
             _ => {}
         }
         let action = match self.rows().get(self.row).cloned() {
-            Some(Row::Waiting(node, id)) => self.request_key(node, id, key),
+            Some(Row::Waiting(_, id)) => self.request_key(id, key),
             Some(Row::Session(node, session)) => self.session_key(node, session, key),
             _ => (Mode::Normal, None),
         };
@@ -543,12 +503,8 @@ impl State {
 }
 
 /// Working, as the core counts it: on a turn, or with shells running in the background.
-pub fn at_work(s: &Session) -> bool {
-    saarthi_core::lists::session_working(&saarthi_core::session_info(s.clone()))
-}
-
-pub fn busy(s: &Session) -> bool {
-    s.status() == SessionStatus::Busy
+pub fn at_work(s: &SessionInfo) -> bool {
+    saarthi_core::lists::session_working(s)
 }
 
 /// The keys the dashboard reads, independent of the terminal library.

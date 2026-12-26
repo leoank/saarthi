@@ -1,41 +1,45 @@
-//! The hub over one connection: every call the clients make.
+//! The hub over one connection: every call the clients make, in `saarthi.control.v2` (ADR-0103).
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
-use crate::conversation::Conversation;
+use saarthi_client::v2::{self, set_node_request, terminal_up};
+use saarthi_client::{Calls, On};
+use saarthi_proto::event::v2::Event;
+use tokio::sync::watch;
+use tokio_stream::wrappers::UnboundedReceiverStream;
+use tonic::{Response, Status};
+
 use crate::models;
 use crate::tailnet::{self, TailnetLogin};
-use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1 as ev;
-use saarthi_proto::event::v1::resolution::Decision;
-use tokio::sync::watch;
 
-use super::error::{CoreError, error_chain, outcome};
-use super::streams::{
-    EventListener, NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener, WatchListener,
-};
+use super::error::{CoreError, error_chain};
+use super::streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 use super::types::{
-    ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, MetricValue, NodeInfo, NotebookInfo, OlderPage,
-    PendingInfo, Photo, PromptSent, Resumed, SearchHit, SessionAbout, SessionFilter, SessionInfo, ShellInfo, StatsInfo,
-    TaskOutput, change, claude_token, draft, history_item, node, notebooks, pending, session, stats_group,
+    ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, MetricValue, NodeInfo, NotebookInfo,
+    PendingInfo, Photo, PromptSent, Resumed, SearchHit, SendWhen, SessionAbout, SessionFilter, SessionInfo, ShellInfo,
+    StatsInfo, TaskOutput, account, draft, grouping, history_item, named, node, notebooks, pending, session, stats,
 };
+
+/// How long a hub that was reached may take to say who it is.
+const HELLO_IN: Duration = Duration::from_secs(12);
 
 #[derive(uniffi::Object)]
 pub struct Hub {
-    /// The control service with this client's token on every call (phase item 14).
-    client: saarthi_client::Client,
-    /// The tailnet the last node list came over, by the hub's name for it.
-    tailnet: std::sync::Mutex<String>,
-    /// This client as a launcher, from the last node list.
-    you: std::sync::Mutex<String>,
+    hub: saarthi_client::Hub,
+    /// Who this client is to the hub, as it said when they met.
+    you: v2::You,
 }
 
 impl Hub {
     /// A hub over a channel made otherwise, as `saarthi`'s commands reach it through their
     /// agent's tailnet identity (ADR-0085); the token is checked at once, as `connect` does.
     pub async fn over(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
-        Self::ready(channel, token).await
+        let hub = saarthi_client::Hub::over(channel, token);
+        // Fail now on a wrong token, or a hub that is too old, rather than at the first screen.
+        let hello = hub.clone().patience(HELLO_IN).hello().await.map_err(CoreError::at_first)?;
+        Ok(Arc::new(Self { hub, you: hello.you.unwrap_or_default() }))
     }
 
     async fn open(
@@ -43,13 +47,11 @@ impl Hub {
         token: String,
         tailnet: Option<Arc<saarthi_tailnet::Tailnet>>,
     ) -> Result<Arc<Self>, CoreError> {
-        // Trim whitespace a paste or an on-screen keyboard may add: a trailing
-        // newline or stray space in the token otherwise fails to parse as a
-        // header value, and in the address breaks the endpoint URL.
+        // Trim whitespace a paste or an on-screen keyboard may add: it breaks the endpoint's URL.
         let address = address.trim().to_string();
         // A phone's link dies silently (sleep, a network change, the tailnet relay
-        // moving): the client's endpoint pings it, so the streams end with an error the app
-        // reconnects on, and a connect attempt gives up in seconds rather than hanging.
+        // moving): the client's endpoint pings it, so the streams end with an error they are opened
+        // again after, and a connect attempt gives up in seconds rather than hanging.
         let endpoint =
             saarthi_client::endpoint(&address).map_err(|e| CoreError::Connection { reason: e.to_string() })?;
         let channel = match tailnet {
@@ -57,18 +59,25 @@ impl Hub {
             Some(t) => tailnet::connect(&endpoint, &t).await,
         }
         .map_err(|e| CoreError::Connection { reason: format!("{address}: {}", error_chain(&e)) })?;
-        Self::ready(channel, token).await
+        Self::over(channel, token).await
     }
 
-    /// The hub over `channel`, its token checked.
-    async fn ready(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
-        let client = saarthi_client::Client::with_channel(channel, &token)
-            .map_err(|e| CoreError::Hub { reason: e.to_string() })?;
-        let hub =
-            Self { client, tailnet: std::sync::Mutex::new(String::new()), you: std::sync::Mutex::new(String::new()) };
-        // Fail now on a wrong token rather than at the first screen.
-        hub.nodes().await?;
-        Ok(Arc::new(hub))
+    /// What a client has beside these calls.
+    pub fn client(&self) -> &saarthi_client::Hub {
+        &self.hub
+    }
+
+    /// A call that may be made twice.
+    async fn ask<R: Clone, T, F>(&self, request: R, call: impl Fn(Calls, R) -> F) -> Result<T, CoreError>
+    where
+        F: Future<Output = Result<Response<T>, Status>>,
+    {
+        Ok(self.hub.ask(request, call).await?)
+    }
+
+    async fn list(&self, filter: v2::Filter, page: String, limit: u32) -> Result<v2::ListResponse, CoreError> {
+        let req = v2::ListRequest { filter: Some(filter), page, limit };
+        self.ask(req, |c, r| async move { c.sessions().list(r).await }).await
     }
 }
 
@@ -93,214 +102,182 @@ impl Hub {
         Self::open(address, token, Some(tailnet)).await
     }
 
-    pub async fn nodes(&self) -> Result<Vec<NodeInfo>, CoreError> {
-        let r = self.client.clone().list_nodes(ListNodesRequest {}).await?.into_inner();
-        *self.tailnet.lock().unwrap() = r.tailnet;
-        *self.you.lock().unwrap() = r.you;
-        Ok(r.nodes.into_iter().map(node).collect())
-    }
-
-    /// This client as a launcher, `client:<name>` as a session's `launched_by` names it, as
-    /// of the last node list; empty from a hub older than 0.24.
+    /// This client as a launcher, `client:<name>` as a session's `launched_by` names it.
     pub fn you(&self) -> String {
-        self.you.lock().unwrap().clone()
+        self.you.launcher.clone()
     }
 
-    /// The tailnet this connection reaches the hub over, by the hub's name for it, as of
-    /// the last node list; empty for plain TCP or a hub older than 0.22.
+    /// The tailnet this connection reaches the hub over, by the hub's name for it; empty for plain TCP.
     pub fn tailnet(&self) -> String {
-        self.tailnet.lock().unwrap().clone()
+        self.you.tailnet.clone()
     }
 
-    /// Live sessions, or every session with `include_ended`.
-    pub async fn sessions(&self, include_ended: bool) -> Result<Vec<SessionInfo>, CoreError> {
-        let req = ListSessionsRequest {
-            node_id: String::new(),
-            include_ended,
-            labels: Default::default(),
-            launched_by: String::new(),
-        };
-        let r = self.client.clone().list_sessions(req).await?;
-        Ok(r.into_inner().sessions.into_iter().map(session).collect())
+    pub async fn nodes(&self) -> Result<Vec<NodeInfo>, CoreError> {
+        Ok(self.hub.nodes().await?.into_iter().map(node).collect())
     }
 
-    pub async fn pending(&self) -> Result<Vec<PendingInfo>, CoreError> {
-        let r = self.client.clone().list_pending(ListPendingRequest {}).await?;
-        Ok(r.into_inner().pending.into_iter().filter_map(|p| Some(pending(p.node_id, p.request?))).collect())
+    /// The sessions that run.
+    pub async fn sessions(&self) -> Result<Vec<SessionInfo>, CoreError> {
+        let live = v2::Filter { life: v2::Life::Live.into(), ..Default::default() };
+        Ok(self.hub.sessions(live).await?.into_iter().map(session).collect())
+    }
+
+    /// What waits for a person on `sessions`.
+    pub async fn pending(&self, sessions: &[SessionInfo]) -> Result<Vec<PendingInfo>, CoreError> {
+        let of = |id: &str| sessions.iter().find(|s| s.id == id).map(|s| s.node_id.clone()).unwrap_or_default();
+        let all = self.hub.requests(Default::default()).await?;
+        Ok(all.into_iter().map(|r| pending(of(&r.session), r)).collect())
     }
 
     /// Health samples of a node since a time.
     pub async fn health(&self, node_id: String, since_ms: i64) -> Result<Vec<HealthPoint>, CoreError> {
-        let req = GetHealthRequest { node_id, since_ms };
-        let r = self.client.clone().get_health(req).await?;
-        Ok(r.into_inner()
-            .samples
-            .into_iter()
-            .map(|s| HealthPoint {
-                time_ms: s.time_ms,
-                metrics: s.metrics.into_iter().map(|m| MetricValue { name: m.name, value: m.value }).collect(),
-            })
-            .collect())
+        let req = v2::HealthRequest { node: node_id, since_ms };
+        let got = self.ask(req, |c, r| async move { c.nodes().health(r).await }).await?;
+        let point = |s: v2::Sample| HealthPoint {
+            time_ms: s.time_ms,
+            metrics: s.metrics.into_iter().map(|(name, value)| MetricValue { name, value }).collect(),
+        };
+        Ok(got.samples.into_iter().map(point).collect())
     }
 
-    /// Allows a held permission request. Returns the node's note, if any.
-    pub async fn allow(&self, node_id: String, pending_id: String) -> Result<String, CoreError> {
-        self.resolve(node_id, pending_id, Decision::Allow(ev::Allow {})).await
+    /// Allows a held permission request.
+    pub async fn allow(&self, pending_id: String) -> Result<(), CoreError> {
+        Ok(self.hub.allow(&pending_id).await?)
     }
 
     /// Denies a held permission request; Claude sees the message.
-    pub async fn deny(&self, node_id: String, pending_id: String, message: String) -> Result<String, CoreError> {
-        self.resolve(node_id, pending_id, Decision::Deny(ev::Deny { message })).await
+    pub async fn deny(&self, pending_id: String, message: String) -> Result<(), CoreError> {
+        Ok(self.hub.deny(&pending_id, &message).await?)
     }
 
-    /// Answers a held question: for each question text, the chosen labels or one free-text
-    /// answer.
+    /// Answers a held question: for each question text, the chosen labels or one free-text answer.
+    pub async fn answer(&self, pending_id: String, answers: HashMap<String, Vec<String>>) -> Result<(), CoreError> {
+        Ok(self.hub.answer(&pending_id, answers).await?)
+    }
+
     /// Answers a session's open question, whether the node still holds it or not (phase
     /// PHS-20261214-rk9bm8 item 27): through the hold, else by typing into Claude Code's dialog
     /// for a session under `saarthi run`; refused for another.
     pub async fn answer_question(
         &self,
-        node_id: String,
         session_id: String,
         answers: HashMap<String, Vec<String>>,
-    ) -> Result<String, CoreError> {
-        let answers =
-            ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
-        let req = AnswerQuestionRequest { node_id, session_id, answers: Some(answers) };
-        outcome(self.client.clone().answer_question(req).await?.into_inner())
+    ) -> Result<(), CoreError> {
+        Ok(self.hub.session(session_id).answer_at_terminal(answers).await?)
     }
 
-    pub async fn answer(
-        &self,
-        node_id: String,
-        pending_id: String,
-        answers: HashMap<String, Vec<String>>,
-    ) -> Result<String, CoreError> {
-        let answers =
-            ev::Answers { answers: answers.into_iter().map(|(q, values)| (q, ev::AnswerValue { values })).collect() };
-        self.resolve(node_id, pending_id, Decision::Answers(answers)).await
-    }
-
-    /// Sends a prompt; with `queue`, the node holds it while the session works and it shows
+    /// Sends a prompt; one that is queued the node holds while the session works, and it shows
     /// in the session's queue instead (`on_queue`). `photos` are saved on the node and their
-    /// paths added to the text (ADR-0071).
+    /// paths added to the text (ADR-0071). Sent again by the same `request_id` it goes out once,
+    /// whatever became of the first answer; an empty one is random.
     pub async fn prompt(
         &self,
-        node_id: String,
         session_id: String,
         text: String,
-        queue: bool,
+        when: SendWhen,
         photos: Vec<Photo>,
+        request_id: String,
     ) -> Result<PromptSent, CoreError> {
-        let req = PromptRequest {
-            node_id,
-            session_id,
-            text,
-            queue,
-            attachments: photos
-                .into_iter()
-                .map(|p| saarthi_proto::node::v2::Attachment { name: p.name, data: p.data })
-                .collect(),
+        let mut session = self.hub.session(session_id);
+        let mut prompt = session.send(text);
+        prompt = match when {
+            SendWhen::Now => prompt,
+            SendWhen::Queued => prompt.queued(),
+            SendWhen::AfterInterrupt => prompt.after_interrupt(),
         };
-        let r = self.client.clone().prompt(req).await?.into_inner();
-        let queued = r.queued;
-        Ok(PromptSent { note: outcome(r)?, queued })
+        if !request_id.is_empty() {
+            prompt = prompt.request_id(request_id);
+        }
+        for p in photos {
+            prompt = prompt.attach(p.name, p.data);
+        }
+        let sent = prompt.await?;
+        Ok(PromptSent { queued: sent.queued.is_some(), note: sent.note })
     }
 
     /// What the hub holds of a session (phase PHS-20261117-f22kxe item 19).
-    pub async fn session_about(&self, node_id: String, session_id: String) -> Result<SessionAbout, CoreError> {
-        let req = SessionAboutRequest { node_id, session_id };
-        let r = self.client.clone().session_about(req).await?.into_inner();
+    pub async fn session_about(&self, session_id: String) -> Result<SessionAbout, CoreError> {
+        let req = v2::GetRequest { session: session_id };
+        let got = self.ask(req, |c, r| async move { c.sessions().get(r).await }).await?;
+        let held = got.held.unwrap_or_default();
         Ok(SessionAbout {
-            events: r.events,
-            bytes: r.bytes,
-            transcript_lines: r.transcript_lines,
-            first_ms: r.first_ms,
-            last_ms: r.last_ms,
+            events: held.events,
+            bytes: held.bytes,
+            transcript_lines: held.lines,
+            first_ms: held.first_ms,
+            last_ms: held.last_ms,
         })
     }
 
     /// What a background shell of a session has written: its end (phase PHS-20261209-gmam6v
     /// item 17).
-    pub async fn task_output(
-        &self,
-        node_id: String,
-        session_id: String,
-        task_id: String,
-    ) -> Result<TaskOutput, CoreError> {
-        let req = TaskOutputRequest { node_id, session_id, task_id };
-        let r = self.client.clone().task_output(req).await?.into_inner();
-        Ok(TaskOutput { output: r.output, truncated: r.truncated })
+    pub async fn task_output(&self, session_id: String, task_id: String) -> Result<TaskOutput, CoreError> {
+        let req = v2::TaskOutputRequest { session: session_id, task: task_id };
+        let got = self.ask(req, |c, r| async move { c.sessions().task_output(r).await }).await?;
+        Ok(TaskOutput { output: got.output, truncated: got.truncated })
     }
 
     /// Stops a background shell of a session: a spawned session's at once, another's by asking
     /// Claude to in a prompt.
-    pub async fn stop_task(&self, node_id: String, session_id: String, task_id: String) -> Result<String, CoreError> {
-        let req = StopTaskRequest { node_id, session_id, task_id };
-        outcome(self.client.clone().stop_task(req).await?.into_inner())
+    pub async fn stop_task(&self, session_id: String, task_id: String) -> Result<String, CoreError> {
+        let req = v2::StopTaskRequest { session: session_id, task: task_id };
+        Ok(self.hub.act(req, |c, r| async move { c.sessions().stop_task(r).await }).await?.note)
     }
 
     /// Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned
     /// session at once, one under `saarthi run` by Shift+Tab at its terminal (the next prompt
     /// confirms it), refused for others; bypass only for a session started in it.
-    pub async fn set_permission_mode(
-        &self,
-        node_id: String,
-        session_id: String,
-        mode: String,
-    ) -> Result<String, CoreError> {
-        let req = SetPermissionModeRequest { node_id, session_id, mode };
-        outcome(self.client.clone().set_permission_mode(req).await?.into_inner())
+    pub async fn set_permission_mode(&self, session_id: String, mode: String) -> Result<String, CoreError> {
+        let req = v2::SetModeRequest { session: session_id, mode };
+        Ok(self.ask(req, |c, r| async move { c.sessions().set_mode(r).await }).await?.note)
     }
 
     /// Moves a session to another of the hub's Claude tokens (ADR-0086): a running one from its
-    /// next API request, with no restart; an ended one from its next resume. The note says
-    /// which.
-    pub async fn switch_account(
-        &self,
-        node_id: String,
-        session_id: String,
-        claude_token: String,
-    ) -> Result<String, CoreError> {
-        let req = SwitchAccountRequest { node_id, session_id, claude_token };
-        outcome(self.client.clone().switch_account(req).await?.into_inner())
+    /// next API request, with no restart; an ended one from its next resume. Says which.
+    pub async fn switch_account(&self, session_id: String, claude_token: String) -> Result<String, CoreError> {
+        let req = v2::SetAccountRequest { session: session_id, account: named(claude_token) };
+        let got = self.ask(req, |c, r| async move { c.sessions().set_account(r).await }).await?;
+        Ok(if got.at_resume { "from its next resume".into() } else { String::new() })
     }
 
     /// Switches a session's model and effort (phase PHS-20261117-f22kxe item 18); empty
     /// leaves one as it is.
-    pub async fn set_model(
-        &self,
-        node_id: String,
-        session_id: String,
-        model: String,
-        effort: String,
-    ) -> Result<String, CoreError> {
-        let req = SetModelRequest { node_id, session_id, model, effort };
-        outcome(self.client.clone().set_model(req).await?.into_inner())
+    pub async fn set_model(&self, session_id: String, model: String, effort: String) -> Result<String, CoreError> {
+        let req = v2::SetModelRequest { session: session_id, model, effort };
+        Ok(self.ask(req, |c, r| async move { c.sessions().set_model(r).await }).await?.note)
     }
 
-    /// A session's draft prompt as the hub keeps it; empty ids for the new-session form
-    /// (item 7).
-    pub async fn get_draft(&self, node_id: String, session_id: String) -> Result<DraftInfo, CoreError> {
-        Ok(draft(self.client.clone().get_draft(GetDraftRequest { node_id, session_id }).await?.into_inner()))
+    /// A session's draft prompt as the hub keeps it; an empty id for the new-session form (item 7).
+    pub async fn get_draft(&self, session_id: String) -> Result<DraftInfo, CoreError> {
+        let req = v2::GetDraftRequest { session: session_id };
+        let got = self.ask(req, |c, r| async move { c.sessions().get_draft(r).await }).await?;
+        Ok(draft(String::new(), got))
     }
 
     /// Keeps what is typed in a session's box on the hub, for every client; empty forgets it.
-    pub async fn set_draft(&self, node_id: String, session_id: String, text: String) -> Result<DraftInfo, CoreError> {
-        Ok(draft(self.client.clone().set_draft(SetDraftRequest { node_id, session_id, text }).await?.into_inner()))
+    pub async fn set_draft(&self, session_id: String, text: String) -> Result<DraftInfo, CoreError> {
+        let req = v2::SetDraftRequest { session: session_id, text };
+        // Not again by itself: what was typed since goes in its place.
+        let got = self.hub.act(req, |c, r| async move { c.sessions().set_draft(r).await }).await?;
+        Ok(draft(String::new(), got))
     }
 
-    /// Sets and removes labels on a session, any session (ADR-0088); its labels after, as
-    /// `key=value` words.
+    /// Sets and removes labels on sessions, live or ended (ADR-0088): on all of them, or, when one of them cannot be
+    /// labelled, on none.
     pub async fn set_labels(
         &self,
-        node_id: String,
-        session_id: String,
+        sessions: Vec<String>,
         set: HashMap<String, String>,
         remove: Vec<String>,
-    ) -> Result<String, CoreError> {
-        let req = SetLabelsRequest { node_id, session_id, set, remove };
-        outcome(self.client.clone().set_labels(req).await?.into_inner())
+    ) -> Result<(), CoreError> {
+        let req = v2::SetLabelsRequest { sessions, set, remove };
+        self.ask(req, |c, r| async move { c.sessions().set_labels(r).await }).await.map(|_| ())
+    }
+
+    /// What a label is set to, the latest used first: of `project`, every project there is.
+    pub async fn label_values(&self, label: String) -> Result<Vec<String>, CoreError> {
+        let got = self.ask(v2::ValuesRequest { label }, |c, r| async move { c.labels().values(r).await }).await?;
+        Ok(got.values.into_iter().map(|v| v.value).collect())
     }
 
     /// Usage and time since `since_ms` (0: all), grouped by `group_by` (`label:project`,
@@ -312,70 +289,42 @@ impl Hub {
         group_by: String,
         labels: HashMap<String, String>,
     ) -> Result<StatsInfo, CoreError> {
-        let req =
-            StatsRequest { since_ms, until_ms: 0, group_by, labels, node_id: String::new(), session_id: String::new() };
-        let r = self.client.clone().stats(req).await?.into_inner();
-        Ok(StatsInfo {
-            groups: r.groups.into_iter().map(stats_group).collect(),
-            total: stats_group(r.total.unwrap_or_default()),
-            group_by: r.group_by,
-        })
+        let (by, label) = grouping(&group_by);
+        let filter = Some(v2::Filter { labels, ..Default::default() });
+        let req = v2::StatsRequest { filter, since_ms, until_ms: 0, group_by: by.into(), label };
+        let got = self.ask(req, |c, r| async move { c.stats().query(r).await }).await?;
+        Ok(stats(got, group_by))
     }
 
     /// One session's usage over its whole life, a group per account that served it (phase
     /// PHS-20261214-rk9bm8 item 21): a switch midway shows as two.
-    pub async fn session_usage(&self, node_id: String, session_id: String) -> Result<StatsInfo, CoreError> {
-        let req = StatsRequest {
-            since_ms: 0,
-            until_ms: 0,
-            group_by: "account".into(),
-            labels: HashMap::new(),
-            node_id,
-            session_id,
-        };
-        let r = self.client.clone().stats(req).await?.into_inner();
-        // A hub from before the session filter answers for every session of the node.
-        if r.total.as_ref().is_some_and(|t| t.sessions > 1) {
-            return Err(CoreError::Hub { reason: "the hub is too old to count one session".into() });
-        }
-        Ok(StatsInfo {
-            groups: r.groups.into_iter().map(stats_group).collect(),
-            total: stats_group(r.total.unwrap_or_default()),
-            group_by: r.group_by,
-        })
+    pub async fn session_usage(&self, session_id: String) -> Result<StatsInfo, CoreError> {
+        let filter = Some(v2::Filter { session: session_id, ..Default::default() });
+        let req = v2::StatsRequest { filter, group_by: v2::GroupBy::Account.into(), ..Default::default() };
+        let got = self.ask(req, |c, r| async move { c.stats().query(r).await }).await?;
+        Ok(stats(got, "account".into()))
     }
 
     /// Deletes an ended session from the hub, for good (ADR-0065).
-    pub async fn delete_session(&self, node_id: String, session_id: String) -> Result<String, CoreError> {
-        let req = DeleteSessionRequest { node_id, session_id };
-        outcome(self.client.clone().delete_session(req).await?.into_inner())
+    pub async fn delete_session(&self, session_id: String) -> Result<(), CoreError> {
+        let req = v2::DeleteRequest { session: session_id };
+        self.hub.act(req, |c, r| async move { c.sessions().delete(r).await }).await?;
+        Ok(())
     }
 
-    /// Takes a queued prompt off a session's queue: delivered now when `send`, else dropped.
-    pub async fn unqueue(
-        &self,
-        node_id: String,
-        session_id: String,
-        queued_id: String,
-        send: bool,
-    ) -> Result<String, CoreError> {
-        let req = UnqueueRequest { node_id, session_id, queued_id, send };
-        outcome(self.client.clone().unqueue(req).await?.into_inner())
+    /// Takes a queued prompt off a session's queue: delivered now when `send`, else dropped. False when it was no
+    /// longer there.
+    pub async fn unqueue(&self, session_id: String, queued_id: String, send: bool) -> Result<bool, CoreError> {
+        let req = v2::UnqueueRequest { session: session_id, queued: queued_id, send };
+        Ok(!self.hub.act(req, |c, r| async move { c.sessions().unqueue(r).await }).await?.was_gone)
     }
 
-    pub async fn interrupt(
-        &self,
-        node_id: String,
-        session_id: String,
-        then_prompt: Option<String>,
-    ) -> Result<String, CoreError> {
-        let req = InterruptRequest { node_id, session_id, then_prompt };
-        outcome(self.client.clone().interrupt(req).await?.into_inner())
+    pub async fn interrupt(&self, session_id: String) -> Result<(), CoreError> {
+        Ok(self.hub.session(session_id).interrupt().await?)
     }
 
-    pub async fn kill(&self, node_id: String, session_id: String) -> Result<String, CoreError> {
-        let req = KillRequest { node_id, session_id };
-        outcome(self.client.clone().kill(req).await?.into_inner())
+    pub async fn kill(&self, session_id: String) -> Result<(), CoreError> {
+        Ok(self.hub.session(session_id).kill().await?)
     }
 
     /// Starts a headless session on a node and returns its id (ADR-0034). An empty prompt
@@ -384,7 +333,7 @@ impl Hub {
     /// default, `bypassPermissions` runs every tool without asking; an empty `profile` runs
     /// it as the node's user, otherwise under that launch profile of the node (ADR-0038).
     /// `claude_token` names the Claude token to run under: None for the node's default,
-    /// empty for the node's own login (ADR-0039).
+    /// empty for the node's own login (ADR-0039). `request_id` as for [`Hub::prompt`].
     #[allow(clippy::too_many_arguments)]
     pub async fn spawn(
         &self,
@@ -396,38 +345,41 @@ impl Hub {
         permission_mode: String,
         profile: String,
         claude_token: Option<String>,
+        labels: HashMap<String, String>,
+        request_id: String,
     ) -> Result<String, CoreError> {
-        let req = SpawnRequest {
-            node_id,
-            cwd,
-            prompt,
-            model,
-            create,
-            permission_mode,
-            profile,
-            claude_token,
-            labels: Default::default(),
-        };
-        let r = self.client.clone().spawn(req).await?.into_inner();
-        let id = r.session_id.clone();
-        outcome(r).map(|_| id)
+        let mut start = self.hub.start(On::node(node_id).dir(cwd)).prompt(prompt).model(model);
+        start = start.mode(permission_mode).profile(profile).labels(labels);
+        start = start.account(claude_token.map(named).unwrap_or_default());
+        if create {
+            start = start.create();
+        }
+        if !request_id.is_empty() {
+            start = start.request_id(request_id);
+        }
+        Ok(start.await?.id().to_string())
     }
 
     /// Continues a finished session headless, in place (ADR-0036); an empty prompt resumes
     /// it idle. `claude_token` as for `spawn`, except that None is the token the session
-    /// last ran under.
+    /// last ran under. `request_id` as for [`Hub::prompt`].
     pub async fn resume(
         &self,
-        node_id: String,
         session_id: String,
         prompt: String,
         model: String,
         claude_token: Option<String>,
+        request_id: String,
     ) -> Result<Resumed, CoreError> {
-        let req = ResumeRequest { node_id, session_id, prompt, model, claude_token };
-        let r = self.client.clone().resume(req).await?.into_inner();
-        let forked = r.session_id.clone();
-        Ok(Resumed { note: outcome(r)?, session_id: forked })
+        let mut session = self.hub.session(&session_id);
+        let mut resume = session.resume().prompt(prompt).model(model);
+        resume = resume.account(claude_token.map(named).unwrap_or_default());
+        if !request_id.is_empty() {
+            resume = resume.request_id(request_id);
+        }
+        resume.await?;
+        let forked = if session.id() == session_id { String::new() } else { session.id().to_string() };
+        Ok(Resumed { note: session.note().to_string(), session_id: forked })
     }
 
     /// Forks a session onto `to_node_id`, the same node or another, in `cwd` there (ADR-0087):
@@ -437,7 +389,6 @@ impl Hub {
     #[allow(clippy::too_many_arguments)]
     pub async fn fork(
         &self,
-        node_id: String,
         session_id: String,
         to_node_id: String,
         cwd: String,
@@ -446,25 +397,27 @@ impl Hub {
         model: String,
         claude_token: Option<String>,
     ) -> Result<Resumed, CoreError> {
-        let to = ForkRequest { to_node_id, cwd, create, prompt, model, claude_token, ..Default::default() };
-        let req = ForkRequest { node_id, session_id, ..to };
-        let r = self.client.clone().fork(req).await?.into_inner();
-        let id = r.session_id.clone();
-        Ok(Resumed { note: outcome(r)?, session_id: id })
+        let mut fork = self.hub.session(session_id).fork().on(On::node(to_node_id).dir(cwd));
+        fork = fork.prompt(prompt).model(model).account(claude_token.map(named).unwrap_or_default());
+        if create {
+            fork = fork.create();
+        }
+        let made = fork.await?;
+        Ok(Resumed { note: made.note().to_string(), session_id: made.id().to_string() })
     }
 
-    /// Sessions newest first, live and ended, started before `before_ms` (0 for now), at
-    /// most `limit`, that `filter` keeps; `node_id` empty for every node.
+    /// Sessions newest first, live and ended, at most `limit`, that `filter` keeps; `page` is empty for the first, and
+    /// then what the last one has as `next`. `node_id` empty for every node.
     pub async fn history(
         &self,
         node_id: String,
-        before_ms: i64,
+        page: String,
         limit: u32,
         filter: SessionFilter,
-    ) -> Result<Vec<HistoryItem>, CoreError> {
-        let req = HistoryRequest { node_id, before_ms, limit, launched_by: filter.launched_by, labels: filter.labels };
-        let r = self.client.clone().history(req).await?.into_inner();
-        Ok(r.sessions.into_iter().map(history_item).collect())
+    ) -> Result<HistoryPage, CoreError> {
+        let got = self.list(filter.on(node_id), page, limit).await?;
+        let items: Vec<HistoryItem> = got.found.into_iter().map(history_item).collect();
+        Ok(HistoryPage { items, next: got.next })
     }
 
     /// Sessions whose transcript or title match `query`, best first, on one node or (empty)
@@ -475,72 +428,65 @@ impl Hub {
         node_id: String,
         filter: SessionFilter,
     ) -> Result<Vec<SearchHit>, CoreError> {
-        let req = SearchRequest { query, node_id, limit: 0, launched_by: filter.launched_by, labels: filter.labels };
-        let r = self.client.clone().search(req).await?.into_inner();
-        Ok(r.hits
-            .into_iter()
-            .map(|h| SearchHit { session: session(h.session.unwrap_or_default()), snippet: h.snippet, seq: h.seq })
-            .collect())
+        let got = self.list(v2::Filter { text: query, ..filter.on(node_id) }, String::new(), 30).await?;
+        let hit = |f: v2::Found| SearchHit {
+            session: session(f.session.unwrap_or_default()),
+            snippet: f.snippet,
+            seq: f.at.unwrap_or_default().seq,
+        };
+        Ok(got.found.into_iter().map(hit).collect())
     }
 
     /// Switches a node's keep-awake hold on or off (ADR-0031).
     pub async fn set_keep_awake(&self, node_id: String, on: bool) -> Result<String, CoreError> {
-        let req = SetKeepAwakeRequest { node_id, on };
-        outcome(self.client.clone().set_keep_awake(req).await?.into_inner())
+        let req = v2::SetNodeRequest { node: node_id, change: Some(set_node_request::Change::KeepAwake(on)) };
+        Ok(self.ask(req, |c, r| async move { c.nodes().set(r).await }).await?.note)
     }
 
     /// The named Claude tokens the hub holds, with their dates and latest usage.
     pub async fn claude_tokens(&self) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
-        let r = self.client.clone().list_claude_tokens(ListClaudeTokensRequest {}).await?;
-        Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
+        let got = self.ask(v2::ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await?;
+        Ok(got.accounts.into_iter().map(account).collect())
     }
 
     /// Sets a token's expiry by hand, or with 0 goes back to a year after first seen;
-    /// returns the tokens as they are now.
-    pub async fn set_claude_token_expiry(
-        &self,
-        name: String,
-        expires_ms: i64,
-    ) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
-        let req = SetClaudeTokenExpiryRequest { name, expires_ms };
-        let r = self.client.clone().set_claude_token_expiry(req).await?;
-        Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
+    /// returns the token as it is now.
+    pub async fn set_claude_token_expiry(&self, name: String, expires_ms: i64) -> Result<ClaudeTokenInfo, CoreError> {
+        let req = v2::SetAccountDefaultsRequest { name, expires_ms: Some(expires_ms), default_model: None };
+        Ok(account(self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?))
     }
 
-    /// Sets a token's default model (ADR-0079), empty to clear; returns the tokens as they
-    /// are now.
-    pub async fn set_claude_token_model(&self, name: String, model: String) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
-        let req = SetClaudeTokenModelRequest { name, model };
-        let r = self.client.clone().set_claude_token_model(req).await?;
-        Ok(r.into_inner().tokens.into_iter().map(claude_token).collect())
+    /// Sets a token's default model (ADR-0079), empty to clear; returns the token as it is now.
+    pub async fn set_claude_token_model(&self, name: String, model: String) -> Result<ClaudeTokenInfo, CoreError> {
+        let req = v2::SetAccountDefaultsRequest { name, expires_ms: None, default_model: Some(model) };
+        Ok(account(self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?))
     }
 
     /// The models a Claude token's account can use (ADR-0093), newest first; an empty name
     /// for the first account this client may see. Build a picker with [`models::model_choices`].
     pub async fn list_models(&self, claude_token: String) -> Result<Vec<models::ModelInfo>, CoreError> {
-        let r = self.client.clone().list_models(ListModelsRequest { claude_token }).await?;
-        Ok(r.into_inner().models.into_iter().map(Into::into).collect())
+        let req = v2::ModelsRequest { account: claude_token };
+        let got = self.ask(req, |c, r| async move { c.accounts().models(r).await }).await?;
+        Ok(got.models.into_iter().map(Into::into).collect())
     }
 
     /// Sets the token a node's spawned sessions run under when none is picked; empty for
     /// the node's own login.
     pub async fn set_default_claude_token(&self, node_id: String, name: String) -> Result<(), CoreError> {
-        let req = SetDefaultClaudeTokenRequest { node_id, name };
-        self.client.clone().set_default_claude_token(req).await?;
-        Ok(())
+        let change = Some(set_node_request::Change::Account(named(name)));
+        let req = v2::SetNodeRequest { node: node_id, change };
+        self.ask(req, |c, r| async move { c.nodes().set(r).await }).await.map(|_| ())
     }
 
     /// Has the hub post notifications to a UnifiedPush endpoint (ADR-0026).
     pub async fn register_push(&self, endpoint: String) -> Result<(), CoreError> {
-        let req = RegisterPushRequest { endpoint, unregister: false };
-        self.client.clone().register_push(req).await?;
-        Ok(())
+        let req = v2::RegisterPushRequest { endpoint, unregister: false };
+        self.ask(req, |c, r| async move { c.notifications().register_push(r).await }).await.map(|_| ())
     }
 
     pub async fn unregister_push(&self, endpoint: String) -> Result<(), CoreError> {
-        let req = RegisterPushRequest { endpoint, unregister: true };
-        self.client.clone().register_push(req).await?;
-        Ok(())
+        let req = v2::RegisterPushRequest { endpoint, unregister: true };
+        self.ask(req, |c, r| async move { c.notifications().register_push(r).await }).await.map(|_| ())
     }
 
     /// Sends an HTTP request to one of a node's local services through the hub (ADR-0052)
@@ -556,26 +502,20 @@ impl Hub {
         headers: Vec<HeaderInfo>,
         body: Option<Vec<u8>>,
     ) -> Result<Arc<ServiceResponse>, CoreError> {
-        let head = saarthi_proto::node::v2::ServiceRequestHead {
-            service,
-            method,
-            path,
-            headers: headers
-                .into_iter()
-                .map(|h| saarthi_proto::node::v2::HttpHeader { name: h.name, value: h.value.into_bytes() })
-                .collect(),
-            has_body: body.is_some(),
-        };
-        let mut parts = vec![ServiceRequestPart { node_id, head: Some(head), body: Vec::new() }];
+        use v2::{service_down, service_up::Body};
+        let header = |h: HeaderInfo| v2::HttpHeader { name: h.name, value: h.value.into_bytes() };
+        let headers = headers.into_iter().map(header).collect();
+        let has_body = body.is_some();
+        let open = v2::service_up::Open { node: node_id, service, method, path, headers, has_body };
+        let mut parts = vec![v2::ServiceUp { body: Some(Body::Open(open)) }];
         for piece in body.unwrap_or_default().chunks(SERVICE_PIECE) {
-            parts.push(ServiceRequestPart { body: piece.to_vec(), ..Default::default() });
+            parts.push(v2::ServiceUp { body: Some(Body::BodyPiece(piece.to_vec())) });
         }
-        let mut stream = self.client.clone().service_request(tokio_stream::iter(parts)).await?.into_inner();
-        let head = stream
-            .message()
-            .await?
-            .and_then(|m| m.head)
-            .ok_or_else(|| CoreError::Hub { reason: "the service's answer came without its head".into() })?;
+        let mut nodes = self.hub.calls()?.nodes();
+        let mut stream = nodes.service(tokio_stream::iter(parts)).await?.into_inner();
+        let Some(service_down::Body::Head(head)) = stream.message().await?.and_then(|m| m.body) else {
+            return Err(CoreError::Hub { reason: "the service's answer came without its head".into() });
+        };
         let (stop, _) = watch::channel(false);
         Ok(Arc::new(ServiceResponse {
             status: head.status,
@@ -603,37 +543,32 @@ impl Hub {
         height_px: u32,
         listener: Arc<dyn TerminalListener>,
     ) -> Result<Arc<TerminalHandle>, CoreError> {
+        use v2::terminal_down::Body;
         let (up, up_rx) = tokio::sync::mpsc::unbounded_channel();
-        let size = saarthi_proto::node::v2::TerminalIn { cols, rows, ..Default::default() };
-        let _ = up.send(TerminalUp { node_id, r#in: Some(size), shell_id });
-        // The hub opens the shell at the first message's cells; the pixels follow as a
-        // resize, which the hub passes on as it is.
-        if width_px > 0 && height_px > 0 {
-            let px = saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() };
-            let _ = up.send(TerminalUp { node_id: String::new(), r#in: Some(px), shell_id: String::new() });
-        }
-        let mut stream = self
-            .client
-            .clone()
-            .terminal(tokio_stream::wrappers::UnboundedReceiverStream::new(up_rx))
-            .await?
-            .into_inner();
+        let size = v2::Size { cols, rows, width_px, height_px };
+        let open = terminal_up::Open { node: node_id, shell: shell_id, size: Some(size) };
+        let _ = up.send(v2::TerminalUp { body: Some(terminal_up::Body::Open(open)) });
+        let mut stream = self.hub.calls()?.nodes().terminal(UnboundedReceiverStream::new(up_rx)).await?.into_inner();
         tokio::spawn(async move {
             loop {
                 match stream.message().await {
-                    Ok(Some(m)) => {
-                        if !m.shell_id.is_empty() {
-                            listener.on_attached(m.shell_id);
-                        }
-                        if !m.output.is_empty() {
-                            listener.on_output(m.output);
-                        }
-                        if !m.ended.is_empty() {
-                            return listener.on_ended(m.ended);
-                        }
-                    }
+                    Ok(Some(m)) => match m.body {
+                        Some(Body::Attached(shell)) => listener.on_attached(shell),
+                        Some(Body::Output(bytes)) => listener.on_output(bytes),
+                        Some(Body::Ended(why)) => return listener.on_ended(why),
+                        None => {}
+                    },
                     Ok(None) => return listener.on_dropped("the terminal's stream closed".into()),
-                    Err(s) => return listener.on_dropped(s.message().to_string()),
+                    Err(s) => {
+                        use saarthi_client::Failure::*;
+                        let failure = saarthi_client::Failure::from(s);
+                        let why = failure.to_string();
+                        return match failure {
+                            // The way there went, and the shell may well go on.
+                            Unreached { .. } | Unsure { .. } | Again { .. } | Away { .. } => listener.on_dropped(why),
+                            _ => listener.on_ended(why),
+                        };
+                    }
                 }
             }
         });
@@ -642,27 +577,21 @@ impl Hub {
 
     /// The shells a node's holder keeps (ADR-0078), oldest first.
     pub async fn shells(&self, node_id: String) -> Result<Vec<ShellInfo>, CoreError> {
-        let r = self.client.clone().list_shells(ListShellsRequest { node_id }).await?.into_inner();
-        Ok(r.shells
-            .into_iter()
-            .map(|s| ShellInfo {
-                id: s.id,
-                started_ms: s.started_ms,
-                clients: s.clients,
-                cols: s.cols,
-                rows: s.rows,
-                title: s.title,
-            })
-            .collect())
+        let got =
+            self.ask(v2::ShellsRequest { node: node_id }, |c, r| async move { c.nodes().shells(r).await }).await?;
+        let shell = |s: v2::Shell| {
+            let size = s.size.unwrap_or_default();
+            let (id, title) = (s.id, s.title);
+            ShellInfo { id, started_ms: s.started_ms, clients: s.clients, cols: size.cols, rows: size.rows, title }
+        };
+        Ok(got.shells.into_iter().map(shell).collect())
     }
 
     /// Ends a shell a node's holder keeps; every client attached is told.
-    pub async fn kill_shell(&self, node_id: String, shell_id: String) -> Result<String, CoreError> {
-        let r = self.client.clone().kill_shell(KillShellRequest { node_id, shell_id }).await?.into_inner();
-        if !r.ok {
-            return Err(CoreError::Refused { reason: r.error });
-        }
-        Ok(r.note)
+    pub async fn kill_shell(&self, node_id: String, shell_id: String) -> Result<(), CoreError> {
+        let req = v2::KillShellRequest { node: node_id, shell: shell_id };
+        self.hub.act(req, |c, r| async move { c.nodes().kill_shell(r).await }).await?;
+        Ok(())
     }
 
     /// The notebooks a node's `yajna` service answers for, from yajna's
@@ -676,41 +605,17 @@ impl Hub {
             body.extend(piece);
         }
         if r.status != 200 {
-            return Err(CoreError::Refused {
+            return Err(CoreError::Hub {
                 reason: format!("yajna answered {}: {}", r.status, String::from_utf8_lossy(&body).trim()),
             });
         }
         notebooks(&node_id, &body)
     }
 
-    /// Calls the listener with every change to nodes, sessions and pending requests until
-    /// the subscription is cancelled. List first, then watch.
-    pub async fn watch(&self, listener: Arc<dyn WatchListener>) -> Result<Arc<Subscription>, CoreError> {
-        let mut stream = self.client.clone().watch(WatchRequest::default()).await?.into_inner();
-        let (stop, mut stopped) = watch::channel(false);
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = stopped.changed() => return,
-                    msg = stream.message() => match msg {
-                        Ok(Some(u)) => {
-                            if let Some(c) = u.body.and_then(change) {
-                                listener.on_change(c);
-                            }
-                        }
-                        Ok(None) => return listener.on_error("the hub closed the stream".into()),
-                        Err(s) => return listener.on_error(s.message().to_string()),
-                    },
-                }
-            }
-        });
-        Ok(Arc::new(Subscription { stop }))
-    }
-
     /// Holds the hub's notifications stream (ADR-0075): while held, the hub sends this
     /// client's notifications here instead of to its UnifiedPush endpoints.
     pub async fn notifications(&self, listener: Arc<dyn NotificationListener>) -> Result<Arc<Subscription>, CoreError> {
-        let mut stream = self.client.clone().notifications(NotificationsRequest {}).await?.into_inner();
+        let mut stream = self.hub.calls()?.notifications().subscribe(v2::SubscribeRequest {}).await?.into_inner();
         let (stop, mut stopped) = watch::channel(false);
         tokio::spawn(async move {
             loop {
@@ -730,71 +635,16 @@ impl Hub {
 }
 
 impl Hub {
-    /// The page of a session's conversation before `before_seq`: the last `lines` lines of its harness's
-    /// before it. With an `agent`, of that one's.
-    pub async fn older(
+    /// The events of a session's before `at`: of the last `lines` lines of its harness's before it, after the one
+    /// that says where they begin. With an `agent`, of that one's.
+    pub(crate) async fn older(
         &self,
-        node: &str,
         session: &str,
         agent: &str,
-        before_seq: u64,
+        at: v2::Cursor,
         lines: u32,
-    ) -> Result<OlderPage, CoreError> {
-        let req = StreamSessionRequest {
-            node_id: node.into(),
-            session_id: session.into(),
-            agent: agent.into(),
-            tail: lines,
-            before_seq,
-            ..Default::default()
-        };
-        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
-        let mut conversation = Conversation::of_agent(agent);
-        let (mut items, mut after) = (Vec::new(), None);
-        while let Some(e) = stream.message().await? {
-            after.get_or_insert(e.seq);
-            items.extend(conversation.push(&e).items);
-        }
-        Ok(OlderPage { items, after: after.unwrap_or(0) })
-    }
-
-    /// Calls the listener with a session's events after `after_seq`: what is stored, then what happens,
-    /// until the subscription is cancelled. With `after_seq` 0, or when the hub has read the session's
-    /// records again since `reading`, they begin with its last `tail` lines (0 for all); [`Hub::older`]
-    /// pages in what came before. With an `agent` they are of that one's conversation.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn stream_session(
-        &self,
-        node: &str,
-        session: &str,
-        agent: &str,
-        after_seq: u64,
-        tail: u32,
-        reading: Option<u32>,
-        listener: Arc<dyn EventListener>,
-    ) -> Result<Arc<Subscription>, CoreError> {
-        let (node_id, session_id, agent) = (node.into(), session.into(), agent.into());
-        let req = StreamSessionRequest { node_id, session_id, agent, after_seq, tail, before_seq: 0, reading };
-        let mut stream = self.client.clone().stream_session(req).await?.into_inner();
-        let (stop, mut stopped) = watch::channel(false);
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = stopped.changed() => return,
-                    msg = stream.message() => match msg {
-                        Ok(Some(e)) => listener.on_event(e),
-                        Ok(None) => return listener.on_error("the hub closed the stream".into()),
-                        Err(s) => return listener.on_error(s.message().to_string()),
-                    },
-                }
-            }
-        });
-        Ok(Arc::new(Subscription { stop }))
-    }
-
-    async fn resolve(&self, node_id: String, pending_id: String, decision: Decision) -> Result<String, CoreError> {
-        let req = ResolveRequest { node_id, resolution: Some(ev::Resolution { pending_id, decision: Some(decision) }) };
-        outcome(self.client.clone().resolve(req).await?.into_inner())
+    ) -> Result<Vec<Event>, CoreError> {
+        Ok(self.hub.session(session).events().agent(agent).last(lines).before(at).all().await?)
     }
 }
 

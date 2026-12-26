@@ -70,15 +70,10 @@ fn page(
     now_ms: i64,
 ) {
     if let (Some(sc), Some(o)) = (&s.screen, open) {
-        let session = s.sessions.get(&(sc.node.clone(), sc.session.clone()));
-        let waiting: Vec<_> = s
-            .waiting()
-            .into_iter()
-            .filter(|(n, p)| n == &sc.node && p.session_id == sc.session)
-            .map(|(_, p)| p)
-            .collect();
+        let session = s.live.sessions.get(&sc.session);
+        let waiting: Vec<_> = s.waiting().iter().filter(|p| p.session_id == sc.session).collect();
         let unfiled = s.unfiled(&sc.node, &sc.session);
-        let machine = s.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
+        let machine = s.live.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
         super::session::draw(f, f.area(), sc, &s.boxed(), s.mode(), o, session, &machine, &waiting, unfiled, now_ms);
         // What just happened stands on the keys' line for a moment.
         if let Some(line) = status_line(s, now_ms) {
@@ -134,7 +129,7 @@ fn header(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         spans
     };
     let hub = s.hub.trim_start_matches("http://").trim_start_matches("https://").to_string();
-    let link = |hub: &str| match s.linked {
+    let link = |hub: &str| match s.live.linked {
         true => vec![Span::styled(format!("{hub} "), t::dim())],
         false => vec![
             Span::styled(format!("{} ", t::wheel(now_ms)), t::works()),
@@ -142,7 +137,7 @@ fn header(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         ],
     };
     let wide = |left: &[Span], right: &[Span]| left.iter().chain(right).map(|s| s.width()).sum::<usize>() + 2 <= width;
-    let none = if s.linked { Vec::new() } else { link("") };
+    let none = if s.live.linked { Vec::new() } else { link("") };
     let (left, right) = [(true, link(&hub)), (true, none.clone()), (false, none)]
         .into_iter()
         .map(|(names, right)| (tabs(names), right))
@@ -187,12 +182,12 @@ pub fn line_text(l: &Line) -> String {
 
 /// The accounts' use; with little room when each window resets goes first, then the days its token has.
 fn accounts_line(s: &State, now_ms: i64, width: usize) -> Line<'static> {
-    if s.tokens.is_empty() {
+    if s.live.accounts.is_empty() {
         return Line::from(" No Claude accounts on the hub").ink(t::dim());
     }
     let line = |resets_too: bool, days_too: bool| {
         let mut spans = vec![Span::raw(" ")];
-        for (i, a) in s.tokens.iter().enumerate() {
+        for (i, a) in s.live.accounts.iter().enumerate() {
             if i > 0 {
                 spans.push(Span::raw("   "));
             }

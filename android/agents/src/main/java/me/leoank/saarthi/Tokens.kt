@@ -39,7 +39,7 @@ private val date: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
  *  start sessions under it, and the model they start on when none is picked (ADR-0079). */
 @Composable
 fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Unit) {
-    LaunchedEffect(Unit) { model.loadClaudeTokens() }
+    LaunchedEffect(Unit) { model.loadAccounts() }
     LaunchedEffect(model.claudeTokens.size) { model.loadModels() }
     var ends by remember { mutableStateOf<ClaudeTokenInfo?>(null) }
     var starts by remember { mutableStateOf<ClaudeTokenInfo?>(null) }

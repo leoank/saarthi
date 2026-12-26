@@ -124,9 +124,8 @@ mod tests {
 
     #[test]
     fn a_session_stands_as_it_ended_waits_works_or_is_ready() {
-        let at = |ended_ms, busy, waiting| {
-            session_state(&SessionInfo { ended_ms, busy, ..crate::session_info(Default::default()) }, waiting)
-        };
+        let at =
+            |ended_ms, busy, waiting| session_state(&SessionInfo { ended_ms, busy, ..Default::default() }, waiting);
         use SessionState::*;
         assert_eq!(
             [at(Some(1), true, 1), at(None, true, 1), at(None, true, 0), at(None, false, 0)],

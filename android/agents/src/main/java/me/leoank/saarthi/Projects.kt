@@ -24,8 +24,6 @@ import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.ProjectChoice
 import uniffi.saarthi_core.SessionFilter
 import uniffi.saarthi_core.SessionInfo
-import uniffi.saarthi_core.historyBefore
-import uniffi.saarthi_core.historyHasMore
 import uniffi.saarthi_core.historyPage
 import uniffi.saarthi_core.likelyProject
 import uniffi.saarthi_core.projectChoices
@@ -61,7 +59,7 @@ class Projects(private val conn: Connection) {
         known = groups.filter { it.key.isNotEmpty() }.sortedByDescending { it.sessions }.associate { it.key to it.sessions.toInt() }
         without = groups.firstOrNull { it.key.isEmpty() }?.sessions?.toInt() ?: 0
         conn.prefs.edit().putString("projects", JSONObject(known).toString()).apply()
-        if (past.isEmpty()) saw(h.history("", 0L, historyPage(), SessionFilter("", emptyMap())).map { it.session })
+        if (past.isEmpty()) saw(h.history("", "", historyPage(), SessionFilter("", emptyMap())).items.map { it.session })
     }
 
     fun saw(sessions: List<SessionInfo>) {
@@ -90,17 +88,20 @@ class Projects(private val conn: Connection) {
 
     fun choices(nodeId: String, cwd: String, gitBranch: String = ""): List<ProjectChoice> = projectChoices(nodeId, cwd, gitBranch, sessions(), names())
 
-    /** Gives sessions a project, or takes it off with an empty [name]; shown at once. One that fails holds
-     *  up no other: [done] is told which did. */
+    /** Gives sessions a project, or takes it off with an empty [name]; shown at once. The hub gives it to all of them or to
+     *  none: [done] is told which have none of it. */
     fun give(sessions: List<Pair<String, String>>, name: String, done: (failed: List<Pair<String, String>>) -> Unit = {}) = conn.withHub({ if (!it) done(sessions) }) { h ->
         val all = (past + conn.sessions.associateBy { "${it.nodeId}/${it.id}" })
         for ((node, id) in sessions) given["$node/$id"] = Given(all["$node/$id"]?.let(::projectOf).orEmpty(), name)
-        val (failed, why) = each(sessions) { (node, id) -> h.setLabels(node, id, if (name.isEmpty()) emptyMap() else mapOf(PROJECT to name), if (name.isEmpty()) listOf(PROJECT) else emptyList()) }
-        for ((node, id) in failed) given.remove("$node/$id")
-        if (why != null) conn.say((if (failed.size == sessions.size) "Not given: " else "${failed.size} of ${sessions.size} not given: ") + conn.describe(why))
-        if (name.isNotEmpty() && name !in known && failed.size < sessions.size) known = known + (name to sessions.size - failed.size)
+        try {
+            h.setLabels(sessions.map { it.second }, if (name.isEmpty()) emptyMap() else mapOf(PROJECT to name), if (name.isEmpty()) listOf(PROJECT) else emptyList())
+        } catch (e: Exception) {
+            for ((node, id) in sessions) given.remove("$node/$id")
+            throw e
+        }
+        if (name.isNotEmpty() && name !in known) known = known + (name to sessions.size)
         load()
-        done(failed)
+        done(emptyList())
     }
 }
 
@@ -114,6 +115,7 @@ class ProjectPast(private val model: AgentsModel, val name: String, private val 
         private set
     var more by mutableStateOf(true)
         private set
+    private var next = ""
     var error by mutableStateOf<String?>(null)
         private set
     /** How many sessions were looked at. */
@@ -126,13 +128,14 @@ class ProjectPast(private val model: AgentsModel, val name: String, private val 
         try {
             val f = model.filter
             val labels = f.labels + if (name.isEmpty() || app) emptyMap() else mapOf(PROJECT to name)
-            val page = h.history(f.nodeId, historyBefore(loaded, older), historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels))
+            val page = h.history(f.nodeId, if (older) next else "", historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels))
             if (!older) loaded.clear()
-            loaded.addAll(page)
-            model.history.addAll(page.filter { h -> model.history.none { it.session.nodeId == h.session.nodeId && it.session.id == h.session.id } })
-            more = historyHasMore(page.size.toUInt())
+            loaded.addAll(page.items)
+            model.history.addAll(page.items.filter { h -> model.history.none { it.session.nodeId == h.session.nodeId && it.session.id == h.session.id } })
+            next = page.next
+            more = next.isNotEmpty()
             error = null
-            model.projects.saw(page.map { it.session })
+            model.projects.saw(page.items.map { it.session })
         } catch (e: Exception) {
             error = model.conn.describe(e)
         } finally {

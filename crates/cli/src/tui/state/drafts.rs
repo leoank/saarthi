@@ -26,12 +26,14 @@ impl State {
 
     /// Whether a prompt or a draft is on its way to the hub, or about to be.
     pub fn unfinished(&self) -> bool {
-        self.linked && self.drafts.values().any(|d| d.unfinished(now_ms()))
+        self.live.linked && self.drafts.values().any(|d| d.unfinished(now_ms()))
     }
 
     /// A draft as the hub has it: changed elsewhere, or as it was `asked` for (see [`Draft::heard`]).
-    pub fn apply_draft(&mut self, d: saarthi_proto::control::v1::Draft, asked: Option<i64>) {
+    pub fn apply_draft(&mut self, d: saarthi_core::DraftInfo, asked: Option<i64>) {
         let key = (d.node_id, d.session_id);
+        // One that went while nothing was heard has no time: it is as if it was asked for now.
+        let asked = asked.or_else(|| (d.updated_ms == 0).then(|| self.draft(&key).at()));
         self.draft(&key).heard(d.text, d.updated_ms, asked);
         self.form_follows();
     }

@@ -1,7 +1,7 @@
 //! The History tab: pages by day, a search, and what is done with a session of the past.
 
 use saarthi_core::lists::SessionsFilter;
-use saarthi_core::{HistoryItem, SearchHit};
+use saarthi_core::{HistoryItem, HistoryPage, SearchHit};
 
 use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, filter::with_field, input::Purpose, input::typed};
 
@@ -10,8 +10,8 @@ use super::{Key, Mode, PAGE_ROWS, State, Tab, action::Action, filter::with_field
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub items: Vec<HistoryItem>,
-    /// A full page came back, so an older one may follow.
-    pub more: bool,
+    /// What the next page is asked for by; empty when there is none.
+    pub next: String,
     pub loading: bool,
     /// Asked for at least once.
     pub asked: bool,
@@ -92,7 +92,7 @@ impl State {
             Key::Down | Key::Char('j') => {
                 if h.row + 1 < listed.len() {
                     h.row += 1;
-                } else if h.query.is_empty() && h.more && !h.loading {
+                } else if h.query.is_empty() && !h.next.is_empty() && !h.loading {
                     return (Mode::Normal, Some(Action::HistoryLoad { more: true }));
                 }
             }
@@ -167,7 +167,7 @@ impl State {
     }
 
     /// A page of history as the hub sent it: the first replaces what was loaded.
-    pub fn history_page(&mut self, page: Vec<HistoryItem>, more: bool) {
+    pub fn history_page(&mut self, page: HistoryPage, more: bool) {
         let h = &mut self.history;
         h.loading = false;
         h.error = None;
@@ -175,8 +175,8 @@ impl State {
             h.items.clear();
             h.row = 0;
         }
-        h.more = saarthi_core::lists::history_has_more(page.len() as u32);
-        h.items.extend(page);
+        h.next = page.next;
+        h.items.extend(page.items);
         self.refresh_days();
         if more {
             let n = self.listed().len();
@@ -226,7 +226,7 @@ impl State {
     /// and labels of what is loaded and live, with the usual launcher kinds.
     pub fn history_filter_choices(&self, field: usize) -> Vec<(String, String)> {
         let mut infos: Vec<saarthi_core::SessionInfo> = self.history.items.iter().map(|i| i.session.clone()).collect();
-        infos.extend(self.sessions.values().map(|s| saarthi_core::session_info(s.clone())));
+        infos.extend(self.live.sessions.values().cloned());
         let mut values: Vec<(String, String)> = vec![(String::new(), "any".into())];
         let uniq = |mut v: Vec<String>| {
             v.retain(|x| !x.is_empty());
@@ -277,7 +277,7 @@ impl State {
     /// The accounts an ended session can be resumed under: as it last ran first.
     pub fn resume_choices(&self) -> Vec<(String, Option<String>)> {
         let mut out = vec![("as it last ran".to_string(), None)];
-        out.extend(self.tokens.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
+        out.extend(self.live.accounts.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
         out.push(("the machine's own login".into(), Some(String::new())));
         out
     }

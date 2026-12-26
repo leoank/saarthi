@@ -25,7 +25,7 @@ fn task_mark(status: &str) -> (String, Style) {
 }
 
 /// How long a shell has run, or ran: `running 4m`, `ran 12s`, or when it started.
-fn task_took(t: &saarthi_proto::event::v1::BackgroundTask, now_ms: i64) -> String {
+fn task_took(t: &saarthi_core::BackgroundTask, now_ms: i64) -> String {
     match (t.status.as_str(), t.ended_ms) {
         ("running", _) if t.started_ms > 0 => format!("running {}", lasted(now_ms - t.started_ms)),
         (_, end) if end > 0 && t.started_ms > 0 => format!("ran {}", lasted(end - t.started_ms)),
@@ -37,7 +37,7 @@ fn task_took(t: &saarthi_proto::event::v1::BackgroundTask, now_ms: i64) -> Strin
 /// A session's background shells.
 pub(super) fn tasks_overlay(f: &mut Frame, s: &State, node: &str, session: &str, at: usize, now_ms: i64) {
     // The shells, running first, and the one under the cursor in full beside them.
-    let tasks = s.tasks(node, session);
+    let tasks = s.tasks(session);
     let area = f.area();
     let area = Rect {
         x: area.x + 2,
@@ -143,7 +143,7 @@ pub(super) fn tasks_overlay(f: &mut Frame, s: &State, node: &str, session: &str,
 pub(super) fn output_overlay(
     f: &mut Frame,
     s: &State,
-    (node, session, task): (&str, &str, &str),
+    (session, task): (&str, &str),
     text: &str,
     truncated: bool,
     back: usize,
@@ -152,7 +152,7 @@ pub(super) fn output_overlay(
     let area = f.area();
     let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(5));
     let all: Vec<&str> = text.lines().collect();
-    let shell = s.tasks(node, session).into_iter().find(|t| t.id == task);
+    let shell = s.tasks(session).into_iter().find(|t| t.id == task);
     let head = match &shell {
         Some(t) if s.shell_whole => {
             1 + fold(
@@ -204,7 +204,7 @@ const COMMAND_LINES: usize = 2;
 
 /// What Claude said a background shell does, when it said more than the command: Claude
 /// Code gives the command itself, or its start, as the description when it was told none.
-pub(super) fn own_description(t: &saarthi_proto::event::v1::BackgroundTask) -> Option<&str> {
+pub(super) fn own_description(t: &saarthi_core::BackgroundTask) -> Option<&str> {
     let d = t.description.trim();
     let start = d.trim_end_matches('…').trim_end();
     (!d.is_empty() && !t.command.trim_start().starts_with(start)).then_some(d)

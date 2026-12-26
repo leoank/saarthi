@@ -146,20 +146,3 @@ class Given(private val was: String, private val now: String) {
     fun over(said: String): String = if (said == was) now else said
     fun done(said: String): Boolean = said != was
 }
-
-/** Does [call] for each, one failing holding up none, and says for which it failed and why the first did. */
-suspend fun <T> each(all: List<T>, call: suspend (T) -> Unit): Pair<List<T>, Exception?> {
-    var why: Exception? = null
-    val failed = all.filter { x ->
-        try {
-            call(x)
-            false
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (why == null) why = e
-            true
-        }
-    }
-    return failed to why
-}

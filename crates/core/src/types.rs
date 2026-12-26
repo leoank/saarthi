@@ -3,16 +3,15 @@
 use std::collections::HashMap;
 
 use crate::agents::Agent;
-use crate::conversation::{Item, ModelTotals, by_model, key_input};
+use crate::conversation::{ModelTotals, by_model, key_input};
 use crate::lists;
-use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1 as ev;
-use saarthi_proto::event::v2;
+use saarthi_client::v2;
+use saarthi_proto::event::v2::{self as facts, RequestKind};
 use serde_json::Value;
 
 use super::error::CoreError;
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct NodeInfo {
     pub id: String,
     pub name: String,
@@ -78,7 +77,7 @@ pub struct HeaderInfo {
 
 /// A named Claude token the hub holds (ADR-0039): its name, dates and the account's latest
 /// usage seen under it (ADR-0042); never its value.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct ClaudeTokenInfo {
     pub name: String,
     pub first_seen_ms: i64,
@@ -141,20 +140,46 @@ pub struct StatsInfo {
     pub group_by: String,
 }
 
-pub(super) fn stats_group(g: StatsGroup) -> StatsGroupInfo {
-    let t = g.tokens.unwrap_or_default();
-    let splits = |v: Vec<StatsSplit>| -> Vec<StatsSplitInfo> {
-        v.into_iter()
-            .map(|s| {
-                let t = s.tokens.unwrap_or_default();
-                StatsSplitInfo { key: s.key, messages: s.messages, input: t.input + t.cache_write, output: t.output }
-            })
-            .collect()
+/// What `group_by` asks the hub for; `label:<key>` for the values of a label.
+pub(super) fn grouping(group_by: &str) -> (v2::GroupBy, String) {
+    let by = match group_by {
+        "node" => v2::GroupBy::Node,
+        "account" => v2::GroupBy::Account,
+        "model" => v2::GroupBy::Model,
+        "directory" => v2::GroupBy::Directory,
+        "launcher" => v2::GroupBy::Launcher,
+        _ => v2::GroupBy::Unspecified,
+    };
+    (by, group_by.strip_prefix("label:").unwrap_or_default().to_string())
+}
+
+pub(super) fn stats(r: v2::StatsResponse, group_by: String) -> StatsInfo {
+    // The machine's own account goes by words here, as it is read.
+    let own = |key: String| if key == LOCAL { "own login".into() } else { key };
+    let mut groups: Vec<StatsGroupInfo> = r.groups.into_iter().map(stats_group).collect();
+    let mut total = stats_group(r.total.unwrap_or_default());
+    for g in groups.iter_mut().chain([&mut total]) {
+        if group_by == "account" {
+            g.key = own(std::mem::take(&mut g.key));
+        }
+        g.by_account.iter_mut().for_each(|s| s.key = own(std::mem::take(&mut s.key)));
+    }
+    StatsInfo { groups, total, group_by }
+}
+
+fn stats_group(g: v2::Group) -> StatsGroupInfo {
+    let (t, turns) = (g.tokens.unwrap_or_default(), g.turns.unwrap_or_default());
+    let splits = |all: Vec<v2::Split>| -> Vec<StatsSplitInfo> {
+        let split = |s: v2::Split| {
+            let t = s.tokens.unwrap_or_default();
+            StatsSplitInfo { key: s.key, messages: t.messages, input: t.input + t.cache_write, output: t.output }
+        };
+        all.into_iter().map(split).collect()
     };
     StatsGroupInfo {
         key: g.key,
         sessions: g.sessions,
-        messages: g.messages,
+        messages: t.messages,
         input: t.input,
         output: t.output,
         cache_read: t.cache_read,
@@ -163,15 +188,15 @@ pub(super) fn stats_group(g: StatsGroup) -> StatsGroupInfo {
         by_account: splits(g.by_account),
         by_model: splits(g.by_model),
         by_effort: splits(g.by_effort),
-        turns: g.turns,
-        active_ms: g.active_ms,
+        turns: turns.count,
+        active_ms: turns.active_ms,
         wall_ms: g.wall_ms,
-        turn_ms_p50: g.turn_ms_p50,
-        turn_ms_p90: g.turn_ms_p90,
-        turn_ms_max: g.turn_ms_max,
-        turn_messages_p90: g.turn_messages_p90,
-        turn_tool_uses_p90: g.turn_tool_uses_p90,
-        turn_output_p90: g.turn_output_p90,
+        turn_ms_p50: turns.ms_p50,
+        turn_ms_p90: turns.ms_p90,
+        turn_ms_max: turns.ms_max,
+        turn_messages_p90: turns.messages_p90,
+        turn_tool_uses_p90: turns.tool_uses_p90,
+        turn_output_p90: turns.output_p90,
         tool_uses: g.tool_uses,
     }
 }
@@ -190,8 +215,7 @@ pub struct SessionInfo {
     pub node_id: String,
     pub id: String,
     pub cwd: String,
-    pub pid: u32,
-    /// Busy or idle, as its harness says.
+    /// On a turn, or in the middle of one that waits for a person.
     pub busy: bool,
     /// At a terminal under `saarthi run`, or started headless by its node (ADR-0034). Said to the person;
     /// what can be done with it is in `caps`.
@@ -207,8 +231,6 @@ pub struct SessionInfo {
     /// What it is about: a name given to it, else Claude Code's generated title, else its
     /// summary; empty until the node reports one (phase PHS-20261117-f22kxe item 3).
     pub title: String,
-    /// Where the title came from: `name`, `ai-title` or `summary`.
-    pub title_source: String,
     /// The git branch its transcript names; empty outside a repository.
     pub git_branch: String,
     /// The opening of Claude's latest reply, for a preview in a list.
@@ -252,13 +274,13 @@ pub struct Caps {
 }
 
 /// A shell Claude Code runs in the background for a session (phase PHS-20261209-gmam6v item 17).
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct BackgroundTask {
     /// Claude Code's own id for it.
     pub id: String,
     /// `shell`, or another kind Claude Code names.
     pub kind: String,
-    /// `running`; `completed`, `failed`, `killed` or `stopped` once it ended, or `ended` when
+    /// `running`; `completed`, `failed` or `stopped` once it ended, or `ended` when
     /// its end was not reported.
     pub status: String,
     /// Claude's few words for it.
@@ -312,14 +334,6 @@ pub struct Resumed {
     pub session_id: String,
 }
 
-/// A page of older conversation: its items, oldest first, and the seq they come after, 0 when there is
-/// nothing before.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OlderPage {
-    pub items: Vec<Item>,
-    pub after: u64,
-}
-
 /// A session a search found: the words around its best match (empty when its title
 /// matched) and that line's seq (0 then).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -327,6 +341,14 @@ pub struct SearchHit {
     pub session: SessionInfo,
     pub snippet: String,
     pub seq: u64,
+}
+
+/// Sessions, newest first.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct HistoryPage {
+    pub items: Vec<HistoryItem>,
+    /// What the page after it is asked for by; empty when there is none.
+    pub next: String,
 }
 
 /// A session as a history list shows it (ADR-0036).
@@ -354,7 +376,7 @@ pub struct Question {
     pub descriptions: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct PendingInfo {
     pub node_id: String,
     pub id: String,
@@ -363,7 +385,9 @@ pub struct PendingInfo {
     /// The one input a person decides on: the command, the path, the question.
     pub summary: String,
     pub tool_input_json: String,
-    /// The questions of an AskUserQuestion; empty for a permission request.
+    /// It asks something, and does not wait for a permission.
+    pub question: bool,
+    /// What it asks; empty for a permission request.
     pub questions: Vec<Question>,
     pub created_ms: i64,
 }
@@ -380,33 +404,8 @@ pub struct HealthPoint {
     pub metrics: Vec<MetricValue>,
 }
 
-// The bindings take no box, and one is sent at a time.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
-pub enum Change {
-    Node {
-        node: NodeInfo,
-    },
-    Session {
-        session: SessionInfo,
-    },
-    PendingOpened {
-        pending: PendingInfo,
-    },
-    PendingClosed {
-        node_id: String,
-        pending_id: String,
-        reason: String,
-    },
-    /// A session's draft prompt changed, here or on another client (phase PHS-20261214-rk9bm8
-    /// item 7); empty node and session for the new-session form.
-    Draft {
-        draft: DraftInfo,
-    },
-}
-
 /// What is typed in a session's prompt box and not sent yet, as the hub keeps it (item 7).
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct DraftInfo {
     pub node_id: String,
     pub session_id: String,
@@ -416,8 +415,20 @@ pub struct DraftInfo {
     pub by: String,
 }
 
-pub(super) fn draft(d: Draft) -> DraftInfo {
-    DraftInfo { node_id: d.node_id, session_id: d.session_id, text: d.text, updated_ms: d.updated_ms, by: d.by }
+/// A draft of a session on the node called so.
+pub(super) fn draft(node_id: String, d: v2::Draft) -> DraftInfo {
+    DraftInfo { node_id, session_id: d.session, text: d.text, updated_ms: d.updated_ms, by: d.by }
+}
+
+/// When a prompt reaches the session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SendWhen {
+    /// At once: one at work takes it at its next step.
+    Now,
+    /// Once it is idle.
+    Queued,
+    /// In place of what it does now.
+    AfterInterrupt,
 }
 
 /// A photo sent with a prompt: its file name and its bytes, already shrunk by the app.
@@ -436,8 +447,7 @@ pub struct PromptSent {
 
 /// yajna's `/api/notebooks` answer: `{"notebooks": [{namespace, path, shape, url}]}`.
 pub(super) fn notebooks(node_id: &str, body: &[u8]) -> Result<Vec<NotebookInfo>, CoreError> {
-    let bad =
-        |why: &str| CoreError::Refused { reason: format!("yajna's notebook list is not what this app reads: {why}") };
+    let bad = |why: &str| CoreError::Hub { reason: format!("yajna's notebook list is not what this app reads: {why}") };
     let v: Value = serde_json::from_slice(body).map_err(|e| bad(&e.to_string()))?;
     let list = v["notebooks"].as_array().ok_or_else(|| bad("no notebooks"))?;
     let text = |n: &Value, k: &str| n[k].as_str().unwrap_or_default().to_string();
@@ -454,7 +464,27 @@ pub(super) fn notebooks(node_id: &str, body: &[u8]) -> Result<Vec<NotebookInfo>,
         .collect())
 }
 
-pub(super) fn node(n: Node) -> NodeInfo {
+/// The machine's own login or token, as an account; here that has an empty name.
+const LOCAL: &str = "local";
+
+/// An account as the hub calls it.
+pub(super) fn named(account: String) -> String {
+    if account.is_empty() { LOCAL.into() } else { account }
+}
+
+fn unless(own: &str, name: String) -> String {
+    if name == own { String::new() } else { name }
+}
+
+impl SessionFilter {
+    /// The hub's filter, on one node or (empty) every one.
+    pub(super) fn on(self, node: String) -> v2::Filter {
+        v2::Filter { node, launched_by: self.launched_by, labels: self.labels, ..Default::default() }
+    }
+}
+
+pub(super) fn node(n: v2::Node) -> NodeInfo {
+    let terminal = n.can().any(|a| a == v2::NodeAct::Shell);
     NodeInfo {
         id: n.id,
         name: n.name,
@@ -467,34 +497,38 @@ pub(super) fn node(n: Node) -> NodeInfo {
             .into_iter()
             .map(|p| ProfileInfo { name: p.name, description: p.description, sandboxed: p.sandboxed })
             .collect(),
-        default_claude_token: n.default_claude_token,
+        default_claude_token: unless(LOCAL, n.account),
         services: n.services,
-        terminal: n.terminal,
+        terminal,
         tailnet: n.tailnet,
         app: n.app,
     }
 }
 
-pub(super) fn claude_token(t: ClaudeToken) -> ClaudeTokenInfo {
+pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
+    let windows = a.windows.unwrap_or_default().windows;
+    let window = |name: &str| windows.iter().find(|w| w.name == name);
+    let (five, seven) = (window("five_hour"), window("seven_day"));
     ClaudeTokenInfo {
-        name: t.name,
-        first_seen_ms: t.first_seen_ms,
-        expires_ms: t.expires_ms,
-        expiry_set: t.expiry_set,
-        usage_ms: t.usage_ms,
-        five_hour_pct: t.five_hour_pct,
-        five_hour_resets_s: t.five_hour_resets_s,
-        seven_day_pct: t.seven_day_pct,
-        seven_day_resets_s: t.seven_day_resets_s,
-        default_model: t.default_model,
+        first_seen_ms: a.first_seen_ms,
+        expires_ms: a.expires_ms,
+        expiry_set: a.expiry_set,
+        usage_ms: a.windows_ms,
+        five_hour_pct: five.and_then(|w| w.used_pct),
+        five_hour_resets_s: five.and_then(|w| w.resets_s),
+        seven_day_pct: seven.and_then(|w| w.used_pct),
+        seven_day_resets_s: seven.and_then(|w| w.resets_s),
+        default_model: a.default_model,
+        name: a.name,
     }
 }
 
-pub(super) fn history_item(h: SessionHistory) -> HistoryItem {
-    let totals: Vec<ModelTotals> = by_model(&h.spent).into_values().collect();
+pub(super) fn history_item(f: v2::Found) -> HistoryItem {
+    let totals: Vec<ModelTotals> = by_model(&f.spent).into_values().collect();
+    let s = f.session.unwrap_or_default();
     HistoryItem {
-        session: session(h.session.unwrap_or_default()),
-        title: h.first_prompt,
+        title: s.first_prompt.clone(),
+        session: session(s),
         input_tokens: totals.iter().map(|t| t.input_tokens).sum(),
         output_tokens: totals.iter().map(|t| t.output_tokens).sum(),
         cost_usd: totals.iter().map(|t| t.cost_usd).sum(),
@@ -502,53 +536,63 @@ pub(super) fn history_item(h: SessionHistory) -> HistoryItem {
     }
 }
 
-/// A session as the hub sends it, as the clients' lists take it (the TUI holds the hub's).
-pub fn session_info(s: ev::Session) -> SessionInfo {
-    session(s)
+/// Whether a session is on a turn. One that waits for a person is, but for one with nothing open but an app's question,
+/// which its agent knows nothing of: that has nothing to interrupt.
+fn busy(s: &v2::Session) -> bool {
+    match s.state() {
+        v2::State::Busy => true,
+        v2::State::Waiting => !s.caps.as_ref().is_some_and(|c| c.interrupt) || s.can().any(|a| a == v2::Act::Interrupt),
+        _ => false,
+    }
 }
 
-pub(super) fn session(s: ev::Session) -> SessionInfo {
+fn task(t: v2::Task) -> BackgroundTask {
+    let status = match t.state() {
+        v2::TaskState::Running => "running",
+        v2::TaskState::Completed => "completed",
+        v2::TaskState::Failed => "failed",
+        v2::TaskState::Stopped => "stopped",
+        v2::TaskState::Unspecified => "ended",
+    };
+    BackgroundTask {
+        id: t.id,
+        kind: t.kind,
+        status: status.into(),
+        description: t.description,
+        command: t.command,
+        started_ms: t.started_ms,
+        ended_ms: t.ended_ms,
+    }
+}
+
+pub(super) fn session(s: v2::Session) -> SessionInfo {
     SessionInfo {
-        busy: s.status() == ev::SessionStatus::Busy,
-        wrapped: s.launch() == ev::Launch::Wrapper,
-        spawned: s.launch() == ev::Launch::Spawned,
-        caps: s.caps.clone().map(caps).unwrap_or_default(),
-        node_id: s.node_id,
+        busy: busy(&s),
+        wrapped: s.origin() == v2::Origin::Wrapped,
+        spawned: s.origin() == v2::Origin::Spawned,
+        ended_ms: (s.state() == v2::State::Ended).then_some(s.ended_ms),
+        caps: s.caps.map(caps).unwrap_or_default(),
+        node_id: s.node,
         id: s.id,
         cwd: s.cwd,
-        pid: s.pid,
         started_ms: s.started_ms,
-        ended_ms: s.ended_ms,
-        profile: s.profile,
-        claude_token: s.account,
+        profile: unless("host", s.profile),
+        claude_token: unless(LOCAL, s.account),
         title: s.title,
-        title_source: s.title_source,
-        git_branch: s.git_branch,
+        git_branch: s.branch,
         last_reply: s.last_reply,
-        parent_id: s.parent_id,
+        parent_id: s.parent,
         harness_session: s.harness_session,
         launched_by: s.launched_by,
-        labels: s.labels,
-        permission_mode: s.permission_mode,
-        prompt_suggestion: s.prompt_suggestion,
-        background_tasks: s
-            .background_tasks
-            .into_iter()
-            .map(|t| BackgroundTask {
-                id: t.id,
-                kind: t.kind,
-                status: t.status,
-                description: t.description,
-                command: t.command,
-                started_ms: t.started_ms,
-                ended_ms: t.ended_ms,
-            })
-            .collect(),
+        labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),
+        permission_mode: s.mode,
+        prompt_suggestion: s.suggestion,
+        background_tasks: s.tasks.into_iter().map(task).collect(),
         agents: s.agents.into_iter().map(Agent::from).collect(),
     }
 }
 
-pub(super) fn caps(c: v2::Caps) -> Caps {
+pub(super) fn caps(c: facts::Caps) -> Caps {
     Caps {
         interrupt: c.interrupt,
         modes: c.modes,
@@ -560,36 +604,21 @@ pub(super) fn caps(c: v2::Caps) -> Caps {
     }
 }
 
-pub(super) fn pending(node_id: String, p: ev::PendingRequest) -> PendingInfo {
-    let input: Value = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-    let questions = lists::questions(&input);
+/// A request of a session on the node called so.
+pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
+    let input: Value = serde_json::from_str(&r.input_json).unwrap_or_default();
     PendingInfo {
+        // Whole, as a person decides by it, where the hub has a line of it.
         summary: key_input(&input).unwrap_or_default(),
+        question: r.kind() == RequestKind::Question,
+        questions: lists::questions(&input),
         node_id,
-        id: p.id,
-        session_id: p.session_id,
-        tool_name: p.tool_name,
-        tool_input_json: p.tool_input_json,
-        questions,
-        created_ms: p.created_ms,
+        id: r.id,
+        session_id: r.session,
+        tool_name: r.tool.unwrap_or_default().name,
+        tool_input_json: r.input_json,
+        created_ms: r.created_ms,
     }
-}
-
-pub(super) fn change(body: update::Body) -> Option<Change> {
-    Some(match body {
-        update::Body::Node(n) => Change::Node { node: node(n) },
-        update::Body::Session(s) => Change::Session { session: session(s) },
-        update::Body::Pending(p) => Change::PendingOpened { pending: pending(p.node_id, p.request?) },
-        update::Body::Draft(d) => Change::Draft { draft: draft(d) },
-        update::Body::PendingClosed(c) => {
-            let closed = c.closed?;
-            Change::PendingClosed {
-                node_id: c.node_id,
-                reason: closed.reason().as_str_name().to_string(),
-                pending_id: closed.pending_id,
-            }
-        }
-    })
 }
 
 #[cfg(test)]
@@ -604,23 +633,44 @@ mod tests {
         let n = notebooks("node", body).unwrap();
         assert_eq!(n.len(), 1);
         assert_eq!((n[0].node_id.as_str(), n[0].namespace.as_str(), n[0].url.as_str()), ("node", "lab", "/n/lab/"));
-        assert!(matches!(notebooks("node", b"<html>"), Err(CoreError::Refused { .. })));
+        assert!(matches!(notebooks("node", b"<html>"), Err(CoreError::Hub { .. })));
     }
 
     #[test]
     fn a_history_row_takes_the_first_prompt_and_sums_the_usage() {
-        let spent = |model: &str, input, output| v2::Spent { model: model.into(), input, output, ..Default::default() };
-        let h = SessionHistory {
-            session: Some(ev::Session { id: "s1".into(), ..Default::default() }),
-            first_prompt: "fix the flaky test\nin crates/hub".into(),
+        let spent =
+            |model: &str, input, output| facts::Spent { model: model.into(), input, output, ..Default::default() };
+        let first_prompt = "fix the flaky test\nin crates/hub".into();
+        let item = history_item(v2::Found {
+            session: Some(v2::Session { id: "s1".into(), first_prompt, ..Default::default() }),
             spent: vec![spent("claude-haiku-4-5", 1000, 200), spent("claude-sonnet-4-5", 10, 5)],
-        };
-        let item = history_item(h);
+            ..Default::default()
+        });
         assert_eq!(item.title, "fix the flaky test\nin crates/hub");
         assert_eq!((item.input_tokens, item.output_tokens), (1010, 205));
         assert!(item.cost_usd > 0.0);
 
-        let empty = history_item(SessionHistory::default());
+        let empty = history_item(v2::Found::default());
         assert_eq!((empty.title.as_str(), empty.cost_usd), ("", 0.0));
+    }
+
+    #[test]
+    fn what_v2_calls_its_own_is_as_the_clients_know_it() {
+        let label = v2::Label { value: "atlas".into(), ..Default::default() };
+        let told = v2::Session {
+            state: v2::State::Waiting.into(),
+            account: "local".into(),
+            profile: "host".into(),
+            labels: HashMap::from([("project".to_string(), label)]),
+            caps: Some(facts::Caps { interrupt: true, ..Default::default() }),
+            can: vec![v2::Act::Interrupt.into()],
+            ..Default::default()
+        };
+        let s = session(told.clone());
+        assert_eq!((s.busy, s.ended_ms, s.claude_token.as_str(), s.profile.as_str()), (true, None, "", ""));
+        assert_eq!(s.labels["project"], "atlas");
+        assert!(!session(v2::Session { can: vec![], ..told.clone() }).busy, "an app asks, and the agent is idle");
+        assert!(!session(v2::Session { state: v2::State::Ended.into(), ended_ms: 5, ..told }).busy);
+        assert_eq!((named(String::new()), named("work".into())), ("local".to_string(), "work".into()));
     }
 }

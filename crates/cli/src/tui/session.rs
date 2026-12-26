@@ -16,8 +16,7 @@ use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::rows::{Row, RowKind};
 use saarthi_core::vocabulary::{self, SessionState, session_state, state_sign, verb};
-use saarthi_core::{Agent, AgentState, Item, Role, Sender, ToolKind, ToolResult, session_info};
-use saarthi_proto::event::v1::{PendingRequest, Session};
+use saarthi_core::{Agent, AgentState, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::state::{Mode, Question, Screen};
@@ -544,13 +543,13 @@ fn lines_at(
 /// PHS-20261214-rk9bm8 item 12). Claude at work shows after the last row.
 pub fn tail_lines(
     o: &OpenedSession,
-    session: Option<&Session>,
+    session: Option<&SessionInfo>,
     width: usize,
     want: usize,
     now_ms: i64,
 ) -> Vec<Line<'static>> {
     let view = o.view();
-    let working = session.is_some_and(super::state::busy);
+    let working = session.is_some_and(|s| s.busy);
     let cwd = session.map(|s| s.cwd.clone()).unwrap_or_default();
     let agents = o.agents();
     let of = Of { working, cwd: &cwd, agents: &agents, agent: None };
@@ -827,7 +826,7 @@ fn pane(
 fn input_box(
     sc: &Screen,
     draft: &Draft,
-    waiting: &[&PendingRequest],
+    waiting: &[&PendingInfo],
     mode: &Mode,
     suggestion: &str,
     ended: bool,
@@ -849,11 +848,9 @@ fn input_box(
         }
         _ => None,
     };
-    let is_question = |p: &&&PendingRequest| p.kind() == saarthi_proto::event::v1::PendingKind::Question;
+    let is_question = |p: &&&PendingInfo| p.question;
     if let Some(p) = waiting.first().filter(is_question) {
-        return asked(
-            answering(&p.id).unwrap_or_else(|| untouched(&saarthi_core::lists::questions_of(&p.tool_input_json))),
-        );
+        return asked(answering(&p.id).unwrap_or_else(|| untouched(&p.questions)));
     }
     // A question the transcript shows open, the hub holding none (item 26); said to be the terminal's when keys
     // cannot reach it.
@@ -868,7 +865,8 @@ fn input_box(
         return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let mut lines = wrap_in(&[(super::state::summary(p), t::strong())], inner, Span::raw(""), Span::raw(""));
+        let mut lines =
+            wrap_in(&[(saarthi_core::lists::pending_line(p), t::strong())], inner, Span::raw(""), Span::raw(""));
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
@@ -973,7 +971,7 @@ fn agent_foot(a: Option<&Agent>, width: usize, now_ms: i64) -> Vec<Line<'static>
 }
 
 /// The keys of an open session, the ones that matter most first.
-fn keys_here(own: bool, ended: bool, waiting: &[&PendingRequest], mode: &Mode) -> Vec<(&'static str, &'static str)> {
+fn keys_here(own: bool, ended: bool, waiting: &[&PendingInfo], mode: &Mode) -> Vec<(&'static str, &'static str)> {
     let mut keys = if let Mode::Agents { .. } = mode {
         return vec![("↑↓", "pick"), ("⏎", "its conversation"), ("esc", "back")];
     } else if let Mode::Answer { .. } = mode {
@@ -983,7 +981,7 @@ fn keys_here(own: bool, ended: bool, waiting: &[&PendingRequest], mode: &Mode) -
     } else if ended {
         vec![("⏎", "resume with the prompt"), ("esc", "back"), ("↑↓", "scroll")]
     } else {
-        match waiting.first().map(|p| p.kind()) {
+        match waiting.first().map(|p| p.question) {
             None => vec![
                 ("⏎", "send"),
                 ("esc", "back"),
@@ -992,10 +990,10 @@ fn keys_here(own: bool, ended: bool, waiting: &[&PendingRequest], mode: &Mode) -
                 ("ctrl-y", "copy"),
                 ("ctrl-v", "select"),
             ],
-            Some(saarthi_proto::event::v1::PendingKind::Question) => {
+            Some(true) => {
                 vec![("⏎", "answer"), ("PgUp PgDn", "scroll"), ("esc", "back")]
             }
-            Some(_) => vec![("⏎", "decide"), ("1 2", "choose"), ("esc", "back"), ("PgUp PgDn", "scroll")],
+            Some(false) => vec![("⏎", "decide"), ("1 2", "choose"), ("esc", "back"), ("PgUp PgDn", "scroll")],
         }
     };
     keys.push(("?", "keys"));
@@ -1012,14 +1010,14 @@ pub fn draw(
     draft: &Draft,
     mode: &Mode,
     o: &OpenedSession,
-    session: Option<&Session>,
+    session: Option<&SessionInfo>,
     machine: &str,
-    waiting: &[&PendingRequest],
+    waiting: &[&PendingInfo],
     unfiled: bool,
     now_ms: i64,
 ) {
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
-    let caps = session.and_then(|s| s.caps.clone()).unwrap_or_default();
+    let caps = session.map(|s| s.caps.clone()).unwrap_or_default();
     let own = sc.agent.is_none();
     let agent = sc.agents.iter().find(|a| Some(&a.id) == sc.agent.as_ref());
     let mut bottom = if own {
@@ -1093,7 +1091,7 @@ pub fn draw(
         let of = session.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or("its session".into());
         left.push(Span::styled(format!("  agent of {of}"), t::dim()));
     } else if let Some(s) = session {
-        let state = session_state(&session_info(s.clone()), waiting.len() as u32);
+        let state = session_state(s, waiting.len() as u32);
         let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
         left.push(Span::styled(format!(" {sign} "), t::state(state)));
         let place = short_path(&s.cwd);
@@ -1116,9 +1114,9 @@ pub fn draw(
     if let Some(a) = agent {
         facts.push((1, format!("{} · {}", a.kind, a.model.trim_start_matches("claude-")), t::dim()));
     } else if let Some(s) = session
-        && !s.account.is_empty()
+        && !s.claude_token.is_empty()
     {
-        facts.push((4, format!("account {}", s.account), t::dim()));
+        facts.push((4, format!("account {}", s.claude_token), t::dim()));
     }
     if let Some((label, effort)) = &sc.model {
         facts.push((3, if effort.is_empty() { label.clone() } else { format!("{label} {effort}") }, t::dim()));
@@ -1173,7 +1171,7 @@ pub fn draw(
         f.render_widget(Paragraph::new(lines.into_iter().skip(skip).collect::<Vec<_>>()), inner);
     }
 
-    let working = own && session.is_some_and(super::state::busy);
+    let working = own && session.is_some_and(|s| s.busy);
     let height = body.height as usize;
     // What follows the rows: prompts sent from here not yet in the transcript, and Claude at
     // work.

@@ -4,15 +4,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use saarthi_core::opened::{OpenedListener, OpenedSession};
-use saarthi_core::{ContextUsage, ModelInUse, ModelTotals, QueuedPrompt};
-use saarthi_proto::control::v1::*;
+use saarthi_core::{Change, ContextUsage, Hub, ModelInUse, ModelTotals, QueuedPrompt, StateListener};
 use tokio::sync::mpsc;
 
 use super::CALL;
 use super::state::{self, State};
-use crate::ctl::Client;
 
 /// What an open session's stream and its older pages report.
 pub(super) enum FromSession {
@@ -53,11 +50,18 @@ pub(super) fn cost(totals: &[ModelTotals]) -> f64 {
     totals.iter().map(|t| t.cost_usd).sum()
 }
 
-/// The session open full screen and how to reach the hub for it: the core's client, made on
-/// the first open.
+/// Passes what the hub tells of to the event loop.
+pub(super) struct Hear(pub(super) mpsc::UnboundedSender<Change>);
+
+impl StateListener for Hear {
+    fn on_change(&self, change: Change) {
+        let _ = self.0.send(change);
+    }
+}
+
+/// The session open full screen, and the one that is previewed.
 #[derive(Default)]
 pub(super) struct Open {
-    pub(super) hub: Option<Arc<saarthi_core::Hub>>,
     pub(super) session: Option<Arc<OpenedSession>>,
     /// The session's own, while `session` is that of one of its agents.
     pub(super) under: Option<Arc<OpenedSession>>,
@@ -72,12 +76,11 @@ pub(super) struct Open {
 /// How long the cursor rests on a session before its conversation is followed.
 const PREVIEW_REST: Duration = Duration::from_millis(200);
 
-/// A preview's start, finished in the background: the conversation followed, or why not.
+/// A preview's start, finished in the background.
 pub(super) struct PreviewReady {
     pub(super) at: u64,
     pub(super) key: (String, String),
-    pub(super) hub: Option<Arc<saarthi_core::Hub>>,
-    pub(super) got: Result<Arc<OpenedSession>, String>,
+    pub(super) opened: Arc<OpenedSession>,
     /// Its usage by the accounts that served it (item 21), when the hub answered.
     pub(super) usage: Option<state::AccountUsage>,
 }
@@ -87,8 +90,7 @@ pub(super) struct PreviewReady {
 /// hub if it must, reads the session's cache and starts its stream, and hands the result
 /// back (pre-review T17); a session the cursor only passes over is never read or written.
 pub(super) fn sync_preview(
-    address: &crate::route::Route,
-    token: &str,
+    hub: &Arc<Hub>,
     open: &mut Open,
     preview_tx: &mpsc::UnboundedSender<FromSession>,
     ready_tx: &mpsc::UnboundedSender<PreviewReady>,
@@ -102,83 +104,46 @@ pub(super) fn sync_preview(
     let Some(key) = want else { return };
     let at = open.preview_gen.load(std::sync::atomic::Ordering::SeqCst);
     let (moves, preview_tx, ready_tx) = (open.preview_gen.clone(), preview_tx.clone(), ready_tx.clone());
-    let (hub, address, token) = (open.hub.clone(), address.clone(), token.to_string());
+    let hub = hub.clone();
     tokio::spawn(async move {
         tokio::time::sleep(PREVIEW_REST).await;
         let current = || moves.load(std::sync::atomic::Ordering::SeqCst) == at;
         if !current() {
             return;
         }
-        let made = hub.is_none();
-        let hub = match hub {
-            Some(h) => h,
-            None => match tokio::time::timeout(CALL, address.core_hub(&token)).await {
-                Ok(Ok(h)) => h,
-                Ok(Err(e)) => {
-                    return drop(ready_tx.send(PreviewReady {
-                        at,
-                        key,
-                        hub: None,
-                        got: Err(format!("the hub: {e:#}")),
-                        usage: None,
-                    }));
-                }
-                Err(_) => {
-                    return drop(ready_tx.send(PreviewReady {
-                        at,
-                        key,
-                        hub: None,
-                        got: Err("the hub did not answer".into()),
-                        usage: None,
-                    }));
-                }
-            },
-        };
         let (node, session) = key.clone();
         let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
-        let Ok(o) = tokio::task::spawn_blocking(move || OpenedSession::new(node, session, false, cache)).await else {
+        let Ok(o) = tokio::task::spawn_blocking(move || OpenedSession::new(session, false, cache)).await else {
             return;
         };
-        // A failed start is said, not left as "coming…" for ever (T18).
-        let got = match tokio::time::timeout(CALL, o.start(hub.clone(), Arc::new(Listen(preview_tx)))).await {
-            Ok(Ok(())) => Ok(o.clone()),
-            Ok(Err(e)) => Err(format!("its conversation: {e}")),
-            Err(_) => Err("its conversation: the hub did not answer".into()),
-        };
+        o.start(hub.clone(), Arc::new(Listen(preview_tx))).await;
         if !current() {
             o.stop();
             return;
         }
         // Its tokens by account: in (with the cache) and out.
-        let usage = match tokio::time::timeout(CALL, hub.session_usage(key.0.clone(), key.1.clone())).await {
+        let usage = match tokio::time::timeout(CALL, hub.session_usage(key.1.clone())).await {
             Ok(Ok(st)) => {
                 Some(st.groups.into_iter().map(|g| (g.key, g.input + g.cache_read + g.cache_write, g.output)).collect())
             }
             _ => None,
         };
-        let _ = ready_tx.send(PreviewReady { at, key, hub: made.then_some(hub), got, usage });
+        let _ = ready_tx.send(PreviewReady { at, key, opened: o, usage });
     });
 }
 
 /// A preview's start come back: followed if the cursor still rests on it.
 pub(super) fn preview_ready(open: &mut Open, state: &mut State, r: PreviewReady) {
-    if let Some(h) = r.hub {
-        open.hub.get_or_insert(h);
-    }
     let current = r.at == open.preview_gen.load(std::sync::atomic::Ordering::SeqCst)
         && open.preview_want.as_ref() == Some(&r.key);
-    if current && let Some(u) = r.usage {
+    if !current {
+        return r.opened.stop();
+    }
+    if let Some(u) = r.usage {
         state.preview_usage = Some((r.key.clone(), u));
     }
-    match (r.got, current) {
-        (Ok(o), true) => {
-            o.apply();
-            open.preview = Some((r.key, o));
-        }
-        (Ok(o), false) => o.stop(),
-        (Err(e), true) => state.say(format!("the preview: {e}"), true),
-        (Err(_), false) => {}
-    }
+    r.opened.apply();
+    open.preview = Some((r.key, r.opened));
 }
 
 /// Stops following the previewed session; what it holds goes to the cache off the loop, or
@@ -207,45 +172,4 @@ pub(super) fn cache_dir() -> Option<PathBuf> {
     let dir = base.join("saarthi").join("tui");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
-}
-
-/// What the watch task reports.
-pub(super) enum Watched {
-    /// The stream is open: reload everything, then follow updates.
-    Up,
-    Update(Box<update::Body>),
-    /// The stream ended; it is retried.
-    Down(String),
-}
-
-/// Follows `Watch`, reconnecting every few seconds after it ends.
-pub(super) async fn watch(mut c: Client, tx: mpsc::Sender<Watched>) {
-    loop {
-        let why = match c.watch(WatchRequest::default()).await {
-            Ok(stream) => {
-                if tx.send(Watched::Up).await.is_err() {
-                    return;
-                }
-                let mut stream = stream.into_inner();
-                loop {
-                    match stream.message().await {
-                        Ok(Some(u)) => {
-                            if let Some(body) = u.body
-                                && tx.send(Watched::Update(Box::new(body))).await.is_err()
-                            {
-                                return;
-                            }
-                        }
-                        Ok(None) => break "the hub closed the stream".to_string(),
-                        Err(e) => break e.message().to_string(),
-                    }
-                }
-            }
-            Err(e) => e.message().to_string(),
-        };
-        if tx.send(Watched::Down(why)).await.is_err() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    }
 }
