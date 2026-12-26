@@ -41,7 +41,17 @@ impl Hub {
     pub(crate) async fn accounts_for(&self, client: &Who) -> Result<Vec<Account>, Status> {
         let names: Vec<String> =
             self.accounts.names().into_iter().filter(|name| self.views_account(client, name)).collect();
-        self.db.accounts(&names).await.map_err(internal)
+        let mut all = self.db.accounts(&names).await.map_err(internal)?;
+        // With whom else it is shared is no business of one that it is shared with.
+        all.iter_mut().filter(|a| !self.authz.knows_all(client, &a.name)).for_each(|a| a.shared_with.clear());
+        Ok(all)
+    }
+
+    /// Shares an account with a person, or no more.
+    pub(crate) async fn share_account(&self, client: &Who, name: &str, person: &str, ends: bool) -> Result<(), Status> {
+        self.sees_account(client, name)?;
+        self.authz.check(client, "ShareAccount", Res::Account(name), json!({}))?;
+        crate::accounts::share(self, name, person, ends, &client.recorded()).await
     }
 
     /// Sets when an account's token expires, by hand or not (a year after it was first seen), and the model that its

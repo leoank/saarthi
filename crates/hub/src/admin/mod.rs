@@ -540,7 +540,10 @@ async fn people(State(a): S, Extension(who): Extension<Who>) -> Answer {
     for t in &mut tokens {
         (t.created_by, t.revoked_by) = (told(std::mem::take(&mut t.created_by)), t.revoked_by.take().map(told));
     }
+    let shared: HashMap<String, Vec<String>> =
+        a.hub.accounts_for(&who).await?.into_iter().map(|a| (a.name, a.shared_with)).collect();
     for x in &mut accounts {
+        x["shared_with"] = json!(x["name"].as_str().and_then(|name| shared.get(name)));
         for by in ["created_by", "revoked_by"] {
             if let Some(text) = x[by].as_str().map(str::to_string) {
                 x[by] = told(text).into();
@@ -803,6 +806,24 @@ struct NewAccount {
 async fn add_account(State(a): S, Extension(who): Extension<Who>, Json(body): Json<NewAccount>) -> Answer {
     a.hub.authz.check(&who, "ManageTokens", Res::Hub, json!({}))?;
     crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &who.principal().to_string()).await?;
+    ok(json!({}))
+}
+
+#[derive(serde::Deserialize)]
+struct Share {
+    person: String,
+    #[serde(default)]
+    ends: bool,
+}
+
+/// Lets another person's sessions run under an account, or no more.
+async fn share_account(
+    State(a): S,
+    Extension(who): Extension<Who>,
+    UrlPath(name): UrlPath<String>,
+    Json(s): Json<Share>,
+) -> Answer {
+    a.hub.share_account(&who, &name, &s.person, s.ends).await?;
     ok(json!({}))
 }
 
@@ -1070,6 +1091,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/apps", get(apps))
         .route("/api/apps/{id}/grant", axum::routing::put(set_grant))
         .route("/api/accounts", post(add_account))
+        .route("/api/accounts/{name}/share", post(share_account))
         .route("/api/accounts/{name}/revoke", post(revoke_account))
         .route("/api/policies", get(policies))
         .route("/api/policies/check", post(check_policy))

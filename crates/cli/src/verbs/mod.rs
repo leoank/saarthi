@@ -205,6 +205,7 @@ mod tests {
         ("Accounts.List", "accounts"),
         ("Accounts.Models", "models"),
         ("Accounts.Set", "none: `ctl account-expiry` and `ctl account-model` have it"),
+        ("Accounts.Share", "none: `ctl share` has it"),
         ("Quotas.List", "quotas"),
         ("Quotas.Set", "none: `ctl set-quota` has it"),
         ("Quotas.Remove", "none: `ctl remove-quota` has it"),

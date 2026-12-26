@@ -14,7 +14,7 @@ use super::print::{
     account_line, print_policies, profile_word, quota_line, refusal_line, report, rule_line, stats_table,
 };
 
-/// What `ctl` asks of quotas, which only `saarthi.control.v2` has.
+/// What `ctl` asks of quotas and of sharing, which only `saarthi.control.v2` has.
 async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
     use saarthi_proto::control::v2;
     match cmd {
@@ -29,6 +29,14 @@ async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
             println!("{}", quota_line(&set));
             if set.most < 5.0 && matches!(set.period(), v2::quota::Period::SevenDays | v2::quota::Period::FiveHours) {
                 eprintln!("the account says whole percents, so one under 5 is held only roughly");
+            }
+        }
+        Ctl::Share { account, person, end } => {
+            let ask = v2::ShareAccountRequest { name: account, person, ends: end };
+            let now = hub.ask(ask, |c, r| async move { c.accounts().share(r).await }).await?;
+            match now.shared_with.join(", ") {
+                all if all.is_empty() => println!("{} is shared with nobody", now.name),
+                all => println!("{} is shared with {all}", now.name),
             }
         }
         Ctl::RemoveQuota { id } => {
@@ -53,7 +61,7 @@ pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
         return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
     }
-    if matches!(cmd, Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
+    if matches!(cmd, Ctl::Quotas | Ctl::Share { .. } | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
         return quotas(saarthi_client::Hub::over(route.channel().await?, token), cmd).await;
     }
     let mut c = route.client(&token).await?;
@@ -434,7 +442,7 @@ pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<
                 .into_inner();
             report(r)?;
         }
-        Ctl::Pair { .. } | Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. } => {
+        Ctl::Pair { .. } | Ctl::Quotas | Ctl::Share { .. } | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. } => {
             unreachable!("pairing is handled before connecting")
         }
         Ctl::Service { node, service, path, headers } => {

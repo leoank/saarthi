@@ -25,6 +25,7 @@ pub fn quota_line(q: &v2::Quota) -> String {
     use v2::quota::{Period, Whom};
     let whom = match &q.whom {
         Some(Whom::Label(l)) => l.value.as_ref().map_or(format!("without {}", l.key), |v| format!("{}={v}", l.key)),
+        Some(Whom::Person(name)) => format!("person {name}"),
         Some(Whom::Client(name)) => format!("client {name}"),
         None => "-".into(),
     };

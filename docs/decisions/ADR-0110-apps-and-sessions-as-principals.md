@@ -1,6 +1,6 @@
 # ADR-0110: An app and a session are callers of their own, each held to no more than whom it acts for
 
-Status: proposed
+Status: proposed; amended by ADR-0113
 Date: 2026-12-25
 Amends: ADR-0080, ADR-0081, ADR-0082, ADR-0094, ADR-0103
 

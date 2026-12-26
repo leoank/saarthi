@@ -98,12 +98,12 @@ forms! {
     Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, hub_away: bool, }
     Account {
         name: String, provider: Said, kind: Said, person: Said, expires_ms: Option<i64>, default_model: Said,
-        windows: Vec<Window>, windows_ms: Option<i64>,
+        windows: Vec<Window>, windows_ms: Option<i64>, shared_with: Vec<String>,
     }
     Window { name: String, used_percent: Option<f64>, resets_ms: Option<i64>, }
     Model { id: String, name: Said, line: Said, efforts: Vec<String>, created_ms: Option<i64>, }
     Quota {
-        id: String, account: String, label: Said, value: Said, client: Said, period: Said, most: f64, used: f64,
+        id: String, account: String, label: Said, value: Said, client: Said, person: Said, period: Said, most: f64, used: f64, yours: f64,
         zone: Said, only_warns: bool, until_ms: Option<i64>, set_by: Said, set_ms: Option<i64>, words: Said,
     }
     Value { value: String, sessions: u32, last_ms: Option<i64>, }
@@ -431,6 +431,7 @@ impl From<v2::Account> for Account {
             default_model: some(&a.default_model),
             windows: a.windows.unwrap_or_default().windows.into_iter().map(window).collect(),
             windows_ms: when(a.windows_ms),
+            shared_with: a.shared_with,
         }
     }
 }
@@ -445,10 +446,11 @@ impl From<v2::Quota> for Quota {
     fn from(q: v2::Quota) -> Self {
         use v2::quota::Whom;
         let period = word(q.period().as_str_name(), "PERIOD_");
-        let (label, value, client) = match q.whom {
-            Some(Whom::Label(l)) => (Some(l.key), l.value, None),
-            Some(Whom::Client(c)) => (None, None, Some(c)),
-            None => (None, None, None),
+        let (label, value, client, person) = match q.whom {
+            Some(Whom::Label(l)) => (Some(l.key), l.value, None, None),
+            Some(Whom::Client(c)) => (None, None, Some(c), None),
+            Some(Whom::Person(p)) => (None, None, None, Some(p)),
+            None => (None, None, None, None),
         };
         Self {
             id: q.id,
@@ -456,9 +458,11 @@ impl From<v2::Quota> for Quota {
             label,
             value,
             client,
+            person,
             period,
             most: q.most,
             used: q.used,
+            yours: q.yours,
             zone: some(&q.zone),
             only_warns: q.only_warns,
             until_ms: when(q.until_ms),

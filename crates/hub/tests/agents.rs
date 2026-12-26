@@ -263,6 +263,6 @@ async fn a_database_that_cannot_be_read_for_a_while_ends_no_looking() {
     assert!(told.messages.try_recv().is_err() && !looking.is_finished());
     sqlx::query("alter table elsewhere rename to sessions").execute(&db).await.unwrap();
     let m = tokio::time::timeout(Duration::from_secs(5), told.messages.recv()).await.unwrap().unwrap();
-    assert!(m.contains("turn finished"), "{m}");
+    assert!(m.body.contains("turn finished"), "{}", m.body);
     looking.abort();
 }

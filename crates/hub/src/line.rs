@@ -257,4 +257,21 @@ mod tests {
         let s = hub.db.session(&node, "s_3").await.unwrap().unwrap();
         assert_eq!(hub.spends(&s).launched_by, "client:phone");
     }
+
+    /// What a client launched that was revoked since is its person's still, after a restart too.
+    #[tokio::test]
+    async fn what_a_revoked_client_launched_stays_its_persons() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = || Tokens::parse("").unwrap();
+        let build = || Hub::build(crate::config::Config::new(dir.path().join("hub.db"), none(), none()));
+        let hub = build().await.unwrap();
+        crate::people::onboard(&hub, "ana", "member", "x").await.unwrap();
+        let kind = crate::people::Kind::Client;
+        let (id, _) = crate::people::add_token(&hub, kind, "old", "ana", "", "", "x").await.unwrap();
+        crate::people::revoke_token(&hub, &id, false, "x").await.unwrap();
+        let s = Session { launched_by: "client:old".into(), node_id: "owners".into(), ..Default::default() };
+        for hub in [hub, build().await.unwrap()] {
+            assert_eq!((hub.authz.whose(&s), hub.authz.person_for("", "client:old")), ("ana".into(), "ana".into()));
+        }
+    }
 }

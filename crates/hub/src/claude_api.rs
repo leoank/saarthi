@@ -9,6 +9,7 @@ use std::pin::Pin;
 
 use reqwest::header::{ACCEPT_ENCODING, HeaderValue};
 use saarthi_proto::control::v1::Model;
+use saarthi_proto::event::v1::Session;
 use saarthi_proto::event::v2::{Fact, Item, Role, fact::Body};
 use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, ClaudeApiResponse, ClaudeApiStatus, HttpHeader};
 use tokio_stream::{Stream, StreamExt};
@@ -17,6 +18,7 @@ use tonic::{Status, Streaming};
 use crate::accounts::Windows;
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Ask, Passing};
+use crate::who::Who;
 
 /// Where the requests go.
 pub const UPSTREAM: &str = "https://api.anthropic.com";
@@ -197,19 +199,32 @@ pub fn windows(headers: &reqwest::header::HeaderMap, time_ms: i64) -> Option<Win
 pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiRequest>) -> Result<ResponseStream, Status> {
     let first = inbound.message().await?.ok_or_else(|| Status::invalid_argument("an empty request"))?;
     let head = first.head.ok_or_else(|| Status::invalid_argument("the first message carries the request head"))?;
-    if hub.accounts.get(&head.account).is_none() {
-        return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
-    }
-    // Under the accounts this node may use (phase item 9).
     let node_id = hub.registered(node).await?;
-    hub.authz.check_node(&node_id, "UseAccount", crate::authz::Res::Account(&head.account), serde_json::json!({}))?;
     // What it costs is that session's: one of another node's cannot be named. One the hub has not heard of yet may
     // be about to be told of.
-    if let Some(of) = hub.db.node_of(&head.session).await.map_err(|e| Status::internal(format!("{e:#}")))?
-        && of != node_id
-    {
+    let failed = |e: anyhow::Error| Status::internal(format!("{e:#}"));
+    let known = hub.db.launched_by(&head.session).await.map_err(failed)?;
+    if known.as_ref().is_some_and(|(of, _)| *of != node_id) {
         tracing::warn!(%node, session = %head.session, "refused a Claude API request in another node's session");
         return Err(Status::permission_denied("that session is not this node's"));
+    }
+    let whose = Whose {
+        person: match &known {
+            Some((_, by)) => {
+                let s = Session { id: head.session.clone(), launched_by: by.clone(), ..Default::default() };
+                hub.authz.line(&node_id, &s).person
+            }
+            None => hub.authz.owner_of(&format!("nodeid:{node_id}")),
+        },
+        // One that names none, or none that is known, is a program's on that machine.
+        counted: if head.session.is_empty() { crate::quotas::of_a_machine(node) } else { head.session.clone() },
+        node: node_id,
+    };
+    if let Err(refusal) = whose.may_spend(hub, &head.account) {
+        return Ok(refusal);
+    }
+    if known.is_none() && !head.session.is_empty() && hub.quotas.counts(&head.account) {
+        hub.db.note_unknown(&head.session, node).await.map_err(failed)?;
     }
     if !saarthi_proto::relayed::is_v1(&head.path) {
         tracing::warn!(%node, path = %head.path, "refused a Claude API request outside /v1/");
@@ -226,8 +241,43 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     }
     let (say, said) = tokio::sync::oneshot::channel();
     let first_word_counts = head.hears_waits && hub.quotas.counts(&head.account);
-    let answer = answer(hub.clone(), node.to_string(), node_id, head, method, body, say);
+    let answer = answer(hub.clone(), node.to_string(), whose, head, method, body, say);
     if first_word_counts { first_word(answer, said).await } else { answer.await }
+}
+
+/// Whom a request is for.
+struct Whose {
+    /// The machine's id, and the person whom its session is for.
+    node: String,
+    person: String,
+    /// The session that a quota counts it for.
+    counted: String,
+}
+
+impl Whose {
+    /// Whether it may be answered under an account now: the machine may use it and the person may. If not, the answer that
+    /// ends its turn (ADR-0113).
+    fn may_spend(&self, hub: &Hub, account: &str) -> Result<(), ResponseStream> {
+        let (on, none) = (crate::authz::Res::Account(account), || serde_json::json!({}));
+        let person = Who::Person(self.person.clone());
+        let there = hub.accounts.get(account).is_some();
+        if there
+            && hub.authz.check(&person, "UseAccount", on, none()).is_ok()
+            && hub.authz.check_node(&self.node, "UseAccount", on, none()).is_ok()
+        {
+            return Ok(());
+        }
+        let person = &self.person;
+        let words = match there {
+            true => format!(
+                "saarthi: {person} may not use the account {account} any more. Its owner or an admin can share it again; \
+                 until then, go on under another account."
+            ),
+            false => format!("saarthi: the hub has the account {account} no more. Go on under another account."),
+        };
+        tracing::info!(%account, session = %self.counted, "refused a Claude API request: {words}");
+        Err(refusal(&words, None))
+    }
 }
 
 /// An answer that begins with what it waits for, if it comes to wait.
@@ -264,7 +314,7 @@ async fn first_word(
 async fn answer(
     hub: Hub,
     node: String,
-    node_id: String,
+    whose: Whose,
     head: ClaudeApiHead,
     method: reqwest::Method,
     body: Vec<u8>,
@@ -272,12 +322,16 @@ async fn answer(
 ) -> Result<ResponseStream, Status> {
     let (hub, node) = (&hub, node.as_str());
     let mut passing = match costs(&method, &head.path) {
-        true => match enter(hub, &node_id, &head, &body, say).await? {
+        true => match enter(hub, &whose, &head, &body, say).await? {
             Ok(passing) => passing,
             Err(refusal) => return Ok(refusal),
         },
         false => None,
     };
+    // It may have waited for its turn for minutes.
+    if let Err(refusal) = whose.may_spend(hub, &head.account) {
+        return Ok(refusal);
+    }
     let mut headers = reqwest::header::HeaderMap::new();
     for h in &head.headers {
         if !passes(&h.name) {
@@ -328,7 +382,7 @@ async fn answer(
     // Which account served this answer, by its request id, which the transcript names too
     // (phase PHS-20261214-rk9bm8 item 22, EXP-20261216-jz81e0): off the answer's path.
     if let Some(rid) = resp.headers().get("request-id").and_then(|v| v.to_str().ok()).filter(|r| !r.is_empty()) {
-        let (hub, rid, node_id) = (hub.clone(), rid.to_string(), node_id.clone());
+        let (hub, rid, node_id) = (hub.clone(), rid.to_string(), whose.node.clone());
         let (session, name) = (head.session.clone(), head.account.clone());
         tokio::spawn(async move {
             if let Err(e) = hub.db.record_answer_account(&rid, &node_id, &session, &name, now_ms()).await {
@@ -375,7 +429,7 @@ fn costs(method: &reqwest::Method, path: &str) -> bool {
 /// its turn ([[EXP-20261225-qemdsq]]).
 async fn enter(
     hub: &Hub,
-    node: &str,
+    whose: &Whose,
     head: &ClaudeApiHead,
     body: &[u8],
     say: tokio::sync::oneshot::Sender<String>,
@@ -392,9 +446,9 @@ async fn enter(
     let most = serde_json::from_slice::<Asks>(body).unwrap_or_default().max_tokens;
     let waits = |stand: crate::quotas::Stand| {
         let _ = say.send(stand.waits_at_a_terminal());
-        say_that_it_waits(hub, node, session, stand);
+        say_that_it_waits(hub, &whose.node, session, stand);
     };
-    let entered = hub.quotas.enter(Ask { account, session, body, most }, waits).await;
+    let entered = hub.quotas.enter(Ask { account, session: &whose.counted, body, most }, waits).await;
     let stand = match entered.map_err(|e| Status::internal(format!("the quotas could not be read: {e:#}")))? {
         Ok(passing) => return Ok(Ok(passing)),
         Err(stand) => stand,
@@ -407,18 +461,24 @@ async fn enter(
     {
         tracing::warn!(error = %format!("{e:#}"), "a refusal was not kept: the turn will not say at which quota");
     }
+    Ok(Err(refusal(&words, stand.until_ms)))
+}
+
+/// The answer that ends a turn with these words after one request, and that claude does not ask for again
+/// ([[EXP-20261225-qemdsq]]).
+fn refusal(words: &str, until_ms: Option<i64>) -> ResponseStream {
     let mut headers = vec![("content-type", "application/json".to_string()), ("x-should-retry", "false".into())];
-    if let Some(until) = stand.until_ms {
+    if let Some(until) = until_ms {
         headers.push(("retry-after", ((until - now_ms()) / 1000).max(1).to_string()));
     }
     let named = |(name, value): (&str, String)| HttpHeader { name: name.into(), value: value.into_bytes() };
     let head = ClaudeApiStatus { status: 402, headers: headers.into_iter().map(named).collect() };
     let error = serde_json::json!({"type": "billing_error", "message": words});
     let body = serde_json::json!({"type": "error", "error": error}).to_string().into_bytes();
-    Ok(Err(Box::pin(tokio_stream::iter([
+    Box::pin(tokio_stream::iter([
         Ok(ClaudeApiResponse { head: Some(head), ..Default::default() }),
         Ok(ClaudeApiResponse { body, ..Default::default() }),
-    ]))))
+    ]))
 }
 
 /// Says in a session's conversation, once a turn, that it waits for its turn at a quota.
@@ -451,10 +511,11 @@ fn say_that_it_waits(hub: &Hub, node: &str, session: &str, stand: crate::quotas:
 fn tell_of_marks(hub: &Hub, account: &str) {
     let (hub, account) = (hub.clone(), account.to_string());
     tokio::spawn(async move {
-        match hub.quotas.stand(now_ms()).await {
-            Ok(all) => {
+        let said = async { anyhow::Ok((hub.quotas.stand(now_ms()).await?, hub.quotas.held(&account).await?)) };
+        match said.await {
+            Ok((all, mut held)) => {
                 for s in all.iter().filter(|s| s.quota.account == account) {
-                    hub.notifier.quota(s).await;
+                    hub.notifier.quota(s, held.remove(&s.quota.id).unwrap_or_default()).await;
                 }
             }
             Err(e) => tracing::warn!(error = %format!("{e:#}"), "how the quotas stand could not be told"),

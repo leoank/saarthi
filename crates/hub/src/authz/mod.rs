@@ -258,7 +258,7 @@ impl Authz {
     fn by_name(&self, name: &str) -> Who {
         match name.strip_prefix("app:") {
             Some(id) => Who::App { id: id.into(), person: self.owner_of(name), token: String::new() },
-            None => Who::client(name, ""),
+            None => Who::client(name, &self.owner_of(&format!("client:{name}"))),
         }
     }
 
@@ -290,12 +290,26 @@ impl Authz {
         }
         let owners = self.owners.read().unwrap();
         let owner = owners.get(&s.launched_by).or_else(|| owners.get(&format!("nodeid:{node}")));
+        let owner = s.launched_by.strip_prefix("person:").map(str::to_string).or_else(|| owner.cloned());
         Line {
-            person: owner.cloned().unwrap_or_else(|| OWNER.to_string()),
+            person: owner.unwrap_or_else(|| OWNER.to_string()),
             app: s.launched_by.strip_prefix("app:").map(str::to_string),
             above: Vec::new(),
             launcher: s.launched_by.clone(),
         }
+    }
+
+    /// Whom something is for that is known by who launched it alone, as what is left of a session that was deleted.
+    pub(crate) fn person_for(&self, session: &str, launched_by: &str) -> String {
+        if let Some(line) = self.lines.read().unwrap().get(session) {
+            return line.person.clone();
+        }
+        launched_by.strip_prefix("person:").map_or_else(|| self.owner_of(launched_by), str::to_string)
+    }
+
+    /// Whose a client was that is no more: what it launched stays theirs.
+    pub(crate) fn once_held(&self, kind: &str, name: &str, person: &str) {
+        self.owners.write().unwrap().entry(format!("{kind}:{name}")).or_insert_with(|| person.to_string());
     }
 
     pub(crate) fn set_line(&self, session: &str, line: Line) {
@@ -383,8 +397,14 @@ impl Authz {
 
     /// Whether a notification reaches `client`, or with `None` the owner, who the ntfy topic is for: one about a session
     /// whom the policies let hear of that, one about an account who may see it, and one about a machine who may read its
-    /// health. What is about none of them is for who may read the audit.
+    /// health. What is about none of them is for who may read the audit. Of an account that is only shared with somebody
+    /// they hear when a window of it is wholly used up, and of the quotas that hold them ([`Self::notifies_of`]): `holds` are
+    /// the people, and the apps.
     pub fn notifies(&self, client: Option<&str>, push: &Value) -> bool {
+        self.notifies_of(client, push, &[])
+    }
+
+    pub(crate) fn notifies_of(&self, client: Option<&str>, push: &Value, holds: &[String]) -> bool {
         let who = client.map_or_else(|| Who::Person(OWNER.into()), |name| self.by_name(name));
         let of = |key: &str| push[key].as_str().filter(|name| !name.is_empty());
         let (action, on) = match (of("node_id"), of("session_id"), of("account")) {
@@ -393,6 +413,19 @@ impl Authz {
             (Some(node), None, None) => ("GetHealth", Res::Node(node)),
             _ => ("ViewAudit", Res::Hub),
         };
+        let of_theirs = || match of("quota") {
+            Some(_) => match &who {
+                Who::App { .. } => holds.contains(&who.launcher()),
+                _ => holds.iter().any(|p| p == who.person()),
+            },
+            None => push["used_up"] == true,
+        };
+        if let (None, Some(account)) = (of("session_id"), of("account"))
+            && !self.knows_all(&who, account)
+            && !of_theirs()
+        {
+            return false;
+        }
         self.allows(&who, action, on, json!({}))
     }
 
@@ -653,12 +686,26 @@ impl Authz {
     }
 
     pub fn set_account(&self, name: &str) -> Result<()> {
-        self.set_account_of(name, OWNER)
+        self.set_account_of(name, OWNER, &[])
     }
 
-    /// A Claude account of a person's (phase item 20).
-    pub fn set_account_of(&self, name: &str, person: &str) -> Result<()> {
-        self.upsert(vec![ent("Account", name, json!({"owner": r("Person", person), "shared_with": []}), &[])])
+    /// An account of a person's (phase item 20), and whom it is shared with.
+    pub fn set_account_of(&self, name: &str, person: &str, with: &[String]) -> Result<()> {
+        self.owners.write().unwrap().insert(format!("account:{name}"), person.to_string());
+        let with: Vec<Value> = with.iter().map(|p| r("Person", p)).collect();
+        self.upsert(vec![ent("Account", name, json!({"owner": r("Person", person), "shared_with": with}), &[])])
+    }
+
+    /// Whether `who` is told of an account whatever there is: its owner, and people who read everything. Whoever may see it
+    /// beside them has it by being shared with, and an app has its own part of it.
+    pub(crate) fn knows_all(&self, who: &Who, account: &str) -> bool {
+        let person = match who {
+            Who::Client { person, .. } | Who::Person(person) => person,
+            Who::App { .. } | Who::Session { .. } | Who::Socket => return false,
+        };
+        let role =
+            self.known.read().unwrap().get(&format!("Saarthi::Person|{person}")).map(|p| p["parents"][0]["id"].clone());
+        self.owner_of(&format!("account:{account}")) == *person || role.is_some_and(|r| r == "admin" || r == "monitor")
     }
 
     /// A shell on a node, before a request about it.
@@ -895,6 +942,30 @@ mod tests {
         );
     }
 
+    /// Of an account that is shared with ana she hears when it is used up and what her quota says; its owner hears all of it.
+    #[test]
+    fn who_an_account_is_shared_with_hears_what_stops_them() {
+        let a = authz();
+        for (name, role) in [("ana", "member"), ("bo", "member"), ("mo", "monitor")] {
+            a.set_person(name, role).unwrap();
+            a.set_client(&format!("{name}s"), name, false).unwrap();
+        }
+        a.set_account_of("work", OWNER, &["ana".into()]).unwrap();
+        let hears = |push: &Value, holds: &[&str]| {
+            let holds: Vec<String> = holds.iter().map(|h| h.to_string()).collect();
+            ["phone", "anas", "bos", "mos"].map(|c| a.notifies_of(Some(c), push, &holds))
+        };
+        let window = |used_up| json!({"account": "work", "node_id": "n1", "used_up": used_up});
+        assert_eq!(hears(&window(false), &[]), [true, false, false, true]);
+        assert_eq!(hears(&window(true), &[]), [true, true, false, true]);
+        assert_eq!(hears(&json!({"account": "work", "kind": "token"}), &[]), [true, false, false, true]);
+        let quota = json!({"account": "work", "quota": "q_1"});
+        assert_eq!(hears(&quota, &["owner"]), [true, false, false, true]);
+        assert_eq!(hears(&quota, &["ana", "owner"]), [true, true, false, true]);
+        a.set_account_of("work", OWNER, &[]).unwrap();
+        assert_eq!(hears(&window(true), &["ana"]), [true, false, false, true]);
+    }
+
     #[test]
     fn a_forbid_on_an_action_group_hides_a_session() {
         let hidden = r#"
@@ -963,6 +1034,9 @@ mod tests {
         assert!(!a.allows(&who("ana-phone"), "Spawn", Res::Node("n2"), spawn_context("n2", "", "work", "", "")));
         // Nor may she move her session onto it (ADR-0086).
         assert!(!a.allows(&who("ana-phone"), "SwitchAccount", hers, account_context("work")));
+        // Nor go on with it under that.
+        assert!(!a.allows(&who("ana-phone"), "Resume", hers, account_context("work")));
+        assert!(a.allows(&who("ana-phone"), "Resume", hers, account_context("")));
         assert!(a.allows(&who("mo-tv"), "ViewSession", owners, json!({})));
         assert!(a.allows(&who("mo-tv"), "StreamSession", hers, json!({})));
         // Reading is not carrying on: a monitor may not resume, so not fork (ADR-0087).

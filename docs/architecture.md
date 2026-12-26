@@ -466,6 +466,11 @@ the wrapper, and that puts it before the words of the titles that claude sets. W
 (`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
 
+**A shared account** (ADR-0113). At each request the relay asks the policies whether the machine may use the account and whether the person whom its session is for may, before it waits at a
+quota and after (`Whose::may_spend`). If not, the turn ends with the 402 of a used up quota and words of its own. A session that is not known is the machine's owner's.
+A quota of a person counts by `Authz::person_for`, a request without a session as `node:<name>`. Whoever is neither the owner of an account nor reads everything
+(`Authz::knows_all`) is told of the quotas that hold them (`quotas_for`) and of the alerts of those, and of a window that is used up.
+
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
 `--claude-usage` (the login is read, never written; the endpoint answers 429 to more), else
@@ -608,6 +613,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
+| `shares` | With whom an account is shared beside its owner (ADR-0113) |
 | `apps` | Apps: name, owner, grant, and who said it last (ADR-0110). None is ever deleted, as its id is given once |
 | `begun` | Whose a session is that an app or a session started: person, app and the sessions above it; ids alone, kept when it is deleted |
 | `app_invites` | The grant that an invite of an app gives it |
@@ -981,7 +987,7 @@ Identity:
 
 - An app has no node of its own: one that is embedded in it has a node's credential, and the app needs a grant for it (ADR-0110, 3).
 - There is no page for apps yet: `saarthi invite app` makes one, and `Admin.SetGrant` changes its grant.
-- Nodes and accounts cannot be shared (`shared_with` is always empty), and the `History` and
+- Nodes cannot be shared (`shared_with` is always empty), and the `History` and
   `ReportSession` actions are never checked.
 - Policy is decided row by row over every session ever recorded, all of them in memory.
 - The first person is always called `owner`.

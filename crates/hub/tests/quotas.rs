@@ -166,6 +166,18 @@ async fn relayed(
     most: u64,
     wait: u64,
 ) -> (u32, Vec<(String, String)>, Vec<u8>) {
+    relayed_by("t-node", addr, account, session, most, wait).await
+}
+
+/// The same by the machine of this credential.
+async fn relayed_by(
+    credential: &str,
+    addr: &str,
+    account: &str,
+    session: &str,
+    most: u64,
+    wait: u64,
+) -> (u32, Vec<(String, String)>, Vec<u8>) {
     let mut api = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let header = |n: &str, v: String| HttpHeader { name: n.into(), value: v.into_bytes() };
     let head = ClaudeApiHead {
@@ -179,7 +191,7 @@ async fn relayed(
     };
     let first = ClaudeApiRequest { head: Some(head), body: format!("{{\"max_tokens\": {most}}}").into_bytes() };
     let mut request = tonic::Request::new(tokio_stream::iter([first]));
-    request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+    request.metadata_mut().insert("authorization", format!("Bearer {credential}").parse().unwrap());
     let mut said = api.claude_api(request).await.unwrap().into_inner();
     let head = said.message().await.unwrap().unwrap().head.unwrap();
     let mut body = Vec::new();
@@ -590,5 +602,152 @@ async fn a_terminal_is_told_that_its_session_waits_and_that_it_does_no_more() {
     assert!(said.starts_with("HTTP/1.1 200") && said.contains("message_delta"), "{said}");
     assert_eq!(slow.await.unwrap(), 200);
     assert_eq!(rig.asked.lock().unwrap().len(), 2);
+    rig.hub.take().unwrap().stop();
+}
+
+/// An account of the owner's that ana may use as well (ADR-0113): on her machine and on the owner's, up to a quota of her own,
+/// and from the moment that it is shared no more by nobody for her, whatever she is at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_is() {
+    use saarthi_client::Failure;
+    let mut rig = Rig::start().await;
+    let hub = |rig: &Rig, token: &str| saarthi_client::Hub::at(&format!("http://{}", rig.addr), token).unwrap();
+    let owner = hub(&rig, "t-client");
+    for name in ["ana", "bo"] {
+        let r = OnboardRequest { name: name.into(), role: "member".into() };
+        owner.ask(r, |c, r| async move { c.admin().onboard(r).await }).await.unwrap();
+    }
+    let machine = invite_request::Machine { person: "ana".into(), name: "anabox".into(), replace: false };
+    let kind = Some(invite_request::Kind::Machine(machine));
+    let ask = InviteRequest { kind, address: "http://hub:7700".into(), ..Default::default() };
+    let made = owner.ask(ask, |c, r| async move { c.admin().invite(r).await }).await.unwrap();
+    let code = made.link.split('&').find_map(|p| p.strip_prefix("code=")).unwrap().to_string();
+    let hash = saarthi_hub::tokens::hash;
+    let (client_hash, node_hash) = (hash("sc_ana"), hash("sn_ana"));
+    let r = RedeemRequest { code, client_hash, node_hash, ..Default::default() };
+    owner.ask(r, |c, r| async move { c.hub().redeem(r).await }).await.unwrap();
+    // Two of hers, one on her machine and one on the owner's, and one of the owner's.
+    rig.sessions(&[("s_owner", "secret")]).await;
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let node = db.nodes().await.unwrap().remove(0).id;
+    let (box_, _) = db.register_node("anabox", "0", 1).await.unwrap();
+    for (id, node) in [("s_hers", &box_), ("s_there", &node)] {
+        let (none, held) = (Default::default(), Default::default());
+        db.record_launch(node, id, "client:anabox", &none, &held, &Default::default()).await.unwrap();
+        let s = v1::Session { id: id.into(), harness: "claude-code".into(), started_ms: 1, ..Default::default() };
+        db.store_session(node, &s).await.unwrap();
+    }
+    db.close().await;
+    rig.begin();
+    let addr = rig.addr.clone();
+    let (owner, ana, bo_) = (hub(&rig, "t-client"), hub(&rig, "sc_ana"), "bo".to_string());
+    let hers = async |session: &str, most: u64| relayed_by("sn_ana", &addr, "work", session, most, 0).await;
+    let there = async |most: u64| relayed(&addr, "work", "s_there", most, 0).await;
+    let refused = |(status, headers, body): (u32, Vec<(String, String)>, Vec<u8>), words: &str| {
+        let said: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!((status, header(&headers, "x-should-retry")), (402, Some("false")), "{said}");
+        assert_eq!(said["error"]["type"], "billing_error");
+        assert!(said["error"]["message"].as_str().unwrap().contains(words), "{said}");
+    };
+    const NOT: &str = "ana may not use the account work any more";
+    let share = async |by: &saarthi_client::Hub, person: &str, ends: bool| {
+        let r = ShareAccountRequest { name: "work".into(), person: person.into(), ends };
+        by.ask(r, |c, r| async move { c.accounts().share(r).await }).await
+    };
+    let quotas = async |by: &saarthi_client::Hub| {
+        by.ask(ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await.unwrap().quotas
+    };
+
+    // Not before it is shared; and to share it is the owner's.
+    refused(hers("s_hers", 1).await, NOT);
+    refused(there(1).await, NOT);
+    assert!(matches!(share(&ana, "ana", false).await, Err(Failure::NotFound { .. })));
+    assert!(share(&owner, "nobody", false).await.unwrap_err().to_string().contains("no person nobody"));
+    let asked = rig.asked.lock().unwrap().len();
+    let now = share(&owner, "ana", false).await.unwrap();
+    assert_eq!((now.shared_with, now.can_share), (vec!["ana".to_string()], true));
+    assert_eq!((hers("s_hers", 1).await.0, there(1).await.0), (200, 200));
+    assert_eq!(rig.asked.lock().unwrap().len(), asked + 2, "what was refused was asked of nobody");
+    // She sees whose it is, and neither with whom it is shared nor that she could do anything to it.
+    share(&owner, &bo_, false).await.unwrap();
+    let seen =
+        ana.ask(ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await.unwrap().accounts;
+    let seen = seen.iter().map(|a| (&*a.name, &*a.person, a.shared_with.len(), a.can_set, a.can_share));
+    assert_eq!(seen.collect::<Vec<_>>(), [("work", "owner", 0, false, false)]);
+    assert!(matches!(share(&ana, "bo", true).await, Err(Failure::Refused { .. })));
+
+    // A quota of hers counts what is for her, on any machine, and what her machine names no session for.
+    let secret = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: Some("secret".into()) });
+    rig.set_as("", secret, 1e6).await;
+    let of_ana = rig.set_as("", quota::Whom::Person("ana".into()), 1e6).await;
+    let without = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
+    rig.set_as("", without, 1e6).await;
+    let before = rig.used(&of_ana.id).await;
+    hers("s_hers", 100).await;
+    there(200).await;
+    hers("", 400).await;
+    hers("s_unheard", 800).await;
+    relayed(&addr, "work", "s_owner", 5000, 0).await;
+    relayed(&addr, "work", "", 10_000, 0).await;
+    assert_eq!(rig.used(&of_ana.id).await - before, 1504.0, "and one token asked, of each");
+    // She sees that one, and the one that a session without a project is under, with her part of it; and no other.
+    let mut seen = quotas(&ana).await;
+    seen.sort_by(|a, b| a.used.total_cmp(&b.used));
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert_eq!(
+        (seen[0].used, seen[0].yours, seen[0].can_set, &*seen[0].set_by),
+        (before + 1504.0, before + 1504.0, false, "")
+    );
+    assert!(seen[1].used - seen[1].yours >= 10_001.0 - 1000.0, "{seen:?}");
+    assert_eq!(quotas(&owner).await.len(), 3);
+
+    // Up to its end and no further, and nobody else with her.
+    let most = before + 1504.0 + 1001.0;
+    let of_ana = rig.set_as(&of_ana.id, quota::Whom::Person("ana".into()), most).await;
+    assert_eq!(there(1000).await.0, 200);
+    refused(hers("s_hers", 1).await, "ana has used their");
+    refused(hers("", 1).await, "ana has used their");
+    assert_eq!(relayed(&addr, "work", "s_owner", 1, 0).await.0, 200);
+
+    // It ends while an answer is written, and another waits for its turn behind it: that one is written to its end, and
+    // nothing after it.
+    rig.set_as(&of_ana.id, quota::Whom::Person("ana".into()), most + 1500.0).await;
+    let written = tokio::spawn({
+        let addr = addr.clone();
+        async move { relayed_by("sn_ana", &addr, "work", "s_hers", 1000, 700).await }
+    });
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let waits = tokio::spawn({
+        let addr = addr.clone();
+        async move { relayed(&addr, "work", "s_there", 1000, 0).await }
+    });
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let asked = rig.asked.lock().unwrap().len();
+    share(&owner, "ana", true).await.unwrap();
+    assert_eq!(written.await.unwrap().0, 200);
+    refused(waits.await.unwrap(), NOT);
+    refused(hers("s_hers", 1).await, NOT);
+    refused(there(1).await, NOT);
+    assert_eq!(rig.asked.lock().unwrap().len(), asked);
+    assert!(quotas(&ana).await.is_empty());
+    assert_eq!(relayed(&addr, "work", "s_owner", 1, 0).await.0, 200);
+
+    // Shared again it goes on; and with her it ends, on the owner's machine too, over a restart.
+    share(&owner, "ana", false).await.unwrap();
+    assert_eq!(there(1).await.0, 200);
+    let off = OffboardRequest { name: "ana".into() };
+    owner.ask(off, |c, r| async move { c.admin().offboard(r).await }).await.unwrap();
+    refused(there(1).await, NOT);
+    rig.restart();
+    refused(relayed(&rig.addr, "work", "s_there", 1, 0).await, NOT);
+    let owner = hub(&rig, "t-client");
+    let all =
+        owner.ask(ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await.unwrap().accounts;
+    assert_eq!(all.iter().find(|a| a.name == "work").unwrap().shared_with, ["bo"]);
+    // An account that is gone is refused in the same way, and not asked for again.
+    let r = RevokeAccountRequest { name: "work".into() };
+    owner.ask(r, |c, r| async move { c.admin().revoke_account(r).await }).await.unwrap();
+    refused(relayed(&rig.addr, "work", "s_owner", 1, 0).await, "the hub has the account work no more");
     rig.hub.take().unwrap().stop();
 }

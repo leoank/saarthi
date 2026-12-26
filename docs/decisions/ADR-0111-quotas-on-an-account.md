@@ -1,6 +1,6 @@
 # ADR-0111: A quota gives a project, a label or a client so much of an account, counted by the relay as each answer passes
 
-Status: proposed
+Status: proposed; amended by ADR-0113
 Date: 2026-12-26
 Amends: ADR-0051, ADR-0081, ADR-0092, ADR-0103
 

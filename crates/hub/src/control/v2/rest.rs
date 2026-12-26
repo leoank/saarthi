@@ -21,6 +21,12 @@ use crate::stats::{GroupBy as By, Scope};
 use crate::who::Who;
 
 impl Hub {
+    async fn one_account(&self, client: &Who, name: &str) -> Result<Response<Account>, Status> {
+        let account = self.accounts_for(client).await?.into_iter().find(|a| a.name == name);
+        let account = account.ok_or_else(|| Status::not_found(format!("the hub has no account named {name}")))?;
+        Ok(Response::new(self.account_for(client, account)))
+    }
+
     fn account_for(&self, client: &Who, a: crate::accounts::Account) -> Account {
         let may = |action| self.authz.allows(client, action, Res::Account(&a.name), json!({}));
         let window = |name: &str, used_pct: Option<f64>, resets_s| {
@@ -33,6 +39,8 @@ impl Hub {
         });
         Account {
             can_set: may("SetAccountExpiry") && may("SetAccountModel"),
+            can_share: may("ShareAccount"),
+            shared_with: a.shared_with,
             windows_ms: a.windows.map(|w| w.time_ms).unwrap_or_default(),
             windows,
             kind: match a.kind.as_str() {
@@ -66,9 +74,14 @@ impl Accounts for Hub {
         self.sees_account(&client, &r.name)?;
         let expires = r.expires_ms.map(|ms| (ms > 0).then_some(ms));
         Hub::set_account(self, &client, &r.name, expires, r.default_model.as_deref()).await?;
-        let account = self.accounts_for(&client).await?.into_iter().find(|a| a.name == r.name);
-        let account = account.ok_or_else(|| Status::not_found(format!("the hub has no account named {}", r.name)))?;
-        Ok(Response::new(self.account_for(&client, account)))
+        self.one_account(&client, &r.name).await
+    }
+
+    async fn share(&self, request: Request<ShareAccountRequest>) -> Result<Response<Account>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.share_account(&client, &r.name, &r.person, r.ends).await?;
+        self.one_account(&client, &r.name).await
     }
 
     async fn models(&self, request: Request<ModelsRequest>) -> Result<Response<ModelsResponse>, Status> {
@@ -98,7 +111,7 @@ const PERIODS: [(Period, quota::Period); 5] = [
 ];
 
 /// A quota and how it stands, as a client is told of it.
-fn quota(s: &Stand, can_set: bool) -> Quota {
+fn quota(s: &Stand, yours: f64, can_set: bool) -> Quota {
     let q = &s.quota;
     let period = PERIODS.iter().find(|(p, _)| *p == q.period).expect("all are there").1;
     Quota {
@@ -107,6 +120,7 @@ fn quota(s: &Stand, can_set: bool) -> Quota {
         whom: Some(match &q.whom {
             Whom::Label(key, value) => quota::Whom::Label(quota::OfLabel { key: key.clone(), value: value.clone() }),
             Whom::Client(name) => quota::Whom::Client(name.clone()),
+            Whom::Person(name) => quota::Whom::Person(name.clone()),
         }),
         period: period.into(),
         most: q.most,
@@ -118,6 +132,7 @@ fn quota(s: &Stand, can_set: bool) -> Quota {
         until_ms: s.until_ms.unwrap_or_default(),
         can_set,
         words: s.words(),
+        yours,
     }
 }
 
@@ -126,9 +141,12 @@ impl Quotas for Hub {
     async fn list(&self, request: Request<ListQuotasRequest>) -> Result<Response<ListQuotasResponse>, Status> {
         let client = self.client(&request)?;
         let all = self.quotas_for(&client).await?;
-        let quotas = all.iter().map(|s| quota(s, self.may_set_quotas(&client, &s.quota.account).is_ok())).collect();
+        let may = |account: &str| self.authz.allows(&client, "ManageQuotas", Res::Account(account), json!({}));
+        let quotas = all.iter().map(|(s, yours)| quota(s, *yours, may(&s.quota.account))).collect();
         let mut unread = self.quotas.unread();
-        unread.retain(|(account, _)| all.iter().any(|s| s.quota.account == *account));
+        unread.retain(|(account, _)| {
+            self.authz.knows_all(&client, account) && all.iter().any(|(s, _)| s.quota.account == *account)
+        });
         let unread =
             unread.into_iter().map(|(account, answers)| list_quotas_response::Unread { account, answers }).collect();
         Ok(Response::new(ListQuotasResponse { quotas, unread }))
@@ -142,7 +160,8 @@ impl Quotas for Hub {
             whom: match q.whom {
                 Some(quota::Whom::Label(l)) => Whom::Label(l.key, l.value),
                 Some(quota::Whom::Client(name)) => Whom::Client(name),
-                None => return Err(Status::invalid_argument("a quota is a label's or a client's")),
+                Some(quota::Whom::Person(name)) => Whom::Person(name),
+                None => return Err(Status::invalid_argument("a quota is a label's, a client's or a person's")),
             },
             period: period.ok_or_else(|| Status::invalid_argument("a quota has a period"))?,
             id: q.id,
@@ -153,7 +172,14 @@ impl Quotas for Hub {
             set_by: String::new(),
             set_ms: 0,
         };
-        Ok(Response::new(quota(&self.set_quota(&client, set).await?, true)))
+        let id = self.set_quota(&client, set).await?.quota.id;
+        let (stand, yours) = self
+            .quotas_for(&client)
+            .await?
+            .into_iter()
+            .find(|(s, _)| s.quota.id == id)
+            .ok_or_else(|| Status::not_found(format!("no quota {id}")))?;
+        Ok(Response::new(quota(&stand, yours, true)))
     }
 
     async fn remove(&self, request: Request<RemoveQuotaRequest>) -> Result<Response<RemoveQuotaResponse>, Status> {

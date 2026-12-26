@@ -15,11 +15,32 @@ use crate::quotas::{Period, Quota, Spender, Stand, Whom};
 use crate::who::Who;
 
 impl Hub {
-    /// How the quotas stand of the accounts that a client may see.
-    pub(crate) async fn quotas_for(&self, client: &Who) -> Result<Vec<Stand>, Status> {
-        let mut all = self.quotas.stand(now_ms()).await.map_err(internal)?;
-        all.retain(|s| self.authz.allows(client, "ViewAccount", Res::Account(&s.quota.account), json!({})));
-        Ok(all)
+    /// How the quotas stand of the accounts that a client may see, each with how much of it its own sessions used. Of an
+    /// account that is only shared with it, those that hold it, and no word of who set them.
+    pub(crate) async fn quotas_for(&self, client: &Who) -> Result<Vec<(Stand, f64)>, Status> {
+        let person = client.person();
+        // What an app has are its own and those that they started.
+        let launcher = client.launcher();
+        let mine = |s: &Spender| match client {
+            Who::App { .. } => s.launched_by == launcher,
+            _ => s.person == person,
+        };
+        let new = Spender { launched_by: launcher.clone(), person: person.into(), ..Default::default() };
+        let mut out = Vec::new();
+        for (mut stand, yours, holds) in self.quotas.stand_for(now_ms(), mine).await.map_err(internal)? {
+            let account = &stand.quota.account;
+            if !self.authz.allows(client, "ViewAccount", Res::Account(account), json!({})) {
+                continue;
+            }
+            if !self.authz.knows_all(client, account) {
+                if !holds && !stand.quota.whom.counts(&new) {
+                    continue;
+                }
+                (stand.quota.set_by, stand.quota.set_ms) = Default::default();
+            }
+            out.push((stand, yours));
+        }
+        Ok(out)
     }
 
     pub(crate) fn may_set_quotas(&self, client: &Who, account: &str) -> Result<(), Status> {
@@ -35,9 +56,16 @@ impl Hub {
                 check_labels(&HashMap::from([(key.clone(), value.clone().unwrap_or_default())]))?
             }
             Whom::Client(name) if name.is_empty() => {
-                return Err(Status::invalid_argument("a quota is a label's or a client's"));
+                return Err(Status::invalid_argument("a quota is a label's, a client's or a person's"));
             }
-            Whom::Client(_) => {}
+            // What is a person's or an app's is not said as a client's name.
+            Whom::Client(name) if name.starts_with("person:") => {
+                return Err(Status::invalid_argument("name the person as one"));
+            }
+            Whom::Person(name) if !self.authz.is_person(name) => {
+                return Err(Status::not_found(format!("no person {name}")));
+            }
+            Whom::Client(_) | Whom::Person(_) => {}
         }
         if !q.most.is_finite() || q.most <= 0.0 {
             return Err(Status::invalid_argument("a quota is of more than nothing"));
@@ -100,7 +128,7 @@ impl Hub {
         let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, &plain(cwd));
         all.extend(labels.clone());
         let launched_by = if let Who::Session { first, .. } = client { first.clone() } else { client.launcher() };
-        Ok(Spender { labels: all, launched_by })
+        Ok(Spender { labels: all, launched_by, person: client.person().into() })
     }
 
     /// Whether `client` may have `is` in place of `was` for a session's label. A session changes none that a quota goes by,
@@ -122,6 +150,6 @@ impl Hub {
 
     /// Whose a session is, for the count: what one starts is counted as it is itself.
     pub(crate) fn spends(&self, s: &saarthi_proto::event::v1::Session) -> Spender {
-        Spender { labels: s.labels.clone(), launched_by: self.authz.first_of(s) }
+        Spender { labels: s.labels.clone(), launched_by: self.authz.first_of(s), person: self.authz.whose(s) }
     }
 }

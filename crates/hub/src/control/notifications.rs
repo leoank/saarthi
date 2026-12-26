@@ -28,9 +28,9 @@ impl Hub {
                 let next = tokio::select! {
                     m = held.messages.recv() => match m {
                         // Only what the policies let this client hear of (phase item 10).
-                        Ok(m) => match serde_json::from_str(&m) {
-                            Ok(push) if !notifier.hears(Some(&client), &push) => continue,
-                            _ => m.to_string(),
+                        Ok(m) => match serde_json::from_str(&m.body) {
+                            Ok(push) if !notifier.hears(Some(&client), &push, &m.holds) => continue,
+                            _ => m.body.clone(),
                         },
                         // Missed some: carry on with the next; what was missed shows in the app.
                         Err(RecvError::Lagged(_)) => continue,

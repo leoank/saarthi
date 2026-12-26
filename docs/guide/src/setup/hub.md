@@ -167,14 +167,33 @@ removing a token is an edit to the file and a restart. Then:
 Interactive sessions you start in a terminal are never touched: they use whatever login
 that machine has.
 
+### Sharing an account
+
+Another person on the hub can run their sessions under an account of yours. You share it, or an admin does, from a client of your own or on the page:
+
+```console
+$ saarthi ctl set-quota work --person ana --percent 20       # first how much, if it is not to be all
+$ saarthi ctl share work ana
+work is shared with ana
+$ saarthi ctl share work ana --end
+```
+
+- **They spend it** on their machines, and so do their apps and agents. They change nothing of it and share it no further.
+- **They see** that it is there and whose, its kind, its usual model, until when its token is good, how full its windows are, and the quotas that hold them, each with how much of it was
+  theirs. Of what others do under it they see nothing but that the rest is used. They hear of it when a window is used up, or a quota of theirs is nearly or wholly.
+- **To end it holds from their next request**, on whatever machine. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
+  can go on under another account. The same happens when you offboard them, and to everybody when the account is revoked.
+- Who shares learns whether there is a person of that name on the hub.
+
 ### Quotas
 
-A quota gives a project, any other label, a client, or the sessions without a label so much of an account and no more.
-An admin sets it:
+A quota gives a person, a project, any other label, a client, or the sessions without a label so much of an account and no more.
+An admin sets it, or whose account it is:
 
 ```console
 $ saarthi ctl set-quota work --project demo --percent 30              # of the account's own week
 $ saarthi ctl set-quota work --client reports --tokens 2m --per month
+$ saarthi ctl set-quota work --person ana --percent 20             # all that is for her: her clients', apps' and agents'
 $ saarthi ctl set-quota work --without project --percent 10 --per five-hours --only-warn
 $ saarthi ctl quotas
 q_5aaa627b47f0  work  project=demo  used 12% of the week, may use 30%  until 2027-01-04 05:30
@@ -255,7 +274,7 @@ The hub starts knowing one person, you (`owner`), as its admin: every client in 
 client-token file is a device of yours, and every node and Claude account is yours, so
 every client may do everything, as before. Other people are onboarded from the admin page
 (below), each in a role: `admin` (everything), `member` (their own sessions, nodes, Claude
-accounts, devices and apps, and nodes and accounts shared with them) or `monitor` (reading
+accounts, devices and apps, and [accounts shared with them](#sharing-an-account)) or `monitor` (reading
 everything, changing nothing). A client acts as its person. An [app](../building/apps.md#adding-an-app) is asked for itself, by its grant, and then for
 its owner: it may what both may. Somebody who was offboarded may nothing, and neither what acts for them. A call the
 policies refuse fails with `PERMISSION_DENIED`, *not allowed: Kill on this session*, and
@@ -278,7 +297,7 @@ account), and it fetches the hub's copy of a transcript only for its own session
 Nothing. A member has their own machines, sessions, accounts and devices, and for all else the hub answers as if it were not there: a list leaves it out and no count, page or mark tells that something was left out, a name or an id of
 another's is *not found* as one that nobody has, and no notification is of another's session, account or machine. A test makes every call as a member beside an owner at work, and holds the hub to it (`crates/hub/tests/member.rs`).
 
-What they do learn, as it cannot be otherwise:
+Of [an account that is shared with them](#sharing-an-account) they see what it says there, and no more. What they do learn, as it cannot be otherwise:
 
 - **a name that is taken**: machines and clients have one name each on the whole hub (an app's is its owner's alone), so *there is a client called phone already* tells that somebody has it, and not who;
 - **who did something to what is theirs**: the client that answered their session's request or began one there; and that an admin invited or revoked, by the person and not the device;
@@ -548,14 +567,14 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites and apps. With the hub stopped, as the user it runs as:
+**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. With the hub stopped, as the user it runs as:
 
 ```console
 $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
 
 Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Machines and devices that joined by an
-invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. **Apps are not let in** by 0.30, and what they had started is
+invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. **An account is shared with nobody** there, whatever 0.31 knew. **Apps are not let in** by 0.30, and what they had started is
 the machine's owner's while it runs; both are as they were when 0.31 starts again. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
 
 ```console

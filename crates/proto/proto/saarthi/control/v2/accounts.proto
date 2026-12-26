@@ -10,6 +10,8 @@ service Accounts {
   rpc Set(SetAccountDefaultsRequest) returns (Account);
   // What the account can use (ADR-0093), newest first.
   rpc Models(ModelsRequest) returns (ModelsResponse);
+  // Lets another person's sessions run under one, or no more (ADR-0113): its owner's to say, and an admin's.
+  rpc Share(ShareAccountRequest) returns (Account);
 }
 
 message Account {
@@ -24,6 +26,8 @@ message Account {
   saarthi.event.v2.Windows windows = 9; // its quota as last heard, absent when never
   int64 windows_ms = 10;
   bool can_set = 11;            // whether this caller may
+  repeated string shared_with = 12; // people beside its owner, as the owner and an admin are told
+  bool can_share = 13;          // whether this caller may
 
   enum Kind {
     KIND_UNSPECIFIED = 0;
@@ -42,6 +46,12 @@ message SetAccountDefaultsRequest {
   string name = 1;
   optional int64 expires_ms = 2;     // 0: as when it was not set by hand
   optional string default_model = 3; // empty: the harness's own
+}
+
+message ShareAccountRequest {
+  string name = 1;
+  string person = 2;
+  bool ends = 3;                // from their next request on, whatever they are at
 }
 
 message ModelsRequest {
@@ -64,7 +74,7 @@ message Model {
 // Who may use how much of an account, and what they have used (ADR-0111). They hold what goes through the hub's
 // accounts, and nothing else.
 service Quotas {
-  // Those of the accounts that the caller may see.
+  // Those of the accounts that the caller may see; of one that is only shared with them, those that hold them (ADR-0113).
   rpc List(ListQuotasRequest) returns (ListQuotasResponse);
   // A new one without an id, else in the place of the one that has it.
   rpc Set(SetQuotaRequest) returns (Quota);
@@ -76,6 +86,7 @@ message Quota {
   string account = 2;
   oneof whom {
     OfLabel label = 3;
+    string person = 16;         // the sessions that are for them, whoever launched each
     string client = 4;          // the sessions that it launched, by its name; or an app, `app:<id>`
   }
   Period period = 5;
@@ -89,6 +100,7 @@ message Quota {
   int64 until_ms = 12;          // when it starts anew; 0 while the account has said nothing of its window
   bool can_set = 13;            // whether this caller may
   string words = 14;            // for a person: who has used up what, when and by whom that changes
+  double yours = 15;            // of `used`, by the caller's own sessions
 
   message OfLabel {
     string key = 1;
