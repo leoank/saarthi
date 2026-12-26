@@ -243,6 +243,7 @@ In the terminal the same line is the pane's box rule: see [The terminal](#the-te
 |---|---|---|---|
 | needs you | a full pipal leaf, lying, its tip to the text | `attention` | `▸` |
 | works | the wheel, turning, once in 8 seconds | `run-bright` | `⊕` |
+| waits for its turn | three lines, a queue | `text-soft` | `≡` |
 | ready | the same leaf, open | `text-soft` | `▹` |
 | failed | a cross | `bad` | `×` |
 | your place | the full leaf, in a border or beside the chosen one | `place` | `▸`, or `▐` beside a chosen row |
@@ -561,6 +562,16 @@ seen*. A call that fits, as `ls`, has none of this.
 - What does not show by itself, as an escape or a sign that turns the writing round, is written out.
 - While one writes why not, *allow* steps aside.
 - **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else it has *See all* and *Deny*.
+
+**Quotas** are met where they matter, in the words *demo has used 26% of work, may use 30%*. Never a percent of the quota beside percents of the account's window.
+
+- **A new session** says under its account what is left for it, dim. Used up, it says so with a cross, then *use* another account and *raise it*, and the button at the
+  foot has no ground.
+- **A session's head** has a line for its tightest quota from four fifths on, whose name is strong: `attention`, and `bad` once it is used up.
+- **While it waits for its turn** the pane is प्रतीक्षा in `text-soft` in place of कार्यरत, with the three lines of a queue where the wheel would be: nothing turns, as it
+  does not work. In the list it has the same sign. A wait of under two seconds is not shown.
+- **A refused turn** has the ways on under it: *raise it*, *send it again*, *go on with* another account. *raise it* opens a sheet with a bar of the whole window: used in
+  `bad`, what it would get in `text-soft`, a mark at the end of it; then the amounts as words, the chosen one over the crimson line; then the button that does both, and *only raise it*.
 
 **The prompt**, निर्देश.
 

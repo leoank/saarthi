@@ -430,6 +430,13 @@ impl Conversation {
             Reason::Interrupted => (Role::Stopped, "Interrupted".into(), None),
             Reason::Killed => (Role::Stopped, "Killed".into(), None),
             Reason::Ended => (Role::Stopped, "The session ended".into(), None),
+            // Refused at a quota, by the hub's own words, which claude hands on with its own before them.
+            Reason::Error if end.at_quota.is_some() => {
+                let words = end.error.split_once("saarthi: ").map_or(end.error.as_str(), |(_, words)| words);
+                let mut letters = words.chars();
+                let first = letters.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+                (Role::Stopped, "Refused at a quota".into(), Some(first + letters.as_str()))
+            }
             Reason::Error => (Role::Stopped, "Failed".into(), Some(end.error.clone()).filter(|e| !e.is_empty())),
         };
         Item { seq: e.seq, time_ms: e.time_ms, role, text, detail, ..Default::default() }
@@ -692,6 +699,11 @@ mod tests {
         assert_eq!(stopped(Reason::Ended, ""), (Role::Stopped, "The session ended".into(), None));
         let failed = stopped(Reason::Error, "API Error: 529 Overloaded");
         assert_eq!(failed, (Role::Stopped, "Failed".into(), Some("API Error: 529 Overloaded".into())));
+        let words = "API Error: 402 saarthi: the project demo has used its 30%.".to_string();
+        let refused = Ended { error: words, at_quota: Some(Default::default()), ..Default::default() };
+        let (role, text, detail) = one(c.push(&event(5, vec![ended("t", Reason::Error, refused)])));
+        assert_eq!((role, text.as_str()), (Role::Stopped, "Refused at a quota"));
+        assert_eq!(detail.as_deref(), Some("The project demo has used its 30%."));
     }
 
     /// A stream that begins midway has what came before in its first event, and one that goes on after a

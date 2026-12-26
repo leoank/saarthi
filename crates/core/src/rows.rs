@@ -759,6 +759,17 @@ impl ConversationView {
         last.filter(|i| i.result.is_none()).map(|i| i.questions.clone()).unwrap_or_default()
     }
 
+    /// The person's prompt of the last turn, if that was stopped: what to send again. None of a turn that began by itself, as
+    /// when an agent was done, and none once something follows.
+    pub fn stopped_prompt(&self) -> Option<String> {
+        let s = self.0.lock().unwrap();
+        let turn = s.turns.last()?;
+        let prompt = &s.items[turn.prompt?];
+        let ends: Vec<Role> =
+            turn.body.iter().map(|i| s.items[*i].role).filter(|r| matches!(r, Role::Turn | Role::Stopped)).collect();
+        (prompt.is_prompt() && ends == [Role::Stopped]).then(|| prompt.text.clone())
+    }
+
     /// Up to `count` rows from `from`.
     pub fn rows(&self, from: u32, count: u32) -> Vec<Row> {
         let s = self.0.lock().unwrap();
@@ -897,6 +908,26 @@ mod tests {
         assert_eq!(v.open_question(), questions);
         v.replace(vec![item(1, Role::User), ask, item(3, Role::Stopped)]);
         assert!(v.open_question().is_empty(), "stopped");
+    }
+
+    /// The prompt that goes again is that of the turn that was stopped, also when that did nothing and has no line of its own.
+    #[test]
+    fn what_is_sent_again_is_the_prompt_of_the_turn_that_was_stopped() {
+        let v = ConversationView::new(false);
+        let has = |items: Vec<Item>| {
+            v.replace(items);
+            v.stopped_prompt()
+        };
+        let one = || vec![item(1, Role::User), call(2, ToolKind::Shell), result(3, 2, false), item(4, Role::Turn)];
+        let then = |more: Vec<Item>| [one(), more].concat();
+        assert_eq!(has(one()), None, "it ended as it should");
+        let refused = || vec![item(5, Role::User), item(6, Role::Stopped)];
+        assert_eq!(has(then(refused())).as_deref(), Some("text 5"));
+        assert_eq!(has(then([refused(), vec![item(7, Role::User)]].concat())), None, "another is under way");
+        // What an agent's end began is nobody's prompt, though it stands under one.
+        assert_eq!(has(then(vec![item(5, Role::Assistant), item(6, Role::Stopped)])), None);
+        assert_eq!(has(then(vec![item(5, Role::Message), item(6, Role::Stopped)])), None);
+        assert_eq!(has(Vec::new()), None);
     }
 
     fn session() -> Vec<Item> {

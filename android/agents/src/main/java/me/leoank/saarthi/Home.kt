@@ -97,7 +97,8 @@ fun HomeScreen(
                     if (list.isEmpty()) continue
                     item(key = "t$pane") { Section(pane, list.size) }
                     items(list, key = { "s" + it.nodeId + it.id }) { s ->
-                        SessionRow(model, s, sign, s.startedMs, now(s)) { openSession(s) }
+                        val waits = waitsNow(s)
+                        SessionRow(model, s, if (waits != null) Sign.Waits else sign, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s)) { openSession(s) }
                     }
                 }
                 if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }

@@ -42,7 +42,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
 
@@ -102,6 +104,8 @@ fun SessionScreen(
     var modeChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     var modelChanged by remember(nodeId, sessionId, s.lastReply) { mutableStateOf(false) }
     val steered = s.wrapped || s.spawned
+    KeepQuotas(model.conn, s)
+    val quota = if (ended) null else quotaOfSession(model.conn.quotas, s)
     // A prompt that resumes an ended session, on its way.
     var resuming by remember { mutableStateOf(false) }
 
@@ -160,7 +164,7 @@ fun SessionScreen(
                 // Asked for quietly, and not while something waits on the person.
                 project = if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
                 // What changes how one goes on is said without being asked for.
-                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true },
+                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota,
             )
             Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
@@ -204,6 +208,7 @@ fun SessionScreen(
                     attachPhotos = { model.attachFrom(s, it) },
                     detachPhoto = { model.detach(s, it) },
                     v = v,
+                    waits = waitsNow(s)?.let { model.conn.whoWaits(it).orEmpty() },
                     more = {
                         // Prompts the node holds until this turn ends, oldest first.
                         for (q in model.queueOf(s)) QueuedLine(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
@@ -388,13 +393,14 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
             if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            if (quota != null && !tight) QuotaHead(quota)
             if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }
             if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
         }

@@ -112,6 +112,8 @@ internal fun PromptBar(
     detachPhoto: (Attached) -> Unit = {},
     /** The open session, for what it does now. */
     v: OpenSession? = null,
+    /** It waits for its turn at a quota: whose, or empty where that is not known. */
+    waits: String? = null,
     /** What stands between the pane's headline and its line: queued prompts, background shells. */
     more: @Composable () -> Unit = {},
     send: () -> Unit,
@@ -170,7 +172,7 @@ internal fun PromptBar(
             else -> ""
         }
         val above = full && note.isEmpty()
-        if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null)
+        if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null, waits)
         else if (!waiting) Box {
             Headline(Pane.Prompt, note = note, edge = true, taken = if (above) 82.dp else 0.dp)
             if (above) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp).lineHigh()) { tools() }
@@ -278,7 +280,7 @@ private fun heard(listening: Boolean): Int {
  *  (phase item 30), from the turn and not from when this was drawn; the turning wheel, what it
  *  does, and *stop*, with [tools] before it. */
 @Composable
-private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@Composable () -> Unit)?) {
+private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@Composable () -> Unit)?, waits: String?) {
     val p = paint
     var progress by remember { mutableStateOf(v.working()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -297,7 +299,17 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     val doing = remember(v.version) {
         v.view.doing()?.let { said(it) } ?: "thinking"
     }
-    Headline(Pane.Working, note = note, edge = true)
+    Headline(if (waits == null) Pane.Working else Pane.Waits, note = note, edge = true)
+    if (waits != null) {
+        Lines(hang = true, foot = 13.dp) {
+            ButtonLine(
+                Modifier.step(35.dp),
+                sign = { SignMark(Sign.Waits) },
+                buttons = { Row { tools?.invoke(); if (stop != null) GlyphButton("stop", if (then) "Interrupt, then send" else "Interrupt", p.text, onClick = stop) } },
+            ) { Words(if (waits.isEmpty()) "others are answered first; this one goes on by itself" else "other sessions of $waits are answered first; this one goes on by itself", color = p.textSoft, lines = 4) }
+        }
+        return
+    }
     // A tap shows a long command whole: while it runs it stands nowhere else.
     var whole by remember(doing) { mutableStateOf(false) }
     Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
