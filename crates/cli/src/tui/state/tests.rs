@@ -119,7 +119,7 @@ fn updates_add_end_and_close() {
     assert!(!s.live.sessions.contains_key("s1"));
     s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command":"ls -la\nmore"}"#) });
     assert_eq!(s.waiting_for("s1"), 1);
-    assert_eq!(pending_line(&s.live.pending[0]), "Bash  ls -la");
+    assert_eq!(pending_line(&s.live.pending[0]), "Bash, 2 lines  ls -la");
     s.apply(Change::PendingClosed { pending_id: "p1".into() });
     assert!(s.live.pending.is_empty());
 }
