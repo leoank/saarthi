@@ -527,6 +527,15 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     let (status, added) =
         owner.post("/api/accounts", json!({"name": "team", "token": "sk-ant-oat01-team", "person": "ana"})).await;
     assert_eq!(status, StatusCode::OK, "{added}");
+    // What is plainly another provider's key is not sent to Anthropic, and the refusal does not repeat it.
+    for (key, whose) in
+        [("sk-proj-0123456789", "OpenAI"), ("AIza0123456789", "Google"), ("sk-or-v1-0123", "OpenRouter")]
+    {
+        let (status, why) = owner.post("/api/accounts", json!({"name": "other", "token": key, "person": "ana"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
+        assert!(why.to_string().contains(&format!("a key of {whose}'s")) && !why.to_string().contains("0123"), "{why}");
+        assert_eq!(hub.accounts.get("other"), None);
+    }
     owner.post("/api/accounts", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
     assert_eq!(hub.accounts.get("team").as_deref(), Some("sk-ant-oat01-team"));
     let file = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();

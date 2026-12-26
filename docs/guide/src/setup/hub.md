@@ -536,7 +536,9 @@ opened row and asks there first.
   same name; **revoke** one to stop it now. A member may add, rotate and revoke the tokens of
   their own clients; nodes are an admin's (`ManageTokens`).
 - **Claude accounts**: paste a `claude setup-token` token under a name, for a person; it is
-  encrypted under `--secrets-key-file` and never shown again. Revoking one stops relaying
+  encrypted under `--secrets-key-file` and never shown again. What is plainly another
+  provider's key (OpenAI's, Google's, OpenRouter's, Groq's or xAI's) is refused: accounts are
+  Claude's only. Revoking one stops relaying
   under it.
 
 The token files' lines are listed as *from the file*. Revoking one from the page holds while

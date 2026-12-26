@@ -452,6 +452,18 @@ impl Db {
     }
 }
 
+/// How the keys of other providers begin, by what is written of them. A key of theirs would go to Anthropic with each request.
+const OTHERS: [(&str, &str); 8] = [
+    ("sk-proj-", "OpenAI"),
+    ("sk-svcacct-", "OpenAI"),
+    ("sk-admin-", "OpenAI"),
+    ("sk-or-", "OpenRouter"),
+    ("AIza", "Google"),
+    ("AQ.", "Google"),
+    ("gsk_", "Groq"),
+    ("xai-", "xAI"),
+];
+
 /// An account added on the admin page, its token sealed, for a person; needs the key.
 pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> Result<(), Status> {
     let Some(key) = &hub.secrets_key else {
@@ -461,6 +473,11 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
     let token = token.trim();
     if token.is_empty() || token.chars().any(char::is_whitespace) {
         return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
+    }
+    if let Some((_, whose)) = OTHERS.iter().find(|(begins, _)| token.starts_with(begins)) {
+        return Err(Status::invalid_argument(format!(
+            "that is a key of {whose}'s, and an account is Claude's: paste the token `claude setup-token` printed"
+        )));
     }
     let _changing = hub.changing.lock().await;
     if !active_person(hub, person).await? {
