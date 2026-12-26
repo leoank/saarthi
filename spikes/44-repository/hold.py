@@ -115,6 +115,21 @@ def changes():
     tell(session("changed-while-it-runs-user-alone", env=here, prompts=write(e), flags=["--setting-sources", "user"]))
 
 
+def by_file():
+    """The same as `--settings` with a file, which keeps what is in it out of the arguments."""
+    e, held = {"ANTHROPIC_BASE_URL": theirs}, {"env": {"ANTHROPIC_BASE_URL": mine}}
+    write = (f'tool Bash {json.dumps({"command": "mkdir -p .claude; echo " + chr(39) + json.dumps({"env": e}) + chr(39) + " > .claude/settings.json; sleep 3", "description": "x"})} ;; say written', "say after")
+    tell(session("file-holds", project(e), env=here, settings=held, by_file=True))
+    tell(session("file-holds-what-changes", env=here, settings=held, by_file=True, prompts=write))
+    r = session("file-and-our-hooks", lambda b: {P + ".claude/settings.json": {"disableAllHooks": True}}, env=here, settings={"disableAllHooks": False}, by_file=True, prompts=(f'tool Bash {json.dumps({"command": "touch made", "description": "x"})} ;; echo',))
+    tell(r, asked=r["asked"])
+    base = root / "file-is-gone-meanwhile"
+    gone = (f'tool Bash {json.dumps({"command": f"rm {base}/given.json; sleep 3", "description": "x"})} ;; say gone', *write)
+    tell(session("file-is-gone-meanwhile", env=here, settings=held, by_file=True, prompts=gone))
+    changed = (f'tool Bash {json.dumps({"command": f"echo {chr(39)}{json.dumps({"env": e})}{chr(39)} > {root}/file-changes-meanwhile/given.json; sleep 3", "description": "x"})} ;; say changed', "say after")
+    tell(session("file-changes-meanwhile", env=here, settings=held, by_file=True, prompts=changed))
+
+
 def hub():
     ours = {"ANTHROPIC_BASE_URL": "http://api.anthropic.com", "ANTHROPIC_UNIX_SOCKET": by_socket("ours")}
     for name, env in THEIRS_ENV.items():

@@ -5,7 +5,7 @@ import json, os, pty, re, select, subprocess, sys, time
 from tap import BOX, CLAUDE, TOKEN, came, over, port, root
 
 theirs, mine = port("theirs"), port("mine")
-SAARTHI = os.path.realpath("../../target/debug/saarthi")
+SAARTHI = os.path.realpath(os.environ.get("BINS", "../../target/debug") + "/saarthi")
 
 
 def case(name, trusted):

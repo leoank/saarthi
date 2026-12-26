@@ -123,7 +123,7 @@ def opens(name):
     return before
 
 
-def session(name, files=lambda b: {}, env={}, settings={}, flags=(), own=None, stored=False, trust=lambda b: {}, prompts=("say hello",), mode="manual", cwd="up/work", prepare=None, clean=False):
+def session(name, files=lambda b: {}, env={}, settings={}, flags=(), own=None, stored=False, trust=lambda b: {}, prompts=("say hello",), mode="manual", cwd="up/work", prepare=None, by_file=False):
     """One session, and what became of it. `files` by their paths below its base, which it has to itself."""
     base = root / name
     for d in ("up/work", "cfg", "home"):
@@ -142,7 +142,11 @@ def session(name, files=lambda b: {}, env={}, settings={}, flags=(), own=None, s
         (cfg / ".credentials.json").write_text(json.dumps({"claudeAiOauth": login}))
     came.clear()
     asked.clear()
-    args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", str(uuid.uuid4()), "--settings", json.dumps({**ours, **settings})]
+    said = json.dumps({**ours, **settings})
+    if by_file:
+        (base / "given.json").write_text(said)
+        said = str(base / "given.json")
+    args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", str(uuid.uuid4()), "--settings", said]
     args += [*(["--permission-mode", mode] if mode else []), *flags]
     its = {"HOME": str(base / "home"), "USER": "nobody", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "SHELL": "/bin/sh", "TERM": "dumb", "LANG": "C.UTF-8", "CLAUDE_CONFIG_DIR": str(cfg), "DISABLE_AUTOUPDATER": "1"}
     its |= {} if stored else {"CLAUDE_CODE_OAUTH_TOKEN": TOKEN}

@@ -67,6 +67,12 @@ Claude Code's own pages say most of what was found (*What runs before you trust 
 - H20. The same for a `Read` in the directory, which nobody is asked about today.
 - H21. `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1` keeps every address of the project's out, Bedrock's and its like too, and the person's own in their settings with them; not the proxies.
 
+### Before the fourth round
+What is held is among claude's arguments, which every user of the machine can read, and a proxy's address may have a password in it. `--settings` takes a file too.
+
+- H22. A file holds as the text does, against changes of the project's as well, and our hooks come by it.
+- H23. It is watched: changed while the session runs it is followed, and gone, it holds no more. Either takes somebody who writes in the node's own directory as this user, who has the login anyway.
+
 ## Success criteria
 Each answered by a file that is there or not, a word that a request has or not, or an address where one came; with a control for each way in which it could be seen and was not.
 
