@@ -677,7 +677,8 @@ program what its message says to a person.
 
 A start, a resume and a prompt that a client asked for under an id of its own (`request_id`) are done once
 (`control/once.rs`): the call goes on when its client hangs up or the 18 s are over that it is waited for, and
-asked again within the day by the same id it is waited for again, or answered as it was (`asked`); a refusal is told
+asked again within the day by the same id it is waited for again, or answered as it was (`asked`); by the same id with
+something else it is refused, which a hash of what was asked tells (`asked_hash`); a refusal is told
 once and not kept, as nothing was done. After a restart
 of the hub its node is asked by the same command, which knows whether it has done it, also when it was restarted
 (`asked.rs` in the node, `asked` in its state directory); as long as that cannot be asked, the answer is that it may have

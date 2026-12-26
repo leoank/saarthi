@@ -82,7 +82,8 @@ What the library takes care of, so that your app does not:
 - **Nothing is done twice.** A start, a prompt, a resume and a question have an id of their
   own. When no answer comes, the same is asked for again by the same id, and the hub and
   the machine do it once. Give one yourself (`.request_id("job-1234")`) and an app that was
-  itself restarted finds the session it had started, for a day.
+  itself restarted finds the session it had started, for a day. The same id with
+  something else asked is `Invalid`, and nothing is done.
 - **A hub that is away for a moment is waited for**: a call for 30 seconds
   (`hub.patience(…)`), and what you wait for, follow or watch for as long as you hold it.
 - **`wait` after a prompt is for that prompt's turn**, not for the one before.

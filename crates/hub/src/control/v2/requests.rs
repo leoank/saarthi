@@ -80,7 +80,8 @@ impl Requests for Hub {
             }
             (Some(Which::Request(id)), Some(how)) => {
                 let none = || Status::not_found("no such request");
-                let Asked { node, session, closed } = self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
+                let Asked { node, session, closed, .. } =
+                    self.db.request(&id).await.map_err(internal)?.ok_or_else(none)?;
                 self.found(&client, &session).await.map_err(|_| none())?;
                 if let Some(closed) = closed {
                     return Err(taken(closed));

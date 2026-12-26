@@ -3388,7 +3388,8 @@ pub struct Cursor {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct StartRequest {
     /// The caller's own, random. A second call with it is answered as the first was and starts
-    /// nothing, for a day. Without one, a start whose answer is lost has to be looked for.
+    /// nothing, for a day; with something else asked it is INVALID_ARGUMENT. Without one, a start whose answer is lost has to
+    /// be looked for.
     #[prost(string, tag = "1")]
     pub request_id: ::prost::alloc::string::String,
     /// by id or name; empty: the caller's own machine, a fork's parent's
