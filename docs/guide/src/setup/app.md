@@ -57,8 +57,9 @@ its hash; the link is good once and for as long as it says. A hub that you have 
 
 - *This invite was used, or is over*: ask for another. The hub does not say which of the two it was.
 - *The hub did not answer*: it may have let the phone in all the same. Try again, or open the same link again: the phone asks for the same and joins once.
-- *… is not reached*: the phone is on no network that has the hub. An invite made with the hub's tailnet key takes the phone there by itself
-  ([On the hub's tailnet](#on-the-hubs-tailnet)).
+- *… is not reached*: the phone is on no network that has the hub. An invite made with the hub's tailnet key can take the phone there
+  ([On the hub's tailnet](#on-the-hubs-tailnet)). The app asks you first, as whoever made the link may have made that network too, and would see
+  this phone on it. After *not now* nothing of it stays on the phone; if you had let it go there, the device stays in that tailnet's list until it is removed there.
 
 **Pair with a QR code**, with a token that is there already. On a machine with saarthi and `ctl` set up for the hub, run
 

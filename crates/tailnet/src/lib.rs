@@ -38,9 +38,8 @@ pub struct Options {
     /// How long a join may take before [`Tailnet::start`] gives up, or None to wait as long
     /// as tsnet does, saying in the log when it waits for a person, and to take a new auth key
     /// when one is there. A join the tailnet will not let through without a person (a login,
-    /// an admin's approval) is given up within seconds either way when this is set. tsnet
-    /// cannot be stopped mid-join, so the given-up join keeps running in the background:
-    /// a caller that sets this tries again with a new state directory, not the same one.
+    /// an admin's approval) is given up within seconds either way when this is set. What was
+    /// given up is left, and touches the state directory no more.
     pub give_up_after: Option<std::time::Duration>,
 }
 
@@ -145,15 +144,21 @@ impl Tailnet {
     /// Joins the tailnet and waits until it is usable. The first join needs the auth key;
     /// later starts use the state in `dir`.
     pub async fn start(opts: Options) -> Result<Arc<Tailnet>> {
+        Self::start_unless(opts, std::future::pending()).await
+    }
+
+    /// The same, until `left` ends: then the join is given up, however far it is.
+    pub async fn start_unless(opts: Options, left: impl Future<Output = ()>) -> Result<Arc<Tailnet>> {
+        let mut left = std::pin::pin!(left);
         loop {
-            if let Some(joined) = Self::join(&opts).await? {
+            if let Some(joined) = Self::join(&opts, left.as_mut()).await? {
                 return Ok(joined);
             }
         }
     }
 
     /// One try; None when it was left for another with a key that has come.
-    async fn join(opts: &Options) -> Result<Option<Arc<Tailnet>>> {
+    async fn join(opts: &Options, mut left: Pin<&mut impl Future<Output = ()>>) -> Result<Option<Arc<Tailnet>>> {
         std::fs::create_dir_all(&opts.dir).with_context(|| format!("creating {}", opts.dir.display()))?;
         restrict(&opts.dir)?;
         // tsnet uses the key only when the identity has to log in: the first join, or
@@ -198,6 +203,10 @@ impl Tailnet {
                             r?.with_context(|| format!("joining tailnet {}", opts.name))?;
                             break;
                         }
+                        _ = &mut left => {
+                            tailnet.leave().await;
+                            bail!("joining tailnet {}: left", opts.name);
+                        }
                         _ = tokio::time::sleep(JOIN_CHECK) => {
                             let why = waits_for_a_person(&tailnet.sd);
                             if why == Some(LOG_IN)
@@ -230,10 +239,15 @@ impl Tailnet {
                             r?.with_context(|| format!("joining tailnet {}", opts.name))?;
                             break;
                         }
+                        _ = &mut left => {
+                            tailnet.leave().await;
+                            bail!("joining tailnet {}: left", opts.name);
+                        }
                         _ = tokio::time::sleep(std::time::Duration::from_millis(500)) => {
                             if let Some(why) = waits_for_a_person(&tailnet.sd) {
                                 let since = *asked.get_or_insert_with(tokio::time::Instant::now);
                                 if since.elapsed() >= std::time::Duration::from_secs(3) {
+                                    tailnet.leave().await;
                                     let anew = "; forget this device's tailnet identity and join with a new key";
                                     bail!("joining tailnet {}: {why}{}", opts.name, if why == LOG_IN { anew } else { "" });
                                 }
@@ -241,6 +255,7 @@ impl Tailnet {
                                 asked = None;
                             }
                             if tokio::time::Instant::now() >= deadline {
+                                tailnet.leave().await;
                                 bail!("joining tailnet {}: no answer in {} s; the phone may be offline or the tailnet unreachable", opts.name, limit.as_secs());
                             }
                         }

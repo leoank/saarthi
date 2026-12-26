@@ -36,6 +36,12 @@ fun JoinSheet(conn: Connection, joining: Joining) = Sheet(conn::leaveJoining) {
                 Says(if (step.tailnet) "The link has a key of the hub's tailnet. This phone joins that first, as a device of its own. It may take a minute." else "Asking the hub what this link is.")
                 Busy(if (step.tailnet) "joining the tailnet" else "asking", System.currentTimeMillis())
             }
+            Joining.Step.Far -> {
+                Which("", joining.at)
+                Says("This phone does not reach it from where it is. The link brings a key of another network, a tailnet. With it this phone joins that network as a device, and whoever runs it sees the phone there.")
+                Says("Go on only if you know who made this link. Not now joins nothing, and leaves the link as it is.", dim = true)
+                Ends("go on", keep = "not now", onKeep = leave, onClick = joining::goOn)
+            }
             is Joining.Step.Asks -> {
                 val info = step.info
                 Which(info.hub, joining.at)

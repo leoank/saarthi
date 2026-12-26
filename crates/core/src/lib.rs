@@ -21,7 +21,7 @@ pub mod projects;
 pub mod quotas;
 pub mod rows;
 mod streams;
-mod tailnet;
+pub mod tailnet;
 mod types;
 pub mod vocabulary;
 
