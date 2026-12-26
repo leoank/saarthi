@@ -417,6 +417,17 @@ async fn a_verb_whose_reader_has_gone_keeps_its_code_and_does_not_panic() {
         assert!(!said.contains("panicked"), "{args:?}: {said}");
         code
     };
+    // It reads all there is and goes, as `head -3`: nothing is said after that, by which it would be noticed.
+    let mut watch = laptop.command(env!("CARGO_BIN_EXE_saarthi"));
+    let mut watch = watch.arg("watch").stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(watch.stdout.take().unwrap()).lines();
+    assert!(lines.any(|l| l.unwrap() == "ready"));
+    drop(lines);
+    let since = std::time::Instant::now();
+    while watch.try_wait().unwrap().is_none() {
+        assert!(since.elapsed() < Duration::from_secs(20), "it goes on for nobody");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     for errors_too in [false, true] {
         assert_eq!(unheard(&["start", "laptop", &dir, "fail now", "--wait"], errors_too), Some(5));
         assert_eq!(unheard(&["about", "s_nobody"], errors_too), Some(1));

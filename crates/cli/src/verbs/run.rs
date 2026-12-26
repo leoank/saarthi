@@ -626,10 +626,12 @@ async fn show(out: Out, s: &Session, args: args::Show, after: Option<v2::Cursor>
         return Ok(code::DONE);
     }
     let mut events = read.follow();
-    while let Some(e) = events.next().await {
-        if out.unread() {
-            break;
-        }
+    loop {
+        let e = tokio::select! {
+            e = events.next() => e,
+            () = out.until_unread() => break,
+        };
+        let Some(e) = e else { break };
         let e = e?;
         let at = events.place().clone();
         for f in e.facts {
@@ -898,10 +900,12 @@ pub(super) async fn sessions(hub: &Hub, of: v2::Filter, most: usize) -> Result<(
 async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
     let mut names = HashMap::new();
     let mut watch = hub.watch(of);
-    while let Some(change) = watch.next().await {
-        if out.unread() {
-            break;
-        }
+    loop {
+        let change = tokio::select! {
+            change = watch.next() => change,
+            () = out.until_unread() => break,
+        };
+        let Some(change) = change else { break };
         let form = match change? {
             Change::Node(n) => {
                 names.insert(n.id.clone(), n.name.clone());
