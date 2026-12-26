@@ -570,6 +570,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `turns` | Where each turn began and ended, by seq |
 | `set_aside` | Events that could not be stored, whole, and why |
 | `asked` | What clients asked for under ids of their own, for a day, and what came of it |
+| `asked_hash` | A hash of what was asked under each such id, so that the same id with something else is refused |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
 | `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |
