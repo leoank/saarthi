@@ -21,7 +21,7 @@ pub(super) fn account_line(t: &ClaudeToken, now_ms: i64) -> String {
 }
 
 /// `q_1f…  work  project=demo  used 12% of the week, may use 30%  until 2027-01-04 05:30`.
-pub(super) fn quota_line(q: &v2::Quota) -> String {
+pub fn quota_line(q: &v2::Quota) -> String {
     use v2::quota::{Period, Whom};
     let whom = match &q.whom {
         Some(Whom::Label(l)) => l.value.as_ref().map_or(format!("without {}", l.key), |v| format!("{}={v}", l.key)),

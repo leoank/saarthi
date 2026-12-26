@@ -26,6 +26,7 @@
 - [Notebooks](using/notebooks.md)
 - [The terminal](using/terminal.md)
 - [ssh and scp through the hub](using/connect.md)
+- [From a shell and from scripts](using/verbs.md)
 - [saarthi ctl](using/ctl.md)
 - [The terminal app](using/tui.md)
 - [Troubleshooting](using/troubleshooting.md)
@@ -38,6 +39,7 @@
 # Reference
 
 - [Command line](reference/cli.md)
+- [JSON](reference/json.md)
 - [Health metrics](reference/metrics.md)
 - [Notifications](reference/notifications.md)
 

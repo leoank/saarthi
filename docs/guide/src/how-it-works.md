@@ -73,8 +73,8 @@ as it happens, and each machine's health as charts. Notifications come over a co
 app holds to the hub, or, with that off, through [UnifiedPush](https://unifiedpush.org) and
 the ntfy app; no Google services are involved.
 
-[`saarthi tui`](using/tui.md) is the same in a terminal, [`saarthi ctl`](using/ctl.md) is for
-scripts, and [`saarthi connect`](using/connect.md) is ssh through the hub.
+[`saarthi tui`](using/tui.md) is the same in a terminal, [`saarthi start`, `send`, `wait`](using/verbs.md) and the other verbs are for
+a shell, a script or an agent, and [`saarthi connect`](using/connect.md) is ssh through the hub.
 
 ## What you can do with a session
 

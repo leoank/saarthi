@@ -42,7 +42,7 @@ Android on the releases page: [Install](https://leoank.github.io/saarthi/install
 | Path | What |
 |---|---|
 | `crates/node` | `saarthi-node`: the node daemon and the shell holder, and the node as a library |
-| `crates/cli` | `saarthi`: what a person types, `saarthi tui`, `saarthi ctl` and the `saarthi run` wrapper |
+| `crates/cli` | `saarthi`: what a person types, `saarthi start` and the other verbs, `saarthi tui`, `saarthi mcp` for agents, `saarthi ctl` and the `saarthi run` wrapper |
 | `crates/hub` | `saarthi-hub`: gRPC services, SQLite, notifications |
 | `crates/proto` | The protobuf definitions of both services |
 | `crates/core` | The client core in Rust, exposed to Kotlin through UniFFI |

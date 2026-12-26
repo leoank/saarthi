@@ -1380,7 +1380,7 @@ Goal: section 4, and every client on one client.
 4. The core's `HubState`; the TUI's actions through the core; formatters and vocabulary in
    the core, exported; the dead UniFFI exports removed; `lib.rs` split (`error`, `types`,
    `hub`, `streams`).
-5. The CLI's verbs, `--json`, exit codes; `saarthi mcp`; `ctl` kept as an alias.
+5. The CLI's verbs, `--json`, exit codes; `saarthi mcp`; `ctl` kept as it is beside them (ADR-0112).
 6. File splits with no behaviour change, each its own commit: `tui/state.rs` by mode with one
    `TextInput`; `tui/view.rs` by tab and overlay; `tui/mod.rs` into watch, loads and actions;
    `ctl.rs` into config, args, run and print. (`Session.kt` is phase G's.)
