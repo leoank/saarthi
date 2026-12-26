@@ -17,30 +17,44 @@ pub enum Said {
 /// The most that a client's hello has: with the keys of today's exchanges some 2 kB.
 pub const MOST: usize = 1 << 16;
 
-pub fn read(sent: &[u8]) -> Said {
-    if sent.first().is_none_or(|b| *b != 22) {
-        return if sent.is_empty() { Said::More } else { Said::Other };
-    }
-    // The hello may be cut into several records.
-    let (mut hello, mut rest) = (Vec::new(), sent);
-    loop {
-        if let Some(len) = length(&hello)
-            && hello.len() >= 4 + len
-        {
-            return match hello[0] {
-                1 => name(&hello[4..4 + len]).map_or(Said::Broken, Said::Tls),
-                _ => Said::Broken,
-            };
+/// Reads it as it comes, each byte once: a program may send it one by one.
+#[derive(Default)]
+pub struct Reader {
+    /// The hello, out of its records, and how far of what was sent it goes.
+    hello: Vec<u8>,
+    at: usize,
+}
+
+impl Reader {
+    /// What `sent` says, which is all that came until now.
+    pub fn read(&mut self, sent: &[u8]) -> Said {
+        if sent.first().is_none_or(|b| *b != 22) {
+            return if sent.is_empty() { Said::More } else { Said::Other };
         }
-        let Some((head, body)) = rest.split_at_checked(5) else { break };
-        if head[0] != 22 || head[1] != 3 {
-            return Said::Broken;
+        // The hello may be cut into several records.
+        loop {
+            let len = length(&self.hello);
+            if let Some(len) = len
+                && self.hello.len() >= 4 + len
+            {
+                return match self.hello[0] {
+                    1 => name(&self.hello[4..4 + len]).map_or(Said::Broken, Said::Tls),
+                    _ => Said::Broken,
+                };
+            }
+            if len.is_some_and(|l| l > MOST) {
+                return Said::Broken;
+            }
+            let Some((head, body)) = sent[self.at..].split_at_checked(5) else { break };
+            if head[0] != 22 || head[1] != 3 {
+                return Said::Broken;
+            }
+            let Some(body) = body.get(..two(&head[3..])) else { break };
+            self.hello.extend_from_slice(body);
+            self.at += 5 + body.len();
         }
-        let Some((body, after)) = body.split_at_checked(two(&head[3..])) else { break };
-        hello.extend_from_slice(body);
-        rest = after;
+        if sent.len() >= MOST { Said::Broken } else { Said::More }
     }
-    if sent.len() >= MOST || length(&hello).is_some_and(|l| l > MOST) { Said::Broken } else { Said::More }
 }
 
 fn two(b: &[u8]) -> usize {
@@ -90,6 +104,10 @@ fn name(body: &[u8]) -> Option<Option<String>> {
 pub(super) mod tests {
     use super::*;
 
+    fn read(sent: &[u8]) -> Said {
+        Reader::default().read(sent)
+    }
+
     fn sized(n: usize, b: &[u8]) -> Vec<u8> {
         let len = b.len().to_be_bytes();
         [&len[len.len() - n..], b].concat()
@@ -114,9 +132,12 @@ pub(super) mod tests {
         for cut in [1, 7, 60, 4096] {
             let whole = hello(&["evil.example"], cut);
             assert_eq!(read(&whole), Said::Tls(Some("evil.example".into())), "in records of {cut}");
+            let mut as_it_comes = Reader::default();
             for n in 1..whole.len() {
                 assert_eq!(read(&whole[..n]), Said::More, "{n} bytes of it, in records of {cut}");
+                assert_eq!(as_it_comes.read(&whole[..n]), Said::More, "{n} bytes of it, in records of {cut}");
             }
+            assert_eq!(as_it_comes.read(&whole), Said::Tls(Some("evil.example".into())));
         }
         assert_eq!(read(&hello(&[], 4096)), Said::Tls(None));
         assert_eq!(read(&hello(&["a.example", "b.example"], 4096)), Said::Broken, "two names");

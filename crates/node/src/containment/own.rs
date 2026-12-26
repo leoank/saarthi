@@ -2,16 +2,19 @@
 //! config directory, its scratch and its home, and the two sockets by which it reaches the node.
 //!
 //! Whatever is in it may have been put there by the session, a link to somewhere else too, and the node is not
-//! confined: what the node does there goes through [`Own::make`] and [`Own::has`]. Nor is what it says of itself taken for
+//! confined: what the node does there goes through [`Own::make`], [`Own::has`] and [`open`]. Nor is what it says of itself taken for
 //! true: which directory it may work in is written beside it ([`Own::began`]), and a transcript there is its own or nobody's
 //! ([`may_hold`]).
 
-use std::os::unix::fs::{DirBuilderExt, symlink};
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use saarthi_harness::Records;
+use saarthi_harness::{Files, Records};
 
 use super::Profile;
+use crate::disk::Disk;
 
 /// Short, as `$TMPDIR` is in it and a socket's path has 103 bytes on macOS.
 pub(super) const SESSIONS: &str = "s";
@@ -41,6 +44,65 @@ pub fn may_hold(config: &Path, file: &Path) -> bool {
     let named = own.and_then(|own| own.file_name()?.to_str()).filter(|n| n.len() == NAME && *n == name(n));
     let id = file.file_stem().unwrap_or_default().to_string_lossy();
     named.is_none_or(|n| n == name(&id))
+}
+
+/// The session's own directory that `path` names a file in, if it names one.
+pub fn of(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|d| {
+        let named = d.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.len() == NAME && *n == name(n));
+        named && d.parent().is_some_and(|s| s.ends_with(SESSIONS))
+    })
+}
+
+/// Opens a file to be read by the node. What was looked at by its name can be another file by the time that it is opened, as
+/// a session changes what is in its directory while it runs: so of one there it is the open file that has to lie there. Nor
+/// is anything but a file read, which could keep the node waiting.
+pub fn open(path: &Path) -> std::io::Result<File> {
+    let Some(own) = of(path) else { return File::open(path) };
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let inside = file.metadata()?.is_file() && lies_at(&file)?.starts_with(own.canonicalize()?);
+    inside.then_some(file).ok_or_else(|| std::io::Error::other("it leads out of the sandbox's own directory"))
+}
+
+/// Where an open file is.
+fn lies_at(file: &File) -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    #[cfg(not(target_os = "linux"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut path = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: it writes a path of at most PATH_MAX, with its end.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let end = path.iter().position(|b| *b == 0).unwrap_or(path.len());
+        Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&path[..end])))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_file_in_a_sessions_own_directory_is_opened_where_it_lies() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tempfile::tempdir().unwrap();
+    let own = dir.path().join("box/s/0a1b2c3d4e5f4789");
+    std::fs::create_dir_all(own.join("claude")).unwrap();
+    let (key, link, pipe) = (dir.path().join("key"), own.join("claude/link"), own.join("claude/pipe"));
+    std::fs::write(&key, "k").unwrap();
+    std::fs::write(own.join("claude/its"), "i").unwrap();
+    symlink(&key, &link).unwrap();
+    symlink(dir.path(), own.join("up")).unwrap();
+    let c = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a path with its end.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    assert!(open(&own.join("claude/its")).is_ok() && open(&key).is_ok());
+    for bad in [link, pipe, own.join("up/key"), own.join("claude/../../../../key"), own.join("claude")] {
+        assert!(open(&bad).is_err(), "{}", bad.display());
+    }
+    // A link to it of the user's own making, as where the state directory is on another disk.
+    symlink(dir.path().join("box"), dir.path().join("too")).unwrap();
+    assert!(open(&dir.path().join("too/s/0a1b2c3d4e5f4789/claude/its")).is_ok());
 }
 
 #[cfg(test)]
@@ -159,5 +221,16 @@ impl Own {
             return Err(format!("{} leads out of the sandbox's own directory", dir.display()));
         }
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
+    }
+}
+
+/// What a harness reads for a hook of the session: nothing that is not in it.
+impl Files for Own {
+    fn head(&self, path: &Path, max: usize) -> Option<String> {
+        self.has(path).then(|| Disk.head(path, max))?
+    }
+
+    fn list(&self, dir: &Path) -> Vec<PathBuf> {
+        if self.has(dir) { Disk.list(dir) } else { Vec::new() }
     }
 }

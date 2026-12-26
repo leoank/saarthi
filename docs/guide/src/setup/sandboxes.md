@@ -139,17 +139,20 @@ audit = true                                     # at first: let all through, an
 An entry of `allow` is one of
 
 - **a host with its port**, `api.example.com:443`. The name alone is meant, not those below it.
-- **the names below one**, `*.example.com:443`, and not `example.com` itself.
+- **the names below one**, `*.example.com:443`, and not `example.com` itself. **A session can write data into such a name**, `the-secret.example.com`, and to look it up asks the name's own DNS server, which then has
+  it. So write a pattern only for a domain whose owner you would trust with what the session reads, and rather name the hosts.
 - **an address, or a range of them**, `192.168.1.20:5432`, `10.0.0.0/8:22`, `[2001:db8::1]:443`.
 - **a word for the hosts of a usual tool**:
 
   | | |
   |---|---|
-  | `github` | `github.com:443`, `github.com:22`, `api.github.com:443`, `codeload.github.com:443`, `*.githubusercontent.com:443` |
+  | `github` | `github.com:443`, `github.com:22`, `api.github.com:443`, `codeload.github.com:443`, and `raw`, `objects` and `release-assets` of `githubusercontent.com:443` |
   | `cargo` | `index.crates.io:443`, `static.crates.io:443` |
   | `npm` | `registry.npmjs.org:443` |
   | `pypi` | `pypi.org:443`, `files.pythonhosted.org:443` |
   | `nix` | `cache.nixos.org:443`, `channels.nixos.org:443`, `releases.nixos.org:443`. For programs that fetch from there themselves: the Nix daemon is outside the sandbox and is held to no list, so it needs `nix = true` |
+
+None of these words brings a pattern.
 
 Claude's own requests need no entry: they go through the node. What claude fetches beside them, as its updates and the pages that its *WebFetch* reads, does.
 
@@ -178,6 +181,9 @@ What does not work, or not without a word:
   For ssh: `ssh -o "ProxyCommand=saarthi-node reach %h %p" …`, which is what `GIT_SSH_COMMAND` says for git. A profile whose `env` has a `GIT_SSH_COMMAND` keeps its own.
 - UDP, and with it QUIC. Names are not looked up in the sandbox at all.
 
+Two things to know there. One session can read another's proxy password, as macOS shows every program's environment; it gains nothing by it, as it can dial its own proxy's port alone. And a program that a session left behind lives on when the session is over
+([see above](#what-a-sandbox-holds-and-what-it-does-not)), with the rule that lets it dial that one port of `localhost`: its proxy is gone then, but whatever program of yours comes to listen on that port later is in its reach.
+
 **On Linux** the session's `localhost` and every other address are its own, and the node waits there on each port that the list has. Nothing has to be told of it, so every program that speaks TCP works,
 ssh too, and `saarthi why` has everything that was tried, in an audit as well. A listed name has an address of `198.18.0.0/15` in there, which means nothing outside. What does not work:
 
@@ -192,7 +198,10 @@ ssh too, and `saarthi why` has everything that was tried, in an audit as well. A
   and tokens out of the profile that it does not need.
 - **Who else is behind the same address.** The node looks at the name that an encrypted connection asks for first, and ends it when that name is not on the list. It does not open the connection, so a large front (a CDN) that serves other sites under a
   listed name can be asked for them inside. An unencrypted connection (port 80) is not looked into at all.
+- **A name below a pattern**, which carries data to that domain's DNS server, as said above.
 - **What the Nix daemon fetches**, with `nix = true`.
+- **What Claude's API fetches for a request.** The API offers to load a picture, a document or an MCP server by its address, from Anthropic's side: such an address leaves with the session's own requests, which go through the node past the list, and it can carry data.
+  We have not tried whether it does so for a subscription.
 - **What goes to the model**: the conversation, and so everything that was read into it.
 
 ## Linux

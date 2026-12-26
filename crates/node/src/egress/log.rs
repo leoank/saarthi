@@ -11,8 +11,11 @@ use serde::{Deserialize, Serialize};
 use super::rules::Verdict;
 use crate::outbox::{Outbox, now_ms};
 
-/// A session can name hosts without an end, and none of this is to grow with them.
+/// A session can name hosts without an end, and none of this is to grow with them. So many are kept of each kind apart, the
+/// first half and the latest: junk that is refused takes no place of what was let through, nor hides what came before it.
 const MOST: usize = 500;
+/// Of one host so many ports are told apart.
+const PORTS: usize = 8;
 const MOST_NOTICES: usize = 20;
 
 /// How many sessions' files are kept.
@@ -48,6 +51,12 @@ pub struct Line {
     pub last_ms: i64,
 }
 
+impl Line {
+    fn host(&self) -> &str {
+        self.to.rsplit_once(':').map_or(&self.to, |(host, _)| host)
+    }
+}
+
 /// What a session's file holds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Told {
@@ -59,6 +68,34 @@ pub struct Told {
     pub lines: Vec<Line>,
     /// Connections to hosts beyond as many as are told apart.
     pub more: u64,
+}
+
+impl Told {
+    fn add(&mut self, to: String, what: What, why: String, now: i64) {
+        let mut new = Line { to, what, why, times: 1, first_ms: now, last_ms: now };
+        if self.counted(&new) {
+            return;
+        }
+        let kind = |l: &Line| l.what == what;
+        if self.lines.iter().filter(|l| kind(l) && l.host() == new.host()).count() >= PORTS {
+            new.to = format!("{}:*", new.host());
+            if self.counted(&new) {
+                return;
+            }
+        }
+        let mut of_it = self.lines.iter().enumerate().filter(|(_, l)| kind(l)).map(|(n, _)| n);
+        if let Some(middle) = of_it.nth(MOST / 2).filter(|_| of_it.count() + MOST / 2 + 1 >= MOST) {
+            self.more += self.lines.remove(middle).times;
+        }
+        self.lines.push(new);
+    }
+
+    /// Whether there was a line of the same already.
+    fn counted(&mut self, new: &Line) -> bool {
+        let same = |l: &&mut Line| l.to == new.to && l.what == new.what && l.why == new.why;
+        let line = self.lines.iter_mut().find(same);
+        line.map(|l| (l.times, l.last_ms) = (l.times + 1, new.last_ms)).is_some()
+    }
 }
 
 pub struct Log {
@@ -109,13 +146,7 @@ impl Log {
             (Verdict::Refused(why), None) if told.audit => (What::Would, why.clone()),
             (Verdict::Refused(why), None) => (What::Refused, why.clone()),
         };
-        let now = now_ms();
-        let full = told.lines.len() == MOST;
-        match told.lines.iter_mut().find(|l| l.to == to && l.what == what && l.why == why) {
-            Some(line) => (line.times, line.last_ms) = (line.times + 1, now),
-            None if full => told.more += 1,
-            None => told.lines.push(Line { to, what, why, times: 1, first_ms: now, last_ms: now }),
-        }
+        told.add(to, what, why, now_ms());
         self.changed.notify_one();
         told.audit
     }
@@ -228,7 +259,11 @@ mod tests {
         drop(one);
         let read = || -> Told { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
         let told = read();
-        assert_eq!((told.lines[0].times, told.lines.len(), told.more as usize), (2, MOST, MOST + 3));
+        // The first of what was refused, the latest, and what was let through.
+        let is = |to: &str| told.lines.iter().any(|l| l.to == to);
+        assert_eq!((told.lines[0].times, told.lines.len(), told.more as usize), (2, MOST + 1, MOST + 2));
+        assert!(is("github.com:443") && is("evil.example:80") && is(&format!("h{}.example:443", 2 * MOST - 1)));
+        assert!(!is(&format!("h{MOST}.example:443")));
 
         // It goes on where it was, and an audit says what it would do.
         let more = log(true);
@@ -236,6 +271,17 @@ mod tests {
         let said = "Not refused yet, as the profile only looks on: evil.example:443. It is not on this profile's list.";
         assert_eq!(notices(), [said]);
         drop(more);
-        assert_eq!((read().audit, read().more as usize), (true, MOST + 4));
+        let told = read();
+        assert_eq!((told.audit, told.more as usize, told.lines.last().unwrap().what), (true, MOST + 2, What::Would));
+
+        // One host's ports are told together from some on.
+        let ports = log(false);
+        for port in 1..=100 {
+            ports.told(format!("[::1]:{port}"), "[::1]", &no, None).await;
+        }
+        drop(ports);
+        let told = read();
+        let of_it: Vec<_> = told.lines.iter().filter(|l| l.host() == "[::1]").collect();
+        assert_eq!((of_it.len(), of_it[PORTS].to.as_str(), of_it[PORTS].times), (PORTS + 1, "[::1]:*", 92));
     }
 }

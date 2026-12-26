@@ -14,7 +14,7 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::{Decision, HookEndpoint, Observer, Origin, wire};
+use saarthi_harness::{Decision, Files, HookEndpoint, Observer, Origin, wire};
 use saarthi_proto::event::v1::ReleaseReason;
 use saarthi_proto::event::v2::{Record, RecordKind};
 use serde_json::{Value, json};
@@ -98,7 +98,9 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
     let json = [(header::CONTENT_TYPE, "application/json")];
     let observer = h.sessions.harness().observer();
     let input = serde_json::from_str::<Value>(&body).ok();
-    let Some((observer, mut event)) = observer.and_then(|o| Some((o, o.hook(&input?, &Disk)?))) else {
+    // The node reads what a hook names, and is not confined.
+    let files: &dyn Files = h.only.as_deref().map_or(&Disk, |(_, own)| own);
+    let Some((observer, mut event)) = observer.and_then(|o| Some((o, o.hook(&input?, files)?))) else {
         return (StatusCode::BAD_REQUEST, json, "{}".to_string());
     };
     if let Some((id, own)) = h.only.as_deref() {
@@ -106,7 +108,6 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
             tracing::warn!(session = %id, says = %event.session, "a hook of a sandboxed session names another; refused");
             return (StatusCode::FORBIDDEN, json, "{}".to_string());
         }
-        // The node reads what it names, and is not confined.
         event.file = event.file.filter(|f| own.has(f));
     }
     if h.sessions.ignored(event.cwd.as_deref().unwrap_or_default()) {
@@ -226,6 +227,10 @@ mod tests {
         assert!(sessions.snapshot().await.is_empty() && rx.try_recv().is_err());
         assert_eq!(post("s1", &secret).await, "200");
         assert_ne!(sessions.transcript_path("s1").await.unwrap(), secret);
+        // A name that leads out once the directory in the middle of it is there, and is no way out before.
+        let later = own.claude().join("later/../../../host/secret.jsonl");
+        assert_eq!(post("s1", &later).await, "200");
+        assert_ne!(sessions.transcript_path("s1").await.unwrap(), later);
         let its = own.claude().join("projects/-w/s1.jsonl");
         assert_eq!(post("s1", &its).await, "200");
         assert_eq!(sessions.transcript_path("s1").await.unwrap(), its);

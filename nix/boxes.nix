@@ -36,6 +36,19 @@ let
     mkdir $out
     openssl req -x509 -newkey rsa:2048 -nodes -keyout $out/key -out $out/crt -subj /CN=two.example -days 3650
   '';
+  # A name whose owner changes its mind: each question for it is answered with the other host and with this machine in turn.
+  rebinds = pkgs.writeText "rebinds.py" ''
+    import itertools, socket, sys
+    turns = itertools.cycle([sys.argv[1], "127.0.0.1"])
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 5300))
+    while True:
+        q, who = s.recvfrom(512)
+        end = q.index(0, 12) + 5
+        a = q[end - 4 : end - 2] == b"\0\1"
+        answer = b"\xc0\x0c\0\1\0\1\0\0\0\0\0\4" + socket.inet_aton(next(turns)) if a else b""
+        s.sendto(q[:2] + b"\x85\x80\0\1\0" + bytes([a]) + bytes(4) + q[12:end] + answer, who)
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "saarthi-boxes";
@@ -69,6 +82,8 @@ pkgs.testers.runNixOSTest {
           # There is nobody else to ask, and a question to nobody is answered after 5 to 25 seconds.
           no-resolv = true;
           local = "/example/";
+          server = [ "/rebinds.example/127.0.0.1#5300" ];
+          cache-size = 0;
           # The last two are this machine.
           address = [
             "/two.example/${nodes.two.networking.primaryIPAddress}"
@@ -77,6 +92,18 @@ pkgs.testers.runNixOSTest {
             "/me.example/${nodes.one.networking.primaryIPAddress}"
           ];
           listen-address = "127.0.0.1";
+        };
+      };
+      systemd.services.rebinds = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${rebinds} ${nodes.two.networking.primaryIPAddress}";
+      };
+      # What a name that leads here would reach.
+      services.nginx = {
+        enable = true;
+        virtualHosts.default = {
+          listen = [ { addr = "127.0.0.1"; port = 80; } ];
+          locations."/".return = "200 REACHED";
         };
       };
       networking.nameservers = lib.mkForce [ "127.0.0.1" ];
@@ -108,6 +135,8 @@ pkgs.testers.runNixOSTest {
     two.wait_for_open_port(443)
     two.wait_for_open_port(22)
     one.wait_for_unit("dnsmasq.service")
+    one.wait_for_unit("rebinds.service")
+    one.wait_for_open_port(80)
     one.wait_for_unit("default.target", "tester")
     for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxed"]:
         with subtest(name):

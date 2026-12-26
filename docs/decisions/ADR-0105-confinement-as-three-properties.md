@@ -56,6 +56,9 @@ that directory. The node knows such a session by the process it started, and doe
 profile, where it is today (`<state_dir>/claude/projects/<project>/memory`), and that directory alone of the old one is given to each session of that project, with a link to it in its own ([[EXP-20261225-n6fjn9]]).
 The old directory of a profile is still read, so its sessions stay in history; one that is resumed is moved to its own.
 
+What the node reads there it opens first, and then looks where the open file lies: a name that was looked at can be another file by then, as a link put in its place, or a name with `..` past a directory that is made only later. A file that a
+session names as the output of a shell of its is read only there too.
+
 Nor is what a session writes of itself taken for true. The directory that it was started in, and under which profile, is written beside its own, and it goes on there, whatever its transcript or a
 hook says; else it could have itself resumed with another project to write in. A transcript that does not have its session's name is nobody's.
 
@@ -77,7 +80,7 @@ state directory.
 
 ```toml
 network = "allowlist"                     # or "open", the default as today, or "none"
-allow = ["github.com:443", "*.githubusercontent.com:443"]
+allow = ["github.com:443", "*.docs.example.com:443"]
 audit = true                              # let all through, and tell what the list would have refused
 ```
 
@@ -141,6 +144,10 @@ withstands a kernel exploit; a VM behind the same trait is what would.
   the list: the node has it.
 - On Linux what is on the list is reached by TCP alone, and by IPv6 only where the name leads to it: a program that dials an IPv6 address itself is refused, unseen.
 - On macOS `audit` sees only what honours the proxy. On Linux it sees every connection, and takes its name from the last answer that the resolver gave for that address.
+- **A pattern lets data out by the names themselves**: the node looks `<data>.example.com` up, and that domain's DNS server hears it. No short word brings a pattern, and the guide says it beside the pattern. A bound on how many names a session may ask for under one, or on their length,
+  was weighed and left out: a key or a token fits into one name of a usual length, so it would keep nothing in, and it would break the hosts that patterns are for, as those of a CDN are many and have long names.
+- Claude's API offers to fetch addresses for a request (pictures, documents, MCP servers). Those go out from Anthropic, past the list. The node does not read requests, so it is said in the guide and not held.
+- On macOS a program that left its session's process group keeps the rule for its proxy's port after the session. To hold the port closed for as long would take a descriptor for each session that ever was, and end with the node's process; so it is said and not held.
 - A listed host is a way out for data by whatever it lets its users store: a push, a gist, an upload. Nor does the name in the TLS bind a front that serves many sites to one of them.
 - `bwrap`, `pasta` and a `curl` for the hooks are needed on a Linux node; the module brings them, after what is on the `PATH`. The node makes an empty box at its start and refuses the profile where that
   fails, with what to set. Ubuntu closes user namespaces to programs that AppArmor does not know, and the sparks run it: there it takes a profile for `bwrap`, which root installs. Not tried on one yet.
