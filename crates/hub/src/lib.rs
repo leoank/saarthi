@@ -25,6 +25,7 @@ pub mod quotas;
 pub mod record;
 pub mod reindex;
 pub mod search;
+pub mod socket;
 pub mod spent;
 pub mod stats;
 pub mod tokens;

@@ -10,7 +10,7 @@ one process, a SQLite file, a few tens of MB of memory.
   Linux and macOS; the NixOS module below is for Linux. Without Nix, see
   [Install](../install.md#the-hub-as-a-service).
 - A directory on persistent storage for `hub.db`, created on first start.
-- Two token files, kept secret:
+- For who may connect, **invites** ([below](#the-first-invite)), or two token files, or both. The files, kept secret:
   - **node tokens**, one line per machine: `<node name> <token>`, or for a node an app
     embeds, `<node name> <token> app=<the app's client name>` (see
     [Embedding a node](../building/embedded-node.md#the-apps-node));
@@ -39,13 +39,35 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 |---|---|
 | `--listen` | Where nodes and clients connect. Default `127.0.0.1:7700`, reachable only from the same machine. Use the machine's tailnet address, or `0.0.0.0:7700` with the port closed in every firewall except to the tailnet. |
 | `--db` | The SQLite database. Back it up like any other SQLite file; it is the hub's whole record. |
-| `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. |
+| `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. Either can be left out: then machines, or clients, join by invites alone. |
+| `--address` | Where nodes and clients reach this hub, as its invites say it. Without it that is the hub's name on its own tailnet, or `--listen` when that is an address of one machine. |
+| `--invite-authkey-file` | A file with a tailnet's auth key, which an invite carries when you ask for that, for whoever is on no network that has the hub. It outlives the invite: give a key whose tag reaches the hub's port and nothing else. |
 | `--accounts` | The accounts file; `--claude-tokens` until 0.29, which still works. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
 | `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that the tokens of accounts added on the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
 | `--usage-probe-node` | A node that runs a throwaway Haiku turn under each account about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
 | `--ntfy` | An ntfy topic URL to publish notifications to, besides the phones' own push. |
 | `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (an account's token about to expire). Repeat for several. |
 | `--retain-days <n>` | Once an hour, drop the conversations of sessions that ended more than *n* days ago, keeping each one's title, first prompt and totals so History still lists it (ADR-0065). Without it, the hub keeps everything. The NixOS module's `retainDays`. |
+
+## The first invite
+
+A new hub without token files knows nobody. Its first credentials are made on its own machine, as the user it runs as or as root,
+while it runs:
+
+```console
+$ sudo -u saarthi-hub saarthi-hub invite client --name laptop --db /var/lib/saarthi-hub/hub.db
+saarthi://join?v=2&hub=http%3A%2F%2Fsaarthi-hub%3A7700&kind=client&code=si_…
+good once, for 10 minutes
+$ sudo -u saarthi-hub saarthi-hub invite person owner        # a passkey for the admin page, good for a day
+```
+
+It is also the way back in when you have lost all of yours. `invite machine <name>` invites a machine: its node and your
+client there. `--for 1h` makes a link good for longer, a day at most. The hub listens for this on `hub.sock` beside its database,
+which its own user and root can open, and takes nothing else there.
+
+**Whoever joins makes their own secret**, and the hub is told only its hash. A link is good once. If the answer is lost on the way,
+joining again from the same device goes on where it was; anybody else is told that the invite was used, or is over. An invite
+nobody took ends with whoever made it: when their credential is revoked, or a passkey of theirs is removed.
 
 ## Reading the record again
 

@@ -494,3 +494,66 @@ async fn a_machines_client_stays_one_over_a_way_back_and_forward() {
     assert_eq!(e.code(), Code::PermissionDenied);
     rig.stop();
 }
+
+/// A hub with neither token file has nobody in it. Its own user makes the first invite on its machine, by the program
+/// itself, and the socket for that takes nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_credential_of_a_hub_is_made_on_its_own_machine() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+    struct Stopped(std::process::Child);
+    impl Drop for Stopped {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    // A socket's path is short, and macOS's own folder for such is not.
+    let dir = tempfile::Builder::new().prefix("i").tempdir_in("/tmp").unwrap();
+    let (db, addr) = (dir.path().join("hub.db"), common::free());
+    let program = env!("CARGO_BIN_EXE_saarthi-hub");
+    let serve = || {
+        let mut hub = Command::new(program);
+        hub.args(["--listen", &addr, "--admin-origin", "http://localhost:1", "--db"]).arg(&db).stderr(Stdio::null());
+        Stopped(hub.spawn().unwrap())
+    };
+    let invite = |args: &[&str]| Command::new(program).arg("invite").args(args).arg("--db").arg(&db).output().unwrap();
+    assert!(!invite(&["client"]).status.success(), "no hub runs");
+    let hub = serve();
+    let socket = saarthi_hub::socket::path(&db);
+    let began = Instant::now();
+    while std::os::unix::net::UnixStream::connect(&socket).is_err() {
+        assert!(began.elapsed() < Duration::from_secs(20), "it does not come up");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    let unsaid = invite(&["client"]);
+    let said = String::from_utf8(unsaid.stderr).unwrap();
+    assert!(!unsaid.status.success() && said.contains("say where this hub is reached"), "{said}");
+    let at = format!("http://{addr}");
+    let made = invite(&["client", "--name", "laptop", "--for", "30m", "--address", &at]);
+    let said = String::from_utf8(made.stderr).unwrap();
+    assert!(made.status.success() && said.contains("for 30 minutes"), "{said}");
+    assert_eq!(mode, 0o600);
+    let page = invite(&["person", "owner"]);
+    let said = String::from_utf8(page.stdout).unwrap();
+    assert!(said.starts_with("http://localhost:1/enrol#se_"), "{said}");
+    let link = String::from_utf8(made.stdout).unwrap();
+    let mut c = HubClient::connect(at.clone()).await.unwrap();
+    c.redeem(redeem(&code(link.trim()), "", "sc_laptop", "")).await.unwrap();
+    // Nothing else, as whoever has the socket has no name in the record.
+    let mut own = saarthi_hub::socket::client(&socket).await.unwrap();
+    assert_eq!(own.people(PeopleRequest {}).await.unwrap_err().code(), Code::PermissionDenied);
+    let mut admin = AdminClient::connect(at.clone()).await.unwrap();
+    let all = admin.invites(by("sc_laptop", InvitesRequest {})).await.unwrap().into_inner().invites;
+    assert_eq!((all.len(), all[0].by.as_str(), all[0].taken_as.as_str()), (1, "hub:socket", "laptop"));
+    // And with the socket of one that was killed in its place.
+    drop(hub);
+    assert!(socket.exists());
+    let _hub = serve();
+    let began = Instant::now();
+    while !invite(&["machine", "box", "--address", &at]).status.success() {
+        assert!(began.elapsed() < Duration::from_secs(20), "it does not come up again");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

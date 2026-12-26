@@ -9,6 +9,7 @@ use clap::Parser;
 use saarthi_hub::accounts::Accounts;
 use saarthi_hub::config::Config;
 use saarthi_hub::db::Db;
+use saarthi_hub::invites::Invites;
 use saarthi_hub::node_service::Hub;
 use saarthi_hub::tokens::Tokens;
 
@@ -66,6 +67,89 @@ enum Task {
         #[arg(long)]
         session: Option<String>,
     },
+    /// Invites a person, a device or a machine, on the hub's own machine and as its user or root: the first of a new
+    /// hub, or the way back in when all else is lost. It prints a link that is good once.
+    Invite(Invite),
+}
+
+#[derive(clap::Args)]
+struct Invite {
+    #[command(subcommand)]
+    what: What,
+    /// The running hub's database: its socket is `hub.sock` beside it.
+    #[arg(long, global = true, default_value = "/var/lib/saarthi-hub/hub.db")]
+    db: PathBuf,
+    /// How long the link is good, `30m` or `24h`, a day at most. Ten minutes unless it is said; a person's always a day.
+    #[arg(long = "for", global = true, value_parser = minutes)]
+    minutes: Option<u32>,
+    /// Where whoever joins reaches the hub, when it was not started with `--address` or is reached otherwise.
+    #[arg(long, global = true)]
+    address: Option<String>,
+    /// Put the key of the hub's tailnet (`--invite-authkey-file`) in the link. It outlives the invite.
+    #[arg(long, global = true)]
+    tailnet: bool,
+}
+
+#[derive(clap::Subcommand)]
+enum What {
+    /// A passkey for the admin page.
+    Person {
+        /// `owner`, or somebody onboarded.
+        person: String,
+    },
+    /// A phone, a laptop or a program.
+    Client {
+        /// Whose it is.
+        #[arg(long, default_value = saarthi_hub::authz::OWNER)]
+        person: String,
+        /// What it is called; else whoever joins says it.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// A machine: its node, and its person's client there.
+    Machine {
+        name: String,
+        #[arg(long, default_value = saarthi_hub::authz::OWNER)]
+        person: String,
+        /// In place of the machine of this name, whose credentials end when the new ones are first used.
+        #[arg(long)]
+        replace: bool,
+    },
+}
+
+/// `90`, `30m` or `24h` as minutes.
+fn minutes(text: &str) -> Result<u32, String> {
+    let (n, each) = match text.strip_suffix('h') {
+        Some(n) => (n, 60),
+        None => (text.strip_suffix('m').unwrap_or(text), 1),
+    };
+    let n: u32 = n.parse().map_err(|_| "say it as 30m or 24h")?;
+    let whole = n.checked_mul(each).filter(|m| (1..=24 * 60).contains(m));
+    whole.ok_or("a minute at least, and a day at most".into())
+}
+
+async fn invite(i: Invite) -> Result<()> {
+    use saarthi_proto::control::v2::{InviteRequest, invite_request as r};
+    let kind = match i.what {
+        What::Person { person } => r::Kind::Person(person),
+        What::Client { person, name } => {
+            r::Kind::Client(r::Device { person, name: name.unwrap_or_default(), device: String::new() })
+        }
+        What::Machine { name, person, replace } => r::Kind::Machine(r::Machine { person, name, replace }),
+    };
+    let ask = InviteRequest {
+        kind: Some(kind),
+        minutes: i.minutes.unwrap_or_default(),
+        tailnet: i.tailnet,
+        address: i.address.unwrap_or_default(),
+    };
+    let mut hub = saarthi_hub::socket::client(&saarthi_hub::socket::path(&i.db)).await?;
+    let made = hub.invite(ask).await.map_err(|e| anyhow::anyhow!("{}", e.message()))?.into_inner();
+    // The link alone, to be piped on.
+    println!("{}", made.link);
+    let left = (made.expires_ms - saarthi_hub::node_service::now_ms() + 30_000) / 60_000;
+    eprintln!("good once, for {left} minutes");
+    Ok(())
 }
 
 #[derive(clap::Args)]
@@ -93,11 +177,21 @@ struct Serve {
     #[arg(long)]
     db: PathBuf,
     /// A file of `<node name> <token>` lines.
+    /// Without it nodes join by invites alone.
     #[arg(long)]
-    node_tokens: PathBuf,
-    /// A file of `<client name> <token>` lines, for the phone and `saarthi ctl`.
+    node_tokens: Option<PathBuf>,
+    /// A file of `<client name> <token>` lines, for the phone and `saarthi ctl`. Without it clients join by invites
+    /// alone, the first by `saarthi-hub invite`.
     #[arg(long)]
-    client_tokens: PathBuf,
+    client_tokens: Option<PathBuf>,
+    /// Where nodes and clients reach this hub, `http://saarthi-hub:7700`, as its invites say it. Unless it is given that is
+    /// its name on the tailnet it serves on, or the address it listens on when that is one.
+    #[arg(long)]
+    address: Option<String>,
+    /// A file with a tailnet's auth key that an invite carries when that is asked for, for whoever is on no network that has
+    /// the hub. The key outlives the invite: give one whose tag reaches this hub's port and nothing else.
+    #[arg(long)]
+    invite_authkey_file: Option<PathBuf>,
     /// The bootstrap Cedar policies (ADR-0081), in place of the built-in defaults: read at
     /// start and again whenever the file changes. A version that does not fit the schema is
     /// refused and the one in force stays.
@@ -191,10 +285,18 @@ async fn main() -> Result<()> {
             println!("{sessions} sessions read again, {events} events say something else now");
             return Ok(());
         }
+        Some(Task::Invite(i)) => return invite(i).await,
         None => {}
     }
     let cli = cli.serve.expect("clap asks for its arguments when no task is named");
-    let mut cfg = Config::new(cli.db.clone(), Tokens::load(&cli.node_tokens)?, Tokens::load(&cli.client_tokens)?);
+    let tokens = |file: &Option<PathBuf>| file.as_deref().map_or(Ok(Tokens::default()), Tokens::load);
+    let mut cfg = Config::new(cli.db.clone(), tokens(&cli.node_tokens)?, tokens(&cli.client_tokens)?);
+    let on_a_tailnet = || format!("http://{}:{}", cli.tailnet_hostname, cli.tailnet_port);
+    let ip = cli.listen.ip();
+    let address = cli.address.clone().or_else(|| (!cli.tailnets.is_empty()).then(on_a_tailnet));
+    let address =
+        address.or_else(|| (!ip.is_loopback() && !ip.is_unspecified()).then(|| format!("http://{}", cli.listen)));
+    cfg.invites = Invites::new(cli.tailnet_hostname.clone(), address, cli.invite_authkey_file.clone());
     if let Some(path) = &cli.accounts {
         // A bad file costs its accounts, not the hub: sessions run under each node's
         // own login until it is fixed and the hub restarted (ADR-0044).
@@ -241,6 +343,13 @@ async fn main() -> Result<()> {
             }
         });
     }
+    let (socket, inviting) = (saarthi_hub::socket::path(&cli.db), hub.clone());
+    tokio::spawn(async move {
+        // Without it the hub is what it was before there was one.
+        if let Err(e) = saarthi_hub::socket::serve(&socket, inviting).await {
+            tracing::error!(error = %format!("{e:#}"), "`saarthi-hub invite` does not work: the hub's own socket is not served");
+        }
+    });
     if let Some(path) = cli.policies.clone() {
         tokio::spawn(saarthi_hub::authz::watch_file(hub.authz.clone(), path));
     }
@@ -349,12 +458,19 @@ mod tests {
         let parse = |args: &str| Cli::try_parse_from(args.split(' '));
         let c = parse("saarthi-hub --db a --node-tokens b --client-tokens c").unwrap();
         assert!(c.task.is_none() && c.serve.unwrap().retain_days.is_none());
-        assert!(parse("saarthi-hub --db a").is_err());
+        assert!(parse("saarthi-hub --db a").unwrap().serve.unwrap().node_tokens.is_none(), "invites alone");
         for flag in ["--accounts", "--claude-tokens"] {
             let c = parse(&format!("saarthi-hub --db a --node-tokens b --client-tokens c {flag} d")).unwrap();
             assert!(c.serve.unwrap().accounts.is_some_and(|f| f.ends_with("d")), "{flag}");
         }
         assert!(parse("saarthi-hub").is_err());
+        let c = parse("saarthi-hub invite machine box --replace --for 24h --db a").unwrap();
+        let Some(Task::Invite(i)) = c.task else { panic!() };
+        assert!(matches!(i.what, What::Machine { name, person, replace: true } if name == "box" && person == "owner"));
+        assert_eq!((i.minutes, i.db), (Some(1440), "a".into()));
+        for bad in ["25h", "0", "x", "4294967295h"] {
+            assert!(parse(&format!("saarthi-hub invite person owner --for {bad}")).is_err(), "{bad}");
+        }
         let c = parse("saarthi-hub migrate-v1 a b").unwrap();
         assert!(matches!(c.task, Some(Task::MigrateV1 { old, new }) if old.ends_with("a") && new.ends_with("b")));
         assert!(matches!(

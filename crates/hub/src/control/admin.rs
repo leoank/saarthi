@@ -48,7 +48,9 @@ impl Hub {
 
     /// A single-use link that registers a passkey of `person`'s on the admin page (ADR-0082).
     pub(crate) async fn invite(&self, client: &Who, person: &str) -> Result<(String, i64), Status> {
-        self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
+        if *client != Who::Socket {
+            self.authz.check(client, "ManagePeople", Res::Hub, json!({}))?;
+        }
         let Some(origin) = &self.admin_origin else {
             return Err(Status::failed_precondition(
                 "this hub serves no admin page: start it with --admin-listen and --admin-origin",
@@ -61,7 +63,7 @@ impl Hub {
                 crate::authz::OWNER
             )));
         }
-        let by = client.principal().to_string();
+        let by = client.recorded();
         let made = crate::admin::enrol(&self.db, origin, person, &by).await.map_err(internal)?;
         tracing::info!(%client, %person, "admin enrolment link made");
         Ok(made)

@@ -46,6 +46,12 @@ let
     openFirewall = true;
     extraArgs = [ "--x" ];
   };
+  hubInvites = hub {
+    nodeTokensFile = null;
+    clientTokensFile = null;
+    address = "http://hub:7700";
+    inviteAuthKeyFile = "/run/agenix/i";
+  };
   hubTailnet = hub {
     tailnets = {
       home.authKeyFile = "/run/agenix/h";
@@ -68,6 +74,24 @@ let
   failed = c: map (a: a.message) (lib.filter (a: !a.assertion) c.assertions);
 
   hubTests = {
+    test-hub-by-invites-alone = {
+      expr =
+        let
+          e = exec hubInvites;
+        in
+        {
+          tokens = lib.hasInfix "-tokens" e;
+          address = lib.hasInfix "--address http://hub:7700" e;
+          key = lib.hasInfix "--invite-authkey-file /run/agenix/i" e;
+          none = lib.hasInfix "--address" (exec hubBase);
+        };
+      expected = {
+        tokens = false;
+        address = true;
+        key = true;
+        none = false;
+      };
+    };
     test-hub-defaults = {
       expr =
         let
