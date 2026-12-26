@@ -269,8 +269,9 @@ The hub starts knowing one person, you (`owner`), as its admin: every client in 
 client-token file is a device of yours, and every node and Claude account is yours, so
 every client may do everything, as before. Other people are onboarded from the admin page
 (below), each in a role: `admin` (everything), `member` (their own sessions, nodes, Claude
-accounts and devices, and nodes and accounts shared with them) or `monitor` (reading
-everything, changing nothing). A client acts as its person. A call the
+accounts, devices and apps, and nodes and accounts shared with them) or `monitor` (reading
+everything, changing nothing). A client acts as its person. An [app](../building/apps.md#adding-an-app) is asked for itself, by its grant, and then for
+its owner: it may what both may. Somebody who was offboarded may nothing, and neither what acts for them. A call the
 policies refuse fails with `PERMISSION_DENIED`, *not allowed: Kill on this session*, and
 the hub logs and records who was refused what. `saarthi ctl refusals` lists the latest:
 
@@ -293,12 +294,30 @@ another's is *not found* as one that nobody has, and no notification is of anoth
 
 What they do learn, as it cannot be otherwise:
 
-- **a name that is taken**: machines and clients have one name each on the whole hub, so *there is a client called phone already* tells that somebody has it, and not who;
+- **a name that is taken**: machines and clients have one name each on the whole hub (an app's is its owner's alone), so *there is a client called phone already* tells that somebody has it, and not who;
 - **who did something to what is theirs**: the client that answered their session's request or began one there; and that an admin invited or revoked, by the person and not the device;
 - **the labels that a rule of the hub's gives their sessions**, by the directory.
 
 A member may add and revoke devices and machines of their own. The tailnet's key goes into an invite by an admin alone. A push of theirs goes to no address on the hub's own machine. What their machine says counts for them alone: a session
 that it says runs under another's account is not counted there.
+
+### What an agent may that starts others
+
+A session that another started stands below it. To the hub the agent in a session is a caller of its own, held to itself and to what stands below it:
+
+| | To itself | To those below it |
+|---|---|---|
+| read, label | yes | yes |
+| prompt, interrupt, end | no | yes |
+| go on with one that ended, fork | fork | yes, under the account it has |
+| **answer a request**, change the mode, the model or the account, delete | **no** | **no** |
+
+It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden. At most
+8 below the same first session live at once, and they stand 3 deep. A request of any of them is yours to answer. What it starts is counted by the
+[quotas](#quotas) for whoever launched the first. Whatever its person may not, and its app if it is of one, it may not either.
+
+Nothing calls the hub so yet: until a session has a socket of its own, an agent on the host that uses `saarthi` calls as [the machine's client](node.md#the-machines-own-socket),
+with all that that may. In a policy it is `Saarthi::Session::"<node id>/<session id>"`, and `resource in principal` is itself and all below it.
 
 ### Policies of your own
 
@@ -329,10 +348,11 @@ together with the rest before it is taken, so a policy naming an attribute that 
 exist is refused with the reason. A `forbid` wins over every `permit`, the admin's too.
 Managing policies is itself the action `ManagePolicies`, an admin's.
 
-**One rule is the hub's own** and holds beside whatever your file and the stored policies say: the client of a machine that
+**Three rules are the hub's own** and hold beside whatever your file and the stored policies say. The client of a machine that
 joined by an invite does no admin work (people, credentials, policies, refusals, quotas, everybody's label rules) and
 invites nobody. Any program of that machine's user can use it, an agent too, and could otherwise make itself a
-credential that outlives it. It is refused as `a-machines-client`, which the page shows under the bootstrap set. **A
+credential that outlives it. It is refused as `a-machines-client`, which the page shows under the bootstrap set. Two more, `the-offboarded` and
+`the-revoked-app`, keep everything from what runs on for somebody who is gone. **A
 client from the token file, or added on the page, is none of these**, also when it is on the same machine: it may what your policies
 give it, as before.
 
@@ -347,23 +367,19 @@ app, matched by who launched the session:
   notifications stream and push endpoints. The ntfy topic is for you, as
   `Saarthi::Person::"owner"`.
 
-For an app `ci` that answers its own requests and should not ring your phone:
+For an app `ci` that should not ring your phone:
 
 ```cedar
-@id("ci-answers-alone")
-forbid (principal, action == Saarthi::Action::"Resolve", resource is Saarthi::Session)
-when { resource.launched_by == "client:ci" }
-unless { principal == Saarthi::Client::"ci" };
-
 @id("ci-quiet")
-forbid (principal, action == Saarthi::Action::"Notify", resource is Saarthi::Session)
-when { resource.launched_by == "client:ci" }
-unless { principal == Saarthi::Client::"ci" };
+forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Notify", resource is Saarthi::Session)
+when { resource has app && resource.app == Saarthi::App::"ci.3f9c21ab" };
 ```
 
-Keep only `ci-quiet` and you can still answer from the app when you look, without being
-told; keep only `ci-answers-alone` to be told and leave it to the app. The sessions stay
-in your lists either way. Labels work the same way, with
+and for a client `ci`, an app from before 0.31, `when { resource.launched_by == "client:ci" }`. A rule that forbids *everybody* binds the app too, as
+its owner is asked with it: what is kept from you is kept from what acts for you. So for an app that alone answers its requests, name the clients
+that shall not, as here, with the action `Resolve`.
+
+The sessions stay in your lists either way. Labels work the same way, with
 `resource.hasTag("job") && …` in place of `launched_by`.
 
 ## The admin page
@@ -546,14 +562,15 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas) and invites. With the hub stopped, as the user it runs as:
+**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites and apps. With the hub stopped, as the user it runs as:
 
 ```console
 $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
 
 Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Machines and devices that joined by an
-invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
+invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. **Apps are not let in** by 0.30, and what they had started is
+the machine's owner's while it runs; both are as they were when 0.31 starts again. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
 
 ```console
 $ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'

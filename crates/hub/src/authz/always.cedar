@@ -8,3 +8,17 @@ forbid (
   resource
 )
 when { principal.kind == "machine" };
+
+// Whoever was offboarded is in no role. What they had is still in their name, and so are the sessions of theirs that run and
+// the apps that act for them: nothing is allowed for their sake any more.
+@id("the-offboarded")
+forbid (principal, action, resource)
+when {
+  (principal is Saarthi::Person || principal is Saarthi::Client) &&
+  !(principal in Saarthi::Role::"admin" || principal in Saarthi::Role::"member" || principal in Saarthi::Role::"monitor")
+};
+
+// An app that was revoked, for the sessions of its that run on.
+@id("the-revoked-app")
+forbid (principal is Saarthi::App, action, resource)
+unless { principal.lives };

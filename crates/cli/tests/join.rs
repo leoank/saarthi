@@ -199,6 +199,27 @@ async fn a_command_line_joins_alone_and_what_it_was_configured_with_goes_first()
     rig.hub.unwrap().stop();
 }
 
+/// An app's token is made and printed for it, or it takes its link itself: no machine joins by that.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_is_invited_with_its_grant() {
+    let rig = Rig::start();
+    let state = rig.state();
+    assert!(rig.join(&rig.invite(&["machine", "box"]), &["--yes"]).status.success());
+    let node = waiting_node(&rig.home, &state).await;
+    while !rig.owner().nodes().await.unwrap().iter().any(|n| n.connected) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let token = rig.invite(&["app", "notes", "--nodes", "box", "--profiles", "host", "--credential"]);
+    assert!(token.starts_with("sa_"));
+    let app = saarthi_client::Hub::at(&rig.addr, saarthi_client::Token::Text(token.trim().into())).unwrap();
+    assert!(app.hello().await.unwrap().you.unwrap().launcher.starts_with("app:notes."));
+    assert_eq!(app.nodes().await.unwrap().len(), 1);
+    let link = rig.invite(&["app", "other", "--nodes", "box"]);
+    fails(rig.join(&link, &["--yes"]), "is an app's");
+    fails(rig.run(&["invite", "app", "more"]), "--nodes");
+    node.stop().await;
+}
+
 /// The hub had taken the invite, and its answer never came: the same link brings the same machine in.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_answer_locks_nobody_out() {
@@ -362,7 +383,7 @@ async fn a_machine_with_a_node_needs_no_configuration() {
     let no = rig.run(&["accounts", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&no.stdout).unwrap();
     assert_eq!(
-        (v["error"]["kind"].as_str(), v["error"]["message"].as_str().unwrap().contains("needs it")),
+        (v["error"]["kind"].as_str(), v["error"]["message"].as_str().unwrap().contains("accounts are its own")),
         (Some("away"), true)
     );
     node.stop().await;

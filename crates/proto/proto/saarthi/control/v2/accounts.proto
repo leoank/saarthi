@@ -76,7 +76,7 @@ message Quota {
   string account = 2;
   oneof whom {
     OfLabel label = 3;
-    string client = 4;          // the sessions that it launched, by its name
+    string client = 4;          // the sessions that it launched, by its name; or an app, `app:<id>`
   }
   Period period = 5;
   double most = 6;              // points of a window, or fresh tokens: all but what came from the cache

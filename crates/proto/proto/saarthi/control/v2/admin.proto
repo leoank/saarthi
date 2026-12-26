@@ -12,6 +12,10 @@ service Admin {
   // Those of devices and machines, the latest first; one's own unless one may manage credentials.
   rpc Invites(InvitesRequest) returns (InvitesResponse);
   rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
+  // The apps, each with what it may (ADR-0110): one's own, and for an admin everybody's. One ends with its credential.
+  rpc Apps(AppsRequest) returns (AppsResponse);
+  // Another grant for an app, in place of all that it had, from its next call on.
+  rpc SetGrant(SetGrantRequest) returns (App);
   // Their names and dates, never their values.
   rpc Credentials(CredentialsRequest) returns (CredentialsResponse);
   rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse);
@@ -62,6 +66,7 @@ message InviteRequest {
     string person = 1;          // a passkey of theirs on the admin page (ADR-0082)
     Device client = 2;          // a phone, a laptop, a program
     Machine machine = 3;        // a node, and its person's client there, which does no admin work
+    NewApp app = 7;             // a program that is held to a grant
   }
   uint32 minutes = 4;           // how long it is good; 0: ten, and a passkey's a day. A day at most
   // Puts the key of the hub's tailnet in the link, for whoever is on no network that has the hub. The key outlives
@@ -81,6 +86,46 @@ message InviteRequest {
     // used.
     bool replace = 3;
   }
+  message NewApp {
+    string person = 1;          // whose
+    string name = 2;
+    Grant grant = 3;            // with a machine in it: there is no grant of everything
+  }
+}
+
+// What an app may and, of that, no more than its owner has on the day of the call.
+message Grant {
+  repeated string nodes = 1;    // where it starts sessions, by name
+  repeated string profiles = 2; // in which; `host`, outside any, is as much as the machine's user
+  repeated string accounts = 3; // under which; never the machine's own login
+  bool terminal = 4;            // a shell on those machines
+  bool bounds = 5;              // a prompt after the harness's own, and tools allowed or forbidden
+  bool extras = 6;              // variables and servers lent
+}
+
+message AppsRequest {}
+
+message AppsResponse {
+  repeated App apps = 1;
+}
+
+message App {
+  string id = 1;                // `notes.3f9c21ab`, never given twice; `app:notes.3f9c21ab` launched its sessions
+  string name = 2;
+  string person = 3;            // its owner
+  Grant grant = 4;
+  int64 created_ms = 5;
+  int64 ended_ms = 6;           // since when it has no credential; 0 while it has one
+  string credential = 7;        // by which it is revoked; empty once it is
+  int64 granted_ms = 8;         // when its grant was last said, and by whom
+  string granted_by = 9;
+  // Of the machines and accounts of its grant, those that its owner does not have now, and so neither the app.
+  repeated string lost = 10;
+}
+
+message SetGrantRequest {
+  string id = 1;
+  Grant grant = 2;
 }
 
 message InviteResponse {
@@ -97,7 +142,7 @@ message InvitesResponse {
 
 message Invited {
   string id = 1;
-  string kind = 2;              // `client`, `machine`
+  string kind = 2;              // `client`, `machine`, `app`
   string person = 3;
   string name = 4;
   bool replaces = 5;
@@ -110,6 +155,7 @@ message Invited {
   string taken_as = 12;         // its name
   string taken_from = 13;       // the address
   repeated string credentials = 14; // that came of it, by their ids
+  Grant grant = 15;             // an app's
 
   enum State {
     STATE_UNSPECIFIED = 0;
@@ -128,8 +174,8 @@ message WithdrawResponse {}
 
 message Credential {
   string id = 1;
-  string kind = 2;              // `client`, `node`
-  string name = 3;
+  string kind = 2;              // `client`, `node`, `app`
+  string name = 3;              // an app's is its id
   string person = 4;
   string app = 5;
   bool from_file = 6;           // of the hub's token files

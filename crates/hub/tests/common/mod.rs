@@ -420,13 +420,16 @@ pub fn folder() -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 /// An address for a hub that is stopped and started again. Its port is none that the system gives to whoever connects,
-/// which would take it while the hub is away.
+/// which would take it while the hub is away, nor one that another test may be given: this process has it over UDP for as
+/// long as it lives, which is in no hub's way.
 pub fn free() -> String {
     static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     loop {
         let n = std::process::id() * 64 + LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let addr = format!("127.0.0.1:{}", 12_000 + n % 20_000);
+        let Ok(held) = std::net::UdpSocket::bind(&addr) else { continue };
         if std::net::TcpListener::bind(&addr).is_ok() {
+            std::mem::forget(held);
             return addr;
         }
     }

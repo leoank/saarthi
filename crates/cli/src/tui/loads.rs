@@ -15,6 +15,8 @@ use super::state::{Action, DraftKey, Projects, State};
 /// works (phase PHS-20261214-rk9bm8 item 9). `asked_gen` drops an answer overtaken by a newer
 /// question.
 pub(super) enum Loaded {
+    /// Why the accounts could not be read; none when they were.
+    Accounts(Option<String>),
     History {
         asked_gen: u64,
         more: bool,
@@ -88,6 +90,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
                 Err(e) => st.error = Some(e),
             }
         }
+        Loaded::Accounts(why) => state.no_accounts = why,
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Projects(p) => state.projects = p,

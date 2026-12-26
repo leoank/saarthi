@@ -50,7 +50,7 @@ const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 pub enum Whom {
     /// The sessions with this label; without a value those that have none of its key.
     Label(String, Option<String>),
-    /// Those that a client launched.
+    /// Those that a client launched, or an app, `app:<id>`, and what those started in turn.
     Client(String),
 }
 
@@ -65,7 +65,7 @@ impl Whom {
     pub fn counts(&self, s: &Spender) -> bool {
         match self {
             Self::Label(key, value) => s.labels.get(key) == value.as_ref(),
-            Self::Client(name) => s.launched_by.strip_prefix("client:") == Some(name),
+            Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
     }
 }
@@ -973,9 +973,10 @@ impl Db {
     /// Whose each session is, with those that a start is on its way to and those that were deleted.
     async fn spenders(&self) -> Result<HashMap<String, Spender>> {
         let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT session_id, labels, launched_by FROM spenders
-             UNION ALL SELECT session_id, labels, launched_by FROM launches
-             UNION ALL SELECT id, labels, launched_by FROM sessions",
+            "SELECT session_id, labels, coalesce((SELECT launcher FROM begun WHERE session = session_id), launched_by) FROM (
+               SELECT session_id, labels, launched_by FROM spenders
+               UNION ALL SELECT session_id, labels, launched_by FROM launches
+               UNION ALL SELECT id, labels, launched_by FROM sessions)",
         )
         .fetch_all(&self.pool)
         .await?;
@@ -1482,16 +1483,27 @@ mod tests {
             })
         };
         let places = || q.counted.lock().unwrap()["work"].waiting.keys().copied().collect::<Vec<_>>();
+        // Until that many stand in the line: the record is read first, which takes its time on a busy machine.
+        let in_line = async |f: &mut std::pin::Pin<Box<_>>, n: usize| {
+            for _ in 0..150 {
+                assert!(still_waits(f).await);
+                if places().len() == n {
+                    return;
+                }
+            }
+            panic!("it never came into the line: {:?}", places());
+        };
         let first = ask(b"first").await;
         let (mut second, mut third) = (ask(b"second"), ask(b"third"));
-        assert!(still_waits(&mut second).await && still_waits(&mut third).await);
+        in_line(&mut second, 1).await;
+        in_line(&mut third, 2).await;
         let before = places();
         drop(second);
         assert_eq!(places(), before[1..], "it is gone from the line at once");
         let (mut other, mut second) = (ask(b"another"), ask(b"second"));
-        assert!(still_waits(&mut other).await && still_waits(&mut second).await);
+        in_line(&mut other, 2).await;
+        in_line(&mut second, 3).await;
         assert_eq!(places()[..2], before[..], "and back in its place");
-        assert_eq!(places().len(), 3);
         answer(first, 1, 0, None).await;
         answer(second.await, 1, 0, None).await;
         answer(third.await, 1, 0, None).await;

@@ -5,37 +5,42 @@ work on your machines, follow them, answer what they ask and collect what they d
 a client of the hub's control service, `saarthi.control.v2`, a gRPC API defined in
 `crates/proto/proto/saarthi/control/v2/`.
 
-> [!NOTE]
-> **An app is a client of a person's.** It acts as that person: with the default policies
-> an admin's app may do everything the admin's phone can, and a member's app what the
-> member may. Hold it to less with [policies](../setup/hub.md#who-may-do-what) that name
-> it. Apps as principals of their own, held to a grant of nodes, launch profiles and Claude
-> accounts (ADR-0081, ADR-0082), are not built yet.
+An app is a caller of its own since 0.31 (ADR-0110). It has an owner and a **grant**: the machines, the profiles and the
+accounts that it may use. It may what is in the grant and, of that, what its owner may on the day of the call. It has the sessions
+that it started, and no others.
 
 ## Adding an app
 
-1. **A token.** On the hub's [admin page](../setup/hub.md#people-and-tokens), under
-   *clients*, add a client named for the app, such as `reports`, for the person
-   whose app it is. The page shows the token once: put it where the app reads it, as a
-   secret of its deployment. (Or add a line `reports 9c1e…` to the hub's client-token file
-   and restart the hub; that one is the owner's.) The name is how the hub knows the app:
-   sessions it starts are launched by `client:reports`, which the app can filter on.
-2. **Where it runs sessions.** On the person's machines, as any client does; or on a
-   node of the app's own, [embedded](embedded-node.md) in it, with a `node` token whose
-   *in app* is `reports`.
-3. **What it may do.** Write the limits as stored policies on the admin page's
-   *policies*, and try a request as `Client` `reports` before saving. For example, to let
-   it spawn only on one node:
+```console
+$ saarthi invite app reports --nodes ci --profiles yajna --accounts work --credential
+The app is reports.3f9c21ab, ank's. Its token is printed this once:
+sa_…
+```
 
-   ```cedar
-   @id("reports-on-ci-only")
-   forbid (principal == Saarthi::Client::"reports", action == Saarthi::Action::"Spawn", resource)
-   unless { resource == Saarthi::Node::"<the ci node's id>" };
-   ```
+Put the token where the app reads it, as a secret of its deployment. Without `--credential` you get a link that is good once, for an app
+that joins by itself: it makes its own secret, `sa_` and 32 random bytes, and sends the hub its SHA-256 (`Hub.Redeem`).
 
-   A node's id is in `saarthi ctl nodes`, or offered as you type on the page.
-4. **Rotating or revoking** its token is a click on the page; a revoked token's open
-   streams end at once.
+| | |
+|---|---|
+| `--nodes` | The machines where it may start sessions. There is no grant of everything, so an invite without any is refused. |
+| `--profiles` | The [profiles](../setup/sandboxes.md) there. **`host`, outside any, is as much as that machine's user**: whoever may answer for a session may let it run anything. |
+| `--accounts` | The accounts that its sessions run under. It never has the machine's own login. |
+| `--terminal` | A shell on those machines. Without it, and with `host`, it is one step further and no wall. |
+| `--bounds` | A system prompt after the harness's own, and tools allowed or forbidden. |
+| `--extras` | Variables and MCP servers lent to its sessions. |
+| `--person` | Whose it is; yours unless you say it. |
+
+- **It goes by an id**, its name and random digits, that no other app ever has. Its sessions are launched by `app:reports.3f9c21ab`, which is
+  what *me* stands for in a filter. When it is revoked and you add another `reports`, that one has nothing of the first.
+- **Its grant is changed** by its owner or an admin (`Admin.SetGrant`), from its next call on. What its sessions do by then goes on.
+- **You see its sessions** like your own, and may steer them and answer for them.
+- **It ends** when its credential is revoked, or its owner is offboarded: its calls fail and its streams close. Its sessions run on, and are
+  yours to end.
+- What you type and have not sent is not told to it. An app has no admin work, no invites, no accounts to set.
+
+An app from before 0.31 is **a client** of its person's, with all that the person may: with the default policies an admin's app may do everything that the
+admin's phone can. It goes on as it is. To hold it to a grant, add it anew and give it the new token. The sessions it started before stay the
+client's, and the new one does not see them.
 
 From a shell script the [verbs](../using/verbs.md) do it without any library: `saarthi start … --wait --json`.
 
@@ -268,7 +273,7 @@ has only `send`. A hub of 0.30 leaves `tool_name` empty.
 given besides, and `call.sandbox_off` says that it is made outside the agent's own sandbox. `call.change` has what an edit or a write would change, whole, where `tool.detail` is cut when it is long. `call.about` is the agent's
 word of it, and no more than that. A hub of 0.30 has no `call`: `input_json` has everything there.
 
-An app can put a question of its own to people, on a session it launched. It shows on the
+An app can put a question of its own to people, on a session of its own. It shows on the
 phone like any other, with the app's name, and the agent hears nothing of it:
 
 ```rust
@@ -281,9 +286,8 @@ let next = asked.answered().await?; // `asked.withdraw()` takes it back
 `hub.sessions`, `hub.requests` and `hub.watch` take the same `Filter`, whose parts must all
 hold:
 
-- `launched_by`: one launcher exactly (`client:reports`), every launcher of a kind, ending
-  in `:` (`client:` for every client or app, `node:` for sessions started by hand at a
-  machine), or `me`, which is what `mine()` gives.
+- `launched_by`: one launcher exactly (`app:reports.3f9c21ab`), every launcher of a kind, ending
+  in `:` (`app:`, `client:`, `node:` for sessions started by hand at a machine), or `me`, which is what `mine()` gives.
 - `labels`, with every one of these, and `without`, with none of these.
 - `life`: live, ended or both; `node`; `cwd`, a directory and all under it.
 - `text`, for `hub.sessions` alone: every word of it was said in the session.
@@ -295,11 +299,11 @@ for s in hub.sessions(job).await? {
 }
 ```
 
-From a shell, `saarthi ctl` does the same:
+From a shell, `saarthi start` and `saarthi ls` do the same. `saarthi ctl` speaks an older interface, which is not for apps.
 
 ```console
-$ saarthi ctl spawn ghost001 /srv/reports/1234 "go" --create --label job=1234
-$ saarthi ctl sessions --all --by client:reports --label job=1234
+$ saarthi start ci /srv/reports/1234 "go" --create --label job=1234
+$ saarthi ls --all --by me --label job=1234
 ```
 
 ## Running sessions where the app runs

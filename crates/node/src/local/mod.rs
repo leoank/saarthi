@@ -51,6 +51,22 @@ pub(crate) fn answers(path: &str) -> bool {
         .any(|of| path.strip_prefix("/saarthi.control.v2.").is_some_and(|call| call.starts_with(of)))
 }
 
+/// What a call asks for that this node has not.
+pub(crate) fn its_own(path: &str) -> &'static str {
+    let service = path.strip_prefix("/saarthi.control.").and_then(|p| p.split_once(['.', '/'])).map(|(_, call)| call);
+    let of = |name: &str| service.is_some_and(|s| s.starts_with(name));
+    match () {
+        () if of("Accounts/") => "accounts are its own",
+        () if of("Quotas/") => "quotas are its own",
+        () if of("Stats/") => "statistics are its own",
+        () if of("Labels/") => "labels are its own",
+        () if of("Notifications/") => "notifications come from it",
+        () if of("Nodes/") => "it reaches the machines",
+        // Of v1, which `saarthi ctl`, `connect` and `cp` speak.
+        () => "this command needs it. `saarthi ls`, `start`, `send`, `allow` and `show` work on this machine meanwhile",
+    }
+}
+
 /// What cannot be had without the hub.
 pub(crate) fn away(why: impl std::fmt::Display) -> Status {
     fail(format!("the hub is away: {why}"), Why::Away(Away { hub: true, node: String::new() }))

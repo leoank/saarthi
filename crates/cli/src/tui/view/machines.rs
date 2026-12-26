@@ -210,7 +210,7 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let head = t::heading(t::ACCOUNTS, None, note, t::soft(), t::rule(), width);
     let mut lines = vec![head, Line::from("")];
     if s.live.accounts.is_empty() {
-        lines.push(Line::from("   No Claude accounts on the hub.").ink(t::dim()));
+        lines.push(Line::from(format!("   {}.", super::no_accounts(s))).ink(t::dim()));
     }
     let row = s.account_row.min(s.live.accounts.len().saturating_sub(1));
     for (i, a) in s.live.accounts.iter().enumerate() {

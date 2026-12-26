@@ -40,6 +40,8 @@ pub struct Hub {
     pub db: Db,
     pub node_tokens: Arc<Tokens>,
     pub client_tokens: Arc<Tokens>,
+    /// Of the apps, by their ids; every one was invited.
+    pub app_tokens: Arc<Tokens>,
     /// The accounts of the `--accounts` file and the admin page (ADR-0039).
     pub accounts: Arc<Accounts>,
     /// Relays nodes' Claude API requests under those tokens (ADR-0051).
@@ -66,6 +68,8 @@ pub struct Hub {
     pub(crate) invites: Arc<crate::invites::Invites>,
     /// What clients asked for under ids of their own and is being done.
     pub(crate) once: Arc<crate::control::Once>,
+    /// What sessions start now, for how many of theirs live.
+    pub(crate) starting: Arc<crate::line::Starting>,
 }
 
 #[tonic::async_trait]

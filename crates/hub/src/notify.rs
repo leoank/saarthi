@@ -243,7 +243,14 @@ impl Notifier {
             let endpoints =
                 endpoints.into_iter().filter(|(_, c)| !skip.contains(c) && hears(authz.as_deref(), Some(c), &m.push));
             for (endpoint, to) in endpoints {
-                let by = if authz.as_ref().is_none_or(|a| a.is_admin(&to)) { &client } else { &outward };
+                let admins = authz.as_ref().is_none_or(|a| a.is_admin(&to));
+                // An address in numbers is never looked up, so [`outward`] does not see it; and who was an admin as it was
+                // registered may be none now.
+                if !admins && reqwest::Url::parse(&endpoint).is_ok_and(|url| names_this_machine(&url)) {
+                    tracing::warn!(client = %to, "a push endpoint on the hub's own machine is passed over");
+                    continue;
+                }
+                let by = if admins { &client } else { &outward };
                 match by.post(&endpoint).body(body.clone()).send().await {
                     Ok(r) if r.status() == 404 || r.status() == 410 => {
                         tracing::info!(%endpoint, "push endpoint gone; forgetting it");
@@ -529,6 +536,36 @@ fn clip(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One of the owner's own machine was taken by a hub of 0.30, or while its client's person was an admin.
+    #[tokio::test]
+    async fn an_endpoint_that_is_stored_is_asked_again_where_it_leads() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let authz = Authz::new(crate::authz::DEFAULT_POLICIES, ["phone"], []).unwrap();
+        authz.set_person("ana", "member").unwrap();
+        authz.set_client("anas", "ana", false).unwrap();
+        authz.own_node("anabox", "ana");
+        authz.name_node("n1", "anabox");
+        authz.set_node("n1", &[]).unwrap();
+        let (mut hers, mut owners) = (Vec::new(), Vec::new());
+        for (client, all) in [("anas", &mut hers), ("phone", &mut owners)] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}/up", listener.local_addr().unwrap());
+            db.add_push_endpoint(client, &endpoint, 1).await.unwrap();
+            all.push(listener);
+        }
+        let notifier = Notifier::new(None, db, Vec::new()).heard_by(std::sync::Arc::new(authz));
+        let push = json!({"kind": "usage", "node_id": "n1"});
+        assert!(notifier.hears(Some("anas"), &push), "it is about her machine");
+        notifier.send(Message { title: "t".into(), body: "b".into(), priority: 3, push });
+        let within = |l: tokio::net::TcpListener, ms| async move {
+            tokio::time::timeout(std::time::Duration::from_millis(ms), l.accept()).await.is_ok()
+        };
+        // The pushes go one after the other, hers first.
+        assert!(!within(hers.remove(0), 1000).await, "a member's push came to the hub's own machine");
+        assert!(within(owners.remove(0), 5000).await, "an admin's goes where it was sent before");
+    }
 
     #[tokio::test]
     async fn a_members_push_goes_to_nothing_on_the_hubs_machine() {

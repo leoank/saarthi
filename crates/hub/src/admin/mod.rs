@@ -24,7 +24,7 @@ use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use saarthi_proto::control::v2::{Invited, UsedBy, quota, used_by};
+use saarthi_proto::control::v2::{App, Grant, Invited, UsedBy, quota, used_by};
 use saarthi_proto::event::v1::HealthSample;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -602,7 +602,9 @@ async fn offboard(State(a): S, Extension(who): Extension<Who>, UrlPath(name): Ur
 /// anything else is `ManageTokens`.
 fn may_change_token(a: &Admin, who: &Who, kind: crate::people::Kind, holder: &str) -> Result<(), ApiError> {
     match kind {
-        crate::people::Kind::Client => a.hub.authz.check(who, "ManageClients", Res::Person(holder), json!({}))?,
+        crate::people::Kind::Client | crate::people::Kind::App => {
+            a.hub.authz.check(who, "ManageClients", Res::Person(holder), json!({}))?
+        }
         crate::people::Kind::Node => a.hub.authz.check(who, "ManageTokens", Res::Hub, json!({}))?,
     }
     Ok(())
@@ -690,6 +692,58 @@ struct NewInvite {
     tailnet: bool,
     #[serde(default)]
     address: String,
+    /// An app's.
+    #[serde(default)]
+    grant: Granted,
+}
+
+/// What an app may, as the page has it: machines, profiles and accounts by name.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Granted {
+    nodes: Vec<String>,
+    profiles: Vec<String>,
+    accounts: Vec<String>,
+    terminal: bool,
+    bounds: bool,
+    extras: bool,
+}
+
+impl From<Granted> for Grant {
+    fn from(g: Granted) -> Self {
+        let Granted { nodes, profiles, accounts, terminal, bounds, extras } = g;
+        Self { nodes, profiles, accounts, terminal, bounds, extras }
+    }
+}
+
+impl From<Grant> for Granted {
+    fn from(g: Grant) -> Self {
+        let Grant { nodes, profiles, accounts, terminal, bounds, extras } = g;
+        Self { nodes, profiles, accounts, terminal, bounds, extras }
+    }
+}
+
+fn app_json(a: App) -> Value {
+    json!({
+        "id": a.id, "name": a.name, "person": a.person, "grant": a.grant.map(Granted::from), "lost": a.lost,
+        "created_ms": a.created_ms, "ended_ms": a.ended_ms, "credential": a.credential, "granted_ms": a.granted_ms,
+        "granted_by": a.granted_by,
+    })
+}
+
+/// The apps that the person may see, each with its grant.
+async fn apps(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    ok(json!({"apps": a.hub.apps_for(&who).await?.into_iter().map(app_json).collect::<Vec<_>>()}))
+}
+
+/// Another grant for one, from its next call.
+async fn set_grant(
+    State(a): S,
+    Extension(who): Extension<Who>,
+    UrlPath(id): UrlPath<String>,
+    Json(g): Json<Granted>,
+) -> Answer {
+    ok(app_json(a.hub.set_grant(&who, &id, &g.into()).await?))
 }
 
 /// Makes one: its link is in the answer this once.
@@ -697,15 +751,20 @@ async fn invite(State(a): S, Extension(who): Extension<Who>, Json(i): Json<NewIn
     let kind = match i.kind.as_str() {
         "client" => For::Client,
         "machine" => For::Machine,
-        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "an invite is a client's or a machine's")),
+        "app" => For::App,
+        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "an invite is a client's, a machine's or an app's")),
     };
-    let NewInvite { person, name, device, replace, tailnet, address, .. } = i;
-    let for_ms = i64::from(i.minutes) * 60_000;
-    let made =
-        a.hub.make_invite(&who, Wanted { kind, person, name, device, replace, for_ms, tailnet, address }).await?;
-    ok(json!({
-        "id": made.id, "link": made.link, "expires_ms": made.expires_ms, "now_ms": now_ms(), "qr": qr(&made.link)?,
-    }))
+    let minutes = i.minutes;
+    let NewInvite { person, name, device, replace, tailnet, address, grant, .. } = i;
+    let for_ms = i64::from(minutes) * 60_000;
+    let grant = grant.into();
+    let made = a
+        .hub
+        .make_invite(&who, Wanted { kind, person, name, device, replace, for_ms, tailnet, address, grant })
+        .await?;
+    // An app's link goes to a program, and nobody's camera.
+    let qr = if kind == For::App { Value::Null } else { qr(&made.link)? };
+    ok(json!({"id": made.id, "link": made.link, "expires_ms": made.expires_ms, "now_ms": now_ms(), "qr": qr}))
 }
 
 /// A text as a QR code, for the page to draw: how many squares a side has, and the dark ones as a path.
@@ -724,6 +783,7 @@ async fn invites(State(a): S, Extension(who): Extension<Who>) -> Answer {
             "id": i.id, "kind": i.kind, "person": i.person, "name": i.name, "replaces": i.replaces, "by": i.by,
             "by_credential": i.by_credential, "created_ms": i.created_ms, "expires_ms": i.expires_ms, "state": state(&i),
             "taken_ms": i.taken_ms, "taken_as": i.taken_as, "taken_from": i.taken_from, "credentials": i.credentials,
+            "grant": i.grant.map(Granted::from),
         })
     };
     let all: Vec<Value> = a.hub.invites_for(&who).await?.into_iter().map(invite).collect();
@@ -1097,6 +1157,8 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/tokens/{id}/rotate", post(rotate_token))
         .route("/api/invites", get(invites).post(invite))
         .route("/api/invites/{id}/withdraw", post(withdraw))
+        .route("/api/apps", get(apps))
+        .route("/api/apps/{id}/grant", axum::routing::put(set_grant))
         .route("/api/accounts", post(add_account))
         .route("/api/accounts/{name}/revoke", post(revoke_account))
         .route("/api/quotas", post(set_quota))

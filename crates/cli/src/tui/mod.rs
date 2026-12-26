@@ -225,7 +225,7 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                         let accounts = matches!(&l, Loaded::Done { action: Action::SetExpiry { .. } | Action::SetAccountModel { .. } | Action::SendAgain { .. } | Action::RaiseQuota { .. }, .. });
                         apply_loaded(&mut state, l);
                         if accounts {
-                            load_accounts(&live);
+                            load_accounts(&live, &loaded_tx);
                         }
                     }
                 },
@@ -290,11 +290,11 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                     let back = change == Change::Ready;
                     state.apply(change);
                     if back {
-                        load_accounts(&live);
+                        load_accounts(&live, &loaded_tx);
                         fetch_projects(&hub, &loaded_tx);
                     }
                 }
-                _ = accounts.tick() => load_accounts(&live),
+                _ = accounts.tick() => load_accounts(&live, &loaded_tx),
                 _ = frame.tick(), if state.loading() => {}
                 _ = tick.tick() => {
                     // What was typed, kept on the hub once typing pauses (item 7).
@@ -320,10 +320,12 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
 }
 
 /// The accounts with their windows as they are now, and what each can use, beside the event loop.
-fn load_accounts(live: &Arc<HubState>) {
-    let live = live.clone();
+fn load_accounts(live: &Arc<HubState>, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (live, tx) = (live.clone(), tx.clone());
     tokio::spawn(async move {
-        if live.load_accounts().await.is_ok() {
+        let got = live.load_accounts().await;
+        let _ = tx.send(Loaded::Accounts(got.as_ref().err().map(|e| e.to_string())));
+        if got.is_ok() {
             live.load_models().await;
         }
     });

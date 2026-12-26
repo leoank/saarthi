@@ -52,6 +52,9 @@ impl Hub {
     /// A node by its id or its name, among those that `client` may see: of another it is not told that it is there.
     /// A client whose credential came with no node's has none of its own.
     async fn node_called(&self, client: &Who, node: &str) -> Result<String, Status> {
+        if let (true, Who::Session { node, .. }) = (node.is_empty(), client) {
+            return Ok(node.clone());
+        }
         if node.is_empty() {
             return Err(Status::invalid_argument("name a machine: this client has none of its own"));
         }

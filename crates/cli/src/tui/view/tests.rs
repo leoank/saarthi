@@ -601,3 +601,18 @@ fn the_hindi_hangs_from_the_headings_only_where_the_terminal_draws_it() {
     assert!(hung(true, true) > 8);
     assert_eq!((hung(false, true), hung(true, false)), (0, 0));
 }
+
+/// While the hub is away the machine has no accounts and no statistics to tell of, which is not that there are none.
+#[test]
+fn what_only_the_hub_has_is_said_to_be_there_while_it_is_away() {
+    let mut s = State::new("this machine's node");
+    assert!(text(&s, 100, 24).contains("No Claude accounts on the hub"));
+    let why = "the hub is away: accounts are its own";
+    s.no_accounts = Some(why.into());
+    s.stats.error = Some("the hub is away: statistics are its own".into());
+    for (tab, says) in [(Tab::Agents, why), (Tab::Accounts, why), (Tab::Stats, "statistics are its own")] {
+        s.tab = tab;
+        let screen = text(&s, 100, 24);
+        assert!(screen.contains(says) && !screen.contains("No Claude accounts"), "{screen}");
+    }
+}

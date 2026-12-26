@@ -220,7 +220,7 @@ pub mod quota {
     pub enum Whom {
         #[prost(message, tag = "3")]
         Label(OfLabel),
-        /// the sessions that it launched, by its name
+        /// the sessions that it launched, by its name; or an app, `app:<id>`
         #[prost(string, tag = "4")]
         Client(::prost::alloc::string::String),
     }
@@ -1246,7 +1246,7 @@ pub struct InviteRequest {
     /// where the hub is reached; empty: as it says itself
     #[prost(string, tag = "6")]
     pub address: ::prost::alloc::string::String,
-    #[prost(oneof = "invite_request::Kind", tags = "1, 2, 3")]
+    #[prost(oneof = "invite_request::Kind", tags = "1, 2, 3, 7")]
     pub kind: ::core::option::Option<invite_request::Kind>,
 }
 /// Nested message and enum types in `InviteRequest`.
@@ -1274,6 +1274,17 @@ pub mod invite_request {
         #[prost(bool, tag = "3")]
         pub replace: bool,
     }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct NewApp {
+        /// whose
+        #[prost(string, tag = "1")]
+        pub person: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub name: ::prost::alloc::string::String,
+        /// with a machine in it: there is no grant of everything
+        #[prost(message, optional, tag = "3")]
+        pub grant: ::core::option::Option<super::Grant>,
+    }
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Kind {
         /// a passkey of theirs on the admin page (ADR-0082)
@@ -1285,7 +1296,75 @@ pub mod invite_request {
         /// a node, and its person's client there, which does no admin work
         #[prost(message, tag = "3")]
         Machine(Machine),
+        /// a program that is held to a grant
+        #[prost(message, tag = "7")]
+        App(NewApp),
     }
+}
+/// What an app may and, of that, no more than its owner has on the day of the call.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Grant {
+    /// where it starts sessions, by name
+    #[prost(string, repeated, tag = "1")]
+    pub nodes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// in which; `host`, outside any, is as much as the machine's user
+    #[prost(string, repeated, tag = "2")]
+    pub profiles: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// under which; never the machine's own login
+    #[prost(string, repeated, tag = "3")]
+    pub accounts: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// a shell on those machines
+    #[prost(bool, tag = "4")]
+    pub terminal: bool,
+    /// a prompt after the harness's own, and tools allowed or forbidden
+    #[prost(bool, tag = "5")]
+    pub bounds: bool,
+    /// variables and servers lent
+    #[prost(bool, tag = "6")]
+    pub extras: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppsRequest {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AppsResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub apps: ::prost::alloc::vec::Vec<App>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct App {
+    /// `notes.3f9c21ab`, never given twice; `app:notes.3f9c21ab` launched its sessions
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// its owner
+    #[prost(string, tag = "3")]
+    pub person: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "4")]
+    pub grant: ::core::option::Option<Grant>,
+    #[prost(int64, tag = "5")]
+    pub created_ms: i64,
+    /// since when it has no credential; 0 while it has one
+    #[prost(int64, tag = "6")]
+    pub ended_ms: i64,
+    /// by which it is revoked; empty once it is
+    #[prost(string, tag = "7")]
+    pub credential: ::prost::alloc::string::String,
+    /// when its grant was last said, and by whom
+    #[prost(int64, tag = "8")]
+    pub granted_ms: i64,
+    #[prost(string, tag = "9")]
+    pub granted_by: ::prost::alloc::string::String,
+    /// Of the machines and accounts of its grant, those that its owner does not have now, and so neither the app.
+    #[prost(string, repeated, tag = "10")]
+    pub lost: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetGrantRequest {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(message, optional, tag = "2")]
+    pub grant: ::core::option::Option<Grant>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InviteResponse {
@@ -1308,7 +1387,7 @@ pub struct InvitesResponse {
 pub struct Invited {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
-    /// `client`, `machine`
+    /// `client`, `machine`, `app`
     #[prost(string, tag = "2")]
     pub kind: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -1340,6 +1419,9 @@ pub struct Invited {
     /// that came of it, by their ids
     #[prost(string, repeated, tag = "14")]
     pub credentials: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// an app's
+    #[prost(message, optional, tag = "15")]
+    pub grant: ::core::option::Option<Grant>,
 }
 /// Nested message and enum types in `Invited`.
 pub mod invited {
@@ -1400,9 +1482,10 @@ pub struct WithdrawResponse {}
 pub struct Credential {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
-    /// `client`, `node`
+    /// `client`, `node`, `app`
     #[prost(string, tag = "2")]
     pub kind: ::prost::alloc::string::String,
+    /// an app's is its id
     #[prost(string, tag = "3")]
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
@@ -1864,6 +1947,50 @@ pub mod admin_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Admin", "Withdraw"));
             self.inner.unary(req, path, codec).await
         }
+        /// The apps, each with what it may (ADR-0110): one's own, and for an admin everybody's. One ends with its credential.
+        pub async fn apps(
+            &mut self,
+            request: impl tonic::IntoRequest<super::AppsRequest>,
+        ) -> std::result::Result<tonic::Response<super::AppsResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Admin/Apps",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Admin", "Apps"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Another grant for an app, in place of all that it had, from its next call on.
+        pub async fn set_grant(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SetGrantRequest>,
+        ) -> std::result::Result<tonic::Response<super::App>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Admin/SetGrant",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Admin", "SetGrant"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Their names and dates, never their values.
         pub async fn credentials(
             &mut self,
@@ -2153,6 +2280,16 @@ pub mod admin_server {
             tonic::Response<super::WithdrawResponse>,
             tonic::Status,
         >;
+        /// The apps, each with what it may (ADR-0110): one's own, and for an admin everybody's. One ends with its credential.
+        async fn apps(
+            &self,
+            request: tonic::Request<super::AppsRequest>,
+        ) -> std::result::Result<tonic::Response<super::AppsResponse>, tonic::Status>;
+        /// Another grant for an app, in place of all that it had, from its next call on.
+        async fn set_grant(
+            &self,
+            request: tonic::Request<super::SetGrantRequest>,
+        ) -> std::result::Result<tonic::Response<super::App>, tonic::Status>;
         /// Their names and dates, never their values.
         async fn credentials(
             &self,
@@ -2545,6 +2682,92 @@ pub mod admin_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = WithdrawSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Admin/Apps" => {
+                    #[allow(non_camel_case_types)]
+                    struct AppsSvc<T: Admin>(pub Arc<T>);
+                    impl<T: Admin> tonic::server::UnaryService<super::AppsRequest>
+                    for AppsSvc<T> {
+                        type Response = super::AppsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::AppsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Admin>::apps(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = AppsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Admin/SetGrant" => {
+                    #[allow(non_camel_case_types)]
+                    struct SetGrantSvc<T: Admin>(pub Arc<T>);
+                    impl<T: Admin> tonic::server::UnaryService<super::SetGrantRequest>
+                    for SetGrantSvc<T> {
+                        type Response = super::App;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SetGrantRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Admin>::set_grant(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = SetGrantSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -6373,6 +6596,8 @@ pub mod invited_response {
         Client = 1,
         /// a node and its person's client there: two
         Machine = 2,
+        /// a program that is held to a grant: one, `sa_…`
+        App = 3,
     }
     impl Kind {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -6384,6 +6609,7 @@ pub mod invited_response {
                 Self::Unspecified => "KIND_UNSPECIFIED",
                 Self::Client => "KIND_CLIENT",
                 Self::Machine => "KIND_MACHINE",
+                Self::App => "KIND_APP",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6392,12 +6618,13 @@ pub mod invited_response {
                 "KIND_UNSPECIFIED" => Some(Self::Unspecified),
                 "KIND_CLIENT" => Some(Self::Client),
                 "KIND_MACHINE" => Some(Self::Machine),
+                "KIND_APP" => Some(Self::App),
                 _ => None,
             }
         }
     }
 }
-/// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, and sends the SHA-256 of its text in
+/// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, an app's as `sa_…`, and sends the SHA-256 of its text in
 /// lower hex. The same request again is answered as it was for as long as the invite is good.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RedeemRequest {
@@ -6406,6 +6633,7 @@ pub struct RedeemRequest {
     /// where the invite names none
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
+    /// or an app's
     #[prost(string, tag = "3")]
     pub client_hash: ::prost::alloc::string::String,
     /// a machine's alone

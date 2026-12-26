@@ -17,7 +17,7 @@ impl Hub {
     /// Whether somebody may revoke a credential: a person's own are theirs, a machine's that they added too.
     pub(crate) async fn may_revoke(&self, who: &Who, id: &str) -> Result<(), Status> {
         let (kind, _, holder) = people::token_owner(&self.db, id).await?;
-        let own = kind == people::Kind::Client || holder == who.person();
+        let own = kind != people::Kind::Node || holder == who.person();
         let may = match own {
             true => self.authz.check(who, "ManageClients", Res::Person(&holder), json!({})),
             false => self.may_admin(who, "ManageTokens"),
@@ -78,6 +78,7 @@ impl Admin for Hub {
             for_ms: i64::from(r.minutes) * 60_000,
             tailnet: r.tailnet,
             address: r.address,
+            grant: Grant::default(),
         };
         match r.kind {
             Some(Kind::Person(person)) => {
@@ -87,6 +88,10 @@ impl Admin for Hub {
             Some(Kind::Client(d)) => (wanted.person, wanted.name, wanted.device) = (d.person, d.name, d.device),
             Some(Kind::Machine(m)) => {
                 (wanted.kind, wanted.person, wanted.name, wanted.replace) = (For::Machine, m.person, m.name, m.replace);
+            }
+            Some(Kind::App(a)) => {
+                (wanted.kind, wanted.person, wanted.name) = (For::App, a.person, a.name);
+                wanted.grant = a.grant.unwrap_or_default();
             }
             None => return Err(Status::invalid_argument("name who the invite is for")),
         }
@@ -103,6 +108,17 @@ impl Admin for Hub {
         let who = self.client(&request)?;
         self.withdraw_invite(&who, &request.into_inner().id).await?;
         Ok(Response::new(WithdrawResponse {}))
+    }
+
+    async fn apps(&self, request: Request<AppsRequest>) -> Result<Response<AppsResponse>, Status> {
+        let apps = self.apps_for(&self.client(&request)?).await?;
+        Ok(Response::new(AppsResponse { apps }))
+    }
+
+    async fn set_grant(&self, request: Request<SetGrantRequest>) -> Result<Response<App>, Status> {
+        let who = self.client(&request)?;
+        let r = request.into_inner();
+        Hub::set_grant(self, &who, &r.id, &r.grant.unwrap_or_default()).await.map(Response::new)
     }
 
     async fn credentials(&self, request: Request<CredentialsRequest>) -> Result<Response<CredentialsResponse>, Status> {

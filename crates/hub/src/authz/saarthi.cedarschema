@@ -14,20 +14,33 @@ namespace Saarthi {
     profiles: Set<Profile>,
     accounts: Set<Account>,
     terminal: Bool,
+    // What a start may add: a prompt after the harness's own and tools allowed or not (`Bounds`), variables and servers
+    // (`Extras`).
+    bounds: Bool,
+    extras: Bool,
   };
-  entity App in [Role] { owner: Person, grant: Grant };
+  // `lives` while it has a credential.
+  entity App in [Role] { owner: Person, grant: Grant, lives: Bool };
   // A node belongs to a person, may be shared, and may be embedded in an app.
   entity Node { owner: Person, shared_with: Set<Person>, app?: App };
   entity Profile { node: Node, sandboxed: Bool };
   entity Account { owner: Person, shared_with: Set<Person> };
   // A session's owner is the person it is for (the launcher's, or the node's for a session
   // started on the node); `app` is the app that launched it. Labels are tags.
-  entity Session { node: Node, owner: Person, launched_by: String, app?: App } tags String;
+  // It is *in* those above it, the session that started it and whatever started that, so `resource in principal` is itself and
+  // all below it. As a principal it is the agent in it, which may start another only as it is itself: hence its profile,
+  // account and mode, by the word that a start takes.
+  entity Session in [Session] {
+    node: Node, owner: Person, launched_by: String, app?: App,
+    profile: Profile, account?: Account, mode: String,
+  } tags String;
   entity Shell { node: Node };
   entity Hub;
 
-  type SpawnContext = { profile: Profile, account?: Account, model: String };
-  type ResumeContext = { account?: Account };
+  // `depth` is how many sessions stand above the new one, and `live` how many live below the first of them: 0 and 0 for
+  // whoever is no session.
+  type SpawnContext = { profile: Profile, account?: Account, model: String, mode: String, depth: Long, live: Long };
+  type ResumeContext = { account?: Account, live?: Long };
 
   // Groups.
   action "read";
@@ -39,30 +52,37 @@ namespace Saarthi {
 
   // A session (list, watch, search and pending filter on ViewSession).
   action ViewSession, StreamSession, AwaitTurn, History, SessionAbout, TaskOutput in ["read"]
-    appliesTo { principal: [Person, Client, App], resource: [Session] };
+    appliesTo { principal: [Person, Client, App, Session], resource: [Session] };
   // A notification about the session (a held request, a finished turn, its end) reaching
   // a client's stream and push endpoints, or the ntfy topic as the owner (phase item 10).
   action Notify in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
-  action Prompt, Interrupt, Unqueue, Resolve, SetModel, SetPermissionMode, StopTask, Kill, DeleteSession, SetLabels, Ask in ["operate"]
+  action Prompt, Interrupt, Unqueue, StopTask, Kill, SetLabels in ["operate"]
+    appliesTo { principal: [Person, Client, App, Session], resource: [Session] };
+  // No session is ever asked these, so no policy gives one its own request, or another's, to answer.
+  action Resolve, SetModel, SetPermissionMode, DeleteSession, Ask in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
   action Resume in ["operate"]
-    appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
+    appliesTo { principal: [Person, Client, App, Session], resource: [Session], context: ResumeContext };
   // Moving a session to another Claude account (ADR-0086), the account it moves to.
   action SwitchAccount in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session], context: ResumeContext };
   // A node.
-  action ViewNode, GetHealth in ["read"]
+  action ViewNode in ["read"]
+    appliesTo { principal: [Person, Client, App, Session], resource: [Node] };
+  action GetHealth in ["read"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   action Spawn in ["operate"]
-    appliesTo { principal: [Person, Client, App], resource: [Node], context: SpawnContext };
+    appliesTo { principal: [Person, Client, App, Session], resource: [Node], context: SpawnContext };
   action SetKeepAwake, ServiceRequest in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   // What a start there is given beside its person's settings (ADR-0103): a prompt after the harness's own, tools that
   // run without asking and tools that never do, variables and MCP servers. Asked beside Spawn, and for a session
   // that is gone on with or forked when it is given others than it had. A group of their own: what was permitted to
   // `operate` before there were these is no more than it was.
-  action AddSystemPrompt, AllowTools, ForbidTools, LendVariables, LendServers in ["beside"]
+  action AddSystemPrompt, ForbidTools in ["beside"]
+    appliesTo { principal: [Person, Client, App, Session], resource: [Node] };
+  action AllowTools, LendVariables, LendServers in ["beside"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };
   action Terminal, ListShells, Exec in ["shell"]
     appliesTo { principal: [Person, Client, App], resource: [Node] };

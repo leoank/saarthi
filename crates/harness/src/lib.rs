@@ -34,6 +34,10 @@ pub trait Harness: Send + Sync + 'static {
     fn starts_in(&self) -> &'static [&'static str] {
         &[]
     }
+    /// The one of those that is the mode which a running session calls so.
+    fn start_of<'a>(&self, mode: &'a str) -> &'a str {
+        mode
+    }
     /// Whether a variable is the harness's own, by which a session would leave its account or its place.
     fn owns(&self, _variable: &str) -> bool {
         false

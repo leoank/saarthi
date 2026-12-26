@@ -224,6 +224,8 @@ pub struct State {
     /// Where the person is, east of UTC in seconds, for the history's days.
     pub offset_s: i32,
     pub stats: StatsView,
+    /// Why the accounts could not be read last.
+    pub no_accounts: Option<String>,
     /// The Agents tab's preview pane hidden (`v`, phase PHS-20261214-rk9bm8 item 5).
     pub no_preview: bool,
     /// The preview has the keys (Tab, item 12): ↑↓ scroll it; lines scrolled up from its
