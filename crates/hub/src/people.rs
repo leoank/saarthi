@@ -277,6 +277,26 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
     Ok(())
 }
 
+/// Ends on the record what ran on machines that the hub hears no more of, as their credentials are over: there it may run on.
+async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
+    let gone = async {
+        for name in machines.iter().filter(|name| !hub.node_tokens.names().contains(name)) {
+            let Some(node) = hub.db.node_id(name).await? else { continue };
+            let live = crate::db::Filter { node: node.clone(), ended: Some(false), ..Default::default() };
+            for mut session in hub.db.sessions(&live).await? {
+                session.ended_ms = Some(now_ms());
+                hub.db.store_session(&node, &session).await?;
+                for s in hub.db.end_turns(&node, &session.id, now_ms()).await? {
+                    crate::node_service::tell(hub, s).await?;
+                }
+                crate::node_service::publish_session(hub, &node, session).await?;
+            }
+        }
+        anyhow::Ok(())
+    };
+    gone.await.map_err(internal)
+}
+
 /// Offboards a person: every token they hold revoked (their open streams closed), their
 /// Claude accounts no longer relayed, their passkeys, sign-ins and unused links gone. Their
 /// sessions stay in history under them. The owner cannot be offboarded.
@@ -294,6 +314,8 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         .fetch_all(&hub.db.pool)
         .await
         .map_err(internal)?;
+    let machines: Vec<String> =
+        hub.node_tokens.holders().into_iter().map(|(_, h)| h).filter(|h| h.person == name).map(|h| h.name).collect();
     let accounts: Vec<String> =
         sqlx::query_scalar("SELECT name FROM accounts WHERE person = ?1 AND revoked_ms IS NULL")
             .bind(name)
@@ -336,6 +358,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     crate::accounts::tell(&hub.db, &hub.authz, "").await.map_err(internal)?;
     // What acts for them holds no credential of theirs: a session calls by its machine's.
     hub.live.tell(News::Rights);
+    hear_no_more(hub, &machines).await?;
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");
     Ok(())
 }
@@ -542,12 +565,14 @@ pub(crate) fn as_told(hub: &Hub, who: &crate::who::Who, by: String) -> String {
 pub async fn revoke_token(hub: &Hub, id: &str, invited: bool, by: &str) -> Result<Vec<String>, Status> {
     let _changing = hub.changing.lock().await;
     let mut came = crate::invites::came_of(&hub.db, id).await?;
+    let machines: Vec<String> = hub.node_tokens.holders().into_iter().map(|(_, h)| h.name).collect();
     revoke(hub, id, by).await?;
     if invited {
         for id in came.drain(..) {
             revoke(hub, &id, by).await?;
         }
     }
+    hear_no_more(hub, &machines).await?;
     Ok(came)
 }
 

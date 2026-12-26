@@ -1410,6 +1410,13 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
 
     // Shared no more it is not there for her, as for anybody else.
     h.shares("ana", true).await;
+    // It is the usual one on her machine still, by the walk above: she is told what to do, and not which it is.
+    let e = h
+        .asks(&h.ana, async |c| c.sessions().start(StartRequest { node: "anabox".into(), ..h.there("no") }).await)
+        .await;
+    let e = e.unwrap_err();
+    assert_eq!(e.code(), tonic::Code::PermissionDenied);
+    assert!(e.message().contains("name another, or `local`") && !e.message().contains("osprey"), "{e:?}");
     let r = StartRequest { node: "anabox".into(), account: "osprey".into(), ..h.there("no") };
     let e = h.asks(&h.ana, async |c| c.sessions().start(r).await).await.unwrap_err();
     assert_eq!((e.code(), e.message()), (tonic::Code::NotFound, "the hub has no account named osprey"));
@@ -1422,5 +1429,29 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
     );
     let accounts = h.asks(&h.ana, async |c| c.accounts().list(ListAccountsRequest {}).await).await.unwrap().accounts;
     assert_eq!(accounts.len(), 1);
+    h.stop().await;
+}
+
+/// What ana's sessions ask rings for her, and not for the admins who may read them; and when she goes, what ran on her machine is
+/// over on the record, as nobody hears of it any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admin_is_not_called_by_others_and_is_left_with_nothing_that_runs_of_who_is_gone() {
+    let h = Hub_::start().await;
+    let subscribe =
+        async |hub: &saarthi_client::Hub| hub.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await;
+    let (owners, hers) = (subscribe(&h.owner).await, subscribe(&h.ana).await);
+    let mut own = h.ana.session(&h.own);
+    own.send("ask it").await.unwrap();
+    let request = asked(&h.ana).await.id;
+    assert!(h.owner.requests(Filter::default()).await.unwrap().iter().any(|r| r.id == request), "an admin sees it");
+    assert_eq!(h.owner.session(&h.own).get().await.unwrap().person, "ana");
+    let (owners, hers) = (heard(owners).await, heard(hers).await);
+    assert!(hers.contains(&request) && !owners.contains(&request), "{owners}");
+    h.ana.allow(&request).await.unwrap();
+    own.wait().await.unwrap();
+    let off = OffboardRequest { name: "ana".into() };
+    h.asks(&h.owner, async |c| c.admin().offboard(off).await).await.unwrap();
+    assert_eq!(h.owner.session(&h.own).get().await.unwrap().state(), State::Ended);
+    assert_eq!(listed(&h.owner).await, std::slice::from_ref(&h.theirs));
     h.stop().await;
 }
