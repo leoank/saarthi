@@ -3,8 +3,8 @@
 let
   # The last released tag. Moved to a new tag by the commit after it; release.yml refuses a tag while this names
   # another than the one before it.
-  released = "v0.29.1";
-  hash = "sha256-LRfm0YqplbhmJ6Q1pNu0SEJ85rWp/gvOJKowhDGKiPk=";
+  released = "v0.29.4";
+  hash = "sha256-c06nuVN273DZCRfAheQ5m9tN1QbXwGHuLBbF++53CDY=";
   # What the next release breaks on purpose, by directory; emptied when `released` moves. Now the cut-over of 0.30.0
   # (docs/cleanup-plan.md, section 13): events and the node's link are v2, and control v1 speaks of both. The v2 packages
   # are in no release yet, so nothing holds them.
