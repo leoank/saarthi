@@ -2,6 +2,7 @@
 //! with who asked on it. The hub alone holds it: no node hears of it, nor the agent.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::time::Duration;
 
 use saarthi_harness::Question;
@@ -30,7 +31,7 @@ const OPEN: Duration = Duration::from_secs(24 * 3600);
 /// How many questions of apps may be open on a session: a person answers them one after the other.
 const MOST: i64 = 10;
 
-/// Held while one is put, so that no two count the same.
+/// Held while one is put and told of, so that no two count the same, and none is told to be over before it is told to be there.
 static PUTTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What became of a question.
@@ -54,6 +55,11 @@ fn name(client: &str, request: &str) -> String {
         request => format!("{client} {request}"),
     };
     format!("q_{}", &format!("{:x}", Sha256::digest(of))[..24])
+}
+
+/// Goes on with it to its end when the caller hangs up: what is written down is told of too.
+async fn through<T: Send + 'static>(f: impl Future<Output = Result<T, Status>> + Send + 'static) -> Result<T, Status> {
+    tokio::spawn(f).await.map_err(|e| internal(e.into()))?
 }
 
 impl Hub {
@@ -85,7 +91,9 @@ impl Hub {
         let mut news = self.live.subscribe();
         self.close_overdue(now_ms()).await?;
         if self.db.request(&id).await.map_err(internal)?.is_none() {
-            self.open(client, k, &id, questions, open.unwrap_or(OPEN)).await?;
+            let (hub, client, k, id, questions) =
+                (self.clone(), client.to_string(), k.clone(), id.clone(), questions.to_vec());
+            through(async move { hub.open(&client, &k, &id, &questions, open.unwrap_or(OPEN)).await }).await?;
         }
         let until = tokio::time::Instant::now() + within;
         loop {
@@ -152,7 +160,7 @@ impl Hub {
             tool: tool.clone(),
             input_json: input.to_string(),
         };
-        let putting = PUTTING.lock().await;
+        let _putting = PUTTING.lock().await;
         if self.db.asked_on(session, id).await.map_err(internal)? >= MOST {
             return Err(Status::resource_exhausted(format!(
                 "{MOST} questions are open on the session: wait for an answer, or withdraw one"
@@ -165,7 +173,6 @@ impl Hub {
         if stored.is_empty() {
             return Ok(());
         }
-        drop(putting);
         for s in stored {
             tell(self, s).await.map_err(internal)?;
         }
@@ -205,7 +212,8 @@ impl Hub {
             Some(Decision::Deny(_)) => ("deny", None),
             _ => return Err(Status::invalid_argument("a question is answered, or turned down")),
         };
-        self.decided(&held, id, client, how, answers).await?;
+        let (hub, id, client, answers) = (self.clone(), id.to_string(), client.to_string(), answers.cloned());
+        through(async move { hub.decided(&held, &id, &client, how, answers.as_ref()).await }).await?;
         Ok(Some(CommandResult { ok: true, ..Default::default() }))
     }
 
@@ -221,7 +229,8 @@ impl Hub {
             let why = Refused { action: "Ask".into(), resource: id.into(), reason: "another asked it".into() };
             return Err(fail("only who asked a question withdraws it", Why::Refused(why)));
         }
-        self.decided(&held, id, client, "withdrawn", None).await
+        let (hub, id, client) = (self.clone(), id.to_string(), client.to_string());
+        through(async move { hub.decided(&held, &id, &client, "withdrawn", None).await }).await
     }
 
     /// Takes the first decision on a question, and closes it by that.
@@ -249,6 +258,8 @@ impl Hub {
     }
 
     async fn close_asked(&self, held: &Held, id: &str, reason: CloseReason) -> Result<(), Status> {
+        // One may be seen in the record before anybody is told of it.
+        drop(PUTTING.lock().await);
         let (node, session) = (&held.node, &held.session);
         let closed = RequestClosed { id: id.into(), reason: reason.into(), ..Default::default() };
         let said = vec![v2::Fact { body: Some(Body::Closed(closed)) }];

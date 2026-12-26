@@ -1119,6 +1119,9 @@ async fn a_question_that_two_answer_at_once_has_one_answer() {
     let question =
         saarthi_proto::event::v2::Question { text: "Who?".into(), header: "Who".into(), multi: false, options };
     let (mut one, mut two) = (RequestsClient::new(channel(&m.addr).await), RequestsClient::new(channel(&m.addr).await));
+    // Who watches hears of each as it is put, and then that it is over: not the other way round, as it would stay for good.
+    let mut watch = WatchClient::new(channel(&m.addr).await);
+    let mut told = watch.watch(req(WatchRequest::default())).await.unwrap().into_inner();
     for n in 0..30 {
         let ask = AskRequest {
             request_id: n.to_string(),
@@ -1161,6 +1164,72 @@ async fn a_question_that_two_answer_at_once_has_one_answer() {
             assert_eq!(got.answers["Who?"].values, [taken], "{n}");
         }
     }
+    let (mut open, mut over) = (std::collections::HashSet::new(), 0);
+    while over < 30 {
+        let next = tokio::time::timeout(Duration::from_secs(10), told.message()).await.unwrap().unwrap().unwrap();
+        match next.body {
+            Some(Told::Request(r)) => drop(open.insert(r.id)),
+            Some(Told::Closed(c)) => {
+                assert!(open.remove(&c.id), "{over}: over before it was put");
+                over += 1;
+            }
+            _ => {}
+        }
+    }
+    m.hub.unwrap().stop();
+}
+
+/// Who hangs up while a question is put, or answered, leaves nothing half done: it is told of if it is there, and over
+/// once it is decided.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_whose_caller_hangs_up_is_told_of_and_over_all_the_same() {
+    let m = Machine::start().await;
+    let mut c = m.sessions().await;
+    let id = c.start(req(m.asked("begin"))).await.unwrap().into_inner().session;
+    until(&mut c, &id, |s| s.last_turn.is_some()).await;
+    let mut requests = RequestsClient::new(channel(&m.addr).await);
+    let mut watch = WatchClient::new(channel(&m.addr).await);
+    let mut told = watch.watch(req(WatchRequest::default())).await.unwrap().into_inner();
+    let mut open = std::collections::HashSet::new();
+    for n in 0..120 {
+        let questions = vec![saarthi_proto::event::v2::Question { text: "Go on?".into(), ..Default::default() }];
+        let ask =
+            AskRequest { request_id: n.to_string(), session: id.clone(), questions, timeout_s: Some(0), open_s: 0 };
+        let pause = Duration::from_micros(n % 40 * 100);
+        let _ = tokio::time::timeout(pause, c.ask(req(ask))).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let there = requests.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests;
+        let picks = Picks { values: vec!["yes".into()] };
+        for r in there {
+            let answer = || {
+                let answers = Answers { answers: [("Go on?".to_string(), picks.clone())].into() };
+                let which = Some(resolve_request::Which::Request(r.id.clone()));
+                ResolveRequest { which, decision: Some(resolve_request::Decision::Answers(answers)) }
+            };
+            let _ = tokio::time::timeout(pause, requests.resolve(req(answer()))).await;
+            // Again, as somebody would who does not know: it is taken now, or was then.
+            match requests.resolve(req(answer())).await {
+                Ok(_) => {}
+                Err(e) => assert!(matches!(why(&e), Some(Why::Closed(_))), "{n}: {e:?}"),
+            }
+            let over = async {
+                loop {
+                    match told.message().await.unwrap().unwrap().body {
+                        Some(Told::Request(r)) => drop(open.insert(r.id)),
+                        Some(Told::Closed(c)) if c.id == r.id => {
+                            break assert!(open.remove(&c.id), "{n}: never told of");
+                        }
+                        _ => {}
+                    }
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), over)
+                .await
+                .unwrap_or_else(|_| panic!("{n}: decided, not over"));
+        }
+    }
+    let left = requests.list(req(ListRequestsRequest::default())).await.unwrap().into_inner().requests;
+    assert!(left.is_empty() && open.is_empty(), "{left:?} {open:?}");
     m.hub.unwrap().stop();
 }
 
