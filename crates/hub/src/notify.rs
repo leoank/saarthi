@@ -566,9 +566,7 @@ mod tests {
         let authz = Authz::new(crate::authz::DEFAULT_POLICIES, ["phone"], []).unwrap();
         authz.set_person("ana", "member").unwrap();
         authz.set_client("anas", "ana", false).unwrap();
-        authz.own_node("anabox", "ana");
-        authz.name_node("n1", "anabox");
-        authz.set_node("n1", &[]).unwrap();
+        authz.set_account_of("work", crate::authz::OWNER, &["ana".into()]).unwrap();
         let (mut hers, mut owners) = (Vec::new(), Vec::new());
         for (client, all) in [("anas", &mut hers), ("phone", &mut owners)] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -577,8 +575,8 @@ mod tests {
             all.push(listener);
         }
         let notifier = Notifier::new(None, db, Vec::new()).heard_by(std::sync::Arc::new(authz));
-        let push = json!({"kind": "usage", "node_id": "n1"});
-        assert!(notifier.hears(Some("anas"), &push, &[]), "it is about her machine");
+        let push = json!({"kind": "usage", "account": "work", "used_up": true});
+        assert!(notifier.hears(Some("anas"), &push, &[]), "it is about an account of hers too");
         notifier.send(Message { title: "t".into(), body: "b".into(), priority: 3, push });
         let within = |l: tokio::net::TcpListener, ms| async move {
             tokio::time::timeout(std::time::Duration::from_millis(ms), l.accept()).await.is_ok()

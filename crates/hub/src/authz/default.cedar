@@ -36,6 +36,12 @@ when { principal in resource.owner };
 permit (principal, action == Saarthi::Action::"KillShell", resource is Saarthi::Shell)
 when { principal in resource.node.owner };
 
+// What a session asks and that it is done rings for whom it is for, and for its app. An admin and a monitor may read
+// everybody's, and are not called by it.
+@id("notify-own")
+forbid (principal, action == Saarthi::Action::"Notify", resource is Saarthi::Session)
+unless { principal is Saarthi::App || principal in resource.owner };
+
 // A spawn on a node of theirs or shared with them, with a profile of that node, under an
 // account of theirs or shared with them; the node's own login only on their own node.
 @id("member-spawn")

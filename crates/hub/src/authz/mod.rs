@@ -443,6 +443,12 @@ impl Authz {
         {
             return false;
         }
+        // A machine's limits are its person's own login's.
+        if let (Some(node), "GetHealth") = (of("node_id"), action)
+            && self.owner_of(&format!("nodeid:{node}")) != who.person()
+        {
+            return false;
+        }
         self.allows(&who, action, on, json!({}))
     }
 

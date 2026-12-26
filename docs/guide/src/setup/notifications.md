@@ -53,7 +53,8 @@ to both ways of delivery.
 
 Which sessions you hear of is up to the hub's policies: a notification about a session
 reaches a device only if the policies give it `Notify` on that session, so an app's
-sessions can be kept off your phone. See [An app's requests](hub.md#an-apps-requests).
+sessions can be kept off your phone. See [An app's requests](hub.md#an-apps-requests). By default a session rings for whom it is for: an admin
+may read and answer everybody's, and is called by none but their own. Nor does another person's machine tell you of its own login's limits.
 
 ## Rate-limit alerts
 
