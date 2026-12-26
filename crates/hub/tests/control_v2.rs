@@ -1164,6 +1164,138 @@ async fn a_question_that_two_answer_at_once_has_one_answer() {
     m.hub.unwrap().stop();
 }
 
+/// A caller goes away at any moment, and what it asked for is done wholly or not at all: what the hub has written down is
+/// what it told everybody who watches, and what it holds itself to.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_caller_that_hangs_up_asked_for_is_told_of_and_in_force_or_not_there() {
+    const MANY: u64 = 150;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.db");
+    let guests: String = (0..MANY).map(|n| format!("guest{n} t-guest{n}\n")).collect();
+    let cfg = Config {
+        client_tokens: Tokens::parse(&format!("test-client t-client\n{guests}")).unwrap(),
+        accounts: Accounts::parse("work t-work\n").unwrap(),
+        ..config(&path)
+    };
+    let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
+    let _node = start_node(&addr, "t-node", &dir.path().join(".claude"), HOLD).await;
+    let ch = channel(&addr).await;
+    let mut nodes = NodesClient::new(ch.clone());
+    let node = connected(&mut nodes).await.id;
+    let db = saarthi_hub::db::Db::open(&path).await.unwrap();
+    let ended = |id: String| saarthi_proto::event::v1::Session {
+        id,
+        harness: "claude-code".into(),
+        cwd: "/w".into(),
+        started_ms: 1,
+        ended_ms: Some(2),
+        ..Default::default()
+    };
+    for id in (0..MANY).map(|n| format!("s_{n}")).chain(["s_kept".into()]) {
+        db.store_session(&node, &ended(id)).await.unwrap();
+    }
+
+    /// What a watcher was told last.
+    #[derive(Default)]
+    struct Heard {
+        labels: std::collections::HashMap<String, Label>,
+        draft: String,
+        account: String,
+        left: std::collections::HashSet<String>,
+    }
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Heard::default()));
+    let everything =
+        WatchRequest { filter: Some(Filter { life: Life::Both.into(), ..Default::default() }), ..Default::default() };
+    let mut told = WatchClient::new(channel(&addr).await).watch(req(everything)).await.unwrap().into_inner();
+    let (ready, is_ready) = tokio::sync::oneshot::channel();
+    tokio::spawn({
+        let (heard, mut ready) = (heard.clone(), Some(ready));
+        async move {
+            while let Ok(Some(u)) = told.message().await {
+                let mut h = heard.lock().unwrap();
+                match u.body {
+                    Some(Told::Session(s)) if s.id == "s_kept" => h.labels = s.labels,
+                    Some(Told::Draft(d)) => h.draft = d.text,
+                    Some(Told::Node(n)) => h.account = n.account,
+                    Some(Told::Left(id)) => drop(h.left.insert(id)),
+                    Some(Told::Ready(_)) => drop(ready.take().map(|r| r.send(()))),
+                    _ => {}
+                }
+            }
+        }
+    });
+    is_ready.await.unwrap();
+
+    let (mut sessions, mut admin) = (SessionsClient::new(ch.clone()), AdminClient::new(ch.clone()));
+    let credentials = admin.credentials(req(CredentialsRequest {})).await.unwrap().into_inner().credentials;
+    let kept = || "s_kept".to_string();
+    let mut wrong: std::collections::BTreeMap<&str, u32> = Default::default();
+    for n in 0..MANY {
+        let word = n.to_string();
+        // Hangs up after a while that is another each time, up to 1.5 ms.
+        macro_rules! cut {
+            ($call:expr) => {
+                let _ = tokio::time::timeout(Duration::from_micros(n * 7919 % 1500), $call).await;
+            };
+        }
+        let set = [("k".to_string(), word.clone())].into();
+        cut!(sessions.set_labels(req(SetLabelsRequest { sessions: vec![kept()], set, remove: vec![] })));
+        cut!(sessions.set_draft(req(SetDraftRequest { session: kept(), text: word.clone() })));
+        let account = if n % 2 == 0 { "work" } else { "local" };
+        let change = Some(set_node_request::Change::Account(account.into()));
+        cut!(nodes.set(req(SetNodeRequest { node: node.clone(), change })));
+        let gone = format!("s_{n}");
+        cut!(sessions.delete(req(DeleteRequest { session: gone.clone() })));
+        let guest = credentials.iter().find(|c| c.name == format!("guest{n}")).unwrap().id.clone();
+        cut!(admin.revoke_credential(req(RevokeCredentialRequest { id: guest.clone() })));
+        let text = r#"forbid (principal, action == Saarthi::Action::"ViewAudit", resource);"#.to_string();
+        if n % 2 == 0 {
+            cut!(admin.set_policy(req(SetPolicyRequest { id: "no".into(), text })));
+        } else {
+            cut!(admin.delete_policy(req(DeletePolicyRequest { id: "no".into() })));
+        }
+        // What was begun is over by then.
+        tokio::time::sleep(Duration::from_millis(40)).await;
+
+        let labels =
+            sessions.get(req(GetRequest { session: kept() })).await.unwrap().into_inner().session.unwrap().labels;
+        let draft = sessions.get_draft(req(GetDraftRequest { session: kept() })).await.unwrap().into_inner().text;
+        let account = nodes.list(req(ListNodesRequest {})).await.unwrap().into_inner().nodes[0].account.clone();
+        let there = sessions.get(req(GetRequest { session: gone.clone() })).await.is_ok();
+        let all = admin.credentials(req(CredentialsRequest {})).await.unwrap().into_inner().credentials;
+        let revoked = all.iter().any(|c| c.id == guest && c.revoked_ms > 0);
+        let mut hello = tonic::Request::new(HelloRequest::default());
+        hello.metadata_mut().insert("authorization", format!("Bearer t-guest{n}").parse().unwrap());
+        let let_in = HubClient::new(ch.clone()).hello(hello).await.is_ok();
+        let stored = admin.policies(req(PoliciesRequest {})).await.unwrap().into_inner().stored.len() == 1;
+        let refused = admin.refusals(req(RefusalsRequest::default())).await.is_err();
+        *wrong.entry("a revoked token is let in").or_default() += u32::from(revoked == let_in);
+        *wrong.entry("a policy is there and not in force, or the other way round").or_default() +=
+            u32::from(stored != refused);
+        // A watcher hears of it when it comes to it: with another policy it looks at everything anew.
+        for look in 0.. {
+            let h = heard.lock().unwrap();
+            let heard = [
+                ("labels are not as told", labels == h.labels),
+                ("a draft is not as told", draft == h.draft),
+                ("a machine's account is not as told", account == h.account),
+                ("a deleted session never left", there != h.left.contains(&gone)),
+            ];
+            drop(h);
+            if look < 100 && heard.iter().any(|(_, right)| !right) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                continue;
+            }
+            for (what, right) in heard {
+                *wrong.entry(what).or_default() += u32::from(!right);
+            }
+            break;
+        }
+    }
+    assert!(wrong.values().all(|n| *n == 0), "of {MANY} each: {wrong:#?}");
+    hub.stop();
+}
+
 /// A caller is not told what there is that it may not see: a name or an id of it is answered as one of nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_caller_may_not_see_is_not_there_for_it() {

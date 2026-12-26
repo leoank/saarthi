@@ -716,3 +716,29 @@ async fn policies_are_checked_tried_and_saved_from_the_page_and_apply_to_clients
         StatusCode::FORBIDDEN
     );
 }
+
+/// A page that is closed at any moment leaves no policy in force that the record does not have, nor the other way round.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_policy_saved_from_a_page_that_is_closed_is_there_and_in_force_or_neither() {
+    let Setup { dir: _dir, hub: _, origin, mut c, page: mut owner } = setup(None).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut owner, &link, &origin).await;
+    let forbid =
+        r#"forbid (principal == Saarthi::Client::"test-client", action == Saarthi::Action::"ViewAudit", resource);"#;
+    let ask = json!({"principal": {"type": "Client", "id": "test-client"}, "action": "ViewAudit", "resource": {"type": "Hub", "id": "hub"}});
+    let mut apart = 0;
+    for n in 0..60 {
+        let save = async {
+            match n % 2 {
+                0 => owner.call(reqwest::Method::PUT, "/api/policies/lock", Some(json!({"text": forbid}))).await,
+                _ => owner.call(reqwest::Method::DELETE, "/api/policies/lock", None).await,
+            }
+        };
+        let _ = tokio::time::timeout(std::time::Duration::from_micros(n * 7919 % 6000), save).await;
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        let stored = owner.get("/api/policies").await.1["stored"].as_array().unwrap().len() == 1;
+        let allowed = owner.post("/api/policies/try", ask.clone()).await.1["now"]["allowed"].as_bool().unwrap();
+        apart += u32::from(stored == allowed);
+    }
+    assert_eq!(apart, 0, "of 60");
+}
