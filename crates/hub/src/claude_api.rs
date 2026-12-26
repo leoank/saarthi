@@ -206,7 +206,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         tracing::warn!(%node, session = %head.session, "refused a Claude API request in another node's session");
         return Err(Status::permission_denied("that session is not this node's"));
     }
-    if !head.path.starts_with("/v1/") {
+    if !saarthi_proto::relayed::is_v1(&head.path) {
         tracing::warn!(%node, path = %head.path, "refused a Claude API request outside /v1/");
         return Err(Status::permission_denied("the hub relays only the Claude API's /v1/"));
     }
