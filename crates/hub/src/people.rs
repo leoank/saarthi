@@ -280,8 +280,12 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
 /// Ends on the record what ran on machines that the hub hears no more of, as their credentials are over: there it may run on.
 async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
     let gone = async {
-        for name in machines.iter().filter(|name| !hub.node_tokens.names().contains(name)) {
-            let Some(node) = hub.db.node_id(name).await? else { continue };
+        let (nodes, apps) = (hub.node_tokens.names(), hub.app_tokens.names());
+        let over = |n: &crate::db::NodeRow| match crate::apps::of_node(&n.name) {
+            Some(app) => !apps.iter().any(|a| a == app),
+            None => machines.contains(&n.name) && !nodes.contains(&n.name),
+        };
+        for node in hub.db.nodes().await?.into_iter().filter(over).map(|n| n.id) {
             let live = crate::db::Filter { node: node.clone(), ended: Some(false), ..Default::default() };
             for mut session in hub.db.sessions(&live).await? {
                 session.ended_ms = Some(now_ms());

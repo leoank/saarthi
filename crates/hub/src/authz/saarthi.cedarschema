@@ -18,6 +18,8 @@ namespace Saarthi {
     // (`Extras`).
     bounds: Bool,
     extras: Bool,
+    // Whether it links nodes of its own.
+    own_node: Bool,
   };
   // `lives` while it has a credential.
   entity App in [Role] { owner: Person, grant: Grant, lives: Bool };

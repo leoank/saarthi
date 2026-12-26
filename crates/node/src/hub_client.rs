@@ -19,6 +19,10 @@ use crate::link::HubAddr;
 const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
 
 pub struct HubClient {
+    /// Of this start of the node.
+    instance: String,
+    /// Why the hub took it last not, when it is there.
+    refusal: Mutex<String>,
     /// Where it is and who this node is there; none before the machine has joined one.
     at: RwLock<Option<At>>,
     identity: Option<Source>,
@@ -54,14 +58,26 @@ struct Source {
     last: Mutex<Result<Option<Identity>, String>>,
 }
 
+/// Whether a credential is an app's, and not a node's.
+pub(crate) fn is_an_apps(token: &str) -> bool {
+    token.starts_with("sa_")
+}
+
 /// An answer as it came, or the hub's or the network's reason for a person.
 type Answer<T> = Result<T, String>;
 
 impl HubClient {
     /// The hub's node service at `addr`, `http://host:port`, and this node's token there.
     pub fn new(addr: HubAddr, token: String) -> Arc<Self> {
-        let at = Some(At { addr, token, client: None, name: None, person: String::new(), turn: 0 });
+        Self::called(addr, token, None)
+    }
+
+    /// The same for a node of an app's own, which the app's credential links by the `name` that the app gives it (ADR-0110).
+    pub(crate) fn called(addr: HubAddr, token: String, name: Option<String>) -> Arc<Self> {
+        let at = Some(At { addr, token, client: None, name, person: String::new(), turn: 0 });
         Arc::new(Self {
+            instance: uuid::Uuid::new_v4().simple().to_string(),
+            refusal: Default::default(),
             at: RwLock::new(at),
             identity: None,
             node: Default::default(),
@@ -75,6 +91,8 @@ impl HubClient {
     pub fn of_the_machine(file: PathBuf, road: impl Fn(&Identity) -> HubAddr + Send + Sync + 'static) -> Arc<Self> {
         let identity = Some(Source { file, road: Box::new(road), last: Mutex::new(Ok(None)) });
         let this = Self {
+            instance: uuid::Uuid::new_v4().simple().to_string(),
+            refusal: Default::default(),
             at: Default::default(),
             identity,
             node: Default::default(),
@@ -133,6 +151,23 @@ impl HubClient {
         self.at().ok()?.name
     }
 
+    pub(crate) fn instance(&self) -> String {
+        self.instance.clone()
+    }
+
+    pub(crate) fn refuses(&self, why: &str) {
+        *self.refusal.lock().expect("not poisoned") = why.into();
+    }
+
+    pub(crate) fn refusal(&self) -> String {
+        self.refusal.lock().expect("not poisoned").clone()
+    }
+
+    /// The credential, for what else the app does with the hub.
+    pub(crate) fn token(&self) -> Answer<String> {
+        Ok(self.at()?.token)
+    }
+
     /// Whose machine it is.
     pub(crate) fn person(&self) -> String {
         self.at().map(|at| at.person).unwrap_or_default()
@@ -155,10 +190,15 @@ impl HubClient {
     /// `message` as a request of this node's.
     pub(crate) fn authed<T>(&self, message: T) -> Answer<Request<T>> {
         let mut request = Request::new(message);
-        let bearer = format!("Bearer {}", self.at()?.token)
+        let at = self.at()?;
+        let bearer = format!("Bearer {}", at.token)
             .parse()
             .map_err(|_| "the node token is not valid in a header".to_string())?;
         request.metadata_mut().insert("authorization", bearer);
+        if is_an_apps(&at.token) {
+            let name = at.name.unwrap_or_default().parse().map_err(|_| "the node's name is not valid in a header")?;
+            request.metadata_mut().insert("saarthi-node", name);
+        }
         Ok(request)
     }
 

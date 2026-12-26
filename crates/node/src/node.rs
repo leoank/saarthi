@@ -212,6 +212,7 @@ pub struct Node {
     link: JoinHandle<()>,
     tasks: Vec<JoinHandle<()>>,
     outbox: Outbox,
+    hub: Option<Arc<HubClient>>,
     _lock: Lock,
 }
 
@@ -295,6 +296,9 @@ impl Node {
         };
         let joins = opts.hub.is_none();
         let hub = match &opts.hub {
+            Some(h) if crate::hub_client::is_an_apps(&h.token) => {
+                Some(HubClient::called(h.addr.clone(), h.token.clone(), Some(opts.name.clone())))
+            }
             Some(h) => Some(HubClient::new(h.addr.clone(), h.token.clone())),
             None => opts.identity.clone().map(of_the_machine),
         };
@@ -386,6 +390,7 @@ impl Node {
         if opts.machine.is_some() {
             sessions.apply_registry(&scan_registry(&sessions).await).await;
         }
+        let at_the_hub = hub.clone();
         let mut hold = None;
         let mut asking = None;
         let link = match hub {
@@ -510,12 +515,36 @@ impl Node {
         let awake = keep_awake_parts(&sessions, asked, &keep_awake, awake_every, &outbox, &mut tasks).await;
         tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
 
-        Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), _lock: lock })
+        Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), hub: at_the_hub, _lock: lock })
     }
 
     /// The hook endpoint, with the port it was given.
     pub fn hook_addr(&self) -> SocketAddr {
         self.hook_addr
+    }
+
+    /// Its id at the hub, once that has it, however long it takes to be reached. Fails when the hub is there and does not take
+    /// it: by its credential, or as an app's node that runs already under this name.
+    pub async fn linked(&self) -> Result<String> {
+        use crate::outbox::Hub;
+        let hub = self.hub.as_ref().context("this node has no hub")?;
+        let mut now = self.outbox.hub();
+        let now = now.wait_for(|h| matches!(h, Hub::Here | Hub::Away { refused: true, .. })).await?;
+        match *now {
+            Hub::Here => Ok(hub.node()),
+            Hub::Away { .. } => bail!("the hub does not take this node: {}", hub.refusal()),
+        }
+    }
+
+    /// The hub as the app, for a node that links by an app's credential: to start sessions, here by [`Self::linked`]'s id,
+    /// and to follow them.
+    pub async fn client(&self) -> Result<saarthi_client::Hub> {
+        let hub = self.hub.as_ref().context("this node has no hub")?;
+        let token = hub.token().map_err(anyhow::Error::msg)?;
+        if !crate::hub_client::is_an_apps(&token) {
+            bail!("a node's own credential is no client's: this is for an app's (`saarthi invite app … --own-node`)");
+        }
+        Ok(saarthi_client::Hub::over(hub.dial().await?, token))
     }
 
     /// The Claude config directory its sessions run in.

@@ -41,6 +41,7 @@ base64 = "0.22.1"
 getrandom = "0.4.3"
 libc = "0.2.191"
 portable-pty = { version = "0.9", optional = true }
+saarthi-client = { path = "../client" }
 saarthi-harness = { path = "../harness" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet", optional = true }

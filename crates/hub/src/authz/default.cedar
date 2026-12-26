@@ -149,7 +149,11 @@ when { resource has app && resource.app == principal };
 
 @id("app-resume-account")
 forbid (principal is Saarthi::App, action == Saarthi::Action::"Resume", resource)
-unless { context has account && principal.grant.accounts.contains(context.account) };
+unless {
+  if context has account
+  then principal.grant.accounts.contains(context.account)
+  else resource.node has app && resource.node.app == principal
+};
 
 @id("app-switch-account")
 forbid (principal is Saarthi::App, action == Saarthi::Action::"SwitchAccount", resource)
@@ -172,6 +176,23 @@ when {
   context has account && principal.grant.accounts.contains(context.account)
 };
 
+// On a node of its own it starts what it likes under its accounts, or as that machine's user: that is where the app runs.
+@id("app-own-node")
+permit (
+  principal is Saarthi::App,
+  action in [Saarthi::Action::"ViewNode", Saarthi::Action::"GetHealth"],
+  resource is Saarthi::Node
+)
+when { resource has app && resource.app == principal };
+
+@id("app-own-node-spawn")
+permit (principal is Saarthi::App, action == Saarthi::Action::"Spawn", resource is Saarthi::Node)
+when {
+  resource has app && resource.app == principal &&
+  context.profile.node == resource &&
+  (if context has account then principal.grant.accounts.contains(context.account) else true)
+};
+
 @id("app-accounts")
 permit (principal is Saarthi::App, action == Saarthi::Action::"ViewAccount", resource is Saarthi::Account)
 when { principal.grant.accounts.contains(resource) };
@@ -190,7 +211,7 @@ permit (
   action in [Saarthi::Action::"AddSystemPrompt", Saarthi::Action::"AllowTools", Saarthi::Action::"ForbidTools"],
   resource is Saarthi::Node
 )
-when { principal.grant.bounds && principal.grant.nodes.contains(resource) };
+when { principal.grant.bounds && (principal.grant.nodes.contains(resource) || (resource has app && resource.app == principal)) };
 
 @id("app-extras")
 permit (
@@ -198,7 +219,7 @@ permit (
   action in [Saarthi::Action::"LendVariables", Saarthi::Action::"LendServers"],
   resource is Saarthi::Node
 )
-when { principal.grant.extras && principal.grant.nodes.contains(resource) };
+when { principal.grant.extras && (principal.grant.nodes.contains(resource) || (resource has app && resource.app == principal)) };
 
 // A session reads itself and all below it, and labels them.
 @id("session-reads")

@@ -162,8 +162,11 @@ pub(crate) async fn run_by(
             Some(Ok(())) => return,
             Some(Err(e)) => {
                 parts.pending.linked(false);
-                let refused = e.downcast_ref::<tonic::Status>().map(|s| s.code() == tonic::Code::Unauthenticated);
-                parts.sessions.outbox().hub_is_away(refused == Some(true));
+                let status = e.downcast_ref::<tonic::Status>();
+                let refused =
+                    status.filter(|s| matches!(s.code(), tonic::Code::Unauthenticated | tonic::Code::AlreadyExists));
+                cfg.hub.refuses(refused.map(|s| s.message()).unwrap_or_default());
+                parts.sessions.outbox().hub_is_away(refused.is_some());
                 tracing::warn!(error = %format!("{e:#}"), buffered = buffer.events.len(), "hub link down")
             }
         }
@@ -446,6 +449,7 @@ async fn stream(
         terminal: cfg.terminal.is_some(),
         harnesses: parts.sessions.harnesses(),
         closed: parts.pending.over_lately(),
+        instance: cfg.hub.instance(),
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;

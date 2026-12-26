@@ -266,9 +266,31 @@ impl Authz {
             may.nodes.iter().flat_map(|n| may.profiles.iter().map(move |p| format!("{n}/{p}"))).collect();
         let grant = json!({
             "nodes": all("Node", &may.nodes), "profiles": all("Profile", &profiles), "accounts": all("Account", &may.accounts),
-            "terminal": may.terminal, "bounds": may.bounds, "extras": may.extras,
+            "terminal": may.terminal, "bounds": may.bounds, "extras": may.extras, "own_node": may.own_node,
         });
         self.upsert(vec![ent("App", id, json!({"owner": r("Person", person), "grant": grant, "lives": lives}), &[])])
+    }
+
+    /// Whether an app may link nodes of its own.
+    pub(crate) fn links_nodes(&self, app: &str) -> bool {
+        let known = self.known.read().unwrap();
+        known.get(&format!("Saarthi::App|{app}")).is_some_and(|a| a["attrs"]["grant"]["own_node"] == true)
+    }
+
+    /// A node, by its hub id, that is an app's own, `app:<id>`.
+    pub(crate) fn embed_node(&self, node: &str, app: &str) {
+        self.owners.write().unwrap().insert(format!("app of {node}"), app.to_string());
+    }
+
+    fn node_entity(&self, node: &str) -> Value {
+        let owner = self.owner_of(&format!("nodeid:{node}"));
+        let mut e = ent("Node", node, json!({"owner": r("Person", &owner), "shared_with": []}), &[]);
+        if let Some(app) =
+            self.owners.read().unwrap().get(&format!("app of {node}")).and_then(|a| a.strip_prefix("app:"))
+        {
+            e["attrs"]["app"] = r("App", app);
+        }
+        e
     }
 
     /// Whoever goes by this name in the record, as [`Who`] writes it: a client, or an app by its id.
@@ -661,8 +683,7 @@ impl Authz {
     /// A node, by its hub id, with its launch profiles (name, sandboxed); the host's profile,
     /// the empty name, always. Its owner is its token's person ([`Self::name_node`]).
     pub fn set_node(&self, node: &str, profiles: &[(String, bool)]) -> Result<()> {
-        let owner = self.owner_of(&format!("nodeid:{node}"));
-        let mut ents = vec![ent("Node", node, json!({"owner": r("Person", &owner), "shared_with": []}), &[])];
+        let mut ents = vec![self.node_entity(node)];
         for (name, sandboxed) in std::iter::once((String::new(), false)).chain(profiles.iter().cloned()) {
             ents.push(ent(
                 "Profile",
@@ -714,9 +735,12 @@ impl Authz {
         let mut ents = Vec::new();
         *self.lines.write().unwrap() = db.lines().await?;
         for n in db.nodes().await? {
+            if n.app.starts_with("app:") {
+                self.own_node(&n.name, &self.owner_of(&n.app));
+                self.embed_node(&n.id, &n.app);
+            }
             self.name_node(&n.id, &n.name);
-            let owner = self.owner_of(&format!("nodeid:{}", n.id));
-            ents.push(ent("Node", &n.id, json!({"owner": r("Person", &owner), "shared_with": []}), &[]));
+            ents.push(self.node_entity(&n.id));
             ents.push(ent(
                 "Profile",
                 &format!("{}/", n.id),

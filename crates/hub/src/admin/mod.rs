@@ -710,19 +710,20 @@ struct Granted {
     terminal: bool,
     bounds: bool,
     extras: bool,
+    own_node: bool,
 }
 
 impl From<Granted> for Grant {
     fn from(g: Granted) -> Self {
-        let Granted { nodes, profiles, accounts, terminal, bounds, extras } = g;
-        Self { nodes, profiles, accounts, terminal, bounds, extras }
+        let Granted { nodes, profiles, accounts, terminal, bounds, extras, own_node } = g;
+        Self { nodes, profiles, accounts, terminal, bounds, extras, own_node }
     }
 }
 
 impl From<Grant> for Granted {
     fn from(g: Grant) -> Self {
-        let Grant { nodes, profiles, accounts, terminal, bounds, extras } = g;
-        Self { nodes, profiles, accounts, terminal, bounds, extras }
+        let Grant { nodes, profiles, accounts, terminal, bounds, extras, own_node } = g;
+        Self { nodes, profiles, accounts, terminal, bounds, extras, own_node }
     }
 }
 

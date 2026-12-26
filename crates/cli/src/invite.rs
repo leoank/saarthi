@@ -63,7 +63,7 @@ enum What {
         #[arg(long)]
         person: Option<String>,
         /// The machines where it may start sessions.
-        #[arg(long, required = true, value_delimiter = ',')]
+        #[arg(long, required_unless_present = "own_node", value_delimiter = ',')]
         nodes: Vec<String>,
         /// The profiles there. `host`, outside any, is as much as the machine's user.
         #[arg(long, value_delimiter = ',')]
@@ -80,6 +80,9 @@ enum What {
         /// It may lend its sessions variables and MCP servers.
         #[arg(long)]
         extras: bool,
+        /// It may run a node of its own, embedded in it, and start there what it likes.
+        #[arg(long)]
+        own_node: bool,
         /// Joins for the app here and now, and prints its token, to be put where the app reads it.
         #[arg(long)]
         credential: bool,
@@ -112,10 +115,10 @@ pub async fn invite(route: crate::route::Route, token: Token, args: InviteArgs) 
             own = identity;
             r::Kind::Machine(r::Machine { person: if let Some(p) = person { p } else { me().await? }, name, replace })
         }
-        What::App { name, person, nodes, profiles, accounts, terminal, bounds, extras, credential } => {
+        What::App { name, person, nodes, profiles, accounts, terminal, bounds, extras, own_node, credential } => {
             token = credential;
             let person = if let Some(p) = person { p } else { me().await? };
-            let grant = Some(Grant { nodes, profiles, accounts, terminal, bounds, extras });
+            let grant = Some(Grant { nodes, profiles, accounts, terminal, bounds, extras, own_node });
             r::Kind::App(r::NewApp { person, name, grant })
         }
     };

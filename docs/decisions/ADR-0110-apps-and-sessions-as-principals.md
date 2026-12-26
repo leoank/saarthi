@@ -113,7 +113,7 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - A guard for the sandbox, a habit on the host: said in the guide in these words.
 - Not tried: the header through a real node; two nodes of one app; a session's socket granted inside seatbelt under a real profile, which waits for phase F's directory a session; what an agent makes of `saarthi mcp`.
 
-**As built in the hub (2026-12-26)**, for 1, 2 and 5 to 8. The app's own node (3) and the session's socket (4) are not: the hub takes the header, and nothing sends it.
+**As built in the hub (2026-12-26)**, for 1, 2 and 5 to 8. The app's own node (3) is below. The session's socket (4) is not: the hub takes the header, and nothing sends it.
 - An app goes by an id, its name and eight random digits, `notes.3f9c21ab`: `launched_by` is `app:notes.3f9c21ab`. Another of the same name has nothing of the first.
 - The owner is asked for `Notify` and `Resolve` as well. A policy that forbids everybody but the app binds the app: it has to name the clients.
 - A person in no role may nothing, by a rule of the hub's own (`the-offboarded`). Without it a session of theirs on another's machine went on, as its owner is its owner still.
@@ -123,6 +123,16 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - What a parent in `plan` may not is the policy `session-plans` (the coordinator, 2026-12-26). Any other mode is not compared: no harness says which of two is the stricter.
 - A session that goes on with one below it does so in the mode which that had, and not in the person's own as a person would.
 - Lists are decided row by row, as a member's are, and not narrowed by the query first (7): that is for 5.6 of the plan.
+
+**The app's own node, as built (2026-12-26)**, for 3:
+- It is in the grant, `own_node`, off unless given. An app whose grant names machines alone would else bring one more, unasked.
+- It is called by the app's id, `notes.3f9c21ab/worker`, as another app of the same name has nothing of the first.
+- Under a hub's account only one of the grant. `bounds` and `extras` are asked for there too.
+- `Node::start` does not wait for the hub: an app starts with the hub away as a machine does. `Node::linked` waits, and gives the id or the hub's refusal; `Node::client` is the client.
+- A second start is told from a link that came back by `Register.instance`.
+- The environment keeps more than the ADR listed: `PATH`, `LOGNAME`, `TZ`, `LC_*`, `TMPDIR`, the ssh agent, the display, the session bus, the XDG directories, and where the harnesses' directories are.
+  A login shell sets none of these, and without them git over ssh and a moved `~/.claude` stop working.
+- `Options` has `user_claude`, `shell` and the daemon's tuning still, and `machine.rs` is not made.
 
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 

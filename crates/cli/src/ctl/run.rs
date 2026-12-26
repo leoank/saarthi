@@ -97,7 +97,7 @@ pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<
                     format!("  tailnet {}: {}", n.tailnet, n.tailnet_peer)
                 };
                 // A node embedded in an app (phase item 16), apart from a person's machine.
-                let app = n.app.strip_prefix("client:").map(|a| format!("  app: {a}")).unwrap_or_default();
+                let app = n.app.split_once(':').map(|(_, a)| format!("  app: {a}")).unwrap_or_default();
                 println!(
                     "{}  {}  {}  {state}{app}{roots}{profiles}{services}{account}{tailnet}",
                     n.id, n.name, n.version

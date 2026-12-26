@@ -1376,7 +1376,7 @@ pub mod invite_request {
         pub person: ::prost::alloc::string::String,
         #[prost(string, tag = "2")]
         pub name: ::prost::alloc::string::String,
-        /// with a machine in it: there is no grant of everything
+        /// with a machine in it, or its own node: there is no grant of everything
         #[prost(message, optional, tag = "3")]
         pub grant: ::core::option::Option<super::Grant>,
     }
@@ -1417,6 +1417,10 @@ pub struct Grant {
     /// variables and servers lent
     #[prost(bool, tag = "6")]
     pub extras: bool,
+    /// It may run nodes of its own, with this credential, and there start what it likes: they are where the app runs. With it
+    /// no other machine need be named.
+    #[prost(bool, tag = "7")]
+    pub own_node: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppsRequest {}

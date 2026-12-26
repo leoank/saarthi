@@ -27,11 +27,18 @@ pub struct May {
     pub terminal: bool,
     pub bounds: bool,
     pub extras: bool,
+    /// It links nodes of its own.
+    pub own_node: bool,
 }
 
 /// The name in an app's id.
 pub fn name_in(id: &str) -> &str {
     id.rsplit_once('.').map_or(id, |(name, _)| name)
+}
+
+/// Whose node this is by its name, `notes.3f9c21ab/worker`, if an app's.
+pub(crate) fn of_node(name: &str) -> Option<&str> {
+    name.split_once('/').map(|(app, _)| app)
 }
 
 /// The id of a new app called so.
@@ -57,14 +64,20 @@ pub(crate) async fn tell(db: &Db, authz: &Authz, id: &str) -> anyhow::Result<()>
 impl Hub {
     /// A grant for an app of `person`'s, whose names are of what they have now.
     pub(crate) async fn granted(&self, person: &str, g: &Grant) -> Result<May, Status> {
-        if g.nodes.is_empty() {
+        if g.nodes.is_empty() && !g.own_node {
             return Err(Status::invalid_argument(
-                "name the machines that the app may use: there is no grant of everything",
+                "name the machines that the app may use, or give it a node of its own: there is no grant of everything",
             ));
         }
         let owner = Who::Person(person.into());
         let seen = self.nodes_for(&owner).await?;
-        let mut may = May { terminal: g.terminal, bounds: g.bounds, extras: g.extras, ..Default::default() };
+        let mut may = May {
+            terminal: g.terminal,
+            bounds: g.bounds,
+            extras: g.extras,
+            own_node: g.own_node,
+            ..Default::default()
+        };
         for name in &g.nodes {
             let node = seen.iter().find(|n| n.name == *name || n.id == *name);
             let node = node.ok_or_else(|| Status::not_found(format!("{person} has no machine called {name}")))?;
@@ -90,8 +103,8 @@ impl Hub {
             nodes.extend(self.db.node(id).await.map_err(internal)?.map(|n| n.name));
         }
         let profiles = may.profiles.into_iter().map(|p| if p.is_empty() { HOST.into() } else { p }).collect();
-        let May { accounts, terminal, bounds, extras, .. } = may;
-        Ok(Grant { nodes, profiles, accounts, terminal, bounds, extras })
+        let May { accounts, terminal, bounds, extras, own_node, .. } = may;
+        Ok(Grant { nodes, profiles, accounts, terminal, bounds, extras, own_node })
     }
 
     /// The apps that somebody may see, by name: an admin everybody's, and anybody else their own.
@@ -163,6 +176,9 @@ impl Hub {
             .await
             .map_err(internal)?;
         self.authz.set_app(id, &app.person, &may, true).map_err(internal)?;
+        if !may.own_node {
+            self.live.stop_serving(&format!("{id}/")).await;
+        }
         // What it watches is cut to what it may now.
         self.live.tell(News::Rights);
         tracing::info!(app = %id, by = %who.recorded(), "another grant");

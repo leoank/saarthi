@@ -523,6 +523,10 @@ an entity set that follows nodes, sessions, accounts and people.
 - An app (`apps.rs`) is a row with an owner and a grant, which an invite makes with its `sa_` credential. Its principal is its id, its name and
   random digits, which no other ever has (`app:notes.3f9c21ab`), so neither its sessions nor its record pass to one of the same name. It has the
   calls of control v2 and not v1. What a person types and has not sent is told to no app.
+- An app's own node links by the app's credential, if its grant has `own_node`, with its name in the header `saarthi-node`; the layer makes `<app id>/<name>` of
+  it (`Layer::node`), and it is the app's in the entities (`Node.app`), whose policies let the app start there. `Register.instance` tells a start of a node from
+  another: a machine that links again takes its older link's place, but another start of an app's node is refused with `ALREADY_EXISTS` while the first is served.
+  `Node::linked` gives that to the app, and `Node::client` is a `saarthi-client` by the same credential.
 - A session is the caller when its node says so: `saarthi-session: <id>` beside the node's own credential (`activity.rs`). It is read of nobody else, and taken only for a session
   that runs on that node; the answer ends when the session does. Nothing sends it yet (ADR-0110, 4).
 - What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
@@ -1010,7 +1014,6 @@ Harness and events:
 
 Identity:
 
-- An app has no node of its own: one that is embedded in it has a node's credential, and the app needs a grant for it (ADR-0110, 3).
 - There is no page for apps yet: `saarthi invite app` makes one, and `Admin.SetGrant` changes its grant.
 - Nodes cannot be shared (`shared_with` is always empty), and the `History` and
   `ReportSession` actions are never checked.

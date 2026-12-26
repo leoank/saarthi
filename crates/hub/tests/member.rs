@@ -1455,3 +1455,103 @@ async fn an_admin_is_not_called_by_others_and_is_left_with_nothing_that_runs_of_
     assert_eq!(listed(&h.owner).await, std::slice::from_ref(&h.theirs));
     h.stop().await;
 }
+
+/// A node in an app's own process, by the app's credential: no other is made for it, and it is that app's alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_links_a_node_of_its_own() {
+    let h = Hub_::start().await;
+    let kind = |own_node| {
+        let mut kind = app_of("ana", "notes", "anabox", &["anas"]);
+        if let invite_request::Kind::App(a) = &mut kind {
+            a.grant = Some(Grant { nodes: Vec::new(), profiles: Vec::new(), own_node, ..a.grant.take().unwrap() });
+        }
+        kind
+    };
+    let token = joins(&h.ana, kind(true)).await.1;
+    let other = joins(&h.ana, app_of("ana", "tasks", "anabox", &["anas"])).await.1;
+    std::fs::create_dir_all(h.dir.join("its/work")).unwrap();
+    let node = async |state: &str, token: &str| {
+        let state = h.dir.join("its").join(state);
+        let claude = state.with_extension("fake");
+        common::write_fake(&claude, &h.dir.join("its/log"), &state.join("claude"));
+        let opts = Options {
+            hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", h.addr), token.to_string())),
+            claude: claude.to_string_lossy().into_owned(),
+            shell: "/bin/sh".into(),
+            spawn_roots: vec![h.dir.join("its/work")],
+            transcript_poll: Duration::from_millis(20),
+            ..Options::new("worker", state)
+        };
+        Running::start(opts).await.unwrap()
+    };
+    let within = async |node: &Running| {
+        tokio::time::timeout(Duration::from_secs(30), node.linked()).await.expect("it never came to it")
+    };
+    let its = node("a", &token).await;
+    let id = within(&its).await.unwrap();
+    let app = its.client().await.unwrap();
+    let launcher = app.hello().await.unwrap().you.unwrap().launcher;
+    // It sees that one, and none of ana's; she sees it as the app's.
+    let there = app.nodes().await.unwrap();
+    assert_eq!(there.iter().map(|n| (&n.id, &n.app)).collect::<Vec<_>>(), [(&id, &launcher)]);
+    assert_eq!(there[0].name, format!("{}/worker", launcher.strip_prefix("app:").unwrap()));
+    assert!(h.ana.nodes().await.unwrap().iter().any(|n| n.id == id && n.app == launcher));
+    let on = || saarthi_client::On::node(id.as_str()).dir(h.dir.join("its/work").to_string_lossy());
+    let mut s = app.start(on()).account("anas").prompt("go").await.unwrap();
+    assert_eq!(s.wait().await.unwrap().reply, "did: go");
+    assert_eq!(s.get().await.unwrap().launched_by, launcher);
+    // Not another's account, nor on her machine, for which it was given nothing.
+    app.start(on()).account("osprey").await.map(drop).unwrap_err();
+    let hers = saarthi_client::On::node("anabox").dir(h.dir.join("ana/work/app").to_string_lossy());
+    app.start(hers).account("anas").await.map(drop).unwrap_err();
+    // Another app of hers has nothing of it.
+    let tasks = saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(other.clone())).unwrap();
+    assert!(tasks.nodes().await.unwrap().iter().all(|n| n.id != id));
+    tasks.start(on()).account("anas").await.map(drop).unwrap_err();
+
+    // Begun twice, the second hears of it, and the first goes on.
+    let twice = node("b", &token).await;
+    let e = within(&twice).await.unwrap_err().to_string();
+    assert!(e.contains("running twice"), "{e}");
+    twice.stop().await;
+    s.send("on").await.unwrap();
+    assert_eq!(s.wait().await.unwrap().reply, "did: on");
+    // An app that was given none of its own has none.
+    let none = node("c", &other).await;
+    within(&none).await.unwrap_err();
+    none.stop().await;
+
+    // Started again it is the same node.
+    its.stop().await;
+    let its = node("a", &token).await;
+    assert_eq!(within(&its).await.unwrap(), id);
+    let mut s = app.start(on()).account("anas").prompt("again").await.unwrap();
+    s.wait().await.unwrap();
+    let away = async || {
+        for _ in 0..500 {
+            if h.ana.nodes().await.unwrap().iter().all(|n| n.id != id || !n.connected) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("it is linked still");
+    };
+    // What is taken from the grant is over at once; and what is revoked, with what ran there.
+    let it = apps(&h.ana).await.into_iter().find(|a| launcher.ends_with(&a.id)).unwrap();
+    let grant = |own_node| {
+        let accounts = vec!["anas".to_string()];
+        let nodes = vec!["anabox".to_string()];
+        SetGrantRequest { id: it.id.clone(), grant: Some(Grant { accounts, nodes, own_node, ..Default::default() }) }
+    };
+    h.asks(&h.ana, async |c| c.admin().set_grant(grant(false)).await).await.unwrap();
+    away().await;
+    within(&its).await.unwrap_err();
+    h.asks(&h.ana, async |c| c.admin().set_grant(grant(true)).await).await.unwrap();
+    common::until(&h.ana.session(s.id()), |s| s.ended_ms == 0).await;
+    let r = RevokeCredentialRequest { id: it.credential, invited: false };
+    h.asks(&h.ana, async |c| c.admin().revoke_credential(r).await).await.unwrap();
+    away().await;
+    common::until(&h.ana.session(s.id()), |s| s.ended_ms > 0).await;
+    its.stop().await;
+    h.stop().await;
+}

@@ -31,7 +31,7 @@ use crate::db::Db;
 use crate::live::{Live, Offers, Serving, ToNode};
 use crate::notify::Notifier;
 use crate::record::{Arrival, Stored, is_its_own_fault};
-use crate::tokens::Tokens;
+use crate::tokens::{Holder, Tokens};
 use crate::who::Who;
 
 /// The hub's state, shared by the node and the control service.
@@ -77,18 +77,19 @@ impl NodeService for Hub {
     type LinkStream = Pin<Box<dyn Stream<Item = Result<HubMessage, Status>> + Send>>;
 
     async fn link(&self, request: Request<Streaming<NodeMessage>>) -> Result<Response<Self::LinkStream>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(name) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
+        let node = self.its_node(&request)?;
         let (tx, rx) = mpsc::channel(256);
         let hub = self.clone();
         // Set when the link came over one of the hub's tailnets (ADR-0048).
         let remote = request.extensions().get::<saarthi_tailnet::Remote>().cloned();
         let inbound = request.into_inner();
         tokio::spawn(async move {
-            if let Err(e) = serve_node(&hub, &name, remote, inbound, &tx).await {
-                tracing::warn!(node = %name, error = %format!("{e:#}"), "node link ended");
+            if let Err(e) = serve_node(&hub, &node, remote, inbound, &tx).await {
+                if let Some(refused) = e.downcast_ref::<Status>().filter(|s| s.code() == tonic::Code::AlreadyExists) {
+                    let _ = tx.send(Err(refused.clone())).await;
+                    return;
+                }
+                tracing::warn!(node = %node.name, error = %format!("{e:#}"), "node link ended");
                 let _ = tx.send(Err(Status::internal("the hub could not record the stream"))).await;
             }
         });
@@ -99,10 +100,7 @@ impl NodeService for Hub {
     /// node's default without a name; none for its own login. The name only: the node
     /// relays the session's requests through `ClaudeApi` (ADR-0051).
     async fn account(&self, request: Request<AccountRequest>) -> Result<Response<AccountReply>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
+        let node = self.its_node(&request)?.name;
         let name = match request.into_inner().name {
             Some(name) => name,
             None => {
@@ -136,20 +134,14 @@ impl NodeService for Hub {
         &self,
         request: Request<Streaming<ClaudeApiRequest>>,
     ) -> Result<Response<Self::ClaudeApiStream>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
+        let node = self.its_node(&request)?.name;
         crate::claude_api::relay(self, &node, request.into_inner()).await.map(Response::new)
     }
 
     type TunnelStream = crate::tunnel::ToNodeStream;
 
     async fn tunnel(&self, request: Request<Streaming<TunnelUp>>) -> Result<Response<Self::TunnelStream>, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
+        let node = self.its_node(&request)?.name;
         let node_id = self.registered(&node).await?;
         crate::tunnel::stream(self, &node_id, request.into_inner()).await.map(Response::new)
     }
@@ -164,10 +156,7 @@ impl NodeService for Hub {
         /// that goes in a part of its own.
         const PAGE: usize = 500;
         const PART_BYTES: usize = 2 << 20;
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        let Some(node) = self.tokens_name(auth) else {
-            return Err(Status::unauthenticated("unknown node token"));
-        };
+        let node = self.its_node(&request)?.name;
         let internal = |e: anyhow::Error| Status::internal(format!("{e:#}"));
         let node_id = self
             .db
@@ -247,6 +236,12 @@ impl Hub {
         String::new()
     }
 
+    /// The node that calls, as the layer before every call found it.
+    fn its_node<T>(&self, request: &Request<T>) -> Result<Holder, Status> {
+        let its = request.extensions().get::<crate::activity::ItsNode>().cloned();
+        its.map(|its| its.0).ok_or_else(|| Status::unauthenticated("unknown node token"))
+    }
+
     fn tokens_name(&self, auth: &str) -> Option<String> {
         self.node_tokens.name_for(auth)
     }
@@ -291,24 +286,38 @@ impl tower_service::Service<http::Request<tonic::body::Body>> for Before030 {
 
 async fn serve_node(
     hub: &Hub,
-    name: &str,
+    of: &Holder,
     remote: Option<saarthi_tailnet::Remote>,
     mut inbound: Streaming<NodeMessage>,
     tx: &ToNode,
 ) -> Result<()> {
-    let db = &hub.db;
+    let (db, name) = (&hub.db, of.name.as_str());
     let Some(Body::Register(mut register)) = inbound.message().await?.and_then(|m| m.body) else {
         bail!("the first message was not a registration");
     };
     if register.name != name {
         tracing::info!(node = %name, claimed = %register.name, "node registered under another name than its token's");
     }
+    // A machine that links again takes the place of its older link. An app's is another program, which has to hear of it.
+    let an_apps = of.app.starts_with("app:");
+    if an_apps && hub.live.is_served_to_another(name, &register.instance).await {
+        let why =
+            "another node of this app is linked under this name: is it running twice? Give each a name of its own";
+        return Err(Status::already_exists(why).into());
+    }
     let ((stop, stopped), (going, over)) = (oneshot::channel(), oneshot::channel());
     let going = Arc::new(going);
-    hub.live.serve(name, Serving { stop, over }).await;
+    hub.live.serve(name, Serving { stop, over, instance: std::mem::take(&mut register.instance) }).await;
     let (node_id, last_seq) = db.register_node(name, &register.version, now_ms()).await?;
     // Whose it is comes from the hub's token file, never from the node (phase item 16).
-    let app = hub.node_tokens.app_of(name).map(|a| format!("client:{a}")).unwrap_or_default();
+    let app = match an_apps {
+        true => of.app.clone(),
+        false => hub.node_tokens.app_of(name).map(|a| format!("client:{a}")).unwrap_or_default(),
+    };
+    if an_apps {
+        hub.authz.own_node(name, &of.person);
+        hub.authz.embed_node(&node_id, &of.app);
+    }
     db.set_node_app(&node_id, &app).await?;
     let profiles: Vec<(String, bool)> = register.profiles.iter().map(|p| (p.name.clone(), p.sandboxed)).collect();
     hub.authz.name_node(&node_id, name);
@@ -397,8 +406,11 @@ async fn serve_node(
 
     let outcome = tokio::select! {
         outcome = serve_link(hub, &node_id, name, &going, &mut inbound, tx, &mut renamed) => outcome,
-        // The node is back on another stream.
-        _ = stopped => return Ok(()),
+        newer = stopped => match newer {
+            // The node is back on another stream.
+            Ok(()) => return Ok(()),
+            Err(_) => Ok(()),
+        },
     };
     db.touch_node(&node_id, now_ms()).await?;
     if hub.live.unlink(&node_id, link).await {

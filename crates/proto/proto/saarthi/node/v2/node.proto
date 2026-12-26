@@ -154,6 +154,8 @@ message Register {
   repeated string harnesses = 9; // those it can start a session of, the first when none is named
   // The latest requests that are over, with who decided: of one that the hub has open, that is how it ended.
   repeated saarthi.event.v1.PendingClosed closed = 10;
+  // Of this start of the node: by another under the same name an app hears that it was started twice.
+  string instance = 11;
 }
 
 message HubMessage {

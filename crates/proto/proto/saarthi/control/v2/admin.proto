@@ -89,7 +89,7 @@ message InviteRequest {
   message NewApp {
     string person = 1;          // whose
     string name = 2;
-    Grant grant = 3;            // with a machine in it: there is no grant of everything
+    Grant grant = 3;            // with a machine in it, or its own node: there is no grant of everything
   }
 }
 
@@ -101,6 +101,9 @@ message Grant {
   bool terminal = 4;            // a shell on those machines
   bool bounds = 5;              // a prompt after the harness's own, and tools allowed or forbidden
   bool extras = 6;              // variables and servers lent
+  // It may run nodes of its own, with this credential, and there start what it likes: they are where the app runs. With it
+  // no other machine need be named.
+  bool own_node = 7;
 }
 
 message AppsRequest {}

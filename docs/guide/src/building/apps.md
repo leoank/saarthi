@@ -22,7 +22,8 @@ that joins by itself: it makes its own secret, `sa_` and 32 random bytes, and se
 
 | | |
 |---|---|
-| `--nodes` | The machines where it may start sessions. There is no grant of everything, so an invite without any is refused. |
+| `--nodes` | The machines where it may start sessions. There is no grant of everything, so an invite without any is refused, unless with `--own-node`. |
+| `--own-node` | It may run [a node of its own](embedded-node.md) in its process, with this same credential, and start there what it likes. |
 | `--profiles` | The [profiles](../setup/sandboxes.md) there. **`host`, outside any, is as much as that machine's user**: whoever may answer for a session may let it run anything. |
 | `--accounts` | The accounts that its sessions run under. It never has the machine's own login. |
 | `--terminal` | A shell on those machines. Without it, and with `host`, it is one step further and no wall. |
@@ -209,15 +210,12 @@ $ cargo run -p saarthi-client --example answer
 `teachers.rs` there is a whole driver: by it another program, yajna, runs the teachers of its
 lessons. And [`crates/node/examples/app.rs`](https://github.com/leoank/saarthi/blob/main/crates/node/examples/app.rs)
 is an app with a node of its own in the same process (see
-[Embedding a node](embedded-node.md)): it finds its node among the hub's, starts a labelled
-session there under one of the hub's Claude accounts, and prints Claude's reply. The hub
-needs the app's client token (`reports <token>`) and its node's token with the app named
-(`reports-node <token> app=reports`).
+[Embedding a node](embedded-node.md)): it starts a labelled
+session there under one of the hub's Claude accounts, and prints Claude's reply. It needs one credential, of an app
+that may have its own node (`saarthi invite app reports --own-node --accounts work --credential`).
 
 ```console
-$ SAARTHI_HUB=http://hub:7700 \
-  APP_CLIENT_TOKEN_FILE=/run/secrets/reports-token \
-  APP_NODE_TOKEN_FILE=/run/secrets/reports-node-token \
+$ SAARTHI_HUB=http://hub:7700 SAARTHI_TOKEN_FILE=/run/secrets/reports-token \
   APP_STATE=/var/lib/reports/node APP_ROOT=/srv/reports APP_ACCOUNT=work \
   cargo run -p saarthi-node --example app -- "Summarise yesterday's failures"
 Summary written to failures.md.

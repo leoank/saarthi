@@ -223,6 +223,13 @@ const NODES: &str = "/saarthi.node.";
 /// For which session of its a machine calls.
 const SESSION: &str = "saarthi-session";
 
+/// What an app calls the node of its own that calls.
+const NODE: &str = "saarthi-node";
+
+/// The node that a call is of, for what is done for it.
+#[derive(Clone)]
+pub(crate) struct ItsNode(pub Holder);
+
 const V2: &str = "/saarthi.control.v2.";
 
 /// What a client is told whose credential the hub does not know.
@@ -244,7 +251,7 @@ impl Layer {
     fn caller<B>(&self, request: &http::Request<B>) -> Option<(String, Holder, Option<Who>)> {
         let auth = request.headers().get("authorization")?.to_str().ok()?;
         if request.uri().path().starts_with(NODES) {
-            let holder = self.0.node_tokens.holder(auth)?;
+            let holder = self.node(request.headers())?;
             return Some((format!("node:{}", holder.name), holder, None));
         }
         let of = |h: &Holder| (h.name.clone(), h.person.clone(), h.id.clone());
@@ -265,6 +272,17 @@ impl Layer {
 }
 
 impl Layer {
+    /// The node whose credential this is; or a node of an app's own, by the app's credential and the name that the app gives
+    /// it (ADR-0110, 3).
+    fn node(&self, headers: &http::HeaderMap) -> Option<Holder> {
+        let auth = headers.get("authorization")?.to_str().ok()?;
+        self.0.node_tokens.holder(auth).or_else(|| {
+            let app = self.0.app_tokens.holder(auth).filter(|app| self.0.authz.links_nodes(&app.name))?;
+            let name = headers.get(NODE)?.to_str().ok().filter(|name| crate::people::valid_name(name))?;
+            Some(Holder { app: format!("app:{}", app.name), name: format!("{}/{name}", app.name), ..app })
+        })
+    }
+
     /// Why somebody comes no further.
     fn unknown<B>(&self, request: &http::Request<B>) -> tonic::Status {
         let auth = request.headers().get("authorization").and_then(|a| a.to_str().ok()).unwrap_or_default();
@@ -280,8 +298,7 @@ impl Layer {
     /// brings another credential it is not read.
     fn of_a_session<B>(&self, request: &http::Request<B>) -> Option<(Holder, String)> {
         let session = request.headers().get(SESSION).filter(|_| request.uri().path().starts_with(V2))?;
-        let auth = request.headers().get("authorization")?.to_str().ok()?;
-        Some((self.0.node_tokens.holder(auth)?, session.to_str().ok()?.to_string()))
+        Some((self.node(request.headers())?, session.to_str().ok()?.to_string()))
     }
 }
 
@@ -358,8 +375,9 @@ where
             };
         };
         let kind = if who.is_some() { Kind::Client } else { Kind::Node };
-        if let Some(who) = who {
-            request.extensions_mut().insert(who);
+        match who {
+            Some(who) => drop(request.extensions_mut().insert(who)),
+            None => drop(request.extensions_mut().insert(ItsNode(holder.clone()))),
         }
         noted(hub, inner, request, from, principal, holder, kind, Box::pin(std::future::pending()))
     }

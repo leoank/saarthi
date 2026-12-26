@@ -112,10 +112,13 @@ pub struct Live {
     events: broadcast::Sender<Arc<Stored>>,
 }
 
-/// A node's stream while it is served: `stop` ends that, and `over` comes back when it has ended.
+/// A node's stream while it is served: `stop` ends that for a newer one, or without one when it is dropped, and `over`
+/// comes back when it has ended.
 pub struct Serving {
     pub stop: oneshot::Sender<()>,
     pub over: oneshot::Receiver<()>,
+    /// The start of the node that this is of, as it says.
+    pub instance: String,
 }
 
 struct NodeLink {
@@ -161,6 +164,16 @@ impl Live {
             let _ = older.stop.send(());
             let _ = older.over.await;
         }
+    }
+
+    /// Whether another start of a node is served under this name now.
+    pub async fn is_served_to_another(&self, name: &str, instance: &str) -> bool {
+        self.serving.lock().await.get(name).is_some_and(|s| s.instance != instance && !s.stop.is_closed())
+    }
+
+    /// Ends the links of the nodes whose names begin so.
+    pub async fn stop_serving(&self, prefix: &str) {
+        self.serving.lock().await.retain(|name, _| !name.starts_with(prefix));
     }
 
     /// Marks a node linked through `tx`, replacing an older link of the same node. The

@@ -205,6 +205,9 @@ pub struct Register {
     /// The latest requests that are over, with who decided: of one that the hub has open, that is how it ended.
     #[prost(message, repeated, tag = "10")]
     pub closed: ::prost::alloc::vec::Vec<super::super::event::v1::PendingClosed>,
+    /// Of this start of the node: by another under the same name an app hears that it was started twice.
+    #[prost(string, tag = "11")]
+    pub instance: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {
