@@ -735,10 +735,77 @@ async fn a_policy_saved_from_a_page_that_is_closed_is_there_and_in_force_or_neit
             }
         };
         let _ = tokio::time::timeout(std::time::Duration::from_micros(n * 7919 % 6000), save).await;
-        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
-        let stored = owner.get("/api/policies").await.1["stored"].as_array().unwrap().len() == 1;
-        let allowed = owner.post("/api/policies/try", ask.clone()).await.1["now"]["allowed"].as_bool().unwrap();
-        apart += u32::from(stored == allowed);
+        // What was cut goes on for as long as the machine takes for it: only where the two stay apart is one half done.
+        for look in 0.. {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let stored = owner.get("/api/policies").await.1["stored"].as_array().unwrap().len() == 1;
+            let allowed = owner.post("/api/policies/try", ask.clone()).await.1["now"]["allowed"].as_bool().unwrap();
+            if stored != allowed || look == 100 {
+                apart += u32::from(stored == allowed);
+                break;
+            }
+        }
     }
     assert_eq!(apart, 0, "of 60");
+}
+
+/// Two change who may what at the same moment, as two admins would, or one whose first call was cut and goes on: what
+/// the record says afterwards is what the hub holds itself to.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_changes_of_who_may_what_at_once_leave_the_record_and_the_rule_as_one() {
+    use saarthi_hub::people::{self, Kind};
+    let Setup { dir: _dir, hub, c, .. } = setup(Some(KEY)).await;
+    let mut wrong: std::collections::BTreeMap<&str, u32> = Default::default();
+    let audit = |hub: &Hub| hub.authz.stored().iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    for n in 0..100 {
+        let ana = format!("ana{n}");
+        people::onboard(&hub, &ana, "member", "x").await.unwrap();
+        let name = format!("c{n}");
+        let secret = format!("sk-{n}");
+        let later = |k: u64| tokio::time::sleep(std::time::Duration::from_micros((n * 7919 + k * 104_729) % 700));
+        let (token, _, _) = tokio::join!(
+            async {
+                later(1).await;
+                people::add_token(&hub, Kind::Client, &name, &ana, "", "", "x").await
+            },
+            async {
+                later(2).await;
+                saarthi_hub::accounts::add(&hub, &name, &secret, &ana, "x").await
+            },
+            async {
+                later(3).await;
+                people::offboard(&hub, &ana, "x").await.unwrap()
+            },
+        );
+        let let_in = token.is_ok_and(|(_, t)| hub.client_tokens.name_for(&format!("Bearer {t}")).is_some());
+        *wrong.entry("a token of somebody offboarded is let in").or_default() += u32::from(let_in);
+        let relayed = hub.accounts.get(&name).is_some();
+        *wrong.entry("an account of somebody offboarded is relayed").or_default() += u32::from(relayed);
+
+        // One token in place of another, twice at once.
+        let (id, _) = people::add_token(&hub, Kind::Client, &format!("r{n}"), "owner", "", "", "x").await.unwrap();
+        let _ = tokio::join!(people::rotate_token(&hub, &id, "x"), people::rotate_token(&hub, &id, "x"));
+        let live = people::credentials(&hub).await.unwrap();
+        let live = live.iter().filter(|c| c.name == format!("r{n}") && c.revoked_ms.is_none()).count();
+        *wrong.entry("two tokens under one name").or_default() += u32::from(live != 1);
+
+        let mut several = tokio::task::JoinSet::new();
+        for k in 0..6 {
+            let mut c = c.clone();
+            let text = r#"forbid (principal, action == Saarthi::Action::"Exec", resource);"#.to_string();
+            several.spawn(async move {
+                // Three policies, each set and taken away.
+                let id = format!("no{}", k / 2);
+                match (k + n) % 2 {
+                    0 => drop(c.set_policy(req(SetPolicyRequest { id, text })).await),
+                    _ => drop(c.delete_policy(req(DeletePolicyRequest { id })).await),
+                }
+            });
+        }
+        several.join_all().await;
+        let stored: Vec<String> = hub.db.policies().await.unwrap().into_iter().map(|(id, ..)| id).collect();
+        *wrong.entry("a policy is there and not in force, or the other way round").or_default() +=
+            u32::from(stored != audit(&hub));
+    }
+    assert!(wrong.values().all(|n| *n == 0), "of 100 each: {wrong:#?}");
 }

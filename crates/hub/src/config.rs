@@ -109,6 +109,7 @@ impl Hub {
             accounts: Arc::new(accounts),
             claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),
             live: Live::new(),
+            changing: Default::default(),
             once: Default::default(),
             admin_origin: cfg.admin_origin.map(|o| o.origin().ascii_serialization()),
         })

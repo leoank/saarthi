@@ -53,6 +53,7 @@ impl Hub {
                 "this hub serves no admin page: start it with --admin-listen and --admin-origin",
             ));
         };
+        let _changing = self.changing.lock().await;
         if !self.authz.is_person(person) {
             return Err(Status::not_found(format!(
                 "no person {person:?}: the hub knows only {:?} until people are onboarded",
@@ -132,7 +133,7 @@ impl Hub {
         Ok((now, change.map(|(id, text)| run(&self.stored_with(id, text))).transpose()?))
     }
 
-    /// Puts `stored` in force, then records the change in the database; a change that does
+    /// Puts `stored` in force, with nobody else at them, then records the change in the database; a change that does
     /// not fit the schema is refused, and one the database does not take is undone.
     async fn change_policies(
         &self,
@@ -167,6 +168,7 @@ impl Hub {
         if !(1..=64).contains(&id.len()) || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(Status::invalid_argument("a policy id is 1 to 64 letters, digits, - or _"));
         }
+        let _changing = self.changing.lock().await;
         let stored = self.stored_with(id, Some(text));
         self.change_policies(stored, self.db.set_policy(id, text, now_ms(), by)).await?;
         tracing::info!(%by, policy = %id, "policy set");
@@ -175,6 +177,7 @@ impl Hub {
 
     /// Removes a stored policy.
     pub(crate) async fn remove_policy(&self, id: &str, by: &str) -> Result<(), Status> {
+        let _changing = self.changing.lock().await;
         if !self.authz.stored().iter().any(|(i, _)| i == id) {
             return Err(Status::not_found(format!("no stored policy {id}")));
         }

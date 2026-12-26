@@ -555,6 +555,7 @@ async fn onboard(State(a): S, headers: HeaderMap, Json(body): Json<Onboard>) -> 
 async fn person_link(State(a): S, headers: HeaderMap, UrlPath(name): UrlPath<String>) -> Answer {
     let person = a.person(&headers).await?;
     a.hub.authz.check_person(&person, "ManagePeople", Res::Hub, json!({}))?;
+    let _changing = a.hub.changing.lock().await;
     if !a.hub.authz.is_person(&name) {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such person"));
     }

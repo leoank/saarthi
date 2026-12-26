@@ -399,6 +399,7 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
     if token.is_empty() || token.chars().any(char::is_whitespace) {
         return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
     }
+    let _changing = hub.changing.lock().await;
     if !active_person(&hub.db, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
@@ -430,6 +431,7 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
 /// Stops relaying under an account: the token of one added on the page is forgotten; one of the file's is
 /// revoked until the file has another token under the name.
 pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
+    let _changing = hub.changing.lock().await;
     if hub.accounts.get(name).is_none() {
         return Err(Status::not_found(format!("no account named {name}")));
     }

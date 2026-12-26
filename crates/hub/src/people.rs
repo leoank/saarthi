@@ -223,6 +223,7 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
     if !ROLES.contains(&role) {
         return Err(Status::invalid_argument("the role is admin, member or monitor"));
     }
+    let _changing = hub.changing.lock().await;
     if active_person(&hub.db, name).await? {
         return Err(conflict(format!("{name} is already a person here")));
     }
@@ -249,6 +250,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     if name == OWNER {
         return Err(Status::failed_precondition("the owner cannot be offboarded"));
     }
+    let _changing = hub.changing.lock().await;
     if !active_person(&hub.db, name).await? {
         return Err(Status::not_found(format!("no person {name}")));
     }
@@ -318,6 +320,7 @@ pub async fn add_token(
         return Err(Status::invalid_argument("only a node is in an app"));
     }
     check_device(kind, device)?;
+    let _changing = hub.changing.lock().await;
     if !active_person(&hub.db, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
@@ -418,6 +421,11 @@ pub async fn token_owner(db: &Db, id: &str) -> Result<(Kind, String, String), St
 /// Revokes a token: its next call fails, and what it has open (a watch, a node's link)
 /// closes now. A token-file line's revocation holds while the line stays.
 pub async fn revoke_token(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
+    let _changing = hub.changing.lock().await;
+    revoke(hub, id, by).await
+}
+
+async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
     let (kind, name, ..) = live_token(&hub.db, id).await?;
     sqlx::query("UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE id = ?1")
         .bind(id)
@@ -434,13 +442,14 @@ pub async fn revoke_token(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
 
 /// A new token for the same name and person in place of this one, which is revoked.
 pub async fn rotate_token(hub: &Hub, id: &str, by: &str) -> Result<(String, String), Status> {
+    let _changing = hub.changing.lock().await;
     let (kind, name, person, app) = live_token(&hub.db, id).await?;
     let device: String = sqlx::query_scalar("SELECT device FROM tokens WHERE id = ?1")
         .bind(id)
         .fetch_one(&hub.db.pool)
         .await
         .map_err(internal)?;
-    revoke_token(hub, id, by).await?;
+    revoke(hub, id, by).await?;
     issue(hub, kind, &name, &person, &app, &device, by).await
 }
 

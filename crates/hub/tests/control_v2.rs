@@ -1323,43 +1323,37 @@ async fn what_a_caller_that_hangs_up_asked_for_is_told_of_and_in_force_or_not_th
         } else {
             cut!(admin.delete_policy(req(DeletePolicyRequest { id: "no".into() })));
         }
-        // What was begun is over by then.
-        tokio::time::sleep(Duration::from_millis(40)).await;
-
-        let labels =
-            sessions.get(req(GetRequest { session: kept() })).await.unwrap().into_inner().session.unwrap().labels;
-        let draft = sessions.get_draft(req(GetDraftRequest { session: kept() })).await.unwrap().into_inner().text;
-        let account = nodes.list(req(ListNodesRequest {})).await.unwrap().into_inner().nodes[0].account.clone();
-        let there = sessions.get(req(GetRequest { session: gone.clone() })).await.is_ok();
-        let all = admin.credentials(req(CredentialsRequest {})).await.unwrap().into_inner().credentials;
-        let revoked = all.iter().any(|c| c.id == guest && c.revoked_ms > 0);
-        let mut hello = tonic::Request::new(HelloRequest::default());
-        hello.metadata_mut().insert("authorization", format!("Bearer t-guest{n}").parse().unwrap());
-        let let_in = HubClient::new(ch.clone()).hello(hello).await.is_ok();
-        let stored = admin.policies(req(PoliciesRequest {})).await.unwrap().into_inner().stored.len() == 1;
-        let refused = admin.refusals(req(RefusalsRequest::default())).await.is_err();
-        *wrong.entry("a revoked token is let in").or_default() += u32::from(revoked == let_in);
-        *wrong.entry("a policy is there and not in force, or the other way round").or_default() +=
-            u32::from(stored != refused);
-        // A watcher hears of it when it comes to it: with another policy it looks at everything anew.
+        // What was cut goes on, for as long as the machine takes for it, and a watcher hears of it when it comes to it. So it
+        // is looked at until the two are as one; where they stay apart nothing brings them together any more.
         for look in 0.. {
-            let heard = {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let labels =
+                sessions.get(req(GetRequest { session: kept() })).await.unwrap().into_inner().session.unwrap().labels;
+            let draft = sessions.get_draft(req(GetDraftRequest { session: kept() })).await.unwrap().into_inner().text;
+            let account = nodes.list(req(ListNodesRequest {})).await.unwrap().into_inner().nodes[0].account.clone();
+            let there = sessions.get(req(GetRequest { session: gone.clone() })).await.is_ok();
+            let all = admin.credentials(req(CredentialsRequest {})).await.unwrap().into_inner().credentials;
+            let revoked = all.iter().any(|c| c.id == guest && c.revoked_ms > 0);
+            let mut hello = tonic::Request::new(HelloRequest::default());
+            hello.metadata_mut().insert("authorization", format!("Bearer t-guest{n}").parse().unwrap());
+            let let_in = HubClient::new(ch.clone()).hello(hello).await.is_ok();
+            let stored = admin.policies(req(PoliciesRequest {})).await.unwrap().into_inner().stored.len() == 1;
+            let refused = admin.refusals(req(RefusalsRequest::default())).await.is_err();
+            let apart = {
                 let h = heard.lock().unwrap();
                 [
-                    ("labels are not as told", labels == h.labels),
-                    ("a draft is not as told", draft == h.draft),
-                    ("a machine's account is not as told", account == h.account),
-                    ("a deleted session never left", there != h.left.contains(&gone)),
+                    ("labels are not as told", labels != h.labels),
+                    ("a draft is not as told", draft != h.draft),
+                    ("a machine's account is not as told", account != h.account),
+                    ("a deleted session never left", there == h.left.contains(&gone)),
+                    ("a revoked token is let in", revoked == let_in),
+                    ("a policy is there and not in force, or the other way round", stored != refused),
                 ]
             };
-            if look < 100 && heard.iter().any(|(_, right)| !right) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-                continue;
+            if look == 100 || apart.iter().all(|(_, apart)| !apart) {
+                apart.into_iter().for_each(|(what, apart)| *wrong.entry(what).or_default() += u32::from(apart));
+                break;
             }
-            for (what, right) in heard {
-                *wrong.entry(what).or_default() += u32::from(!right);
-            }
-            break;
         }
     }
     assert!(wrong.values().all(|n| *n == 0), "of {MANY} each: {wrong:#?}");

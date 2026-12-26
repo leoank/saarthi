@@ -55,6 +55,9 @@ pub struct Hub {
     /// The key accounts added from the admin page are sealed under
     /// (`--secrets-key-file`, ADR-0082); without it the page takes none.
     pub secrets_key: Option<Arc<crate::people::SecretsKey>>,
+    /// Held while it is changed who may what, a policy, a person, a token or an account, from what is looked at for it
+    /// to what is in force: what the hub holds itself to is not of another change than what its record says.
+    pub(crate) changing: Arc<tokio::sync::Mutex<()>>,
     /// What clients asked for under ids of their own and is being done.
     pub(crate) once: Arc<crate::control::Once>,
 }
