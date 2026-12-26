@@ -297,7 +297,7 @@ async fn a_node_whose_outbox_is_full_links_all_the_same() {
         pending: pending.clone(),
         wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending, Some(to_hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
-            "claude".into(),
+            "no claude here".into(),
             "/bin/sh".into(),
             &[],
             None,

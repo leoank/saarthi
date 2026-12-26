@@ -135,6 +135,7 @@ impl Local {
             ("who launched a session", !f.launched_by.is_empty()),
             ("labels", !f.labels.is_empty() || !f.without.is_empty()),
             ("the repository", !f.remote.is_empty()),
+            ("whose they are", !["", "me"].contains(&&*f.person) && f.person != self.hub.person()),
         ] {
             if asked {
                 return Err(away(format!("only it can tell sessions by {what}")));

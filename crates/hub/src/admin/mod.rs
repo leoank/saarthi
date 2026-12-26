@@ -255,17 +255,26 @@ struct EnrolStart {
     code: String,
 }
 
+/// Whom a link is for, by its code's hash, while it is good.
+async fn enrols(a: &Admin, hash: &str) -> Result<String, ApiError> {
+    let person: Option<String> =
+        sqlx::query_scalar("SELECT person FROM enrolments WHERE hash = ?1 AND used_ms IS NULL AND expires_ms > ?2")
+            .bind(hash)
+            .bind(now_ms())
+            .fetch_optional(&a.hub.db.pool)
+            .await
+            .map_err(ApiError::internal)?;
+    person.ok_or_else(|| ApiError::new(StatusCode::GONE, "this link was used or has expired; ask an admin for another"))
+}
+
+/// As whom a link has one register, and at which hub: said before anything is made of it.
+async fn enrol_whom(State(a): S, Json(body): Json<EnrolStart>) -> Answer {
+    ok(json!({"person": enrols(&a, &hash(&body.code)).await?, "hub": a.hub.invites.name}))
+}
+
 async fn enrol_start(State(a): S, Json(body): Json<EnrolStart>) -> Answer {
     let h = hash(&body.code);
-    let row = sqlx::query("SELECT person FROM enrolments WHERE hash = ?1 AND used_ms IS NULL AND expires_ms > ?2")
-        .bind(&h)
-        .bind(now_ms())
-        .fetch_optional(&a.hub.db.pool)
-        .await
-        .map_err(ApiError::internal)?;
-    let Some(person) = row.map(|r| r.get::<String, _>("person")) else {
-        return Err(ApiError::new(StatusCode::GONE, "this link was used or has expired; ask an admin for another"));
-    };
+    let person = enrols(&a, &h).await?;
     let existing = a.passkeys_of(&person).await?;
     // One WebAuthn user per person, so their passkeys sit together on a device.
     let user_id = match existing.first() {
@@ -1066,8 +1075,14 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let mut unread: HashMap<String, u32> = a.hub.quotas.unread().into_iter().collect();
     unread.retain(|name, _| a.hub.authz.knows_all(&who, name) && quotas.iter().any(|q| q["account"] == **name));
     let running = a.hub.running(&who).await?;
+    let mut linked = Vec::new();
+    for node in a.hub.nodes_for(&who).await? {
+        if a.hub.live.offers(&node.id).await.is_some() {
+            linked.push(node.name);
+        }
+    }
     ok(json!({
-        "now_ms": now_ms(), "accounts": accounts, "running": running, "quotas": quotas, "windows": windows, "unread": unread,
+        "now_ms": now_ms(), "accounts": accounts, "running": running, "linked": linked, "quotas": quotas, "windows": windows, "unread": unread,
     }))
 }
 
@@ -1220,6 +1235,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
                 )
             }),
         )
+        .route("/api/enrol/whom", post(enrol_whom))
         .route("/api/enrol/start", post(enrol_start))
         .route("/api/enrol/finish", post(enrol_finish))
         .route("/api/signin/start", post(signin_start))

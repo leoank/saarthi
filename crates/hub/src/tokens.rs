@@ -29,6 +29,8 @@ pub struct Holder {
 #[derive(Debug, Default)]
 pub struct Tokens {
     by_hash: RwLock<HashMap<String, Holder>>,
+    /// Whose those were that are revoked, by the same hash.
+    over: RwLock<HashMap<String, String>>,
 }
 
 /// The SHA-256 of a token, in hex: what the hub keeps of it.
@@ -74,7 +76,7 @@ impl Tokens {
                 bail!("line {}: token used twice", n + 1);
             }
         }
-        Ok(Self { by_hash: RwLock::new(by_hash) })
+        Ok(Self { by_hash: RwLock::new(by_hash), ..Default::default() })
     }
 
     /// A file's lines are the owner's, by what they are called.
@@ -136,12 +138,21 @@ impl Tokens {
         self.by_hash.write().unwrap().values_mut().filter(|h| h.id == id).for_each(|h| h.waits = false);
     }
 
-    /// Takes away the token with this row id; whether there was one.
+    /// Takes away the token with this row id, which is over; whether there was one.
     pub fn remove(&self, id: &str) -> bool {
-        let mut map = self.by_hash.write().unwrap();
-        let before = map.len();
-        map.retain(|_, h| h.id != id);
-        map.len() < before
+        let gone: Vec<_> = self.by_hash.write().unwrap().extract_if(|_, h| h.id == id).collect();
+        gone.iter().for_each(|(hash, h)| self.was(hash.clone(), h.person.clone()));
+        !gone.is_empty()
+    }
+
+    /// A token of that hash was this person's, until it was revoked.
+    pub(crate) fn was(&self, hash: String, person: String) {
+        self.over.write().unwrap().insert(hash, person);
+    }
+
+    /// Whose the token of an `authorization` header value was, if it once was good.
+    pub(crate) fn once_of(&self, authorization: &str) -> Option<String> {
+        self.over.read().unwrap().get(&hash(authorization.strip_prefix("Bearer ")?)).cloned()
     }
 }
 
@@ -181,5 +192,6 @@ mod tests {
         assert!(t.remove("t1"));
         assert!(!t.remove("t1"));
         assert_eq!(t.holder("Bearer sc_abc"), None);
+        assert_eq!((t.once_of("Bearer sc_abc").as_deref(), t.once_of("Bearer sc_ab")), (Some("ana"), None));
     }
 }

@@ -503,7 +503,7 @@ token a node can hold; the node's proxy adds it.
 
 **Tokens** (`tokens.rs`, `people.rs`, ADR-0082). A client or a node presents a bearer. The hub
 keeps SHA-256 hashes, of the lines of two token files (`<name> <token>`, read at start) and of
-tokens made on the admin page, which are shown once. A node's line may say `app=<client>`: the
+tokens made on the admin page, which are shown once. Whoever shows one that is revoked hears that it is over and whom to ask (`Hub::let_out`), by its hash; any other gets the words of a made-up one. A node's line may say `app=<client>`: the
 node is that app's, and lists show it apart from machines. Revoking a token ends what it has
 open.
 

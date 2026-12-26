@@ -3391,6 +3391,9 @@ pub struct Filter {
     /// this directory and all under it
     #[prost(string, tag = "9")]
     pub cwd: ::prost::alloc::string::String,
+    /// whose, by name; the caller's own, `me`
+    #[prost(string, tag = "10")]
+    pub person: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -3457,6 +3460,9 @@ pub struct OpenRequest {
     /// Since revision 3; absent from an older hub, which leaves all of it to `input_json`.
     #[prost(message, optional, tag = "10")]
     pub call: ::core::option::Option<Call>,
+    /// whose session it is
+    #[prost(string, tag = "11")]
+    pub person: ::prost::alloc::string::String,
 }
 /// What whoever allows a call decides by, with no word of its harness's to be known. `tool` has the change that an edit
 /// would make, and the text that a file would have, in its `detail`.
@@ -6787,6 +6793,9 @@ pub struct HelloResponse {
     /// and the hub is there, but knows this machine no more
     #[prost(bool, tag = "6")]
     pub hub_refuses: bool,
+    /// why, in the hub's words
+    #[prost(string, tag = "7")]
+    pub hub_said: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "5")]
     pub you: ::core::option::Option<You>,
 }
@@ -7278,6 +7287,9 @@ pub struct Node {
     pub app: ::prost::alloc::string::String,
     #[prost(enumeration = "NodeAct", repeated, tag = "14")]
     pub can: ::prost::alloc::vec::Vec<i32>,
+    /// Its way in to the hub was revoked, or whoever it is of is no more on it: it is not away, and will not be back by itself.
+    #[prost(bool, tag = "15")]
+    pub over: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Profile {

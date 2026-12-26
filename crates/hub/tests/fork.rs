@@ -424,7 +424,8 @@ async fn a_fork_of_what_has_not_come_yet_is_told_to_come_again() {
     let (claude_a, claude_b) = (dir_path.join("a/.claude"), dir_path.join("b/.claude"));
     let (hub, addr) = HubProc::start(&dir_path.join("hub.db"), "127.0.0.1:0");
     let start = async |token, claude: &std::path::Path| {
-        start_spawning_node(&addr, token, claude, HOLD, "claude", &[dir_path.join("work")], Default::default()).await
+        start_spawning_node(&addr, token, claude, HOLD, common::NO_CLAUDE, &[dir_path.join("work")], Default::default())
+            .await
     };
     let (node_a, _b) = (start("t-node", &claude_a).await, start("t-node-2", &claude_b).await);
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();

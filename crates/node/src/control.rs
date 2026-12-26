@@ -470,8 +470,15 @@ mod tests {
     async fn what_is_asked_of_a_session_of_before_a_restart_is_refused_because_it_ended() {
         let dir = tempfile::tempdir().unwrap();
         let sessions = Arc::new(Sessions::new(dir.path().into(), Outbox::new(1).0, CONNECT_TIMEOUT, Vec::new()));
-        let spawner =
-            Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Default::default(), sessions.clone(), None);
+        let spawner = Spawner::new(
+            "no claude here".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Default::default(),
+            sessions.clone(),
+            None,
+        );
         let pending = crate::pending::Pending::new(sessions.outbox().clone());
         let wrappers = Wrappers::new(sessions.clone(), pending, None);
         let of_before = Controls { sessions, spawner, wrappers }.of("s0", Instant::now() + CONNECT_TIMEOUT).await;

@@ -191,7 +191,7 @@ impl Drop for HubState {
 
 fn over(e: &Failure) -> String {
     match e {
-        Failure::Unauthenticated { message } => format!("the hub knows this client no more: {message}"),
+        Failure::Unauthenticated { message } => format!("the hub does not let this client in: {message}"),
         e => e.to_string(),
     }
 }

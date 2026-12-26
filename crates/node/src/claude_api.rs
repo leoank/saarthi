@@ -307,8 +307,22 @@ async fn via_hub(
         tracing::warn!(path = %path, error = %why, "the hub did not relay a Claude API request");
         (StatusCode::BAD_GATEWAY, format!("saarthi: the hub did not relay the request: {why}")).into_response()
     };
+    let away = |why: String| {
+        tracing::warn!(path = %path, error = %why, "the hub is away, and with it the account of a Claude API request");
+        let words = format!(
+            "saarthi: the hub is away, and the account {name} is there. Send it again once the hub is back; or end this \
+             session and resume it on this machine's own login (--own-login), if it has one."
+        );
+        (StatusCode::BAD_GATEWAY, words).into_response()
+    };
+    // What a connection that went with the hub ends in, and what the hub itself says of a call.
+    let broken = |status: tonic::Status| match status.code() {
+        tonic::Code::Unavailable | tonic::Code::Unknown | tonic::Code::Cancelled => away(status.message().into()),
+        _ => bad_gateway(status.message().into()),
+    };
     let mut client = match api.client().await {
         Ok(c) => c,
+        Err(e) if api.is_known() => return away(e),
         Err(e) => return bad_gateway(e),
     };
     let request = match api.authed(tokio_stream::iter(pieces)) {
@@ -327,7 +341,7 @@ async fn via_hub(
                 return (StatusCode::FORBIDDEN, format!("saarthi: {}", status.message())).into_response();
             }
             api.forget().await;
-            return bad_gateway(status.message().to_string());
+            return broken(status);
         }
     };
     let mut waiting = None;
@@ -343,7 +357,7 @@ async fn via_hub(
         Ok(None) => return bad_gateway("the hub sent no answer".into()),
         Err(status) => {
             api.forget().await;
-            return bad_gateway(status.message().to_string());
+            return broken(status);
         }
     };
     let Some(status) = first.head else {
@@ -455,6 +469,21 @@ mod tests {
         let _proxy = Proxy::start(&socket, direct("real-token", &api)).unwrap();
         let answer = ask(&socket, "GET /v1/on HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await;
         assert!(answer.starts_with("HTTP/1.1 307") && !answer.contains("of the account"), "{answer}");
+    }
+
+    /// Claude Code shows it as the turn's end, after tries of its own.
+    #[tokio::test]
+    async fn with_the_hub_away_it_says_so_and_what_can_be_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("api.sock");
+        // A port that was free a moment ago: nobody is there.
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let api = HubClient::new(format!("http://{nobody}").into(), "t-node".into());
+        let _proxy = Proxy::start(&socket, Upstream::Hub { api, name: "work".into(), of: Whose::Nobody }).unwrap();
+        let answer = ask(&socket, "GET /v1/models HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await;
+        assert!(answer.starts_with("HTTP/1.1 502"), "{answer}");
+        assert!(answer.contains("the hub is away, and the account work is there") && answer.contains("--own-login"));
+        assert!(!answer.contains("tcp") && !answer.contains("transport"), "{answer}");
     }
 
     #[test]

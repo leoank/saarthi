@@ -11,7 +11,7 @@ use std::time::Duration;
 use common::{HubProc, node_of};
 use saarthi_client::Token;
 use saarthi_node::identity::{Identity, secret};
-use saarthi_node::node::{Machine as Its, Node as Running, Options};
+use saarthi_node::node::{Machine as Its, Node as Running, Options, Tuning};
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v2::Question;
 use saarthi_proto::failure::why;
@@ -103,20 +103,16 @@ async fn anas(dir: &Path, addr: &str, node: &str) -> Running {
     };
     is.save(&home.join("state/identity.toml")).unwrap();
     let opts = Options {
-        identity: Some(home.join("state/identity.toml")),
         claude: home.join("claude").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![home.join("work")],
-        transcript_poll: Duration::from_millis(20),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
         machine: Some(Its {
-            home: home.clone(),
+            identity: Some(home.join("state/identity.toml")),
             claude_dir: home.join("claude-home"),
-            claude_json: home.join(".claude.json"),
             registry_every: Duration::from_millis(100),
             wrapper_socket: home.join("wrap/node.sock"),
             terminal: true,
-            shells_socket: home.join("shells.sock"),
-            usage: None,
+            ..Its::of(&home)
         }),
         ..Options::new("anabox", home.join("state"))
     };
@@ -1481,9 +1477,12 @@ async fn an_app_links_a_node_of_its_own() {
         let opts = Options {
             hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", h.addr), token.to_string())),
             claude: claude.to_string_lossy().into_owned(),
-            shell: "/bin/sh".into(),
             spawn_roots: vec![h.dir.join("its/work")],
-            transcript_poll: Duration::from_millis(20),
+            tuning: Tuning {
+                shell: "/bin/sh".into(),
+                transcript_poll: Duration::from_millis(20),
+                ..Default::default()
+            },
             ..Options::new("worker", state)
         };
         Running::start(opts).await.unwrap()
@@ -1569,5 +1568,106 @@ async fn an_app_links_a_node_of_its_own() {
     away().await;
     common::until(&h.ana.session(s.id()), |s| s.ended_ms > 0).await;
     its.stop().await;
+    h.stop().await;
+}
+
+/// Whoever shows a credential that was good once is told that it is over, and whom to ask. Nobody else hears that there was
+/// one, or anything but the words that a made-up one gets.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_way_in_that_is_over_says_so_to_whom_it_was_alone() {
+    let h = Hub_::start().await;
+    let hub = |token: &str| saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token.into())).unwrap();
+    let told = async |token: &str| match hub(token).hello().await.map(drop).unwrap_err() {
+        saarthi_client::Failure::Unauthenticated { message } => message,
+        e => panic!("{e:?}"),
+    };
+    let laptop = joins(&h.ana, device("ana", "anas-laptop")).await.1;
+    hub(&laptop).hello().await.unwrap();
+    let all = h.asks(&h.owner, async |c| c.admin().credentials(CredentialsRequest {}).await).await.unwrap();
+    let id = all.credentials.into_iter().find(|c| c.name == "anas-laptop").unwrap().id;
+    let revoke = RevokeCredentialRequest { id, invited: false };
+    h.asks(&h.ana, async |c| c.admin().revoke_credential(revoke).await).await.unwrap();
+    let said = told(&laptop).await;
+    assert!(said.contains("was revoked") && said.contains("ana can invite it anew"), "{said}");
+
+    let off = OffboardRequest { name: "ana".into() };
+    h.asks(&h.owner, async |c| c.admin().offboard(off).await).await.unwrap();
+    for token in [&laptop, &h.phone] {
+        assert_eq!(told(token).await, "ana is no more on this hub: ask owner for an invite");
+    }
+    let near = format!("{}x", &h.phone[..h.phone.len() - 1]);
+    for made_up in ["sc_made-up", "", &near] {
+        assert_eq!(told(made_up).await, "unknown client token");
+    }
+    // It is not away for others, but over, whatever ran there.
+    let nodes = h.owner.nodes().await.unwrap();
+    let is = |name: &str| nodes.iter().find(|n| n.name == name).map(|n| n.over).unwrap();
+    assert!(is("anabox") && !is("kestrel"));
+    // Her machine says it too, to whoever sits at it.
+    let own = saarthi_client::over_socket(&h.dir.join("ana/state/run/control.sock"));
+    let own = saarthi_client::Hub::over(own, Token::None);
+    let hello = async {
+        loop {
+            let hello = own.hello().await.unwrap();
+            if hello.hub_refuses {
+                return hello;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let hello = tokio::time::timeout(Duration::from_secs(30), hello).await.unwrap();
+    assert_eq!(hello.hub_said, "ana is no more on this hub: ask owner for an invite");
+    h.stop().await;
+}
+
+/// An admin's list has everybody's, says whose each is and goes by that. A member learns nothing by naming another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_goes_by_whose_a_session_is() {
+    let h = Hub_::start().await;
+    let list = async |hub: &saarthi_client::Hub, person: &str| {
+        let filter = Some(Filter { person: person.into(), ..Default::default() });
+        let r = ListRequest { filter: filter.clone(), limit: 1, ..Default::default() };
+        let all = h.asks(hub, async |c| c.sessions().list(r).await).await.unwrap();
+        let first: Vec<_> = all.found.into_iter().filter_map(|f| f.session).map(|s| (s.id, s.person)).collect();
+        // The statistics count the same.
+        let r = StatsRequest { filter, group_by: GroupBy::Node.into(), ..Default::default() };
+        let total = h.asks(hub, async |c| c.stats().query(r).await).await.unwrap().total.unwrap_or_default();
+        assert_eq!(total.sessions as usize, first.len(), "{person}");
+        first
+    };
+    let (theirs, own) = ((h.theirs.clone(), "owner".to_string()), (h.own.clone(), "ana".to_string()));
+    assert_eq!(list(&h.owner, "ana").await, std::slice::from_ref(&own));
+    assert_eq!(list(&h.owner, "me").await, [theirs]);
+    assert_eq!(list(&h.ana, "me").await, [own]);
+    for person in ["owner", "bittern", "nobody"] {
+        assert_eq!(list(&h.ana, person).await, []);
+    }
+    h.ana.session(&h.own).send("ask it").await.unwrap();
+    let request = asked(&h.ana).await;
+    assert_eq!((request.session, request.person.as_str()), (h.own.clone(), "ana"));
+    let of = |person: &str| h.owner.requests(Filter { person: person.into(), ..Default::default() });
+    let whose = async |person: &str| of(person).await.unwrap().into_iter().map(|r| r.person).collect::<Vec<_>>();
+    assert_eq!(whose("ana").await, ["ana"]);
+    assert!(whose("me").await.iter().all(|p| p == "owner") && whose("").await.len() > whose("me").await.len());
+    h.stop().await;
+}
+
+/// An account that was shared is used once somebody says so. Who starts without a word of it hears that it is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn whom_an_account_is_shared_with_hears_that_it_is_not_used() {
+    let h = Hub_::start().await;
+    let start = async |account: &str| {
+        let r = StartRequest { node: "anabox".into(), account: account.into(), ..h.there("x") };
+        h.asks(&h.ana, async |c| c.sessions().start(r).await).await.unwrap().note
+    };
+    h.shares("ana", false).await;
+    assert_eq!(start("").await, "", "she has one of her own, and knows of them");
+    let gone = RevokeAccountRequest { name: "anas".into() };
+    h.asks(&h.owner, async |c| c.admin().revoke_account(gone).await).await.unwrap();
+    let note = start("").await;
+    assert!(note.contains("anabox's own login") && note.contains("owner's osprey"), "{note}");
+    assert_eq!(start("local").await, "", "she said so");
+    h.shares("ana", true).await;
+    assert_eq!(start("").await, "");
     h.stop().await;
 }

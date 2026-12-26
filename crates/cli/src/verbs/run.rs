@@ -41,11 +41,13 @@ pub(super) const SESSIONS: &str = "session:";
 
 /// What a person is told when a machine answers for itself.
 const AWAY: &str = "hub away: this machine only";
-/// The hub is there, and the machine's credential is over: revoked, or its person was offboarded.
-const REFUSES: &str = "the hub knows this machine no more: this machine only. To join again, ask for an invite";
 
-fn away(refuses: bool) -> &'static str {
-    if refuses { REFUSES } else { AWAY }
+/// And when the hub is there, and the machine's credential is over: in the hub's words.
+fn away(hello: &v2::HelloResponse) -> String {
+    match hello.hub_refuses {
+        true => format!("the hub knows this machine no more: this machine only. {}", hello.hub_said),
+        false => AWAY.into(),
+    }
 }
 
 fn text(given: String) -> Result<String, Broken> {
@@ -86,6 +88,7 @@ fn filter(of: args::Of, out: Out) -> v2::Filter {
         node: of.node.unwrap_or_default(),
         cwd: said(of.dir).map(|d| dir(d, out)).unwrap_or_default(),
         launched_by: of.by.unwrap_or_default(),
+        person: of.person.unwrap_or_default(),
         labels: of.labels.into_iter().collect(),
         ..Default::default()
     }
@@ -338,7 +341,7 @@ impl Verb {
                 if by.way() == "machine" {
                     let hello = hub.hello().await?;
                     if hello.hub_away {
-                        eprintln!("{}", away(hello.hub_refuses));
+                        eprintln!("{}", away(&hello));
                     }
                 }
                 ls(out, &hub, args).await
@@ -372,7 +375,7 @@ impl Verb {
                 let route = way(to.hub.clone())?;
                 let (hub, out) = at(to).await?;
                 let r = hub.hello().await?;
-                let you = r.you.unwrap_or_default();
+                let you = r.you.clone().unwrap_or_default();
                 let of_a_session = you.launcher.starts_with(SESSIONS);
                 let form = forms::Whoami {
                     launcher: forms::some(&you.launcher),
@@ -389,7 +392,7 @@ impl Verb {
                 out.say(&form, || {
                     if form.hub_away {
                         let who = format!("{}, for {}", you.launcher, you.person);
-                        return format!("{who}\n{}, saarthi {}", away(form.hub_refuses), form.saarthi);
+                        return format!("{who}\n{}, saarthi {}", away(&r), form.saarthi);
                     }
                     let way = match form.way.as_str() {
                         "machine" => "by this machine's node".into(),
@@ -876,7 +879,7 @@ async fn answer(hub: &Hub, args: args::Answer) -> Result<(), Broken> {
 fn applies(args: &args::Ls) -> Result<(), Broken> {
     let of = &args.of;
     let sessions_only = [
-        ("--all", args.all),
+        ("--all", args.all && args.what != What::Nodes),
         ("--ended", args.ended),
         ("--text", args.text.is_some()),
         ("--limit", args.limit.is_some()),
@@ -885,12 +888,13 @@ fn applies(args: &args::Ls) -> Result<(), Broken> {
         ("--node", of.node.is_some()),
         ("--dir", of.dir.is_some()),
         ("--by", of.by.is_some()),
+        ("--person", of.person.is_some()),
         ("--label", !of.labels.is_empty()),
     ];
     let (what, none) = match args.what {
         What::Sessions => return Ok(()),
         What::Requests => ("requests", &sessions_only[..]),
-        What::Nodes => ("nodes", &[sessions_only, by_session].concat()[..]),
+        What::Nodes => ("nodes", &[&sessions_only[..], &by_session].concat()[..]),
     };
     match none.iter().find(|(_, given)| *given) {
         Some((flag, _)) => Err(Broken::usage(format!("{flag} picks among sessions, and not among {what}"))),
@@ -901,19 +905,28 @@ fn applies(args: &args::Ls) -> Result<(), Broken> {
 async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
     match args.what {
         What::Nodes => {
-            for n in hub.nodes().await? {
+            for n in hub.nodes().await?.into_iter().filter(|n| args.all || !n.over) {
                 let form = forms::Node::from(n);
                 out.say(&form, || node_line(&form));
             }
         }
         What::Requests => {
+            let me = me(hub, out).await?;
             for r in hub.requests(filter(args.of, out)).await? {
                 let form = forms::Request::from(r);
                 let asked: Vec<_> = form.questions.iter().map(|q| q.text.as_str()).collect();
                 let what = if asked.is_empty() { form.whole() } else { asked.join("\n") };
                 let outside = if form.sandbox_off == Some(true) { " without its sandbox" } else { "" };
                 let tool = form.tool.clone().unwrap_or_default() + outside;
-                out.say(&form, || format!("{}  {}  {tool}  {}", form.id, form.session, what.replace('\n', "\n    ")));
+                out.say(&form, || {
+                    format!(
+                        "{}{}  {}  {tool}  {}",
+                        others(&form.person, &me),
+                        form.id,
+                        form.session,
+                        what.replace('\n', "\n    ")
+                    )
+                });
             }
         }
         What::Sessions => {
@@ -928,12 +941,10 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
             let most = args.limit.unwrap_or(if ever { 50 } else { usize::MAX });
             let names = names(hub).await?;
             let (all, more) = sessions(hub, of, most).await?;
-            // An admin has everybody's in one list.
-            let many = all.iter().any(|s| s.person != all[0].person);
+            let me = me(hub, out).await?;
             for s in &all {
                 let form = forms::session(s.clone(), names.get(&s.node).map(String::as_str));
-                let whose = if many && !s.person.is_empty() { format!("{}'s  ", s.person) } else { String::new() };
-                out.say(&form, || whose + &session_line(&form));
+                out.say(&form, || others(&form.person, &me) + &session_line(&form));
             }
             if more {
                 out.beside(&format!("there are more: --limit, now {most}"));
@@ -941,6 +952,16 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
         }
     }
     Ok(code::DONE)
+}
+
+/// Whom this acts for. A script is told whose each is, and need not ask.
+async fn me(hub: &Hub, out: Out) -> Result<String, Failure> {
+    Ok(if out.json { String::new() } else { hub.hello().await?.you.unwrap_or_default().person })
+}
+
+/// Whose it is, before a line, when that is somebody else: an admin has everybody's in one list.
+fn others(person: &Option<String>, me: &str) -> String {
+    person.as_ref().filter(|p| *p != me).map(|p| format!("{p}'s  ")).unwrap_or_default()
 }
 
 /// At most so many, and whether there are more.
@@ -1097,6 +1118,7 @@ fn node_line(n: &forms::Node) -> String {
     let seen = n.last_seen_ms.map(|ms| format!(", seen {}", ago(ms, now_ms()))).unwrap_or_default();
     match n.connected {
         true => format!("{}  {version}  connected", n.name),
+        false if n.over => format!("{}  {version}  revoked{seen}", n.name),
         false => format!("{}  {version}  away{seen}", n.name),
     }
 }
@@ -1113,6 +1135,7 @@ fn about_text(a: &forms::About) -> String {
         ("model", s.model.as_deref()),
         ("mode", s.mode.as_deref()),
         ("profile", s.profile.as_deref()),
+        ("whose", s.person.as_deref()),
         ("started by", s.launched_by.as_deref()),
         ("labels", Some(labels.as_str())),
         ("last turn", end.as_deref()),

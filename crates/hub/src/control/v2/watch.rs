@@ -113,7 +113,7 @@ impl Watcher {
     async fn look(&mut self, id: &str) -> Result<(), Over> {
         let seen = self.hub.seen(id).await?;
         let of = |(k, _): &&(Known, Option<Asker>)| {
-            self.filter.matches(&k.session) && self.hub.sees(&self.client, &k.session)
+            self.filter.matches(&k.session) && self.hub.wants(&self.client, &self.filter, &k.session)
         };
         match seen.get().and_then(|s| s.first()).filter(of) {
             Some((k, asked)) => {
@@ -146,7 +146,7 @@ impl Watcher {
         };
         let mut told = HashSet::new();
         for (k, asked) in now.iter().filter(|(k, _)| first.matches(&k.session)) {
-            if self.hub.sees(&self.client, &k.session) {
+            if self.hub.wants(&self.client, &first, &k.session) {
                 told.insert(&k.session.id);
                 self.session(k.clone(), *asked).await?;
             }
@@ -180,7 +180,8 @@ impl Watcher {
     async fn request(&self, p: saarthi_proto::event::v1::PendingRequest) -> Result<(), Over> {
         let Some(s) = self.shown.get(&p.session_id) else { return Ok(()) };
         let asker = self.hub.db.askers().await.map_err(internal)?.remove(&p.id);
-        self.say(Body::Request(self.hub.request_for(&self.client, &s.node, &s.harness, p, asker))).await
+        self.say(Body::Request(self.hub.request_for(&self.client, &s.node, &s.harness, s.person.clone(), p, asker)))
+            .await
     }
 
     async fn heard(&mut self, news: News) -> Result<(), Over> {

@@ -79,7 +79,7 @@ or deny what they ask, as you do else. When the hub is back, some seconds after 
 meanwhile that this machine's client began it, its labels, its mode and what it was held to. What you follow goes on by itself, and what you asked for at the moment of the change is done once.
 
 **It runs on the machine's own login**, the one that `claude` has there, and only when you say so: `saarthi start … --own-login`. Which account is usual on a machine the hub knows, and nobody's own subscription is
-used for the lack of that. A session under one of the hub's accounts cannot reach the model until the hub is back, since its token is only there. To go on with it, end it and resume it with `--own-login`.
+used for the lack of that. A session under one of the hub's accounts cannot reach the model until the hub is back, since its token is only there: Claude Code tries for some minutes, and then the turn ends with *the hub is away, and the account … is there*. Send the prompt again once it is back. To go on with it before, end it and resume it with `--own-login`.
 
 **What needs the hub is refused, and says so**: other machines and the phone, one of the hub's accounts, a fork, labels on a session that is there, drafts, statistics, deleting, the terminal and commands on a machine, an app's
 question, and lists by words, label or launcher. So is going on with a session of which the machine does not know what it is held to, or taking one out of a mode that it is kept in.

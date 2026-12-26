@@ -25,6 +25,7 @@ impl Hub {
         client: &Who,
         node: &str,
         harness: &str,
+        person: String,
         p: PendingRequest,
         asked_by: Option<String>,
     ) -> OpenRequest {
@@ -48,6 +49,7 @@ impl Hub {
             input_json: p.tool_input_json,
             created_ms: p.created_ms,
             asked_by: asked_by.unwrap_or_default(),
+            person,
         }
     }
 }
@@ -64,7 +66,8 @@ impl Requests for Hub {
         let requests = open.into_iter().filter_map(|(node, p)| {
             let of = &sessions.iter().find(|k| k.session.id == p.session_id)?.session;
             let asker = askers.remove(&p.id);
-            filter.matches(of).then(|| self.request_for(&client, &node, &of.harness, p, asker))
+            let wanted = filter.matches(of) && self.wants(&client, &filter, of);
+            wanted.then(|| self.request_for(&client, &node, &of.harness, self.authz.whose(of), p, asker))
         });
         Ok(Response::new(ListRequestsResponse { requests: requests.collect() }))
     }

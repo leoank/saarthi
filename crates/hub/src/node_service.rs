@@ -239,7 +239,16 @@ impl Hub {
     /// The node that calls, as the layer before every call found it.
     fn its_node<T>(&self, request: &Request<T>) -> Result<Holder, Status> {
         let its = request.extensions().get::<crate::activity::ItsNode>().cloned();
-        its.map(|its| its.0).ok_or_else(|| Status::unauthenticated("unknown node token"))
+        if let Some(its) = its {
+            return Ok(its.0);
+        }
+        let auth = request.metadata().get("authorization").and_then(|a| a.to_str().ok()).unwrap_or_default();
+        Err(match self.app_tokens.holder(auth) {
+            Some(_) => {
+                Status::unauthenticated("this app may run no node of its own: its grant has to say so (`own_node`)")
+            }
+            None => self.let_out(auth).unwrap_or_else(|| Status::unauthenticated("unknown node token")),
+        })
     }
 
     fn tokens_name(&self, auth: &str) -> Option<String> {

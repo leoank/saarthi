@@ -132,7 +132,8 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - A second start is told from a link that came back by `Register.instance`.
 - The environment keeps more than the ADR listed: `PATH`, `LOGNAME`, `TZ`, `LC_*`, `TMPDIR`, the ssh agent, the display, the session bus, the XDG directories, and where the harnesses' directories are.
   A login shell sets none of these, and without them git over ssh and a moved `~/.claude` stop working.
-- `Options` has `user_claude`, `shell` and the daemon's tuning still, and `machine.rs` is not made.
+- What is the machine's is in `machine.rs`, behind `daemon`: `Options.machine` has with it the identity, Pi, the usage and what no sandbox may read. An app has no such field without the feature. The shell, the user's
+  Claude directory and the times are in `Options.tuning`, hidden from the documentation, as the tests set them on an app's node too.
 
 **As built in the node (2026-12-26)**, for 4 and 9, after [[EXP-20261226-ktshq6]]:
 - A sandboxed session's socket is `control.sock` in its directory. One on the host has it in the directory of the API proxies' sockets, by a random name, and not in `<state>/sessions/<id>/`: its path has to be short, and under

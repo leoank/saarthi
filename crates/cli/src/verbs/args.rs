@@ -437,6 +437,9 @@ pub struct Of {
     /// Only those that this launched: `client:phone`, `node:` for every one started at a machine, `me`.
     #[arg(long)]
     pub by: Option<String>,
+    /// Only this person's; `me` for your own.
+    #[arg(long)]
+    pub person: Option<String>,
     /// Only those with this label, `key=value`; repeatable.
     #[arg(long = "label", value_parser = label)]
     pub labels: Vec<(String, String)>,
@@ -446,7 +449,7 @@ pub struct Of {
 pub struct Ls {
     #[arg(value_enum, default_value = "sessions")]
     pub what: What,
-    /// The ended sessions too.
+    /// The ended sessions too; of the nodes, those whose way in to the hub is over.
     #[arg(long)]
     pub all: bool,
     /// The ended sessions alone.

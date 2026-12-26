@@ -25,18 +25,9 @@ fn options(home: &Path, hub: &str) -> Options {
     o.hub = Some(node::Hub::direct(hub, "t-box".to_string()));
     o.claude = claude.to_string_lossy().into_owned();
     o.spawn_roots = vec![home.join("work")];
-    o.shell = "/bin/sh".into();
-    o.transcript_poll = Duration::from_millis(20);
-    o.machine = Some(Machine {
-        home: home.into(),
-        claude_dir: home.join(".claude"),
-        claude_json: home.join(".claude.json"),
-        registry_every: Duration::from_secs(60),
-        wrapper_socket: home.join("w.sock"),
-        terminal: false,
-        shells_socket: home.join("shells.sock"),
-        usage: None,
-    });
+    o.tuning.shell = "/bin/sh".into();
+    o.tuning.transcript_poll = Duration::from_millis(20);
+    o.machine = Some(Machine { wrapper_socket: home.join("w.sock"), ..Machine::of(home) });
     o
 }
 

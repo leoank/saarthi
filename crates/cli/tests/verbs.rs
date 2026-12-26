@@ -61,14 +61,16 @@ impl Laptop {
             ..saarthi_hub::config::Config::new(home.join("hub.db"), tokens("nodes"), tokens("clients"))
         };
         let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
-        use saarthi_node::node::{Hub as At, Node, Options};
+        use saarthi_node::node::{Hub as At, Node, Options, Tuning};
         let opts = Options {
             hub: Some(At::direct(format!("http://{addr}"), "t-node".to_string())),
             claude: home.join("claude").to_string_lossy().into_owned(),
-            shell: "/bin/sh".into(),
             spawn_roots: vec![home.join("workspace")],
-            user_claude: home.join("nobody's"),
-            transcript_poll: Duration::from_millis(20),
+            tuning: Tuning {
+                shell: "/bin/sh".into(),
+                transcript_poll: Duration::from_millis(20),
+                ..Default::default()
+            },
             ..Options::new("laptop", home.join("state"))
         };
         let node = Node::start(opts).await.unwrap();
@@ -359,7 +361,8 @@ async fn what_makes_no_sense_is_refused_and_what_is_empty_was_not_said() {
         &["start", "", &dir, "x"],
         &["set", id, "--mode", ""],
         &["ls", "nodes", "--dir", &dir],
-        &["ls", "nodes", "--all"],
+        &["ls", "nodes", "--ended"],
+        &["ls", "nodes", "--person", "ana"],
         &["ls", "nodes", "--limit", "1"],
         &["ls", "nodes", "--node", "nolap"],
         &["ls", "requests", "--limit", "0", "--all"],

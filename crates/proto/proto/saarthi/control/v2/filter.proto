@@ -15,6 +15,7 @@ message Filter {
   string remote = 7;            // the repository
   string session = 8;           // this one alone
   string cwd = 9;               // this directory and all under it
+  string person = 10;           // whose, by name; the caller's own, `me`
 }
 
 enum Life {

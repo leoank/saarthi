@@ -27,6 +27,7 @@ message OpenRequest {
   string tool_name = 9;
   // Since revision 3; absent from an older hub, which leaves all of it to `input_json`.
   Call call = 10;
+  string person = 11;           // whose session it is
 }
 
 // What whoever allows a call decides by, with no word of its harness's to be known. `tool` has the change that an edit

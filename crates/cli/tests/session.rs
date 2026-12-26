@@ -14,7 +14,7 @@ use common::{HubProc, folder, free, linked, until};
 use saarthi_client::v2::{self, State};
 use saarthi_client::{Failure, Hub, On, over_socket};
 use saarthi_node::identity::{FILE, Identity};
-use saarthi_node::node::{Machine, Node, Options};
+use saarthi_node::node::{Machine, Node, Options, Tuning};
 use serde_json::{Value, json};
 
 /// A machine that joined, with its node where `saarthi` looks for it.
@@ -67,21 +67,19 @@ impl World {
         std::fs::create_dir_all(home.join("claude-home/sessions")).unwrap();
         let state = home.join(".local/state/saarthi");
         let opts = Options {
-            identity: Some(state.join(FILE)),
             claude: home.join("claude").to_string_lossy().into_owned(),
-            shell: "/bin/sh".into(),
             spawn_roots: vec![home.join("work")],
-            user_claude: home.join("claude-home"),
-            transcript_poll: Duration::from_millis(20),
+            tuning: Tuning {
+                shell: "/bin/sh".into(),
+                transcript_poll: Duration::from_millis(20),
+                ..Default::default()
+            },
             machine: Some(Machine {
-                home: home.clone(),
+                identity: Some(state.join(FILE)),
                 claude_dir: home.join("claude-home"),
-                claude_json: home.join(".claude.json"),
                 registry_every: Duration::from_millis(50),
                 wrapper_socket: home.join("wrap/node.sock"),
-                terminal: false,
-                shells_socket: home.join("shells.sock"),
-                usage: None,
+                ..Machine::of(home)
             }),
             ..Options::new("test-node", state)
         };

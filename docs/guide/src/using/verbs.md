@@ -65,7 +65,7 @@ $ saarthi label $s project=app
 s_…  project=app
 ```
 
-`ls` has the live sessions, `--all` those that ended too, `--ended` those alone, and `--text "two zones"` the ones in which that was said; `--node`, `--dir`, `--by` and `--label` keep some of
+`ls` has the live sessions, `--all` those that ended too, `--ended` those alone, and `--text "two zones"` the ones in which that was said; `--node`, `--dir`, `--by`, `--person` and `--label` keep some of
 them. `show` has what was said and done, `--follow` stays for what comes. `about <session>` says how one is and what you may do with it, `watch` prints every change.
 There are also `tasks`, `set`, `draft`, `unqueue`, `node`, `stats`, `accounts`, `models`, `quotas`, `labels` and `rules`, and `rm`, which deletes a session that has ended, for good: it asks, and where there is no terminal it needs `--yes`.
 

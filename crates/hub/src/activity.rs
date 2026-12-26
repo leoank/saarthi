@@ -245,6 +245,22 @@ const OPEN: [&str; 2] = ["/saarthi.control.v2.Hub/Invited", "/saarthi.control.v2
 #[derive(Clone)]
 pub struct Layer(pub Hub);
 
+impl Hub {
+    /// What somebody is told whose credential was good once. Nobody else learns that there was one: it takes the
+    /// credential itself.
+    pub(crate) fn let_out(&self, auth: &str) -> Option<tonic::Status> {
+        let person = [&self.client_tokens, &self.node_tokens, &self.app_tokens].iter().find_map(|t| t.once_of(auth))?;
+        let owner = self.authz.owner();
+        let words = match self.authz.is_person(&person) {
+            true => format!(
+                "this way in to the hub was revoked: {person} can invite it anew on the hub's page, or ask {owner}"
+            ),
+            false => format!("{person} is no more on this hub: ask {owner} for an invite"),
+        };
+        Some(tonic::Status::unauthenticated(words))
+    }
+}
+
 impl Layer {
     /// Who calls, for a call whose token the hub knows: as it is noted, `node:<name>` or `client:<name>`, the token
     /// and, of a client, for what is done for it.
@@ -294,7 +310,7 @@ impl Layer {
             Some(_) => tonic::Status::permission_denied(
                 "an app calls saarthi.control.v2, and no older one: `saarthi`, but not `saarthi ctl`",
             ),
-            None => unknown_client(),
+            None => self.0.let_out(auth).unwrap_or_else(unknown_client),
         }
     }
 

@@ -12,7 +12,7 @@ use saarthi_client::facts::fact::Body;
 use saarthi_client::v2::{self, Act, Bounds, Origin, invite_request};
 use saarthi_client::{Failure, Hub, On, Token, Waited, over_socket};
 use saarthi_node::identity::{FILE, Identity, secret};
-use saarthi_node::node::{Machine, Node, Options};
+use saarthi_node::node::{Machine, Node, Options, Tuning};
 
 const SOON: Duration = Duration::from_secs(60);
 
@@ -34,21 +34,15 @@ async fn node(dir: &Path) -> Node {
     std::fs::create_dir_all(&claude_dir).unwrap();
     common::write_fake(&dir.join("claude"), &dir.join("log"), &claude_dir);
     let opts = Options {
-        identity: Some(state(dir).join(FILE)),
         claude: dir.join("claude").to_string_lossy().into_owned(),
-        shell: "/bin/sh".into(),
         spawn_roots: vec![dir.join("work")],
-        user_claude: claude_dir.clone(),
-        transcript_poll: Duration::from_millis(20),
+        tuning: Tuning { shell: "/bin/sh".into(), transcript_poll: Duration::from_millis(20), ..Default::default() },
         machine: Some(Machine {
-            home: dir.to_path_buf(),
+            identity: Some(state(dir).join(FILE)),
             claude_dir: claude_dir.clone(),
-            claude_json: dir.join(".claude.json"),
             registry_every: Duration::from_millis(100),
             wrapper_socket: dir.join("wrap/node.sock"),
-            terminal: false,
-            shells_socket: dir.join("shells.sock"),
-            usage: None,
+            ..Machine::of(dir)
         }),
         ..Options::new("the-host", state(dir))
     };

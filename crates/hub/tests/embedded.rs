@@ -31,10 +31,10 @@ async fn node(state: &Path, name: &str, token: &str, hub: &str, claude: &Path, r
     let mut o = Options::new(name, state.to_path_buf());
     o.hub = Some(Hub::direct(format!("http://{hub}"), token));
     o.claude = claude.to_string_lossy().into_owned();
-    o.shell = "/bin/sh".into();
+    o.tuning.shell = "/bin/sh".into();
+    o.tuning.user_claude = state.join("no-user-claude");
     o.spawn_roots = vec![root.to_path_buf()];
-    o.user_claude = state.join("no-user-claude");
-    o.transcript_poll = Duration::from_millis(20);
+    o.tuning.transcript_poll = Duration::from_millis(20);
     Node::start(o).await.unwrap()
 }
 
@@ -84,7 +84,7 @@ async fn what_the_hub_was_not_told_outlives_the_node() {
         free.local_addr().unwrap().to_string()
     };
     let state = dir.path().join("state");
-    let start = || node(&state, "test-node", "t-node", &addr, Path::new("claude"), dir.path());
+    let start = || node(&state, "test-node", "t-node", &addr, Path::new(common::NO_CLAUDE), dir.path());
     let first = start().await;
     for (name, more) in [("UserPromptSubmit", ""), ("Stop", r#","last_assistant_message":"done""#)] {
         let hook = format!(r#"{{"hook_event_name":"{name}","session_id":"own","cwd":"/w","prompt_id":"p"{more}}}"#);

@@ -125,7 +125,7 @@ async fn the_core_lists_watches_answers_and_streams() {
         shells: Default::default(),
     };
     let spawner = saarthi_node::spawner::Spawner::new(
-        "claude".into(),
+        "no claude here".into(),
         "/bin/sh".into(),
         &[],
         None,

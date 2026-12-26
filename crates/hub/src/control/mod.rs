@@ -189,6 +189,16 @@ impl Hub {
         Ok(long_past || self.db.session_state(&s.id).await.map_err(internal)?.ended_ms == Some(ended))
     }
 
+    /// Whether `client` sees the session, and it is of the person that a filter names.
+    pub(crate) fn wants(
+        &self,
+        client: &Who,
+        filter: &crate::db::Filter,
+        s: &saarthi_proto::event::v1::Session,
+    ) -> bool {
+        self.sees(client, s) && (filter.person.is_empty() || self.authz.whose(s) == filter.person)
+    }
+
     /// Whether a list shows `client` the session `s`.
     pub(crate) fn sees(&self, client: &Who, s: &saarthi_proto::event::v1::Session) -> bool {
         if !self.authz.knows_session(&s.node_id, &s.id) {

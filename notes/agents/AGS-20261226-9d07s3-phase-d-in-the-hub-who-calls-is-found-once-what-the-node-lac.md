@@ -63,3 +63,6 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
   started in its place**, at most four times, with `--resume` of a session that it does not have, in the owner's own home. It made no project folder there; whether a hook of the owner's ran is not known. The test has a home of its own now.
 - The second person's way was gone once more after the invites' page and the app's join had landed, on the page as both of them: a member could not invite her first machine, as the page showed *machines* only to who had one.
   Her phone was `saarthi join`, which has the app's calls; the app itself was not run.
+- What the play had left open is mended, but for what has to be drawn. A credential that was good once is told that it is over, by its hash; a made-up one hears what it always did. An account that is shared is not used by itself:
+  a session went on the machine's own login without a word, and now says so as it starts.
+- No test's node finds the machine's `claude` or `pi`: each names its program, and a test reads the tests for it. Pi was asked of the login shell by every test that has a machine's node, which nobody had seen.

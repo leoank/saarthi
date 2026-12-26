@@ -30,20 +30,22 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tokio::task::JoinHandle;
 
-use saarthi_harness::{Harness, pi::Pi};
-
 use crate::containment::{self, Profiles, Told};
 use crate::hub_client::HubClient;
 use crate::link::{self, HubAddr};
+#[cfg(feature = "daemon")]
+use crate::machine;
 use crate::outbox::Outbox;
 use crate::pending::Pending;
 use crate::services::Services;
 use crate::sessions::Sessions;
 use crate::spawner::{self, Contained, Spawner};
-#[cfg(feature = "daemon")]
-use crate::usage;
 use crate::wrapper::Wrappers;
-use crate::{awake, health, hooks, registry, sink};
+use crate::{awake, health, hooks, sink};
+
+/// What makes a node the machine's.
+#[cfg(feature = "daemon")]
+pub use crate::machine::{Machine, Usage};
 
 /// A tailnet auth key, for [`Tailnet::authkey`].
 #[cfg(feature = "tailnet")]
@@ -91,40 +93,10 @@ pub struct Tailnet {
     pub state: Option<PathBuf>,
 }
 
-/// What only the machine's node does (ADR-0080): one per user per machine.
-pub struct Machine {
-    /// The user's home, for the health sample's disk.
-    pub home: PathBuf,
-    /// The user's Claude config directory, whose session registry it scans.
-    pub claude_dir: PathBuf,
-    /// Claude Code's global state file, whose cached usage goes with health when the usage
-    /// endpoint is not polled.
-    pub claude_json: PathBuf,
-    pub registry_every: Duration,
-    /// The socket `saarthi run` wrappers connect to.
-    pub wrapper_socket: PathBuf,
-    /// Whether clients may open a shell here (ADR-0054), kept by the holder on `shells`.
-    pub terminal: bool,
-    pub shells_socket: PathBuf,
-    /// Poll the account's usage endpoint (ADR-0030).
-    #[cfg(feature = "daemon")]
-    pub usage: Option<Usage>,
-}
-
-#[cfg(feature = "daemon")]
-pub struct Usage {
-    pub store: usage::Store,
-    pub url: String,
-    pub every: Duration,
-}
-
 /// What a node is built from. [`Options::new`] gives an embedded node's defaults.
 pub struct Options {
-    /// The hub to link to; `None` writes every event to stdout as JSON lines, unless there is an `identity`.
+    /// The hub to link to; `None` writes every event to stdout as JSON lines, but for a machine that joins one.
     pub hub: Option<Hub>,
-    /// With no `hub`: the file where the machine's identity is or will be, which names one (ADR-0109). Until it is there the
-    /// events go to stdout too, and wait.
-    pub identity: Option<PathBuf>,
     /// The name it registers under; the hub keys nodes by token, not by name.
     pub name: String,
     /// Where everything the node binds or writes lives unless given below. Two nodes may
@@ -132,27 +104,32 @@ pub struct Options {
     pub state_dir: PathBuf,
     /// The hook endpoint; port 0 takes a free one.
     pub hook_addr: SocketAddr,
-    /// The claude binary, resolved by the login shell `shell`.
+    /// The claude binary, as the user's login shell finds it.
     pub claude: String,
-    /// The same of Pi, which the machine's node runs sessions of where it is.
-    pub pi: String,
-    pub shell: PathBuf,
     /// Directories clients may spawn sessions under (ADR-0034); none turns spawning off.
     pub spawn_roots: Vec<PathBuf>,
     pub profiles: Profiles,
     pub services: Services,
-    /// The user's Claude config directory, which `claude_files` and the profiles' Claude
-    /// files are linked from.
-    pub user_claude: PathBuf,
-    /// Entries of `user_claude` linked into an embedded node's own config directory, such
+    /// Entries of the user's `~/.claude` linked into an embedded node's own config directory, such
     /// as `CLAUDE.md` or `skills` (as a profile's, ADR-0038).
     pub claude_files: Vec<String>,
-    /// The `saarthi-node` program, by which ssh reaches a list's hosts from a sandbox.
-    pub reach: Option<PathBuf>,
-    /// Files that hold a token of the node's, which no sandbox may have.
-    pub tokens: Vec<PathBuf>,
-    /// Working directories whose sessions are not tracked (ADR-0028).
-    pub ignore_cwd: Vec<glob::Pattern>,
+    /// Ask the sessions the node starts for a suggested next prompt after each turn, as
+    /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
+    pub prompt_suggestions: bool,
+    /// How it works, which is no app's to say: the daemon's flags and the tests set it.
+    #[doc(hidden)]
+    pub tuning: Tuning,
+    /// The daemon's parts; `None` for an embedded node.
+    #[cfg(feature = "daemon")]
+    pub machine: Option<Machine>,
+}
+
+#[doc(hidden)]
+pub struct Tuning {
+    /// The user's, through which programs are found and started.
+    pub shell: PathBuf,
+    /// The user's Claude config directory, for an embedded node to link files from; `~/.claude`.
+    pub user_claude: PathBuf,
     pub transcript_poll: Duration,
     pub health_every: Duration,
     /// How long a permission dialog waits for the hub, for a bare session and one under
@@ -161,45 +138,88 @@ pub struct Options {
     pub wrapped_hold: Duration,
     /// Unacked events kept while the hub is unreachable.
     pub buffer_events: usize,
-    /// Keep the machine awake while a session is busy, at start (ADR-0031).
-    pub keep_awake: bool,
-    /// Ask the sessions the node starts for a suggested next prompt after each turn, as
-    /// Claude Code's terminal suggests one (EXP-20261209-krtvaq): one more request per turn.
-    pub prompt_suggestions: bool,
-    /// The daemon's parts; `None` for an embedded node.
-    pub machine: Option<Machine>,
 }
 
-impl Options {
-    /// An embedded node with nothing to spawn under yet. `user_claude` is `~/.claude` when
-    /// `$HOME` is set.
-    pub fn new(name: impl Into<String>, state_dir: PathBuf) -> Self {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+impl Default for Tuning {
+    fn default() -> Self {
         Self {
-            hub: None,
-            identity: None,
-            name: name.into(),
-            state_dir,
-            hook_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            claude: "claude".into(),
-            pi: "pi".into(),
             shell: spawner::login_shell(),
-            spawn_roots: Vec::new(),
-            profiles: Profiles::default(),
-            services: Services::default(),
-            user_claude: home.join(".claude"),
-            claude_files: Vec::new(),
-            reach: None,
-            tokens: Vec::new(),
-            ignore_cwd: Vec::new(),
+            user_claude: std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".claude"),
             transcript_poll: Duration::from_millis(500),
             health_every: Duration::from_secs(30),
             hold: Duration::from_secs(120),
             wrapped_hold: Duration::from_secs(540),
             buffer_events: 200_000,
-            keep_awake: false,
+        }
+    }
+}
+
+impl Options {
+    /// An embedded node with nothing to spawn under yet.
+    pub fn new(name: impl Into<String>, state_dir: PathBuf) -> Self {
+        Self {
+            hub: None,
+            name: name.into(),
+            state_dir,
+            hook_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            claude: "claude".into(),
+            spawn_roots: Vec::new(),
+            profiles: Profiles::default(),
+            services: Services::default(),
+            claude_files: Vec::new(),
             prompt_suggestions: true,
+            tuning: Tuning::default(),
+            #[cfg(feature = "daemon")]
             machine: None,
+        }
+    }
+}
+
+/// What of a node is one way for the machine's and another for an app's.
+pub(crate) struct Place {
+    /// An app's: its sessions run in a config directory of the node's own.
+    pub own: bool,
+    pub claude_dir: PathBuf,
+    /// The user's Claude config directory, from which files are linked.
+    pub user_claude: PathBuf,
+    /// Whose disk the health sample is of.
+    pub home: PathBuf,
+    /// Claude Code's cached usage, which goes with health.
+    pub cached_usage: Option<PathBuf>,
+    pub ignore_cwd: Vec<glob::Pattern>,
+    /// Sockets and files that no sandbox may have.
+    pub sockets: Vec<PathBuf>,
+    pub secrets: Vec<PathBuf>,
+    /// The `saarthi-node` program, by which ssh reaches a list's hosts from a sandbox.
+    pub reach: Option<PathBuf>,
+    pub terminal: bool,
+    pub shells: PathBuf,
+    /// Keep the machine awake while a session is busy, at start (ADR-0031), and how often that is looked at.
+    pub keep_awake: bool,
+    pub awake_every: Duration,
+}
+
+impl Place {
+    fn of(opts: &Options) -> Self {
+        #[cfg(feature = "daemon")]
+        if let Some(m) = &opts.machine {
+            return m.place();
+        }
+        let state = &opts.state_dir;
+        Self {
+            own: true,
+            claude_dir: state.join("claude"),
+            user_claude: opts.tuning.user_claude.clone(),
+            home: state.clone(),
+            cached_usage: None,
+            ignore_cwd: Vec::new(),
+            sockets: Vec::new(),
+            secrets: Vec::new(),
+            reach: None,
+            terminal: false,
+            shells: state.join("shells.sock"),
+            keep_awake: false,
+            awake_every: Duration::from_secs(2),
         }
     }
 }
@@ -233,16 +253,14 @@ impl Node {
         let state = &opts.state_dir;
         std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
         let lock = lock(state).await?;
-        let own = opts.machine.is_none();
+        let place = Place::of(&opts);
+        let own = place.own;
         let api_dir = own.then(|| state.join("api"));
         if let Some(dir) = &api_dir {
             crate::sockets::fits(&dir.join(crate::claude_api::socket_name()))?;
         }
 
-        let claude_dir = match &opts.machine {
-            Some(m) => m.claude_dir.clone(),
-            None => state.join("claude"),
-        };
+        let claude_dir = place.claude_dir;
         // `~/.local/state/saarthi/uploads` for the daemon on its default state directory.
         let uploads = state.join("uploads");
 
@@ -250,26 +268,12 @@ impl Node {
         // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
         outbox.remember_in(state.join("transcripts.json"));
         outbox.ids().remember_in(state.join("session-ids"));
-        let mut sessions =
-            Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone());
-        if let Some(m) = &opts.machine {
-            let (shell, program, home) = (opts.shell.clone(), opts.pi.clone(), m.home.clone());
-            // Where it was, for the next node to know its files by before it has answered.
-            let kept = state.join("pi-directory");
-            let was = std::fs::read_to_string(&kept).ok().map(PathBuf::from).filter(|d| d.is_absolute());
-            let likely = was.unwrap_or_else(|| Pi.config(&home));
-            let ask: crate::sessions::Ask = Box::new(move || {
-                let (shell, program, home, kept) = (shell.clone(), program.clone(), home.clone(), kept.clone());
-                Box::pin(async move {
-                    let config = pi(&shell, &program, &home).await?;
-                    if let Err(e) = std::fs::write(&kept, &*config.to_string_lossy()) {
-                        tracing::warn!(file = %kept.display(), error = %e, "where Pi keeps its own is not kept");
-                    }
-                    Ok(config)
-                })
-            });
-            sessions = sessions.and_harness(Arc::new(Pi), opts.pi.clone(), likely, ask);
-        }
+        let sessions = Sessions::new(claude_dir.clone(), outbox.clone(), opts.tuning.transcript_poll, place.ignore_cwd);
+        #[cfg(feature = "daemon")]
+        let sessions = match &opts.machine {
+            Some(m) => m.with_pi(sessions, &opts.tuning.shell, state),
+            None => sessions,
+        };
         let sessions = Arc::new(sessions);
         sessions.begun().remember_in(state.join("begun"));
         sessions.tell_begun().await;
@@ -277,47 +281,22 @@ impl Node {
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
         let asked = pending.clone();
-        let of_the_machine = |file: PathBuf| {
-            #[cfg(feature = "tailnet")]
-            let (dir, name, joining) = (state.join("tailnet"), opts.name.clone(), Mutex::new(None::<JoinHandle<()>>));
-            HubClient::of_the_machine(file, move |own| {
-                #[cfg(feature = "tailnet")]
-                {
-                    // The identity of before leaves the tailnet with its task.
-                    let mut joining = joining.lock().expect("not poisoned");
-                    if let Some(before) = joining.take() {
-                        before.abort();
-                    }
-                    if let Some(key) = &own.tailnet_key {
-                        let addr = HubAddr::via_tailnet(&*own.hub);
-                        let name = if own.name.is_empty() { &name } else { &own.name };
-                        let opts = saarthi_tailnet::Options {
-                            name: "hub".to_string(),
-                            dir: dir.clone(),
-                            hostname: format!("saarthi-{name}"),
-                            authkey: Some(AuthKey::Value(key.clone())),
-                            ephemeral: false,
-                            give_up_after: None,
-                        };
-                        *joining = Some(tokio::spawn(join_tailnet(addr.clone(), opts)));
-                        return addr;
-                    }
-                }
-                HubAddr::direct(&*own.hub)
-            })
-        };
         let joins = opts.hub.is_none();
         let hub = match &opts.hub {
             Some(h) if crate::hub_client::is_an_apps(&h.token) => {
                 Some(HubClient::called(h.addr.clone(), h.token.clone(), Some(opts.name.clone())))
             }
             Some(h) => Some(HubClient::new(h.addr.clone(), h.token.clone())),
-            None => opts.identity.clone().map(of_the_machine),
+            #[cfg(feature = "daemon")]
+            None => opts.machine.as_ref().and_then(|m| m.its_hub(state, &opts.name)),
+            #[cfg(not(feature = "daemon"))]
+            None => None,
         };
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
         wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
         let mut tasks = Vec::new();
+        #[cfg(feature = "daemon")]
         if let Some(m) = &opts.machine {
             let listener = Wrappers::bind(&m.wrapper_socket)?;
             tracing::info!(socket = %m.wrapper_socket.display(), "listening for wrappers");
@@ -338,7 +317,7 @@ impl Node {
         let hook_addr = listener.local_addr()?;
         let hooks_block = hooks::settings(hook_addr, HOOK_TIMEOUT_SECS);
         if own {
-            prepare_claude_dir(&claude_dir, &opts.user_claude, &opts.claude_files, &hooks_block)?;
+            prepare_claude_dir(&claude_dir, &place.user_claude, &opts.claude_files, &hooks_block)?;
         } else if let Err(e) = crate::claude_api::make_host_socket_dir() {
             tracing::warn!(error = %e, "the Claude API sockets' directory could not be made");
         }
@@ -348,17 +327,16 @@ impl Node {
         let _ = std::fs::remove_dir_all(&lent);
         crate::sockets::private_dir(&lent).with_context(|| format!("making {}", lent.display()))?;
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        let machine = opts.machine.iter().flat_map(|m| [m.wrapper_socket.clone(), m.shells_socket.clone()]);
         let told = Told {
             state_dir: state.clone(),
             home,
-            sockets: machine.chain(services.sockets()).collect(),
-            files: opts.tokens.iter().chain(&opts.identity).cloned().collect(),
-            harness: vec![opts.user_claude.clone()],
+            sockets: place.sockets.into_iter().chain(services.sockets()).collect(),
+            files: place.secrets,
+            harness: vec![place.user_claude.clone()],
         };
         let contained = Contained {
             hooks: Some(hooks::socket_settings(&hooks::curl(), HOOK_TIMEOUT_SECS)),
-            user_claude: opts.user_claude.clone(),
+            user_claude: place.user_claude,
             // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the
             // proxies of host and terminal sessions spend the hub's tokens (ADR-0051), the local services answer the
             // owner (ADR-0052), and what sessions are lent is another's secret.
@@ -368,13 +346,13 @@ impl Node {
             api_dir,
             lent,
             state_dir: state.clone(),
-            reach: opts.reach.clone(),
+            reach: place.reach,
         };
         // The hooks block `saarthi-node hooks` prints by default, so it matches the user's own
         // and Claude Code asks each hook once (EXP-20261106-qt94y4).
         let spawner = Spawner::new(
             opts.claude.clone(),
-            opts.shell.clone(),
+            opts.tuning.shell.clone(),
             &opts.spawn_roots,
             Some(hooks_block),
             contained,
@@ -395,12 +373,13 @@ impl Node {
         if !opts.spawn_roots.is_empty() {
             tracing::info!(roots = ?spawner.roots(), "spawning allowed");
         }
-        let keep_awake = Arc::new(AtomicBool::new(opts.keep_awake));
+        let keep_awake = Arc::new(AtomicBool::new(place.keep_awake));
 
         // The sessions running now, read before the hub link starts: the hub ends any
         // session it has as live that the registration does not report.
+        #[cfg(feature = "daemon")]
         if opts.machine.is_some() {
-            sessions.apply_registry(&scan_registry(&sessions).await).await;
+            sessions.apply_registry(&machine::scan(&sessions).await).await;
         }
         let at_the_hub = hub.clone();
         let mut hold = None;
@@ -422,22 +401,19 @@ impl Node {
                 let cfg = link::Config {
                     hub,
                     name: opts.name.clone(),
-                    buffer_cap: opts.buffer_events,
+                    buffer_cap: opts.tuning.buffer_events,
                     unacked: Some(state.join("unacked")),
                     asked: Some(state.join("asked")),
-                    terminal: opts.machine.as_ref().and_then(|m| m.terminal.then(String::new)),
-                    shells: match &opts.machine {
-                        Some(m) => m.shells_socket.clone(),
-                        None => state.join("shells.sock"),
-                    },
+                    terminal: place.terminal.then(String::new),
+                    shells: place.shells,
                 };
                 hold = Some(hooks::Hold {
                     pending: pending.clone(),
-                    duration: opts.hold,
-                    wrapped_duration: opts.wrapped_hold,
+                    duration: opts.tuning.hold,
+                    wrapped_duration: opts.tuning.wrapped_hold,
                     upload_roots: vec![uploads.clone()],
                 });
-                spawner.hold_gates(pending.clone(), opts.wrapped_hold);
+                spawner.hold_gates(pending.clone(), opts.tuning.wrapped_hold);
                 // Spawned sessions ask their questions through the hook port (ADR-0061).
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));
@@ -491,31 +467,9 @@ impl Node {
         tasks.push(tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         }));
-        let (home, mut cached_usage, awake_every) = match &opts.machine {
-            Some(m) => (m.home.clone(), None, m.registry_every),
-            None => (state.clone(), None, Duration::from_secs(2)),
-        };
+        #[cfg(feature = "daemon")]
         if let Some(m) = opts.machine {
-            let scan = sessions.clone();
-            let every = m.registry_every;
-            tasks.push(tokio::spawn(async move {
-                let mut tick = tokio::time::interval(every);
-                // The first scan ran before the link started.
-                tick.tick().await;
-                loop {
-                    tick.tick().await;
-                    scan.apply_registry(&scan_registry(&scan).await).await;
-                }
-            }));
-            // With the usage polled the poller reports the same metrics live; Claude
-            // Code's cached value, written only by /usage, would interleave hours-old
-            // numbers with them.
-            cached_usage = Some(m.claude_json);
-            #[cfg(feature = "daemon")]
-            if let Some(u) = m.usage {
-                cached_usage = None;
-                tasks.push(tokio::spawn(poll_usage(u, outbox.clone())));
-            }
+            m.watches(&sessions, &outbox, &mut tasks);
         }
         let sweeping = spawner.clone();
         tasks.push(tokio::spawn(async move {
@@ -525,8 +479,14 @@ impl Node {
                 sweeping.sweep(std::time::SystemTime::now() - containment::KEPT_FOR).await;
             }
         }));
-        let awake = keep_awake_parts(&sessions, asked, &keep_awake, awake_every, &outbox, &mut tasks).await;
-        tasks.push(tokio::spawn(sample_health(home, cached_usage, opts.health_every, awake, outbox.clone())));
+        let awake = keep_awake_parts(&sessions, asked, &keep_awake, place.awake_every, &outbox, &mut tasks).await;
+        tasks.push(tokio::spawn(sample_health(
+            place.home,
+            place.cached_usage,
+            opts.tuning.health_every,
+            awake,
+            outbox.clone(),
+        )));
 
         Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), hub: at_the_hub, _lock: lock })
     }
@@ -677,33 +637,6 @@ async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>) {
     tokio::join!(asking.ask_all(), answers);
 }
 
-/// How long Pi may take to say its version before it is asked anew.
-const PI_WAIT: Duration = Duration::from_secs(5 * 60);
-
-/// Where the user's Pi keeps its own, asked of their login shell, or why no sessions of it are run.
-async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String> {
-    const ASK: &str = r#"printf '\nsaarthi:%s\n' "$("$0" --version)" "$PI_CODING_AGENT_DIR""#;
-    let mut asking = tokio::process::Command::new(shell);
-    asking.args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
-    asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
-    let said = loop {
-        match tokio::time::timeout(PI_WAIT, asking.output()).await {
-            Ok(said) => break said.map_err(|e| e.to_string())?,
-            Err(_) => tracing::warn!("{program} has not said its version in {} s: it is asked anew", PI_WAIT.as_secs()),
-        }
-    };
-    let said = String::from_utf8_lossy(&said.stdout).into_owned();
-    let mut said = said.lines().filter_map(|l| l.strip_prefix("saarthi:"));
-    let version = said.next().filter(|v| !v.is_empty()).ok_or(format!("there is no {program}"))?;
-    let mut parts = version.trim_start_matches('v').split('.').map_while(|p| p.parse::<u32>().ok());
-    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < saarthi_harness::pi::SINCE {
-        let (major, minor) = saarthi_harness::pi::SINCE;
-        return Err(format!("{program} is {version}, and it takes {major}.{minor} or a later one"));
-    }
-    let dir = said.next().filter(|d| Path::new(d).is_absolute()).map(PathBuf::from);
-    Ok(dir.unwrap_or_else(|| Pi.config(home)))
-}
-
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,
 /// and its hooks in `settings.json`, so a session started there reaches this node and no
 /// other. A `settings.json` linked from the user's is left alone.
@@ -730,7 +663,7 @@ fn prepare_claude_dir(dir: &Path, user_claude: &Path, files: &[String], hooks: &
 /// (ADR-0044). Once the tailnet logs the identity out, it is joined again as soon as there is a
 /// key to do it with.
 #[cfg(feature = "tailnet")]
-async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
+pub(crate) async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
     let mut last = None::<String>;
     loop {
         match saarthi_tailnet::Tailnet::start(opts.clone()).await {
@@ -756,36 +689,6 @@ async fn join_tailnet(hub: HubAddr, opts: saarthi_tailnet::Options) {
                 tokio::time::sleep(TAILNET_RETRY).await;
             }
         }
-    }
-}
-
-/// The sessions the harness lists as running on the host. One in a sandbox is this node's own child, and is known by that:
-/// the pid that it lists is the one it has inside, where it may have a namespace for them, and outside another process's
-/// ([[EXP-20261225-bey1ps]]).
-async fn scan_registry(sessions: &Sessions) -> Vec<registry::Record> {
-    let (harness, dir) = (sessions.harness().clone(), sessions.claude_dir().to_path_buf());
-    tokio::task::spawn_blocking(move || registry::running(&*harness, &dir, None)).await.unwrap_or_default()
-}
-
-#[cfg(feature = "daemon")]
-async fn poll_usage(u: Usage, outbox: Outbox) {
-    let client = reqwest::Client::new();
-    let mut wait = u.every;
-    loop {
-        match usage::poll(&client, &u.store, &u.url).await {
-            Ok(sample) => {
-                outbox.health(sample).await;
-                wait = u.every;
-            }
-            Err(e) => match e.downcast_ref::<usage::TooMany>() {
-                Some(usage::TooMany(after)) => {
-                    wait = usage::backoff(u.every, wait, *after);
-                    tracing::warn!(wait_s = wait.as_secs(), "usage endpoint refused, too many requests; backing off");
-                }
-                None => tracing::warn!(error = %format!("{e:#}"), "usage poll failed"),
-            },
-        }
-        tokio::time::sleep(wait).await;
     }
 }
 
@@ -842,7 +745,8 @@ mod tests {
 
     fn options(state: &Path) -> Options {
         let mut o = Options::new("t", state.to_path_buf());
-        o.user_claude = state.join("no-user-claude");
+        o.claude = "no claude here".into();
+        o.tuning.user_claude = state.join("no-user-claude");
         o
     }
 
@@ -906,7 +810,7 @@ mod tests {
         std::fs::write(user.join("CLAUDE.md"), "be kind").unwrap();
         let state = dir.path().join("s");
         let mut o = options(&state);
-        o.user_claude = user.clone();
+        o.tuning.user_claude = user.clone();
         o.claude_files = vec!["CLAUDE.md".into(), "skills".into()];
         let node = Node::start(o).await.unwrap();
         assert_eq!(node.claude_dir(), state.join("claude"));

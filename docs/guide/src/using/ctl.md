@@ -145,6 +145,8 @@ $ saarthi ctl set-policy keep keep.cedar  # store a policy under an id (- for st
 $ saarthi ctl delete-policy keep
 $ saarthi ctl refusals --limit 50          # the latest calls the policies refused
 $ saarthi ctl admin enrol owner            # a one-time link that registers a passkey on the admin page
+$ saarthi ctl admin onboard ana            # she may use the hub, as a member; prints the link for her passkey
+$ saarthi ctl admin offboard ana --yes     # and no more
 ```
 
 See [Policies of your own](../setup/hub.md#policies-of-your-own).

@@ -24,6 +24,8 @@ pub mod identity;
 pub mod ids;
 pub mod link;
 mod local;
+#[cfg(feature = "daemon")]
+mod machine;
 pub mod node;
 pub mod outbox;
 pub mod own_socket;

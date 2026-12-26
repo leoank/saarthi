@@ -256,6 +256,13 @@ async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page
     let stranger = c.enrol_admin(req(EnrolAdminRequest { person: "ana".into() })).await.unwrap_err();
     assert_eq!(stranger.code(), tonic::Code::NotFound);
 
+    // It says for whom it is and at which hub, and is as good after that; another says nothing.
+    for _ in 0..2 {
+        let (status, whom) = page.post("/api/enrol/whom", json!({"code": code})).await;
+        assert_eq!((status, whom["person"].as_str(), whom["hub"].is_string()), (StatusCode::OK, Some("owner"), true));
+    }
+    assert_eq!(page.post("/api/enrol/whom", json!({"code": "x"})).await.0, StatusCode::GONE);
+
     // Registering with it signs the owner in.
     let (status, start) = page.post("/api/enrol/start", json!({"code": code})).await;
     assert_eq!(status, StatusCode::OK, "{start}");
@@ -581,6 +588,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     );
     let (_, hers) = ana.get("/api/now").await;
     let (_, all) = owner.get("/api/now").await;
+    assert_eq!(hers["linked"], json!([]), "none of hers, though others' may be");
     assert_eq!(
         (names(&hers["accounts"]), hers["running"]["node"].clone()),
         (vec!["team".into()], json!({"ana-mac": 1}))

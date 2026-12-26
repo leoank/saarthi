@@ -179,8 +179,8 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
             },
         );
     }
-    let was: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, person FROM tokens WHERE kind = ?1 AND revoked_ms IS NOT NULL ORDER BY created_ms DESC, rowid DESC")
+    let was: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT name, person, hash FROM tokens WHERE kind = ?1 AND revoked_ms IS NOT NULL ORDER BY created_ms DESC, rowid DESC")
             .bind(kind.as_str())
             .fetch_all(&db.pool)
             .await?;
@@ -190,8 +190,9 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
     for (_, holder) in &holders {
         stands_for(authz, kind, holder)?;
     }
-    for (name, person) in &was {
-        authz.once_held(kind.as_str(), name, person);
+    for (name, person, hash) in was {
+        authz.once_held(kind.as_str(), &name, &person);
+        tokens.was(hash, person);
     }
     Ok(())
 }
@@ -280,10 +281,8 @@ pub async fn onboard(hub: &Hub, name: &str, role: &str, by: &str) -> Result<(), 
 /// Ends on the record what ran on machines that the hub hears no more of, as their credentials are over: there it may run on.
 async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
     let gone = async {
-        let (nodes, apps) = (hub.node_tokens.names(), hub.app_tokens.names());
-        let over = |n: &crate::db::NodeRow| match crate::apps::of_node(&n.name) {
-            Some(app) => !apps.iter().any(|a| a == app),
-            None => machines.contains(&n.name) && !nodes.contains(&n.name),
+        let over = |n: &crate::db::NodeRow| {
+            hub.has_no_way_in(&n.name) && (machines.contains(&n.name) || crate::apps::of_node(&n.name).is_some())
         };
         for node in hub.db.nodes().await?.into_iter().filter(over).map(|n| n.id) {
             let live = crate::db::Filter { node: node.clone(), ended: Some(false), ..Default::default() };
@@ -295,6 +294,8 @@ async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
                 }
                 crate::node_service::publish_session(hub, &node, session).await?;
             }
+            // One that was away already has no link that ends.
+            hub.show_node(&node).await?;
         }
         anyhow::Ok(())
     };
