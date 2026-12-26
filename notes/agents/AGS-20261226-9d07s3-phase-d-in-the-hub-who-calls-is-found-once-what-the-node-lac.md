@@ -59,3 +59,5 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 - D6. An app's one credential links its node too, when its grant has `own_node`. The first test of it found two mistakes of its own making: a stopped link that was waited for twice, a panic in the hub, and a link that
   was ended without the node being shown as away.
 - A session on the host has a list of the node's environment and not the whole. The list is longer than [[ADR-0110]] had it, as no login shell sets the ssh agent or where a moved `~/.claude` is.
+- With it the guards are gone too by which a system's profile sets `PATH` once, so a login shell on nix-darwin sets it anew. The test of the sandboxes had its stand-in on the node's `PATH`, and **the real `claude` was
+  started in its place**, at most four times, with `--resume` of a session that it does not have, in the owner's own home. It made no project folder there; whether a hook of the owner's ran is not known. The test has a home of its own now.
