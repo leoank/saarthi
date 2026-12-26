@@ -98,9 +98,10 @@ pub fn mode_word(value: &str) -> String {
 }
 
 /// What a launch profile's sandbox has of the network when that is not all of it, from what its node says; else empty.
-pub fn network_word(network: &str, nix: bool) -> String {
+pub fn network_word(network: &str, nix: bool, audit: bool) -> String {
     let has = match network {
         "none" => "no network",
+        "allowlist" if audit => return "a list of hosts, not held to it yet".into(),
         "allowlist" => "a list of hosts",
         _ => return String::new(),
     };

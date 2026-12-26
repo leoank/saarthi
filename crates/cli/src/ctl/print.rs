@@ -152,7 +152,7 @@ pub fn stats_table(r: &StatsResponse, since: &str) -> String {
 
 /// A launch profile by its name, with what its sandbox has of the network when that is not all of it.
 pub fn profile_word(p: &saarthi_proto::event::v1::LaunchProfile) -> String {
-    match saarthi_core::vocabulary::network_word(&p.network, p.nix) {
+    match saarthi_core::vocabulary::network_word(&p.network, p.nix, p.audit) {
         has if has.is_empty() => p.name.clone(),
         has => format!("{} ({has})", p.name),
     }

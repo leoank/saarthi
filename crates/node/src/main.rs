@@ -40,6 +40,9 @@ enum Command {
         #[arg(long, default_value_t = HOOK_TIMEOUT_SECS)]
         timeout: u32,
     },
+    /// Connects stdin and stdout to a host by a sandboxed session's proxy: what ssh there is given as its ProxyCommand.
+    #[command(hide = true)]
+    Reach { host: String, port: u16 },
     /// The shell holder (ADR-0078).
     #[command(subcommand)]
     Shells(Shells),
@@ -190,6 +193,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Serve(args) => serve(*args).await,
+        Command::Reach { host, port } => saarthi_node::egress::reach(&host, port).await,
         Command::Shells(Shells::Serve { socket }) => {
             saarthi_node::shells::serve(&socket.unwrap_or_else(saarthi_node::shells::default_socket)).await
         }
@@ -269,6 +273,7 @@ async fn serve(args: Serve) -> Result<()> {
         services,
         user_claude: claude_dir.clone(),
         claude_files: Vec::new(),
+        reach: std::env::current_exe().and_then(|p| p.canonicalize()).ok(),
         tokens,
         ignore_cwd: ignore,
         transcript_poll: Duration::from_millis(args.transcript_poll_ms),

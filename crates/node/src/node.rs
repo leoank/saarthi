@@ -140,6 +140,8 @@ pub struct Options {
     /// Entries of `user_claude` linked into an embedded node's own config directory, such
     /// as `CLAUDE.md` or `skills` (as a profile's, ADR-0038).
     pub claude_files: Vec<String>,
+    /// The `saarthi-node` program, by which ssh reaches a list's hosts from a sandbox.
+    pub reach: Option<PathBuf>,
     /// Files that hold a token of the node's, which no sandbox may have.
     pub tokens: Vec<PathBuf>,
     /// Working directories whose sessions are not tracked (ADR-0028).
@@ -178,6 +180,7 @@ impl Options {
             services: Services::default(),
             user_claude: home.join(".claude"),
             claude_files: Vec::new(),
+            reach: None,
             tokens: Vec::new(),
             ignore_cwd: Vec::new(),
             transcript_poll: Duration::from_millis(500),
@@ -297,6 +300,8 @@ impl Node {
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
             lent,
+            state_dir: state.clone(),
+            reach: opts.reach.clone(),
         };
         // The hooks block `saarthi-node hooks` prints by default, so it matches the user's own
         // and Claude Code asks each hook once (EXP-20261106-qt94y4).

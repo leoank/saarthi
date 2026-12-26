@@ -6333,6 +6333,9 @@ pub struct Profile {
     /// a sandbox reaches the Nix daemon, which fetches from any host: with less than an open network a way around that
     #[prost(bool, tag = "5")]
     pub nix: bool,
+    /// an `allowlist` that refuses nothing yet, and only tells what it would
+    #[prost(bool, tag = "6")]
+    pub audit: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Harness {
