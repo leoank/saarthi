@@ -22,6 +22,9 @@ message OpenRequest {
   int64 created_ms = 6;
   string asked_by = 7;          // the app whose question it is (`Sessions.Ask`); empty for the agent's
   bool can_resolve = 8;         // whether this caller may
+  // The tool's whole name in the harness, with the server that it is of: "mcp__saarthi__send", where
+  // `tool.name` is "send". Since revision 2; empty from an older hub.
+  string tool_name = 9;
 }
 
 message ListRequestsRequest {

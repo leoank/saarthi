@@ -2192,6 +2192,10 @@ pub struct OpenRequest {
     /// whether this caller may
     #[prost(bool, tag = "8")]
     pub can_resolve: bool,
+    /// The tool's whole name in the harness, with the server that it is of: "mcp__saarthi__send", where
+    /// `tool.name` is "send". Since revision 2; empty from an older hub.
+    #[prost(string, tag = "9")]
+    pub tool_name: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListRequestsRequest {

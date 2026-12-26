@@ -133,7 +133,7 @@ told whose it was, as with an agent's request. Only the client that launched the
 answer it as they do an agent's question.
 
 **14. Versions.** The package's name is the version that breaks; within it, only additions, each release with
-one raising `revision` by one. `Hello` gives the hub's, the oldest client's it serves, and who the caller is. A
+one raising `revision` by one (2, with 0.31: `OpenRequest.tool_name`). `Hello` gives the hub's, the oldest client's it serves, and who the caller is. A
 client asks for what came with a later revision only after it has said that the hub is too old for it. The
 hub answers any call of `saarthi.control.v1` with "the hub is newer than this app: update the app", which an
 old app shows. The hub serves v1 beside v2 until the last client here has moved (C7), and never in a release.

@@ -12,6 +12,9 @@ notification:
 - **Allow**: Claude runs the tool. The terminal shows the dialog was answered by the hook.
 - **Deny**: a tap asks for a reason, which you may leave out. Claude sees the reason and can try another way.
 
+A tool of an MCP server is asked for by its whole name, `mcp__saarthi__send`, so that you see whose it is. A hub
+of 0.30 does not say whose: the app and the terminal then say *send, of a server that this hub does not name*.
+
 From the terminal: press any key, and for a session under `saarthi run` the daemon lets go
 of the request at once, so the dialog behaves exactly as without saarthi. For a plain
 `claude` session the key press is queued by Claude Code until the hold ends.

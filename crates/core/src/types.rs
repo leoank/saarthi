@@ -624,6 +624,52 @@ pub(super) fn caps(c: facts::Caps) -> Caps {
 }
 
 /// A request of a session on the node called so.
+/// The tools of Claude Code's own that are of no kind. For a hub of before revision 2 alone.
+const OWN_TOOLS: [&str; 30] = [
+    "Artifact",
+    "BashOutput",
+    "CronCreate",
+    "CronDelete",
+    "CronList",
+    "EnterPlanMode",
+    "EnterWorktree",
+    "ExitPlanMode",
+    "ExitWorktree",
+    "KillShell",
+    "LSP",
+    "ListMcpResourcesTool",
+    "Monitor",
+    "PowerShell",
+    "PushNotification",
+    "ReadMcpResourceTool",
+    "RemoteTrigger",
+    "SendMessage",
+    "Skill",
+    "SlashCommand",
+    "TaskCreate",
+    "TaskGet",
+    "TaskList",
+    "TaskOutput",
+    "TaskStop",
+    "TaskUpdate",
+    "TeamCreate",
+    "TeamDelete",
+    "WaitForMcpServers",
+    "Workflow",
+];
+
+/// The tool that a permission is asked for, by its whole name. An older hub says that of an MCP tool without its
+/// server, and as a person allows by whose it is, that is said.
+fn whose_tool(whole: String, shown: &saarthi_proto::event::v2::Tool) -> String {
+    use saarthi_proto::event::v2::ToolKind;
+    match (whole.is_empty(), shown.name.as_str()) {
+        (false, _) => whole,
+        (_, "") => "a tool that this hub does not name".into(),
+        (_, name) if shown.kind() != ToolKind::Unspecified || OWN_TOOLS.contains(&name) => name.into(),
+        (_, name) => format!("{name}, of a server that this hub does not name"),
+    }
+}
+
 pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
     let input: Value = serde_json::from_str(&r.input_json).unwrap_or_default();
     PendingInfo {
@@ -634,7 +680,7 @@ pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
         node_id,
         id: r.id,
         session_id: r.session,
-        tool_name: r.tool.unwrap_or_default().name,
+        tool_name: whose_tool(r.tool_name, &r.tool.unwrap_or_default()),
         tool_input_json: r.input_json,
         created_ms: r.created_ms,
     }
@@ -643,6 +689,22 @@ pub(super) fn pending(node_id: String, r: v2::OpenRequest) -> PendingInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_permission_says_whose_tool_it_is_or_that_the_hub_does_not() {
+        use saarthi_proto::event::v2::{Tool, ToolKind};
+        let of = |whole: &str, name: &str, kind: ToolKind| {
+            let tool = Some(Tool { name: name.into(), kind: kind.into(), ..Default::default() });
+            pending("n".into(), v2::OpenRequest { tool, tool_name: whole.into(), ..Default::default() }).tool_name
+        };
+        let none = ToolKind::Unspecified;
+        assert_eq!(of("mcp__saarthi__send", "send", none), "mcp__saarthi__send");
+        // As a hub of 0.30.0 has it.
+        assert_eq!(of("", "send", none), "send, of a server that this hub does not name");
+        assert_eq!(of("", "Bash", ToolKind::Shell), "Bash");
+        assert_eq!(of("", "Skill", none), "Skill");
+        assert_eq!(of("", "", none), "a tool that this hub does not name");
+    }
 
     #[test]
     fn yajnas_notebook_list_is_read_and_a_broken_entry_left_out() {

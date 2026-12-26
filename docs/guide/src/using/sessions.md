@@ -198,7 +198,7 @@ send again. If the hub does not answer, the prompt may have arrived: it stays to
 the bar by itself once the session shows it. You may send it again as it stands: if it had
 arrived, it is not sent twice. Allowing, denying or answering a request shows no
 confirmation: the request goes dim at once and leaves, and a message appears only when it did not
-get through or the node has something to say.
+get through.
 
 The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,

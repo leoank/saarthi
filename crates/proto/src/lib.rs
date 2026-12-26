@@ -41,7 +41,7 @@ pub mod control {
     /// What takes v1's place (ADR-0103).
     pub mod v2 {
         /// Goes up by one with each release that adds to the package.
-        pub const REVISION: u32 = 1;
+        pub const REVISION: u32 = 2;
 
         include!("generated/saarthi.control.v2.rs");
     }
