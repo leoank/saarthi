@@ -49,7 +49,7 @@ can allow a call only once its end was in view**, in the app and in the terminal
 - In the app *allow* is dim while there is more, and a line over it says how many lines; a tap on that goes on by a page, and so does scrolling. While you
   write why not, *allow* steps aside.
 - In the terminal UI the box says how many lines there are, PgDn goes on, and so does
-  Enter. From the list `a` allows a call that its row has all of, and opens the session of any other; the row says what it has not
+  Enter: by one page that you saw, however fast the keys come. For a moment after its end came into view a yes does nothing, and a key held down never says it. From the list `a` allows a call that its row has all of, and opens the session of any other; the row says what it has not
   (`Bash, 3 lines`).
 
 A command has its lines numbered, so that one that is only wrapped is not taken for two; an edit shows the lines it takes out and puts in, a

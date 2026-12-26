@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
+use std::time::{Duration, Instant};
 
 use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODE_CYCLE;
@@ -56,14 +57,36 @@ pub struct Screen {
     pub agent: Option<String>,
 }
 
-/// Of a request that waits to be allowed: which it is, its first line in the box, how many the box has, and whether its end was
-/// in there once.
+/// Of a request that waits to be allowed: which it is, its first line in the box, how many the box has, whether that page was
+/// drawn, and since when its end was in there, or a key came too early after that.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Asked {
     pub id: String,
     pub top: usize,
     pub page: usize,
-    pub seen: bool,
+    pub drawn: bool,
+    pub seen: Option<Instant>,
+}
+
+/// So long after its end came into view a call is not allowed yet, as in the app: the key may have been meant for the page before.
+pub const SETTLES: Duration = Duration::from_millis(400);
+
+impl Asked {
+    /// Goes on by a page, once what is there was drawn: keys that were typed ahead pass nothing by unseen.
+    fn go_on(&mut self) {
+        if std::mem::take(&mut self.drawn) {
+            self.top += self.page.max(2) - 1;
+        }
+    }
+
+    /// Whether a yes counts now. One that comes too early begins the wait anew, so that a key held down never allows.
+    fn may_allow(&mut self) -> bool {
+        let settled = self.seen.is_some_and(|at| at.elapsed() >= SETTLES);
+        if !settled {
+            self.seen = Some(Instant::now());
+        }
+        settled
+    }
 }
 
 impl State {
@@ -172,9 +195,11 @@ impl State {
         {
             // The drawing stops it at the end.
             let read = &mut *self.screen.as_ref().unwrap().asked.borrow_mut();
-            if read.id == *id && (key == Key::PageDown && !read.seen || read.top > 0) {
-                let page = read.page.max(2) - 1;
-                read.top = if key == Key::PageDown { read.top + page } else { read.top.saturating_sub(page) };
+            if read.id == *id && (key == Key::PageDown && read.seen.is_none() || read.top > 0) {
+                match key {
+                    Key::PageDown => read.go_on(),
+                    _ => read.top = read.top.saturating_sub(read.page.max(2) - 1),
+                }
                 return (Mode::Normal, None);
             }
         }
@@ -185,8 +210,13 @@ impl State {
             // What has not been in view is not allowed: the key goes on to it.
             let yes = matches!(key, Key::Char('1' | 'y')) || key == Key::Enter && sc.choice.min(1) == 0;
             let read = sc.asked.get_mut();
-            if yes && (read.id != id || !read.seen) {
-                read.top += read.page.max(2) - 1;
+            if yes && (read.id != id || read.seen.is_none()) {
+                if read.id == id {
+                    read.go_on();
+                }
+                return (Mode::Normal, None);
+            }
+            if yes && !read.may_allow() {
                 return (Mode::Normal, None);
             }
             let choice = match key {
