@@ -23,9 +23,16 @@ Claude Code:
 $ saarthi-node serve &                       # or the service of below, with neither --hub nor --token-file
 $ saarthi join
 Paste the invite's link: …
-The hub home, at http://hub:7700, invites this machine. It will be box, ank's: ank's clients see and start sessions on it, and `saarthi` here acts as ank, but for admin work.
-Join? [y/N] y
-Joined: this is box, ank's. Kept in /home/ank/.local/state/saarthi/identity.toml, for you alone.
+
+  hub     home, at http://hub:7700
+  this is box, ana's machine
+  so      ana's clients see it, and start sessions on it
+          saarthi here acts as ana, but does no admin work
+
+❯ join? [y/N] y
+
+▹ joined: this is box, ana's. Kept in ~/.local/state/saarthi/identity.toml, for you alone.
+  Its node is linked, and `saarthi` here goes by it.
 ```
 
 The node waits for that file, links within five seconds, and is not restarted. `saarthi ls`, `saarthi tui` and the others go by the

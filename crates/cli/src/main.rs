@@ -286,7 +286,7 @@ async fn main() -> Result<()> {
             let theme = args.theme.filter(|t| !t.is_empty()).or(config.theme);
             tui::run(&route, token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
         }
-        Command::Join(args) => join::join(args).await,
+        Command::Join(args) => std::process::exit(join::join(args).await),
         Command::Invite(args) => {
             let (route, token) = to_the_hub(args.hub.hub, args.hub.token_file, args.hub.direct)?;
             invite::invite(route, token, args.invite).await
