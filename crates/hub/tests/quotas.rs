@@ -337,8 +337,8 @@ async fn an_account_says_which_projects_its_week_went_to() {
         saarthi_proto::control::v2::accounts_client::AccountsClient::connect(format!("http://{}", rig.addr))
             .await
             .unwrap();
-    let all = accounts.list(req(ListAccountsRequest {})).await.unwrap().into_inner().accounts;
-    let week = all.iter().find(|a| a.name == "work").unwrap().windows.clone().unwrap().windows;
+    let told = accounts.list(req(ListAccountsRequest {})).await.unwrap().into_inner().accounts;
+    let week = told.iter().find(|a| a.name == "work").unwrap().windows.clone().unwrap().windows;
     assert_eq!(week.iter().map(|w| (w.name.as_str(), w.used_pct)).collect::<Vec<_>>(), [("seven_day", Some(21.0))]);
     assert_eq!(windows(&rig).await, got);
 
