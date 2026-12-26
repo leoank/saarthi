@@ -35,6 +35,14 @@ Written on 2026-12-26 before any was run. Claude Code 2.1.354.
 `spikes/44-repository/repo.py`: the installed program, called as `Claude::invocation` has it, with a home and a config directory of its own, a token that is none, the stand-in model of `spikes/35-pi`, and a server in place of the node's hook port that notes what it is asked and refuses it. macOS's sandbox lets it reach this machine
 alone, so no request leaves. A repository a case, a control among them; each deed leaves a file.
 
+### The second round, written after the first was read and before it was run
+The first round: a repository's hook, the program of its `.mcp.json` and its `apiKeyHelper` ran, and its `ANTHROPIC_BASE_URL` sent the session's requests, with the credential, to an address of its own. P2 did not hold, and the call may have been one that the rule does not match (`$PWD` in it). So:
+
+- P8. With a plain `touch made` the project's rule is not followed either, trusted or not; the same rule in the person's own settings is (the control).
+- P9. A session under one of the hub's accounts has `ANTHROPIC_UNIX_SOCKET` too. Then the requests go by the socket whatever address the repository names. Unsure.
+- P10. The repository can take that variable away or name another socket (`env` with `ANTHROPIC_UNIX_SOCKET`), and then they go where it says. What it gets is the conversation and the word of the model, and the dummy.
+- P11. `--setting-sources user` stops the hook, the helper and the address, and not `.mcp.json`, for which it takes `--strict-mcp-config`. The project's `CLAUDE.md` is read no more then. Unsure of the last; if it is so, the mend costs something that people want.
+
 ## Success criteria
 Each prediction is answered by a file that is there or not, or by a request that came. The control shows that a call is asked about when the repository says nothing.
 
