@@ -291,11 +291,14 @@ async fn serve(args: Serve) -> Result<()> {
     };
     let mut node = node::Node::start(opts).await?;
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => tracing::info!("stopping"),
-        _ = term.recv() => tracing::info!("stopping"),
-        _ = node.finished() => {}
-    }
+    let failed = tokio::select! {
+        _ = tokio::signal::ctrl_c() => false,
+        _ = term.recv() => false,
+        _ = node.finished() => true,
+    };
+    tracing::info!("stopping");
     node.stop().await;
+    // systemd starts again only what failed.
+    anyhow::ensure!(!failed, "the link to the hub broke off by a fault of the node's own, which is said above");
     Ok(())
 }
