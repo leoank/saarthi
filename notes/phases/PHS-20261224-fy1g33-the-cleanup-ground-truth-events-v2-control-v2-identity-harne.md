@@ -225,7 +225,10 @@ plan's.
   A draft alone, and never run on GitHub: the owner's steps before the first tag are in
   docs/releasing.md.
 - [ ] H3. The APK's release build and signing; the key is the owner's to make
-- [ ] H4. macOS binaries
+- [x] H4. macOS binaries
+  Made by the tag: saarthi-macos-arm64.tar.gz of the draft of 0.30.0, signed ad hoc, begun with
+  nix/portable/smoke.sh from the downloaded file. Apple's signing and notarizing wait for the
+  owner (docs/releasing.md).
 - [x] H5. `THIRD-PARTY-NOTICES`
   Made by a script and held by a check; saarthi itself has no licence yet, the owner's to
   choose.
@@ -244,7 +247,9 @@ The owner decided on 2026-12-25: soon, as 0.30.0, without phase D.
   The readings, the session in the relay's request and the first words of a report, with the
   indexes that were missing, a link that lives through a message it does not know, and the
   version 0.30.0-dev. The record's 0001, event.v2 and node.v2 are held as final (18b71e7).
-- [ ] X6. yajna's driver for its teachers on saarthi 0.30's client, as it loses them by the new session ids; the yajna agent's, with the handoff the owner has
+- [x] X6. yajna's driver for its teachers on saarthi 0.30's client, as it loses them by the new session ids; the yajna agent's, with the handoff the owner has
+  yajna 0.76.0, by its own agent: its client is 0.30's. It is on the fleet since the switch of
+  2026-12-26 and has connected to the new hub; a lesson's teacher was not watched from here.
 - [x] X7. A review of the whole difference to 0.29.4, and the runbook for the owner's fleet
   Two who had not seen it, one for the hub and one for the machines. Mended: a full disk took
   good events out of conversations for good, two changes at once to who may what could cross,
