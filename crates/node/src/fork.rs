@@ -98,8 +98,12 @@ pub fn read_memory(dir: &Path) -> Vec<MemoryFile> {
 }
 
 /// Whether `path` is in `dir` once links are followed. A sandboxed session can write to its own config
-/// directory, and a link it left there must not lead the node, which is not confined, out of it.
+/// directory, and a link it left there must not lead the node, which is not confined, out of it. Nothing with `..` in it: past
+/// a directory that is not there yet it leads somewhere only later.
 pub fn within(dir: &Path, path: &Path) -> bool {
+    if path.components().any(|c| c == std::path::Component::ParentDir) {
+        return false;
+    }
     let there = path.ancestors().find(|a| a.symlink_metadata().is_ok()).and_then(|a| a.canonicalize().ok());
     there.zip(dir.canonicalize().ok()).is_some_and(|(p, d)| p.starts_with(d))
 }

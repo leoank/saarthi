@@ -155,7 +155,7 @@ pub fn session_of(harness: &dyn Harness, path: &Path) -> Option<Session> {
     let meta = std::fs::metadata(path).ok()?;
     let ended_ms = crate::disk::written_ms(path)?;
     let id = path.file_stem()?.to_str()?.to_string();
-    let lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines();
+    let lines = std::io::BufReader::new(crate::containment::open(path).ok()?).lines();
     let cwd = lines.take(200).map_while(Result::ok).find_map(|raw| records.cwd(&raw))?;
     Some(Session {
         harness_session: id.clone(),
@@ -211,7 +211,7 @@ pub fn owed(records: &dyn Records, files: &HashMap<PathBuf, u64>, whole: impl Fn
 /// was replaced, and all of it is new.
 fn first_after(path: &Path, from: u64, these: impl Fn(&[u8]) -> bool) -> std::io::Result<Result<(), u64>> {
     use std::io::{BufRead, Seek};
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::containment::open(path)?;
     if file.metadata()?.len() < from {
         return Ok(Ok(()));
     }
@@ -231,7 +231,7 @@ fn first_after(path: &Path, from: u64, these: impl Fn(&[u8]) -> bool) -> std::io
 /// has none. Read from the end, as a transcript runs to hundreds of megabytes.
 pub fn last_kept(records: &dyn Records, path: &Path) -> std::io::Result<String> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path)?;
+    let mut file = crate::containment::open(path)?;
     let size = file.metadata()?.len();
     let mut take = 1 << 20;
     loop {
@@ -263,7 +263,7 @@ fn first_of(records: &dyn Records, path: &Path) -> Option<(std::time::SystemTime
     if let Some(known) = FIRSTS.lock().unwrap().get(path) {
         return Some(known.clone());
     }
-    let file = std::fs::File::open(path).ok()?;
+    let file = crate::containment::open(path).ok()?;
     let made = file.metadata().and_then(|m| m.created().or_else(|_| m.modified())).ok()?;
     // Within the bookkeeping lines a transcript starts with.
     let mut lines = std::io::BufReader::new(file).lines().take(50).map_while(Result::ok);
@@ -386,7 +386,7 @@ impl Tailer {
     /// Sends what a harness keeps of an agent beside its lines, once: unlike a line it is whole or not there, and
     /// says the same when it is written again.
     async fn agent(&mut self, records: &dyn Records, id: String, path: &Path) {
-        let Ok(said) = tokio::fs::read_to_string(path).await else { return };
+        let Ok(said) = crate::containment::open(path).and_then(std::io::read_to_string) else { return };
         // Not whole yet.
         let Some(fact) = records.agent(&id, &said) else { return };
         self.state.agents.insert(id.clone());
@@ -534,9 +534,10 @@ const LAST: usize = 512;
 /// but can take a line out ([[EXP-20261225-aahh6q]]), and a person can put another file in its place.
 async fn read_new_lines(path: &Path, follow: &mut Follow) -> Option<(Vec<(String, u64)>, bool)> {
     let nothing = || Some((Vec::new(), false));
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
+    let Ok(file) = crate::containment::open(path) else {
         return nothing();
     };
+    let mut file = tokio::fs::File::from_std(file);
     let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     if len < follow.offset {
         return None;

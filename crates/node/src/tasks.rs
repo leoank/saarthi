@@ -139,7 +139,7 @@ pub fn end_unheld(tasks: &mut [BackgroundTask], checks: &HashMap<String, Option<
 
 /// The output file of a background shell, as a session's records name it.
 pub fn output_file(records: &dyn Records, file: &Path, task_id: &str) -> Option<String> {
-    let text = std::fs::read_to_string(file).ok()?;
+    let text = std::io::read_to_string(crate::containment::open(file).ok()?).ok()?;
     let mut state = ParseState::default();
     let lines = text.lines().filter(|l| l.contains(task_id)).filter_map(|l| records.read(l, true));
     lines.flat_map(|r| records.facts(&r, &mut state)).find_map(|f| match f.body {
@@ -150,7 +150,7 @@ pub fn output_file(records: &dyn Records, file: &Path, task_id: &str) -> Option<
 
 /// The end of a file, at most OUTPUT_MAX bytes, and whether more came before it.
 pub fn read_tail(path: &Path) -> Result<(String, bool), String> {
-    let mut f = std::fs::File::open(path).map_err(|e| format!("its output: {e}"))?;
+    let mut f = crate::containment::open(path).map_err(|e| format!("its output: {e}"))?;
     let len = f.metadata().map_err(|e| format!("its output: {e}"))?.len();
     let from = len.saturating_sub(OUTPUT_MAX as u64);
     f.seek(SeekFrom::Start(from)).map_err(|e| format!("its output: {e}"))?;

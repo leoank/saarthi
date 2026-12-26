@@ -19,6 +19,7 @@ use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::containment;
 use crate::disk::Disk;
 use crate::outbox::{Outbox, now_ms};
 use crate::refusal::Refusal;
@@ -416,21 +417,24 @@ impl Sessions {
     }
 
     /// The output file of a background shell of the session: as its stream named it, or as
-    /// its transcript does.
+    /// its transcript does. Of one in a sandbox only a file in its own directory: it could name any other of the user's.
     pub async fn task_output_file(&self, id: &str, task_id: &str) -> Option<PathBuf> {
-        let (transcript, harness) = {
+        let (transcript, named, harness) = {
             let entries = self.entries.lock().await;
             let entry = entries.get(id)?;
-            if let Some(path) = entry.task_outputs.get(task_id) {
-                return Some(PathBuf::from(path));
-            }
-            (entry.session.transcript_path.clone(), entry.harness.clone())
+            let named = entry.task_outputs.get(task_id).map(PathBuf::from);
+            (entry.session.transcript_path.clone(), named, entry.harness.clone())
         };
+        let own = containment::own_of(Path::new(&transcript)).map(Path::to_path_buf);
+        let may = |path: &PathBuf| own.as_ref().is_none_or(|own| crate::fork::within(own, path));
+        if named.is_some() {
+            return named.filter(may);
+        }
         let path = tokio::task::spawn_blocking({
             let task_id = task_id.to_string();
             move || crate::tasks::output_file(harness.records()?, Path::new(&transcript), &task_id)
         });
-        path.await.ok().flatten().map(PathBuf::from)
+        path.await.ok().flatten().map(PathBuf::from).filter(may)
     }
 
     /// Records the next prompt a spawned session's stream suggests, or clears it ("").
@@ -1142,6 +1146,28 @@ mod tests {
         }
         assert_eq!(running.first().map(|t| (t.command.as_str(), t.status.as_str())), Some(("sleep 600", "running")));
         assert_eq!(sessions.task_output_file("s", "b1").await, Some(PathBuf::from("/tmp/b1.output")));
+    }
+
+    /// A session in a sandbox writes its own transcript, and could name any file of the user's as what a shell of its wrote.
+    #[tokio::test]
+    async fn a_sandboxed_sessions_output_is_read_in_its_own_directory_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("box/s/0a1b2c3d4e5f4789");
+        let file = own.join("claude/projects/-w/0a1b2c3d-4e5f-4789-8abc-def012345678.jsonl");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let named = |id: &str, path: &Path| {
+            serde_json::json!({"type": "user", "timestamp": "2026-12-26T00:00:00Z", "message": {"content": [{"type": "tool_result", "tool_use_id": id}]},
+                "toolUseResult": {"backgroundTaskId": id, "backgroundOutputPath": path}})
+        };
+        let lines = [named("b1", &own.join("tmp/b1.output")), named("b2", &dir.path().join("key"))];
+        std::fs::write(&file, lines.map(|l| format!("{l}\n")).concat()).unwrap();
+        let (outbox, _rx) = Outbox::new(64);
+        let sessions = Sessions::new(dir.path().join("host"), outbox, Duration::from_millis(10), Vec::new());
+        sessions
+            .apply_hook(&serde_json::json!({"hook_event_name": "SessionStart", "session_id": "s", "cwd": "/w", "transcript_path": file}))
+            .await;
+        assert_eq!(sessions.task_output_file("s", "b1").await, Some(own.join("tmp/b1.output")));
+        assert_eq!(sessions.task_output_file("s", "b2").await, None);
     }
 
     #[test]
