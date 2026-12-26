@@ -6,9 +6,47 @@ user's `~/.claude`. macOS and Linux are supported. The package `saarthi` has bot
 binaries: `saarthi-node`, the daemon, and `saarthi`, which you type (`saarthi run`,
 `saarthi ctl`, `saarthi tui`).
 
-## 1. A token
+## 1. Joining the hub
 
-On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
+Since 0.31 a machine can join by an invite, which leaves no token to copy. Whoever is a hub's admin, or it is your own machine, makes
+one from a laptop's client:
+
+```console
+$ saarthi invite machine box                 # --person ana for somebody else's, --for 1h for longer than ten minutes
+saarthi://join?v=2&hub=http%3A%2F%2Fhub%3A7700&kind=machine&code=si_…
+```
+
+or on the hub's machine, with [`saarthi-hub invite machine box`](hub.md#the-first-invite). On the new machine, as the user who runs
+Claude Code:
+
+```console
+$ saarthi-node serve &                       # or the service of below, with neither --hub nor --token-file
+$ saarthi join
+Paste the invite's link: …
+The hub home, at http://hub:7700, invites this machine. It will be box, ank's: ank's clients see and start sessions on it, and `saarthi` here acts as ank, but for admin work.
+Join? [y/N] y
+Joined: this is box, ank's. Kept in /home/ank/.local/state/saarthi/identity.toml, for you alone.
+```
+
+The node waits for that file, links within five seconds, and is not restarted. `saarthi ls`, `saarthi tui` and the others go by the
+same file, unless a token file is named in [`ctl.toml`](../using/ctl.md) or by a flag. `saarthi join` takes no link as an argument, since `ps` and the
+shell's history would have it; a script pipes it in: `echo "$LINK" | saarthi join --yes`. If the answer is lost on the way, join again
+with the same link: it goes on where it was.
+
+- **A link with the tailnet's key** (`--tailnet`) is for a machine on no network that has the hub: it then joins the hub's tailnet as a machine of
+  its own. The key outlives the invite, so ask for it only when it is needed.
+- **A machine that is there already** gets new credentials with `saarthi invite machine box --replace`. It keeps its sessions and its
+  history, and its old credentials go on until the new ones are first used.
+- **From a secrets manager:** `saarthi invite machine box --identity` joins for the machine and prints its `identity.toml`, which you put into
+  a secret, and `saarthi-node serve --identity-file <path>` reads it there, and again when it changes. Set `SAARTHI_IDENTITY_FILE` to the same path for `saarthi`; the home-manager module
+  does both by `identityFile`.
+- **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone is [paired](app.md) as before: the app does not read an invite yet.
+
+The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody.
+
+### With a token
+
+Tokens go on as before, and a machine that has one needs no invite. On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine
 (*machines*, *add a machine*: a name such as `laptop`, and whose machine it is); the page shows
 the token once. Or add a line for it to the hub's node-token file and restart the hub:
 
@@ -47,6 +85,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 
 | Flag | What it does |
 |---|---|
+| `--identity-file <file>` | Who this machine is, where a secrets manager puts it, in place of `--hub` and `--token-file`. See [Joining the hub](#1-joining-the-hub). |
 | `--claude-usage` | Report your Claude rate-limit usage as health, polled every five minutes. See [Rate limits](../using/health.md#rate-limits). Off by default. |
 | `--no-prompt-suggestions` | Do not ask the sessions this node starts for a suggested next prompt after each turn. By default they are asked, as Claude Code's own terminal asks, and the app and `saarthi tui` offer it in the prompt box; each costs one more request on the session's Claude account. (`promptSuggestions = false` in the home-manager module.) |
 | `--keep-awake` | Keep the machine from idle-sleeping while any session is busy (`caffeinate -i` on macOS, a `systemd-inhibit` lock on Linux where polkit allows it; see [Keep-awake on Linux](#keep-awake-on-linux)), so a turn finishes when the screen turns off. Lid-close sleep still happens. Off at start by default; the switch on the node's health screen turns it on and off while the daemon runs. |
@@ -63,8 +102,8 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | `--hook-addr` | Where the hook endpoint listens. Default `127.0.0.1:7777`; must match the hooks block. |
 | `--claude-dir` | Claude Code's config directory, if not `~/.claude` (honours `CLAUDE_CONFIG_DIR`). |
 
-Without `--hub`, the daemon prints everything it observes to stdout as JSON lines, which
-is a handy way to see what it sees.
+Without `--hub`, and until the machine has joined one, the daemon prints everything it observes to stdout as JSON lines, which
+is a handy way to see what it sees, and keeps it for the hub.
 
 ### Reaching the hub on another tailnet
 
@@ -209,6 +248,7 @@ run`, `saarthi ctl` and `saarthi tui`) on your PATH:
     hub = "http://hub:7700";
     tokenFile = "${config.home.homeDirectory}/.config/saarthi/node-token";
     spawnRoots = [ "${config.home.homeDirectory}/workspace" ];
+    # instead of hub and tokenFile: one secret (identityFile), or neither, and `saarthi join`
     # optional: reach the hub through a tailnet machine of the node's own
     # tailnet = { enable = true; authKeyFile = "/run/agenix/saarthiNodeTailnetKey"; };
   };

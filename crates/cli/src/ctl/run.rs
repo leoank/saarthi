@@ -538,15 +538,7 @@ async fn pair(
         eprintln!("warning: {address} is this machine's own address; pass --address with one the phone reaches");
     }
     let link = pair_link(name, &address, &token, key.as_deref());
-    let code = qrcode::QrCode::new(link.as_bytes()).context("making the QR code")?;
-    // Light modules as blocks, for a terminal with a dark background.
-    let art = code
-        .render::<qrcode::render::unicode::Dense1x2>()
-        .dark_color(qrcode::render::unicode::Dense1x2::Light)
-        .light_color(qrcode::render::unicode::Dense1x2::Dark)
-        .quiet_zone(true)
-        .build();
-    println!("{art}");
+    println!("{}", crate::invite::qr(&link)?);
     eprintln!(
         "Scan this with the phone's camera and open it in saarthi. It holds the hub's token{}: show it to no one else.",
         if key.is_some() { " and a tailnet key" } else { "" }

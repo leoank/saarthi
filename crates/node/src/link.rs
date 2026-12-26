@@ -42,6 +42,9 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
+/// How often a machine that has joined no hub looks whether it has.
+const JOINS_WITHIN: Duration = Duration::from_secs(5);
+
 /// How many lines of transcripts are held for the hub, and how many bytes of them. The next line of a session that
 /// runs waits behind them: with 64 MB some minutes at 0.85 MB a second, with this 3 seconds, and on a fast
 /// link as much gets through (`spikes/29-moved-again/slow.py`).
@@ -134,9 +137,17 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Down until `stream` has registered.
     parts.pending.linked(false);
     loop {
-        match stream(&cfg, &mut rx, &parts, &mut commands, &mut buffer, &mut backoff).await {
-            Ok(()) => return,
-            Err(e) => {
+        // Also when the hub refused what it was before: a changed secret needs no restart.
+        cfg.hub.look();
+        let linked = match cfg.hub.is_known() {
+            true => Some(stream(&cfg, &mut rx, &parts, &mut commands, &mut buffer, &mut backoff).await),
+            false => None,
+        };
+        match linked {
+            // Nobody waits longer for a machine that has just joined.
+            None => backoff = JOINS_WITHIN,
+            Some(Ok(())) => return,
+            Some(Err(e)) => {
                 parts.pending.linked(false);
                 let refused = e.downcast_ref::<tonic::Status>().map(|s| s.code() == tonic::Code::Unauthenticated);
                 parts.sessions.outbox().hub_is_away(refused == Some(true));
@@ -155,7 +166,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
                 },
             }
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
+        backoff = if cfg.hub.is_known() { (backoff * 2).min(MAX_BACKOFF) } else { MIN_BACKOFF };
     }
 }
 
@@ -405,14 +416,14 @@ async fn stream(
     buffer: &mut Buffer,
     backoff: &mut Duration,
 ) -> Result<()> {
-    let mut client = NodeServiceClient::new(cfg.hub.addr.dial().await?);
+    let mut client = NodeServiceClient::new(cfg.hub.dial().await?);
     let (tx, outbound) = mpsc::channel(256);
     let outbox = parts.sessions.outbox().clone();
     let (mut sessions, mut pending) = (parts.sessions.snapshot().await, parts.pending.snapshot().await);
     sessions.iter_mut().for_each(|s| s.id = outbox.ids().id(&s.harness_session));
     pending.iter_mut().for_each(|p| p.session_id = outbox.ids().id(&p.session_id));
     let register = Register {
-        name: cfg.name.clone(),
+        name: cfg.hub.name().unwrap_or_else(|| cfg.name.clone()),
         version: env!("CARGO_PKG_VERSION").to_string(),
         sessions,
         pending,
@@ -515,7 +526,12 @@ async fn stream(
                     urgent.push_back(msg);
                 }
             }
-            _ = keep.tick() => outbox.save(),
+            _ = keep.tick() => {
+                outbox.save();
+                if cfg.hub.look() {
+                    bail!("this machine has another identity now");
+                }
+            }
             reply = inbound.message() => match reply?.ok_or_else(|| anyhow!("the hub closed the link"))?.body {
                 Some(hub_message::Body::Ack(ack)) => {
                     buffer.ack(ack.seq);

@@ -228,6 +228,11 @@ let
           type = lib.types.listOf lib.types.package;
           default = [ ];
         };
+        home.sessionVariables = anything;
+        assertions = lib.mkOption {
+          type = lib.types.listOf lib.types.raw;
+          default = [ ];
+        };
         home.profileDirectory = lib.mkOption {
           type = lib.types.str;
           default = "/home/u/.nix-profile";
@@ -379,6 +384,54 @@ let
     linux = "x86_64-linux";
   };
 
+  # Who the machine is: by a token, by one secret, or by `saarthi join` (ADR-0109).
+  nodeIdentity =
+    let
+      of = extra: node "x86_64-linux" extra;
+      alone = {
+        hub = null;
+        tokenFile = null;
+      };
+      secret = alone // {
+        identityFile = "/run/agenix/id";
+      };
+      wrong = extra: map (a: a.message) (lib.filter (a: !a.assertion) (of extra).config.assertions);
+      serves = extra: lib.hasInfix "serve ${extra}" (line (of (if lib.hasPrefix "--id" extra then secret else alone)));
+      vars = extra: (of extra).config.home.sessionVariables;
+    in
+    {
+      test-node-identity = {
+        expr = {
+          joined = serves "--hook-addr";
+          file = serves "--identity-file /run/agenix/id --hook-addr";
+          env = [
+            (vars secret)
+            (vars { })
+          ];
+          right = wrong { } ++ wrong alone ++ wrong secret;
+          wrong = map (e: lib.length (wrong e)) [
+            { hub = null; }
+            { identityFile = "/run/agenix/id"; }
+            (secret // { tailnet.enable = true; })
+          ];
+        };
+        expected = {
+          joined = true;
+          file = true;
+          env = [
+            { SAARTHI_IDENTITY_FILE = "/run/agenix/id"; }
+            { }
+          ];
+          right = [ ];
+          wrong = [
+            1
+            1
+            1
+          ];
+        };
+      };
+    };
+
   # The shell holder runs as a service of its own with a terminal (ADR-0078), from the home
   # profile, and not at all without one.
   nodeShells = lib.mapAttrs' (
@@ -468,7 +521,7 @@ let
       };
     };
 
-  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeBoxes // nodeHooks);
+  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeIdentity // nodeBoxes // nodeHooks);
 in
 if failures == [ ] then
   pkgs.runCommand "saarthi-modules" { } "touch $out"

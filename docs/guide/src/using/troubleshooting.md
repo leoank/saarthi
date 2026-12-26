@@ -11,6 +11,9 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
   the hub over the tailnet (`tailscale ping hub`).
 - An `Unauthenticated` error means the token is not in the hub's node-token file, or the
   hub has not been restarted since it was added.
+- *this machine has joined no hub* means that the node was started without `--hub` and waits for
+  [`saarthi join`](../setup/node.md#1-joining-the-hub). *who this machine is cannot be read* is about its
+  `identity.toml`; the node looks at it again every few seconds, so a mended file needs no restart.
 - A node is named by its token's line in the hub's node-token file, not by `--name`. Two
   machines with the same token show up as one node.
 

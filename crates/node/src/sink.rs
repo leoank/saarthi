@@ -10,15 +10,33 @@ use tokio::sync::mpsc;
 pub async fn stdout(mut rx: mpsc::Receiver<NodeMessage>) {
     let mut out = tokio::io::stdout();
     while let Some(msg) = rx.recv().await {
-        let Some(line) = msg.body.as_ref().map(to_json) else {
-            continue;
-        };
-        let mut bytes = line.to_string().into_bytes();
-        bytes.push(b'\n');
-        if out.write_all(&bytes).await.is_err() || out.flush().await.is_err() {
+        if print(&mut out, &msg).await.is_err() {
             return;
         }
     }
+}
+
+/// The same for as long as `until` does not say otherwise, and hands every message on.
+pub async fn also_to_stdout(
+    mut rx: mpsc::Receiver<NodeMessage>,
+    on: mpsc::Sender<NodeMessage>,
+    until: impl Fn() -> bool,
+) {
+    let (mut out, mut prints) = (tokio::io::stdout(), true);
+    while let Some(msg) = rx.recv().await {
+        prints = prints && !until() && print(&mut out, &msg).await.is_ok();
+        if on.send(msg).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn print(out: &mut tokio::io::Stdout, msg: &NodeMessage) -> std::io::Result<()> {
+    let Some(body) = &msg.body else { return Ok(()) };
+    let mut bytes = to_json(body).to_string().into_bytes();
+    bytes.push(b'\n');
+    out.write_all(&bytes).await?;
+    out.flush().await
 }
 
 pub fn to_json(body: &Body) -> Value {

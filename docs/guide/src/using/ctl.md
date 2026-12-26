@@ -1,7 +1,8 @@
 # saarthi ctl
 
 `saarthi ctl` is a command-line client of the hub: everything the app does, from a
-terminal or a script. It needs a file holding a client token and the way to the hub. Put
+terminal or a script. On a machine that [joined by an invite](../setup/node.md#1-joining-the-hub) it needs nothing more. Else
+it needs a file holding a client token and the way to the hub, and with that file named it goes by them. Put
 them in `~/.config/saarthi/ctl.toml` (or `$XDG_CONFIG_HOME/saarthi/ctl.toml`) once:
 
 ```toml

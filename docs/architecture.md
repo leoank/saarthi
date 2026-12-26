@@ -530,6 +530,12 @@ a machine that is there the new credentials wait (`Holder::waits`), and the firs
 (`takes_over`). A machine's client is of the kind `machine`, which `authz/always.cedar` holds to no admin work and no
 invite, beside whatever the policies are. A name that was another person's is given to nobody.
 
+**Who a machine is** (`crates/node/src/identity.rs`, ADR-0109, 7) is one file, `identity.toml`: the hub, the name, the person, and
+the secrets of its node and its command line. `saarthi join` (`crates/cli/src/join.rs`) makes the secrets, keeps them in `joining.toml` until
+the hub has answered, and writes it into the state directory; or a secrets manager has it elsewhere (`--identity-file`). A node
+without `--hub` waits for it, reads it again before each attempt and every three seconds while linked (`HubClient::look`), and moves to
+another identity without a restart. What it hears until it has one goes to stdout and waits in the link's buffer. A file that cannot be read changes nothing. No sandbox may read either file.
+
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
@@ -781,7 +787,7 @@ minutes (`Connection.once`).
 (`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
 for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. `saarthi ctl` is a
 command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
-hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
+hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`, and when that names no token file, who the machine is.
 
 What the TUI looks like is in one file, `tui/theme.rs` (ADR-0106): a style for each meaning over the generated
 `tokens.rs`, in 24-bit colours, 256, 16 or none, the mark of what is chosen, the headings, the bar of keys. No screen

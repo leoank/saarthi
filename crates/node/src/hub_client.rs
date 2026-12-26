@@ -1,7 +1,8 @@
 //! The hub, for everything the node asks of it beside the link: one connection for all of it, kept and
 //! made again after a failure, and the node's token on every call.
 
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
 
 use saarthi_proto::node::v2::node_service_client::NodeServiceClient;
 use saarthi_proto::node::v2::{AccountReply, AccountRequest, Author, SessionTranscriptRequest, TunnelDown, TunnelUp};
@@ -10,6 +11,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::transport::Channel;
 use tonic::{Request, Response, Status, Streaming};
 
+use crate::identity::Identity;
 use crate::link::HubAddr;
 
 /// How long a session's transcript may take to come from the hub, which waits a minute longer for what
@@ -17,9 +19,29 @@ use crate::link::HubAddr;
 const FETCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3 * 60);
 
 pub struct HubClient {
-    pub(crate) addr: HubAddr,
+    /// Where it is and who this node is there; none before the machine has joined one.
+    at: RwLock<Option<At>>,
+    identity: Option<Source>,
+    /// By which of those it was made.
+    channel: tokio::sync::Mutex<Option<(u64, Channel)>>,
+}
+
+#[derive(Clone)]
+struct At {
+    addr: HubAddr,
     token: String,
-    channel: tokio::sync::Mutex<Option<Channel>>,
+    /// The name that the machine joined by.
+    name: Option<String>,
+    /// How often this was another.
+    turn: u64,
+}
+
+/// Where the identity of the machine is read, and how its hub is reached by it.
+struct Source {
+    file: PathBuf,
+    road: Box<dyn Fn(&Identity) -> HubAddr + Send + Sync>,
+    /// As it was read last, or why it could not be.
+    last: Mutex<Result<Option<Identity>, String>>,
 }
 
 /// An answer as it came, or the hub's or the network's reason for a person.
@@ -28,13 +50,73 @@ type Answer<T> = Result<T, String>;
 impl HubClient {
     /// The hub's node service at `addr`, `http://host:port`, and this node's token there.
     pub fn new(addr: HubAddr, token: String) -> Arc<Self> {
-        Arc::new(Self { addr, token, channel: Default::default() })
+        let at = Some(At { addr, token, name: None, turn: 0 });
+        Arc::new(Self { at: RwLock::new(at), identity: None, channel: Default::default() })
+    }
+
+    /// The hub that this machine's identity names, once there is one: it is read again by [`Self::look`]. `road` is how the
+    /// hub is reached by it.
+    pub fn of_the_machine(file: PathBuf, road: impl Fn(&Identity) -> HubAddr + Send + Sync + 'static) -> Arc<Self> {
+        let identity = Some(Source { file, road: Box::new(road), last: Mutex::new(Ok(None)) });
+        let this = Self { at: Default::default(), identity, channel: Default::default() };
+        this.look();
+        Arc::new(this)
+    }
+
+    /// Reads the machine's identity again; whether it is another now. One that cannot be read changes nothing.
+    pub(crate) fn look(&self) -> bool {
+        let Some(source) = &self.identity else { return false };
+        let read = Identity::node(&source.file).map_err(|e| format!("{e:#}"));
+        let mut last = source.last.lock().expect("not poisoned");
+        if *last == read {
+            return false;
+        }
+        *last = read.clone();
+        match read {
+            Err(e) => {
+                tracing::error!(error = %e, "who this machine is cannot be read");
+                false
+            }
+            Ok(found) => {
+                match &found {
+                    Some(own) => tracing::info!(file = %source.file.display(), identity = ?own, "who this machine is"),
+                    None => tracing::warn!("this machine has joined no hub: `saarthi join`, with an invite's link"),
+                }
+                let mut at = self.at.write().expect("not poisoned");
+                let turn = at.as_ref().map_or(1, |a| a.turn + 1);
+                *at = found.map(|own| At {
+                    addr: (source.road)(&own),
+                    name: Some(own.name).filter(|n| !n.is_empty()),
+                    token: own.node.unwrap_or_default(),
+                    turn,
+                });
+                true
+            }
+        }
+    }
+
+    fn at(&self) -> Answer<At> {
+        self.at.read().expect("not poisoned").clone().ok_or_else(|| "this machine has joined no hub".into())
+    }
+
+    /// Whether there is a hub to reach.
+    pub(crate) fn is_known(&self) -> bool {
+        self.at().is_ok()
+    }
+
+    /// The name that the machine joined by.
+    pub(crate) fn name(&self) -> Option<String> {
+        self.at().ok()?.name
+    }
+
+    pub(crate) async fn dial(&self) -> anyhow::Result<Channel> {
+        self.at().map_err(anyhow::Error::msg)?.addr.dial().await
     }
 
     /// `message` as a request of this node's.
     pub(crate) fn authed<T>(&self, message: T) -> Answer<Request<T>> {
         let mut request = Request::new(message);
-        let bearer = format!("Bearer {}", self.token)
+        let bearer = format!("Bearer {}", self.at()?.token)
             .parse()
             .map_err(|_| "the node token is not valid in a header".to_string())?;
         request.metadata_mut().insert("authorization", bearer);
@@ -43,10 +125,11 @@ impl HubClient {
 
     pub(crate) async fn client(&self) -> Answer<NodeServiceClient<Channel>> {
         let mut kept = self.channel.lock().await;
-        if kept.is_none() {
-            *kept = Some(self.addr.dial().await.map_err(|e| format!("{e:#}"))?);
+        let at = self.at()?;
+        if kept.as_ref().is_none_or(|(turn, _)| *turn != at.turn) {
+            *kept = Some((at.turn, at.addr.dial().await.map_err(|e| format!("{e:#}"))?));
         }
-        let channel = kept.clone().expect("just made");
+        let (_, channel) = kept.clone().expect("just made");
         Ok(NodeServiceClient::new(channel).max_decoding_message_size(16 << 20))
     }
 

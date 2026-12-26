@@ -135,7 +135,10 @@ What the text above does not say, or said otherwise (2026-12-26):
 - `--replace` is a machine's alone. Until the new credentials are first used the name stands for the old ones, with all that those may.
 - A name that was another person's is refused, held now or not. A machine passes from one person to another in no way yet (D7).
 - A person may revoke a machine of their own, as they may add it.
-- `saarthi join` takes the link from the terminal or its input and not as an argument, where `ps` and the shell's history have it.
+- `saarthi join` takes the link from the terminal or its input and not as an argument, where `ps` and the shell's history have it. Until the hub has answered the secrets are in `joining.toml`, so that the same link goes on where it was, also after a crash.
+- `ctl.toml` goes before the identity where it names a token file, so that a machine that has both goes on as it did. A `tailnet_key` is in the identity only when `saarthi join` needed it to reach the hub; without one the machine's own network has it. The command line's agent reads the key from the same file.
+- With an `identityFile` the one in the state directory is not looked at, also while the first is missing: a secrets manager takes a file away for a moment, and the machine must not be another for that long.
+- A node that has not joined goes on printing what it hears to stdout, as one without a hub did, and keeps it for the hub too.
 
 ## Alternatives considered
 - **The hub makes the credential and sends it**, as the plan had it: one hash less to send, a secret on the wire and in the hub's hands, and a lost answer spends the invite.

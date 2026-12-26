@@ -70,8 +70,10 @@ impl Config {
         direct: bool,
         path: &Path,
     ) -> Result<(crate::route::Route, PathBuf)> {
-        let missing =
-            |what: &str, key: &str| anyhow::anyhow!("no {what}: pass --{what}, or set `{key}` in {}", path.display());
+        let missing = |what: &str, key: &str| {
+            let file = path.display();
+            anyhow::anyhow!("no {what}: join with an invite (`saarthi join`), pass --{what}, or set `{key}` in {file}")
+        };
         let home = |p: PathBuf| match (p.strip_prefix("~"), std::env::var_os("HOME")) {
             (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
             _ => p,
