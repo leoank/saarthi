@@ -165,6 +165,9 @@ impl Watcher {
                 self.request(p).await?;
             }
         }
+        if !self.client.types() {
+            return Ok(());
+        }
         for d in self.hub.db.drafts(self.client.person()).await.map_err(internal)? {
             let told = self.shown.contains_key(&d.session_id) || d.session_id.is_empty();
             if told && id.is_none_or(|id| d.session_id == id) {
@@ -207,7 +210,7 @@ impl Watcher {
                     self.look(&session).await
                 }
                 // A session's to who is told of it, a new-session form's to its person's clients.
-                Some(News1::Draft(d)) => {
+                Some(News1::Draft(d)) if self.client.types() => {
                     let own = d.session_id.is_empty() && self.hub.person(&d.by) == self.client.person();
                     match own || self.shown.contains_key(&d.session_id) {
                         true => self.say(Body::Draft(draft(d))).await,

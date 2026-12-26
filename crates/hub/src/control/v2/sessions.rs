@@ -103,7 +103,7 @@ impl Hub {
             (Act::StopTask, lives && s.background_tasks.iter().any(|t| t.status == "running") && yes("StopTask")),
             (Act::SetLabels, yes("SetLabels")),
             (Act::Delete, !lives && yes("DeleteSession")),
-            (Act::Ask, lives && s.launched_by == client.launcher() && yes("Ask")),
+            (Act::Ask, lives && self.asks_on(client, s) && yes("Ask")),
         ];
         acts.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect()
     }
@@ -712,6 +712,5 @@ impl sessions_server::Sessions for Hub {
 
 /// A draft as v2 has it, whose writer is named as a launcher is.
 pub(super) fn draft(d: v1::Draft) -> Draft {
-    let by = if d.by.is_empty() { d.by } else { format!("client:{}", d.by) };
-    Draft { session: d.session_id, text: d.text, updated_ms: d.updated_ms, by }
+    Draft { session: d.session_id, text: d.text, updated_ms: d.updated_ms, by: crate::who::as_launcher(d.by) }
 }

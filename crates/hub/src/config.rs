@@ -85,6 +85,9 @@ impl Hub {
         people::load_people(&db, &authz).await?;
         people::load_tokens(&db, Kind::Client, &client_tokens, &authz).await?;
         people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
+        let app_tokens = Tokens::default();
+        people::load_tokens(&db, Kind::App, &app_tokens, &authz).await?;
+        crate::apps::tell(&db, &authz, "").await?;
         accounts.load(&db, cfg.secrets_key.as_ref(), &authz).await?;
         tracing::info!(names = ?accounts, "accounts");
         authz.fill(&db).await?;
@@ -114,6 +117,7 @@ impl Hub {
             db,
             node_tokens: Arc::new(node_tokens),
             client_tokens: Arc::new(client_tokens),
+            app_tokens: Arc::new(app_tokens),
             authz,
             accounts: Arc::new(accounts),
             claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),

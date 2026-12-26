@@ -60,7 +60,15 @@ impl Hub {
 
     /// The person a client is a device of, else the client itself.
     pub(crate) fn person(&self, client: &str) -> String {
-        self.client_tokens.person_of(client).unwrap_or_else(|| client.to_string())
+        self.person_of(client).unwrap_or_else(|| client.to_string())
+    }
+
+    /// Whose a client is, or an app, `app:<id>`.
+    pub(crate) fn person_of(&self, client: &str) -> Option<String> {
+        match client.contains(':') {
+            true => Some(self.authz.owner_of(client)),
+            false => self.client_tokens.person_of(client),
+        }
     }
 
     /// Asks a node to do something, for one that is not there says which it is, and waits for its answer.

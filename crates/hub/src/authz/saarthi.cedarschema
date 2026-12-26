@@ -14,8 +14,13 @@ namespace Saarthi {
     profiles: Set<Profile>,
     accounts: Set<Account>,
     terminal: Bool,
+    // What a start may add: a prompt after the harness's own and tools allowed or not (`Bounds`), variables and servers
+    // (`Extras`).
+    bounds: Bool,
+    extras: Bool,
   };
-  entity App in [Role] { owner: Person, grant: Grant };
+  // `lives` while it has a credential.
+  entity App in [Role] { owner: Person, grant: Grant, lives: Bool };
   // A node belongs to a person, may be shared, and may be embedded in an app.
   entity Node { owner: Person, shared_with: Set<Person>, app?: App };
   entity Profile { node: Node, sandboxed: Bool };

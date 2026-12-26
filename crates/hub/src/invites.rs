@@ -1,4 +1,4 @@
-//! Invites of devices and machines (ADR-0109). One is a link with a code that is good once and for a short time. Whoever
+//! Invites of devices, machines and apps (ADR-0109). One is a link with a code that is good once and for a short time. Whoever
 //! joins makes their own secrets and gives the hub the hashes, so that no secret is ever here, nor on the way. A lost
 //! answer costs nothing: the same hashes with the same code are answered as before for as long as the invite is good.
 //!
@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use saarthi_proto::control::v2::{Invited, InvitedResponse, RedeemRequest, RedeemResponse, invited, invited_response};
+use saarthi_proto::control::v2::{
+    Grant, Invited, InvitedResponse, RedeemRequest, RedeemResponse, invited, invited_response,
+};
 use serde_json::json;
 use sqlx::Row;
 use tokio::sync::Semaphore;
@@ -78,6 +80,8 @@ pub enum For {
     Client,
     /// A node, and its person's client there.
     Machine,
+    /// A program that is held to a grant.
+    App,
 }
 
 impl For {
@@ -85,11 +89,16 @@ impl For {
         match self {
             Self::Client => "client",
             Self::Machine => "machine",
+            Self::App => "app",
         }
     }
 
     fn parse(text: &str) -> Self {
-        if text == "machine" { Self::Machine } else { Self::Client }
+        match text {
+            "machine" => Self::Machine,
+            "app" => Self::App,
+            _ => Self::Client,
+        }
     }
 
     /// The credentials that it makes.
@@ -97,6 +106,7 @@ impl For {
         match self {
             Self::Client => &[Kind::Client],
             Self::Machine => &[Kind::Client, Kind::Node],
+            Self::App => &[Kind::App],
         }
     }
 }
@@ -114,6 +124,8 @@ pub struct Wanted {
     pub tailnet: bool,
     /// Empty for where the hub itself says it is.
     pub address: String,
+    /// An app's.
+    pub grant: Grant,
 }
 
 pub struct Made {
@@ -170,8 +182,8 @@ impl Hub {
         if !w.name.is_empty() && !valid_name(&w.name) {
             return Err(Status::invalid_argument("a name is letters, digits, - and _ only"));
         }
-        if w.kind == For::Machine && w.name.is_empty() {
-            return Err(Status::invalid_argument("name the machine"));
+        if w.kind != For::Client && w.name.is_empty() {
+            return Err(Status::invalid_argument(format!("name the {}", w.kind.as_str())));
         }
         if w.replace && w.kind != For::Machine {
             return Err(Status::invalid_argument("only a machine takes the place of another"));
@@ -210,11 +222,16 @@ impl Hub {
         if !w.name.is_empty() {
             self.name_is_free(w.kind, &w.name, &w.person, w.replace).await?;
         }
+        let may = match w.kind {
+            For::App => Some(json!(self.granted(&w.person, &w.grant).await?).to_string()),
+            _ => None,
+        };
         let mut code = [0u8; 16];
         getrandom::fill(&mut code).expect("the system's random source");
         let code = format!("si_{}", URL_SAFE_NO_PAD.encode(code));
         let (id, now) = (format!("i_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]), now_ms());
         let expires_ms = now + if w.for_ms == 0 { SOON_MS } else { w.for_ms };
+        let mut tx = self.db.pool.begin().await.map_err(internal)?;
         sqlx::query(
             "INSERT INTO invites (id, hash, kind, person, name, device, replaces, created_by, by_token, created_ms, expires_ms)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
@@ -230,9 +247,14 @@ impl Hub {
         .bind(who.token())
         .bind(now)
         .bind(expires_ms)
-        .execute(&self.db.pool)
+        .execute(&mut *tx)
         .await
         .map_err(internal)?;
+        if let Some(may) = may {
+            let sql = "INSERT INTO app_invites (invite, may) VALUES (?1, ?2)";
+            sqlx::query(sql).bind(&id).bind(may).execute(&mut *tx).await.map_err(internal)?;
+        }
+        tx.commit().await.map_err(internal)?;
         tracing::info!(invite = %id, kind = w.kind.as_str(), person = %w.person, name = %w.name, by = %who.recorded(), "invited");
         let mut link = format!("saarthi://join?v=2&hub={}&kind={}&code={code}", enc(&address), w.kind.as_str());
         if let Some(key) = key {
@@ -244,6 +266,15 @@ impl Hub {
     /// Whether what `kind` makes can be called so: nobody has the name now, unless it is this person's machine whose
     /// place is taken, and it was nobody else's before.
     async fn name_is_free(&self, kind: For, name: &str, person: &str, replace: bool) -> Result<(), Status> {
+        if kind == For::App {
+            // Its id is told from any other's. Two of the same name are for its owner alone to mix up, and nobody else
+            // hears that there is one.
+            let own = |h: &Holder| h.person == person && crate::apps::name_in(&h.name) == name;
+            return match self.app_tokens.holders().iter().any(|(_, h)| own(h)) {
+                true => Err(conflict(format!("there is an app called {name} already"))),
+                false => Ok(()),
+            };
+        }
         for kind in kind.kinds() {
             let holders = people::tokens_of(self, *kind).holders();
             let held = holders.iter().find(|(_, h)| h.name == name);
@@ -263,6 +294,7 @@ impl Hub {
                 kind: match For::parse(i.get("kind")) {
                     For::Client => invited_response::Kind::Client.into(),
                     For::Machine => invited_response::Kind::Machine.into(),
+                    For::App => invited_response::Kind::App.into(),
                 },
                 person: i.get("person"),
                 name: i.get("name"),
@@ -329,8 +361,9 @@ impl Hub {
         let made: Vec<(Kind, &str)> = match kind {
             For::Client => vec![(Kind::Client, &r.client_hash)],
             For::Machine => vec![(Kind::Client, &r.client_hash), (Kind::Node, &r.node_hash)],
+            For::App => vec![(Kind::App, &r.client_hash)],
         };
-        let odd = kind == For::Client && !r.node_hash.is_empty() || r.client_hash == r.node_hash;
+        let odd = kind != For::Machine && !r.node_hash.is_empty() || r.client_hash == r.node_hash;
         if odd || !made.iter().all(|(_, h)| is_hash(h)) {
             return Err(No::Said(Status::invalid_argument("each secret comes as the SHA-256 of it, in hex")));
         }
@@ -340,8 +373,24 @@ impl Hub {
         }
         let replaces: bool = invite.get("replaces");
         self.name_is_free(kind, &name, &person, replaces).await?;
+        let name = if kind == For::App { crate::apps::new_id(&name) } else { name };
         let now = now_ms();
         let mut tx = self.db.pool.begin().await.map_err(wrong)?;
+        if kind == For::App {
+            sqlx::query(
+                "INSERT INTO apps (id, name, person, may, created_ms, granted_ms, granted_by)
+                 SELECT ?2, ?3, ?4, may, ?5, ?5, ?6 FROM app_invites WHERE invite = ?1",
+            )
+            .bind(&id)
+            .bind(&name)
+            .bind(crate::apps::name_in(&name))
+            .bind(&person)
+            .bind(now)
+            .bind(&by)
+            .execute(&mut *tx)
+            .await
+            .map_err(wrong)?;
+        }
         let mut holders = Vec::new();
         for (kind, hash) in &made {
             let known: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM tokens WHERE hash = ?1)")
@@ -406,6 +455,9 @@ impl Hub {
             }
             people::tokens_of(self, kind).insert(hash, holder);
         }
+        if kind == For::App {
+            crate::apps::tell(&self.db, &self.authz, &name).await.map_err(internal)?;
+        }
         tracing::info!(invite = %id, kind = kind.as_str(), %name, %person, %from, "joined");
         Ok(joined(name))
     }
@@ -442,7 +494,7 @@ impl Hub {
         if !all {
             self.authz.check(who, "ManageClients", Res::Person(who.person()), json!({}))?;
         }
-        let rows = sqlx::query("SELECT * FROM invites WHERE ?1 OR person = ?2 ORDER BY created_ms DESC, id LIMIT 200")
+        let rows = sqlx::query("SELECT i.*, a.may FROM invites i LEFT JOIN app_invites a ON a.invite = i.id WHERE ?1 OR person = ?2 ORDER BY created_ms DESC, id LIMIT 200")
             .bind(all)
             .bind(who.person())
             .fetch_all(&self.db.pool)
@@ -455,7 +507,14 @@ impl Hub {
             of.entry(invite).or_default().push(token);
         }
         let now = now_ms();
-        let invite = |r: sqlx::sqlite::SqliteRow| {
+        let mut grants = HashMap::new();
+        for r in &rows {
+            if let Some(may) = r.get::<Option<&str>, _>("may") {
+                let may = serde_json::from_str(may).map_err(internal)?;
+                grants.insert(r.get::<String, _>("id"), self.as_granted(may).await?);
+            }
+        }
+        let mut invite = |r: sqlx::sqlite::SqliteRow| {
             let (used, withdrawn): (Option<i64>, Option<i64>) = (r.get("used_ms"), r.get("withdrawn_ms"));
             let expires_ms: i64 = r.get("expires_ms");
             let state = match (used, withdrawn) {
@@ -479,10 +538,11 @@ impl Hub {
                 taken_as: r.get("used_as"),
                 taken_from: r.get("used_from"),
                 credentials: of.remove(&id).unwrap_or_default(),
+                grant: grants.remove(&id),
                 id,
             }
         };
-        Ok(rows.into_iter().map(invite).collect())
+        Ok(rows.into_iter().map(&mut invite).collect())
     }
 
     /// Takes an invite back that nobody took. What came of one is revoked by itself.

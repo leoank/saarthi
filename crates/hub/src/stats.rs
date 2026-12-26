@@ -448,7 +448,7 @@ pub fn uses(
         let person = person(s);
         let node = rows.node_names.get(&s.node_id).cloned().unwrap_or_else(|| s.node_id.clone());
         let project = s.labels.get("project").cloned().unwrap_or_default();
-        let client = s.launched_by.strip_prefix("client:").unwrap_or_default();
+        let client = crate::who::counted(&s.launched_by);
         // Each of those that an answer is counted for, to be added to.
         let mut each = |account: &str, add: &mut dyn FnMut(&mut Use)| {
             for (kind, key) in [("account", account), ("person", &person), ("node", &node), ("client", client)] {

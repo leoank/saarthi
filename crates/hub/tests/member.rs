@@ -18,7 +18,8 @@ use saarthi_proto::failure::why;
 use tonic::{Response, Status, Streaming};
 
 /// The words of others that no answer to a member has: of the owner, and of another member.
-const THEIRS: [&str; 17] = [
+const THEIRS: [&str; 18] = [
+    "jackdaw",
     "kestrel",
     "heron",
     "plover",
@@ -60,6 +61,7 @@ async fn joins(by: &saarthi_client::Hub, kind: invite_request::Kind) -> (String,
     let code = made.link.split('&').find_map(|p| p.strip_prefix("code=")).unwrap().to_string();
     let (node, client, hash) = (secret("sn_"), secret("sc_"), saarthi_hub::tokens::hash);
     let machine = matches!(kind, invite_request::Kind::Machine(_));
+    let client = if matches!(kind, invite_request::Kind::App(_)) { secret("sa_") } else { client };
     let node_hash = if machine { hash(&node) } else { String::new() };
     let r = RedeemRequest { code, client_hash: hash(&client), node_hash, ..Default::default() };
     by.ask(r, |c, r| async move { c.hub().redeem(r).await }).await.unwrap();
@@ -72,6 +74,17 @@ fn device(person: &str, name: &str) -> invite_request::Kind {
         name: name.into(),
         ..Default::default()
     })
+}
+
+/// An app of somebody's that may use a machine, in the profile `host`, under these accounts.
+fn app_of(person: &str, name: &str, node: &str, accounts: &[&str]) -> invite_request::Kind {
+    let grant = Some(Grant {
+        nodes: vec![node.into()],
+        profiles: vec!["host".into()],
+        accounts: accounts.iter().map(|a| a.to_string()).collect(),
+        ..Default::default()
+    });
+    invite_request::Kind::App(invite_request::NewApp { person: person.into(), name: name.into(), grant })
 }
 
 /// Ana's machine, with a login of its own.
@@ -107,7 +120,11 @@ async fn anas(dir: &Path, addr: &str, node: &str) -> Running {
         }),
         ..Options::new("anabox", home.join("state"))
     };
-    Running::start(opts).await.unwrap()
+    let node = Running::start(opts).await.unwrap();
+    // Where the stand-in looks for its hooks.
+    let hooks = format!(r#"{{"hooks":"http://{}/hook"}}"#, node.hook_addr());
+    std::fs::write(home.join("claude-home/settings.json"), hooks).unwrap();
+    node
 }
 
 impl Hub_ {
@@ -118,6 +135,7 @@ impl Hub_ {
         let cfg = saarthi_hub::config::Config {
             accounts: saarthi_hub::accounts::Accounts::parse("osprey t-work\n").unwrap(),
             quiet: Some(Default::default()),
+            secrets_key: Some(saarthi_hub::people::SecretsKey::parse(&"7".repeat(64)).unwrap()),
             ..saarthi_hub::config::Config::new(
                 dir.join("hub.db"),
                 tokens("kestrel t-node\n"),
@@ -132,6 +150,13 @@ impl Hub_ {
         }
         let phone = joins(&owner, device("ana", "anas-phone")).await.1;
         joins(&owner, device("bittern", "avocet")).await;
+        let add = AddAccountRequest {
+            name: "anas".into(),
+            secret: "t-anas".into(),
+            person: "ana".into(),
+            ..Default::default()
+        };
+        owner.ask(add, |c, r| async move { c.admin().add_account(r).await }).await.unwrap();
         let ana = saarthi_client::Hub::at(&format!("http://{addr}"), Token::Text(phone.clone())).unwrap();
         let machine = invite_request::Machine { person: "ana".into(), name: "anabox".into(), replace: false };
         // A member adds a machine of their own.
@@ -142,6 +167,7 @@ impl Hub_ {
         while this.owner.nodes().await.unwrap().iter().filter(|n| n.connected).count() < 2 {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        joins(&this.owner, app_of("owner", "jackdaw", "kestrel", &["osprey"])).await;
         this.theirs = this.begins("curlew").await;
         let on = saarthi_client::On::node("anabox").dir(this.dir.join("ana/work/app").to_string_lossy());
         let mut own = this.ana.start(on).account("local").prompt("mine").label("mine", "yes").await.unwrap();
@@ -445,6 +471,10 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
         "Admin.Invite tailnet",
         a.invite(InviteRequest { kind, tailnet: true, address: "http://hub".into(), ..Default::default() })
     );
+    let kind = app_of(&of.person, "nobodys", &of.node, &[&of.account]);
+    say!("Admin.Invite app", a.invite(invite(kind)));
+    say!("Admin.Apps", a.apps(AppsRequest {}));
+    say!("Admin.SetGrant", a.set_grant(SetGrantRequest { id: of.id.clone(), grant: None }));
     say!("Admin.Invites", a.invites(InvitesRequest {}));
     say!("Admin.Withdraw", a.withdraw(WithdrawRequest { id: of.id.clone() }));
     say!("Admin.Credentials", a.credentials(CredentialsRequest {}));
@@ -529,12 +559,19 @@ impl Hub_ {
             o.ask(CredentialsRequest {}, |c, r| async move { c.admin().credentials(r).await }).await.unwrap();
         let invite = invites.into_iter().find(|i| i.name == "sanderling").unwrap().id;
         let credential = credentials.credentials.into_iter().find(|c| c.name == "avocet").unwrap().id;
+        let app = apps(o).await.remove(0);
         vec![
+            Of { id: app.id, ..of.clone() },
+            Of { id: app.credential, ..of.clone() },
             Of { id: invite, node: "kestrel".into(), person: "bittern".into(), name: "stilt".into(), ..of.clone() },
             Of { id: credential, ..of.clone() },
             of,
         ]
     }
+}
+
+async fn apps(hub: &saarthi_client::Hub) -> Vec<App> {
+    hub.ask(AppsRequest {}, |c, r| async move { c.admin().apps(r).await }).await.unwrap().apps
 }
 
 /// With every name of `of` as nobody's, so that two answers can be told apart by nothing else.
@@ -690,5 +727,148 @@ async fn a_members_machine_speaks_for_its_own_alone() {
     own.wait().await.unwrap();
     assert_eq!(h.owner.session(&h.own).get().await.unwrap().account, "local");
     assert_eq!(by_account().await, before);
+    h.stop().await;
+}
+
+/// What a program may that ana lets act for her: its grant, and never more than she may herself on the day.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_is_held_to_its_grant_and_to_its_owner() {
+    let h = Hub_::start().await;
+    let refused = |e: saarthi_client::Failure| match e {
+        saarthi_client::Failure::Refused { .. } | saarthi_client::Failure::NotFound { .. } => e.to_string(),
+        e => panic!("{e:?}"),
+    };
+    let make = async |kind| {
+        let ask = InviteRequest { kind: Some(kind), address: "http://hub:7700".into(), ..Default::default() };
+        h.ana.ask(ask, |c, r| async move { c.admin().invite(r).await }).await.map(drop)
+    };
+    // There is no grant of everything, and none of what is another's, which is not there for her.
+    let none = make(app_of("ana", "notes", "", &[])).await.unwrap_err().to_string();
+    let Some(invite_request::Kind::App(mut all)) = Some(app_of("ana", "notes", "x", &[])) else { unreachable!() };
+    all.grant = Some(Grant::default());
+    let all = make(invite_request::Kind::App(all)).await.unwrap_err().to_string();
+    assert!(none.contains("no machine") && all.contains("no grant of everything"), "{none}\n{all}");
+    for (another, nobodys) in [
+        (app_of("ana", "notes", "kestrel", &[]), app_of("ana", "notes", "nobodys", &[])),
+        (app_of("ana", "notes", "anabox", &["osprey"]), app_of("ana", "notes", "anabox", &["nobodys"])),
+    ] {
+        let said = [make(another).await, make(nobodys).await].map(|e| e.unwrap_err().to_string());
+        assert_eq!(said[0].replace("kestrel", "nobodys").replace("osprey", "nobodys"), said[1]);
+    }
+    make(app_of("owner", "notes", "kestrel", &[])).await.unwrap_err();
+
+    let hub = |token: &str| saarthi_client::Hub::at(&format!("http://{}", h.addr), Token::Text(token.into())).unwrap();
+    let joined = async |accounts: &[&str]| {
+        let token = joins(&h.ana, app_of("ana", "notes", "anabox", accounts)).await.1;
+        let app = hub(&token);
+        let you = app.hello().await.unwrap().you.unwrap();
+        assert_eq!(you.person, "ana");
+        (app, you.launcher)
+    };
+    let (app, launcher) = joined(&["anas"]).await;
+    let on = || saarthi_client::On::node("anabox").dir(h.dir.join("ana/work/app").to_string_lossy());
+    let mut s = app.start(on()).account("anas").prompt("notes").await.unwrap();
+    s.wait().await.unwrap();
+    // It has that one and none of hers; she has both, and it goes by its id.
+    let list = async |hub: &saarthi_client::Hub| {
+        let all =
+            hub.ask(ListRequest::default(), |c, r| async move { c.sessions().list(r).await }).await.unwrap().found;
+        let mut all: Vec<_> = all.into_iter().map(|f| f.session.unwrap()).map(|s| (s.id, s.launched_by)).collect();
+        all.sort();
+        all
+    };
+    let its = (s.id().to_string(), launcher.clone());
+    assert_eq!(list(&app).await, std::slice::from_ref(&its));
+    assert!(launcher.starts_with("app:notes.") && list(&h.ana).await.contains(&its) && list(&h.ana).await.len() == 2);
+    // It answers what its session asks, and puts questions on it.
+    s.send("ask it").await.unwrap();
+    let _ = s.wait_or_asked().await.unwrap();
+    let request = app.requests(Filter::default()).await.unwrap().remove(0).id;
+    app.allow(&request).await.unwrap();
+    s.wait().await.unwrap();
+    let closed = h.ana.ask(EventsRequest { session: s.id().into(), ..Default::default() }, |c, r| async move {
+        c.sessions().events(r).await
+    });
+    let mut events = closed.await.unwrap();
+    let mut by = Vec::new();
+    while let Some(e) = events.message().await.unwrap() {
+        by.extend(e.facts.into_iter().filter_map(|f| match f.body {
+            Some(saarthi_proto::event::v2::fact::Body::Closed(c)) => Some(c.by),
+            _ => None,
+        }));
+    }
+    assert_eq!(by, std::slice::from_ref(&launcher));
+    let questions = vec![Question { text: "x?".into(), ..Default::default() }];
+    let ask = AskRequest { session: s.id().into(), questions, timeout_s: Some(0), ..Default::default() };
+    app.ask(ask, |c, r| async move { c.sessions().ask(r).await }).await.unwrap();
+
+    // Not under the machine's own login, nor with what its grant does not say, nor a shell, nor a word that she types.
+    refused(app.start(on()).account("local").await.map(drop).unwrap_err());
+    refused(
+        app.start(on())
+            .account("anas")
+            .bounds(Bounds { system_prompt: "x".into(), ..Default::default() })
+            .await
+            .map(drop)
+            .unwrap_err(),
+    );
+    let c = app.calls().unwrap();
+    let open = exec_up::Open { node: "anabox".into(), command: "true".into() };
+    let up = ExecUp { body: Some(exec_up::Body::Open(open)) };
+    let e = c.nodes().exec(tokio_stream::iter([up])).await.map(drop).unwrap_err();
+    assert_eq!(e.code(), tonic::Code::PermissionDenied);
+    let e = c.sessions().get_draft(GetDraftRequest::default()).await.map(drop).unwrap_err();
+    assert_eq!(e.code(), tonic::Code::PermissionDenied);
+    // Nor by what was there before there were apps.
+    let id = launcher.strip_prefix("app:").unwrap().to_string();
+    // Nobody changes its grant, or sees it, but she and an admin.
+    let grant = |accounts: &[&str]| match app_of("ana", "notes", "anabox", accounts) {
+        invite_request::Kind::App(a) => SetGrantRequest { id: id.clone(), grant: a.grant },
+        _ => unreachable!(),
+    };
+    let set = |hub: &saarthi_client::Hub, r: SetGrantRequest| {
+        let hub = hub.clone();
+        async move { hub.ask(r, |c, r| async move { c.admin().set_grant(r).await }).await }
+    };
+    let e = set(&app, grant(&["anas"])).await.map(drop).unwrap_err();
+    assert!(matches!(e, saarthi_client::Failure::NotFound { .. }), "{e:?}");
+    // What is taken from it is gone from its next call on; what it began is its own still.
+    set(&h.ana, grant(&[])).await.unwrap();
+    refused(app.start(on()).account("anas").await.map(drop).unwrap_err());
+    s.send("on").await.unwrap();
+    s.wait().await.unwrap();
+    set(&h.ana, grant(&["anas"])).await.unwrap();
+    app.start(on()).account("anas").await.unwrap();
+    // What she may not, it may not.
+    let policy = async |text: &str| {
+        let r = SetPolicyRequest { id: "day".into(), text: text.into() };
+        h.owner.ask(r, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();
+    };
+    policy(r#"forbid (principal == Saarthi::Person::"ana", action == Saarthi::Action::"Spawn", resource);"#).await;
+    let said = refused(app.start(on()).account("anas").await.map(drop).unwrap_err());
+    assert!(said.contains("Spawn"), "{said}");
+    policy(r#"forbid (principal == Saarthi::Client::"none", action, resource);"#).await;
+    app.start(on()).account("anas").await.unwrap();
+
+    // Revoked, it is over, and what it watched; another of its name has nothing of it.
+    let mut watch = c.watch().watch(WatchRequest::default()).await.unwrap().into_inner();
+    let it = apps(&h.ana).await.remove(0);
+    assert_eq!((it.id.as_str(), it.person.as_str(), it.ended_ms), (id.as_str(), "ana", 0));
+    let revoke = RevokeCredentialRequest { id: it.credential, invited: false };
+    h.ana.ask(revoke, |c, r| async move { c.admin().revoke_credential(r).await }).await.unwrap();
+    while let Ok(Some(_)) = watch.message().await {}
+    assert!(app.nodes().await.is_err());
+    let (other, now) = joined(&["anas"]).await;
+    assert_ne!(now, launcher);
+    assert_eq!(list(&other).await, []);
+    let e = other.session(s.id()).get().await.map(drop).unwrap_err();
+    assert!(matches!(e, saarthi_client::Failure::NotFound { .. }), "{e:?}");
+    // With her it goes.
+    other.start(on()).account("anas").await.unwrap();
+    let off = OffboardRequest { name: "ana".into() };
+    h.owner.ask(off, |c, r| async move { c.admin().offboard(r).await }).await.unwrap();
+    assert!(other.nodes().await.is_err());
+    let all = apps(&h.owner).await;
+    assert_eq!(all.iter().filter(|a| a.person == "ana" && a.ended_ms > 0 && a.credential.is_empty()).count(), 2);
     h.stop().await;
 }

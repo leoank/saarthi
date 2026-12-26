@@ -491,9 +491,14 @@ an entity set that follows nodes, sessions, accounts and people.
 - Who calls is found once, by a layer before every call: `activity.rs` from the credential, of a call of either
   control service, and `signed_in` in `admin/` from the page's cookie. Nobody that the hub does not know comes past it. It
   hands on a `Who` (`who.rs`), and `Authz` asks that for everybody whom the call is made for: each has to be allowed
-  (ADR-0110). Today that is the caller alone.
+  (ADR-0110). A client is in its person and asked alone; for an app its owner is asked after it (`Who::chain`), so a grant
+  gives nothing that its owner has not on the day. A refusal is recorded as the caller's and says whose right it lacked.
 - Principals: `Person` (the admin page), `Client` (a device, in its person, so it has the
-  person's rights) and `Node`.
+  person's rights), `App` and `Node`.
+- An app (`apps.rs`) is a row with an owner and a grant, which an invite makes with its `sa_` credential. Its principal is its id, its name and
+  random digits, which no other ever has (`app:notes.3f9c21ab`), so neither its sessions nor its record pass to one of the same name. It has the
+  calls of control v2 and not v1. What a person types and has not sent is told to no app.
+- Whoever is in no role, as the offboarded are, and an app without a credential may nothing (`authz/always.cedar`): what acts for them may run on.
 - The policies are a bootstrap set, built in (`default.cedar`) or from `--policies` and read
   again when that file changes, and stored ones, set by an admin. A change is validated with
   the whole set and applies at once. A stored policy that no longer fits keeps the hub from
@@ -595,7 +600,10 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |
-| `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
+| `apps` | Apps: name, owner, grant, and who said it last (ADR-0110). None is ever deleted, as its id is given once |
+| `begun` | Whose a session is that an app or a session started: person, app and the sessions above it; ids alone, kept when it is deleted |
+| `app_invites` | The grant that an invite of an app gives it |
+| `tokens` | Client, node and app tokens, as hashes; what kind of thing a client is, when somebody said it |
 | `passkeys` | Passkeys for the admin page |
 | `enrolments` | One-time enrolment links, as hashes |
 | `invites` | Invites of devices and machines, their codes as hashes: for whom, by whom, until when, and what came of each (ADR-0109) |
@@ -963,8 +971,8 @@ Harness and events:
 
 Identity:
 
-- Apps are not principals: the `App` policies and grants match nothing, and an app's token is
-  its person's.
+- An app has no node of its own: one that is embedded in it has a node's credential, and the app needs a grant for it (ADR-0110, 3).
+- There is no page for apps yet: `saarthi invite app` makes one, and `Admin.SetGrant` changes its grant.
 - Nodes and accounts cannot be shared (`shared_with` is always empty), and the `History` and
   `ReportSession` actions are never checked.
 - Policy is decided row by row over every session ever recorded, all of them in memory.

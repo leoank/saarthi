@@ -40,6 +40,8 @@ pub struct Hub {
     pub db: Db,
     pub node_tokens: Arc<Tokens>,
     pub client_tokens: Arc<Tokens>,
+    /// Of the apps, by their ids; every one was invited.
+    pub app_tokens: Arc<Tokens>,
     /// The accounts of the `--accounts` file and the admin page (ADR-0039).
     pub accounts: Arc<Accounts>,
     /// Relays nodes' Claude API requests under those tokens (ADR-0051).

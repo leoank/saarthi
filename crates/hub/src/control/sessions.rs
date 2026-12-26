@@ -82,6 +82,11 @@ pub(crate) struct Under {
     why: &'static str,
 }
 
+/// What a person types and has not sent is theirs and their clients'.
+fn types(client: &Who) -> Result<(), Status> {
+    if client.types() { Ok(()) } else { Err(Status::permission_denied("what is typed and not sent is a person's own")) }
+}
+
 impl Hub {
     pub(crate) async fn under(
         &self,
@@ -279,8 +284,8 @@ impl Hub {
             self.db.forget_sent(note).await.map_err(internal)?;
         }
         let result = result?;
-        // Sent: the box is empty everywhere (item 7).
-        if result.ok {
+        // Sent: the box is empty everywhere (item 7). What a person types in it meanwhile is no program's to empty.
+        if result.ok && client.types() {
             self.write_draft(client, node, id, "").await?;
         }
         Ok(result)
@@ -505,6 +510,7 @@ impl Hub {
 
     /// The prompt typed and not sent; of the caller's person's new-session form without a session.
     pub(crate) async fn draft(&self, client: &Who, node: &str, id: &str) -> Result<Draft, Status> {
+        types(client)?;
         if !id.is_empty() {
             self.may_session(client, "ViewSession", node, id, json!({})).await?;
         }
@@ -513,6 +519,7 @@ impl Hub {
     }
 
     pub(crate) async fn type_draft(&self, client: &Who, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
+        types(client)?;
         if text.len() > crate::drafts::MAX_BYTES {
             return Err(Status::invalid_argument("a draft holds at most 256 KB"));
         }

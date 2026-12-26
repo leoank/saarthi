@@ -19,6 +19,13 @@ pub enum Who {
     },
     /// One signed in to the admin page.
     Person(String),
+    /// A program that is held to a grant ([`crate::apps`]), and to what its owner may.
+    App {
+        id: String,
+        person: String,
+        /// The row of its credential.
+        token: String,
+    },
     /// Whoever can open the hub's own socket, and so could write its record as well (ADR-0109, 6). No policy knows them:
     /// where this is not asked for, they are refused.
     Socket,
@@ -31,7 +38,12 @@ impl Who {
 
     /// The row of the credential that it calls with; empty for none.
     pub fn token(&self) -> &str {
-        if let Self::Client { token, .. } = self { token } else { "" }
+        if let Self::Client { token, .. } | Self::App { token, .. } = self { token } else { "" }
+    }
+
+    /// Whether it is a person at a device of theirs, who types.
+    pub(crate) fn types(&self) -> bool {
+        matches!(self, Self::Client { .. } | Self::Person(_))
     }
 
     /// As the record says who changed something: `Saarthi::Client::"phone"`, `hub:socket`.
@@ -45,7 +57,7 @@ impl Who {
     /// The person whom it is of.
     pub fn person(&self) -> &str {
         match self {
-            Self::Client { person, .. } | Self::Person(person) => person,
+            Self::Client { person, .. } | Self::Person(person) | Self::App { person, .. } => person,
             Self::Socket => "",
         }
     }
@@ -55,6 +67,7 @@ impl Who {
         match self {
             Self::Client { name, .. } => format!("client:{name}"),
             Self::Person(name) => format!("person:{name}"),
+            Self::App { id, .. } => format!("app:{id}"),
             Self::Socket => "hub:socket".into(),
         }
     }
@@ -64,6 +77,7 @@ impl Who {
         match self {
             Self::Client { name, .. } => uid("Client", name),
             Self::Person(name) => uid("Person", name),
+            Self::App { id, .. } => uid("App", id),
             Self::Socket => uid("Hub", "hub"),
         }
     }
@@ -74,22 +88,40 @@ impl Who {
         std::iter::once(self.principal()).chain(self.acts_for())
     }
 
-    /// Whom it acts for beside itself. A client is in its person, whose rights the policies give it by that.
+    /// Whom it acts for beside itself. A client is in its person, whose rights the policies give it by that; an app is in
+    /// nobody.
     fn acts_for(&self) -> Vec<EntityUid> {
         match self {
             Self::Client { .. } | Self::Person(_) | Self::Socket => Vec::new(),
+            Self::App { person, .. } => vec![uid("Person", person)],
         }
     }
 }
 
-/// Its own name.
+/// A client's or a person's own name, which has no `:` in it, and any other's as a launcher: so nobody is by it what
+/// somebody else is.
 impl fmt::Display for Who {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Client { name, .. } | Self::Person(name) => f.write_str(name),
+            Self::App { .. } => f.write_str(&self.launcher()),
             Self::Socket => f.write_str("the hub's own socket"),
         }
     }
+}
+
+/// A launcher as what it launched is counted: a client by its name, an app as it is, and no machine.
+pub(crate) fn counted(launcher: &str) -> &str {
+    match launcher.split_once(':') {
+        Some(("client", name)) => name,
+        Some(("app", _)) => launcher,
+        _ => "",
+    }
+}
+
+/// Whoever the record has by [`Who`]'s own name, as a launcher.
+pub(crate) fn as_launcher(by: String) -> String {
+    if by.is_empty() || by.contains(':') { by } else { format!("client:{by}") }
 }
 
 #[cfg(test)]
@@ -99,7 +131,9 @@ mod tests {
     /// Of nobody everybody would be allowed everything.
     #[test]
     fn whoever_calls_is_asked_for_first() {
-        for who in [Who::client("phone", "ana"), Who::Person("ana".into()), Who::Socket] {
+        let app = Who::App { id: "notes.1".into(), person: "ana".into(), token: String::new() };
+        assert_eq!(app.chain().count(), 2);
+        for who in [Who::client("phone", "ana"), Who::Person("ana".into()), app, Who::Socket] {
             assert_eq!(who.chain().next(), Some(who.principal()), "{who:?}");
         }
     }

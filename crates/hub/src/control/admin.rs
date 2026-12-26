@@ -106,6 +106,7 @@ impl Hub {
             tokens.names().iter().map(|n| caller(format!("{kind}:{n}"), tokens.person_of(n))).collect()
         };
         let mut callers = of("client", &self.client_tokens);
+        callers.extend(of("app", &self.app_tokens));
         callers.extend(of("node", &self.node_tokens));
         Ok(Used { first_hour_ms, callers })
     }

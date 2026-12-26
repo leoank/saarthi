@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod activity;
 pub mod admin;
 pub mod agents;
+pub mod apps;
 pub mod authz;
 pub mod claude_api;
 pub mod config;

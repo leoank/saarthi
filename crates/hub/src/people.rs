@@ -17,6 +17,7 @@ use tonic::Status;
 
 use crate::authz::OWNER;
 use crate::db::Db;
+use crate::live::News;
 use crate::node_service::{Hub, now_ms};
 use crate::tokens::{Holder, Tokens, hash};
 
@@ -26,6 +27,8 @@ pub const ROLES: [&str; 3] = ["admin", "member", "monitor"];
 pub enum Kind {
     Client,
     Node,
+    /// A program held to a grant, whose name here is its id ([`crate::apps`]).
+    App,
 }
 
 impl Kind {
@@ -33,6 +36,7 @@ impl Kind {
         match s {
             "client" => Some(Self::Client),
             "node" => Some(Self::Node),
+            "app" => Some(Self::App),
             _ => None,
         }
     }
@@ -41,6 +45,7 @@ impl Kind {
         match self {
             Self::Client => "client",
             Self::Node => "node",
+            Self::App => "app",
         }
     }
 
@@ -48,6 +53,7 @@ impl Kind {
         match self {
             Self::Client => "sc_",
             Self::Node => "sn_",
+            Self::App => "sa_",
         }
     }
 }
@@ -191,6 +197,8 @@ pub(crate) fn stands_for(authz: &crate::authz::Authz, kind: Kind, h: &Holder) ->
             authz.own_node(&h.name, &h.person);
             Ok(())
         }
+        // With its grant, by [`crate::apps::tell`].
+        Kind::App => Ok(()),
     }
 }
 
@@ -309,12 +317,16 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     for id in &ids {
         hub.client_tokens.remove(id);
         hub.node_tokens.remove(id);
+        hub.app_tokens.remove(id);
         hub.activity.revoke(id);
     }
     for a in &accounts {
         hub.accounts.remove(a);
     }
     hub.authz.retire_person(name).map_err(internal)?;
+    crate::apps::tell(&hub.db, &hub.authz, "").await.map_err(internal)?;
+    // What acts for them holds no credential of theirs: a session calls by its machine's.
+    hub.live.tell(News::Rights);
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");
     Ok(())
 }
@@ -323,6 +335,7 @@ pub(crate) fn tokens_of(hub: &Hub, kind: Kind) -> &Tokens {
     match kind {
         Kind::Client => &hub.client_tokens,
         Kind::Node => &hub.node_tokens,
+        Kind::App => &hub.app_tokens,
     }
 }
 
@@ -342,6 +355,9 @@ pub async fn add_token(
     }
     if kind == Kind::Client && !app.is_empty() {
         return Err(Status::invalid_argument("only a node is in an app"));
+    }
+    if kind == Kind::App {
+        return Err(Status::invalid_argument("an app is invited, with its grant"));
     }
     check_device(kind, device)?;
     let _changing = hub.changing.lock().await;
@@ -381,6 +397,8 @@ pub(crate) async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) 
                 .await
                 .map_err(internal)?
         }
+        // Its id is no other's.
+        (None, Kind::App) => None,
         (None, Kind::Node) => sqlx::query_scalar("SELECT ?2 FROM nodes WHERE name = ?1")
             .bind(name)
             .bind(OWNER)
@@ -466,6 +484,9 @@ async fn issue(
         Holder { id: id.clone(), name: name.into(), person: person.into(), app: app.into(), machine, waits: false };
     stands_for(&hub.authz, kind, &holder).map_err(internal)?;
     tokens_of(hub, kind).insert(h, holder);
+    if kind == Kind::App {
+        crate::apps::tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
+    }
     tracing::info!(kind = kind.as_str(), %name, %person, %by, "token added");
     Ok((id, token))
 }
@@ -550,6 +571,10 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
     tx.commit().await.map_err(internal)?;
     tokens_of(hub, kind).remove(id);
     hub.activity.revoke(id);
+    if kind == Kind::App {
+        crate::apps::tell(&hub.db, &hub.authz, &name).await.map_err(internal)?;
+        hub.live.tell(News::Rights);
+    }
     tracing::info!(kind = kind.as_str(), %name, %by, "token revoked");
     Ok(())
 }

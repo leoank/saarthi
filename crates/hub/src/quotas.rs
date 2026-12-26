@@ -50,7 +50,7 @@ const KEPT_MS: i64 = 32 * 24 * 3600 * 1000;
 pub enum Whom {
     /// The sessions with this label; without a value those that have none of its key.
     Label(String, Option<String>),
-    /// Those that a client launched.
+    /// Those that a client launched, or an app, `app:<id>`.
     Client(String),
 }
 
@@ -65,7 +65,7 @@ impl Whom {
     pub fn counts(&self, s: &Spender) -> bool {
         match self {
             Self::Label(key, value) => s.labels.get(key) == value.as_ref(),
-            Self::Client(name) => s.launched_by.strip_prefix("client:") == Some(name),
+            Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
     }
 }

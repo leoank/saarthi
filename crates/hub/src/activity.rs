@@ -216,6 +216,8 @@ impl Activity {
 /// not know.
 const NODES: &str = "/saarthi.node.";
 
+const V2: &str = "/saarthi.control.v2.";
+
 /// What a client is told whose credential the hub does not know.
 pub(crate) fn unknown_client() -> tonic::Status {
     tonic::Status::unauthenticated("unknown client token")
@@ -238,9 +240,19 @@ impl Layer {
             let holder = self.0.node_tokens.holder(auth)?;
             return Some((format!("node:{}", holder.name), holder, None));
         }
-        let holder = self.0.client_tokens.holder(auth)?;
-        let (name, person, token) = (holder.name.clone(), holder.person.clone(), holder.id.clone());
-        let who = Who::Client { name, person, token };
+        let of = |h: &Holder| (h.name.clone(), h.person.clone(), h.id.clone());
+        if let Some(holder) = self.0.client_tokens.holder(auth) {
+            let (name, person, token) = of(&holder);
+            let who = Who::Client { name, person, token };
+            return Some((who.launcher(), holder, Some(who)));
+        }
+        // What came after 0.30 has the calls of today alone.
+        if !request.uri().path().starts_with(V2) {
+            return None;
+        }
+        let holder = self.0.app_tokens.holder(auth)?;
+        let (id, person, token) = of(&holder);
+        let who = Who::App { id, person, token };
         Some((who.launcher(), holder, Some(who)))
     }
 }

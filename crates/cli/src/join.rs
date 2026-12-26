@@ -57,6 +57,9 @@ impl Link {
                 "v" if value != "2" => bail!("this link is for a newer saarthi: upgrade the one here"),
                 "hub" => hub = value,
                 "code" => code = value,
+                "kind" if value == "app" => {
+                    bail!("this link is an app's, and no machine's: give it to the app, which joins by itself")
+                }
                 "kind" => machine = value == "machine",
                 "tailnet_key" => tailnet_key = Some(value),
                 _ => {}

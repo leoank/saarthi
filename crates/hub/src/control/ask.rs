@@ -64,10 +64,18 @@ async fn through<T: Send + 'static>(f: impl Future<Output = Result<T, Status>> +
 }
 
 impl Hub {
-    /// Whether a client may put questions on a session: it launched it, and the policies let it.
+    /// Whether a client asks people on a session: what it launched, and an app also what that started in turn.
+    pub(crate) fn asks_on(&self, client: &Who, s: &saarthi_proto::event::v1::Session) -> bool {
+        match client {
+            Who::App { id, .. } => self.authz.app_of(s).as_deref() == Some(id),
+            _ => s.launched_by == client.launcher(),
+        }
+    }
+
+    /// Whether a client may put questions on a session: it is its own, and the policies let it.
     pub(crate) fn may_ask(&self, client: &Who, k: &Known) -> Result<(), Status> {
         let s = &k.session;
-        if s.launched_by != client.launcher() {
+        if !self.asks_on(client, s) {
             let why =
                 Refused { action: "Ask".into(), resource: s.id.clone(), reason: "it was launched by another".into() };
             return Err(fail("only who launched a session asks people on it", Why::Refused(why)));
