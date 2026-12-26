@@ -434,7 +434,10 @@ async fn a_session_switches_account_between_requests_without_a_restart() {
         .unwrap()
         .into_inner();
     assert!(r.ok, "{}", r.error);
-    under_hub_token(&nth_start(&log, 2).await, "tok-work").await;
+    // By what it says and not by its place: the one of the own login may write its line only now.
+    nth_start(&log, 2).await;
+    let resumed = starts(&log).into_iter().find(|s| s.args.contains("--resume")).expect("the resumed one");
+    under_hub_token(&resumed, "tok-work").await;
     // The relay recorded which account served each answer, by its request id (item 22):
     // work, then personal after the switch, then work again after the resume.
     let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();

@@ -48,9 +48,13 @@ fn a_node_with_a_missing_root_and_a_bad_profiles_file_still_serves() {
         assert!(start.elapsed() < Duration::from_secs(20), "the node never served");
         std::thread::sleep(Duration::from_millis(50));
     }
+    // Another may have taken the port meanwhile, and answers there before the node does.
+    while !missing.is_dir() {
+        assert!(start.elapsed() < Duration::from_secs(20), "the missing root was not created");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     std::thread::sleep(Duration::from_millis(300));
     assert!(node.0.try_wait().unwrap().is_none(), "the node exited");
-    assert!(missing.is_dir(), "the missing root was not created");
 }
 
 /// Whoever ends the node with a signal, as a service manager does, has it end its sessions; and what one that was
