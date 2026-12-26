@@ -181,6 +181,13 @@ async fn story(seed: u64) {
             watched.1.push(change);
         }
     });
+    // It is told of what lives as it begins to hear, and of all that begins after: so it hears before anything does.
+    within("its beginning", async {
+        while !watched.lock().unwrap().1.contains(&Change::Ready) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
     let person = tokio::spawn(person(client("t-phone"), client("t-phone").watch(Filter::default())));
     let begun = std::time::Instant::now();
     let story = Story { begun, told: Told::default(), sessions: watch::Sender::new(Vec::new()) };
@@ -236,6 +243,9 @@ async fn story(seed: u64) {
         };
         did.push(format!("{:?}: {what}", begun.elapsed()));
     }
+    // The apps may have given up while one of them was away.
+    a_hub.get_or_insert_with(|| hub(dir, &addr));
+    a_node.get_or_insert_with(|| node(dir, &addr));
     person.abort();
     let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
     let told = story.told.lock().unwrap().clone();
