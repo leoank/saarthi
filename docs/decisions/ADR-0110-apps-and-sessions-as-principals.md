@@ -140,7 +140,7 @@ What none of this holds against: root on a machine, root at the hub, and an agen
   `saarthi run` it is there before the session is.
 - What a caller says of itself is not refused but passed over, a good credential too: whatever comes over the socket is the session.
 - It is not told to ask again at once: the node waits up to eight seconds until the hub has heard of the session. Claude Code starts its MCP servers before that, and one that ends is not started again.
-- `SAARTHI_SOCKET` is set for a session on the host also when its socket could not be made, so that it calls as nobody and not as the machine's owner. It cannot be lent, nor set by a profile.
+- `SAARTHI_SOCKET` is set for a session on the host also when its socket could not be made, so that it calls as nobody and not as the machine's owner. It cannot be lent, nor set by a profile, nor by the `env` of a project's settings, before which it goes for Claude Code ([[EXP-20261226-phcx0z]]).
 - What goes before it (ADR-0109, 11), `SAARTHI_HUB` and its like, is taken out of a session's environment. What a file of the shell's exports each time stays before it.
 - Each has a connection to the hub of its own: one that reads slowly holds up nobody else, the machine's user least of all.
 - A session's `claude` started by hand, or by `saarthi run` within `saarthi run`, is that session. One by `saarthi run` in a session that the node started is a session of its own that nobody started: on the host, where nothing holds it anyway.

@@ -84,6 +84,8 @@ let
           tokens = lib.hasInfix "-tokens" e;
           address = lib.hasInfix "--address http://hub:7700" e;
           key = lib.hasInfix "--invite-authkey-file /run/agenix/i" e;
+          # The first client is invited by it, from a shell on the hub's machine.
+          atHand = lib.any (p: p.name == "saarthi-hub") hubInvites.environment.systemPackages;
           owner = lib.hasInfix "--owner maya" e;
           none = lib.hasInfix "--address" (exec hubBase) || lib.hasInfix "--owner" (exec hubBase);
         };
@@ -91,6 +93,7 @@ let
         tokens = false;
         address = true;
         key = true;
+        atHand = true;
         owner = true;
         none = false;
       };
@@ -300,6 +303,7 @@ let
       "/home/u/b"
     ];
     claude = "/opt/claude";
+    pi = "/opt/pi";
     profiles.sandbox.backend = "seatbelt";
     services.notes = {
       socket = "~/notes.sock";
@@ -358,13 +362,14 @@ let
           off = builtins.any (f: lib.hasInfix f (line base)) [
             "--spawn-root"
             "--claude "
+            "--pi "
             "--profiles"
             "--services"
             "--tailnet"
             "--terminal"
           ];
           name = lib.hasInfix "--name rogue" l;
-          tailnet = lib.hasInfix "--claude /opt/claude --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
+          tailnet = lib.hasInfix "--claude /opt/claude --pi /opt/pi --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
           ignore = lib.hasInfix "--ignore-cwd" l && lib.hasInfix "live-work-" l;
           usage = lib.hasInfix "--claude-usage --keep-awake --terminal --spawn-root /home/u/a --spawn-root /home/u/b --claude /opt/claude" l;
           profiles =
@@ -483,6 +488,61 @@ let
       };
     };
 
+  # The options of a profile are the fields that the node reads, and what it would refuse at a start is refused before.
+  nodeProfiles =
+    let
+      of = system: profiles: (node system { inherit profiles; }).config;
+      why = system: p: map (a: lib.last (lib.splitString "one: " a.message)) (
+        lib.filter (a: !a.assertion) (of system { one = p; }).assertions
+      );
+      rust = builtins.readFile ../crates/node/src/containment/mod.rs;
+      body = lib.head (lib.splitString "\n}" (lib.last (lib.splitString "pub struct Profile {" rust)));
+      field = line: builtins.match "    pub ([a-z_]+): .*" line;
+      fields = map lib.head (lib.filter (f: f != null) (map field (lib.splitString "\n" body)));
+      sandbox = {
+        backend = "bubblewrap";
+        state_dir = "~/box";
+      };
+      linux = why "x86_64-linux";
+    in
+    {
+      test-node-profile-options = {
+        expr = lib.attrNames (removeAttrs (of "x86_64-linux" { one = sandbox; }).services.saarthi-node.profiles.one [ "_module" ]);
+        expected = lib.sort (a: b: a < b) (lib.remove "name" fields);
+      };
+      test-node-profiles-that-could-not-run = {
+        expr = {
+          right = linux sandbox ++ linux { backend = "host"; env.A = "b"; } ++ linux (sandbox // { network = "allowlist"; audit = true; });
+          mac = why "aarch64-darwin" (sandbox // { backend = "seatbelt"; });
+          system = linux (sandbox // { backend = "seatbelt"; }) ++ why "aarch64-darwin" sandbox;
+          state = linux { backend = "bubblewrap"; };
+          host = linux { backend = "host"; network = "none"; };
+          list = linux (sandbox // { allow = [ "github" ]; });
+          two = lib.length (lib.filter (a: !a.assertion) (of "x86_64-linux" { a = sandbox; b = sandbox; }).assertions);
+        };
+        expected = {
+          right = [ ];
+          mac = [ ];
+          system = [
+            "seatbelt is macOS's: on Linux it is bubblewrap"
+            "bubblewrap is Linux's: on macOS it is seatbelt"
+          ];
+          state = [ "a sandbox needs state_dir" ];
+          host = [ "network and nix need a sandbox" ];
+          list = [ "allow and audit belong to network = \"allowlist\"" ];
+          two = 2;
+        };
+      };
+    };
+  # What is written of a profile, on the machine that this runs on.
+  written = line (node pkgs.stdenv.hostPlatform.system {
+    profiles.one = {
+      backend = "host";
+      path = [ "~/bin" ];
+      env.INDEX = "https://pypi.example/simple/";
+    };
+  });
+
   nodeHooks =
     let
       h = (node "x86_64-linux" { }).config.programs.claude-code.settings.hooks;
@@ -524,9 +584,14 @@ let
       };
     };
 
-  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeIdentity // nodeBoxes // nodeHooks);
+  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeIdentity // nodeBoxes // nodeProfiles // nodeHooks);
 in
 if failures == [ ] then
-  pkgs.runCommand "saarthi-modules" { } "touch $out"
+  pkgs.runCommand "saarthi-modules" { inherit written; } ''
+    file=$(grep -o '/nix/store/[^ ]*-saarthi-profiles.toml' <<< "$written")
+    printf '%s\n' '[profiles.one]' 'backend = "host"' 'path = ["~/bin"]' "" '[profiles.one.env]' \
+      'INDEX = "https://pypi.example/simple/"' | diff - "$file"
+    touch $out
+  ''
 else
   throw "module tests failed: ${builtins.toJSON failures}"

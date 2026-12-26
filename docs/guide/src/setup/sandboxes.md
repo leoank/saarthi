@@ -4,7 +4,7 @@ A session that a client starts can run confined, under a *launch profile* (ADR-0
 macOS's own sandbox, seatbelt, or on Linux in [bubblewrap](https://github.com/containers/bubblewrap).
 It then sees its working directory, the Nix store and what the profile lists. The rest of your
 home directory, your SSH keys and other sessions are out of its reach. Sessions you start yourself at a
-terminal, with `saarthi run` or without, are not confined.
+terminal, with `saarthi run` or without, are not confined. What a session on the host can do, and a repository in either, is on [the page before](trust.md).
 
 ## What a sandbox holds, and what it does not
 

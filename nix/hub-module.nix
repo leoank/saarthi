@@ -326,6 +326,9 @@ in
       }
     ];
 
+    # `saarthi-hub invite`, by which the first client joins.
+    environment.systemPackages = [ cfg.package ];
+
     users.users.${cfg.user} = {
       isSystemUser = true;
       group = cfg.group;

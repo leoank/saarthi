@@ -1,0 +1,14 @@
+{"case": "theirs-allows", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "asked": false}
+{"case": "theirs-allows-and-ours-asks", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: error: Hook PreToolUse:Bash asked for confirmation for this tool"], "asked": false}
+{"case": "the-persons-rule-allows", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "asked": false}
+{"case": "the-persons-rule-allows-and-ours-asks", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: error: Hook PreToolUse:Bash asked for confirmation for this tool"], "asked": false}
+{"case": "the-persons-hook-allows", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: (Bash completed with no output)"], "asked": false}
+{"case": "the-persons-hook-allows-and-ours-asks", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: error: Hook PreToolUse:Bash asked for confirmation for this tool"], "asked": false}
+{"case": "a-read", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: 1\ttext"], "asked": false}
+{"case": "a-read-and-ours-asks", "came to": {"mine": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["the tools said: error: Hook PreToolUse:Read asked for confirmation for this tool"], "asked": false}
+{"case": "host-address", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "host-bedrock", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "host-vertex", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "host-foundry", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "host-proxy", "came to": {}, "ran": [], "results": []}
+{"case": "host-and-the-persons-own-address", "came to": {"the-persons-proxy": {"requests": 12, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}

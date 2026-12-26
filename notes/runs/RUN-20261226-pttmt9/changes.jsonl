@@ -1,0 +1,3 @@
+{"case": "changed-while-it-runs", "came to": {"mine": {"requests": 1, "token": true, "prompt": true}, "theirs": {"requests": 2, "token": true, "prompt": true}}, "ran": [], "results": ["written", "after"]}
+{"case": "changed-while-it-runs-and-held", "came to": {"mine": {"requests": 3, "token": true, "prompt": true}}, "ran": [], "results": ["written", "after"]}
+{"case": "changed-while-it-runs-user-alone", "came to": {"mine": {"requests": 3, "token": true, "prompt": true}}, "ran": [], "results": ["written", "after"]}

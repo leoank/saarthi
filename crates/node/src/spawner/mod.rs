@@ -23,10 +23,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
 use saarthi_proto::control::v2::State;
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
+use saarthi_proto::event::v2::{Fact, Item, Role, fact};
 use saarthi_proto::node::v2::Account;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -140,7 +142,8 @@ pub struct Contained {
     pub lent: PathBuf,
     /// Where it is written what the sandboxed ones reached.
     pub state_dir: PathBuf,
-    /// The program by which ssh in a sandbox goes through its proxy: `saarthi-node`, which has `reach`.
+    /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy, and whose `hold` starts a session under the
+    /// machine's own login.
     pub reach: Option<PathBuf>,
 }
 
@@ -330,6 +333,15 @@ impl Spawner {
             Some((_, own)) => own.config(&*harness),
             None => self.sessions.config_of(&*harness).to_path_buf(),
         };
+        // Whether our hooks are called is not for a project to say.
+        let read = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
+        let person = read(config.join("settings.json"));
+        let hooks = hooks.map(|ours| {
+            let of = [dir.to_path_buf(), crate::fork::memory_root(dir)];
+            let of =
+                of.iter().flat_map(|d| ["settings.json", "settings.local.json"].map(|f| d.join(".claude").join(f)));
+            held::hooks_stay(&ours, &person, &of.map(read).collect::<Vec<_>>())
+        });
         let beside = match contained.as_ref() {
             // In the same place as what else the node writes of it, where no session may ([`Own::begin`]).
             Some((_, own)) => own.dir.clone(),
@@ -359,13 +371,15 @@ impl Spawner {
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
         }
-        let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
+        let (mut invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
         let first = !prompt.trim().is_empty();
         let mut opening = driver.open();
         let shakes = !opening.is_empty();
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
+        // The machine's own login goes where its person has their requests go, whatever the project says ([`crate::held`]).
+        let own_login = contained.is_none() && hub.is_none() && harness.takes_accounts();
         let making = match contained {
             Some(_) => Some(self.homes.read().await),
             None => None,
@@ -381,7 +395,7 @@ impl Spawner {
             let dir = &self.contained.lent;
             crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
+        let mut private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
         if contained.is_some() {
             let its: Vec<_> =
                 invocation.env.iter().filter(|(k, _)| !at.env.iter().any(|(n, _)| n == k)).cloned().collect();
@@ -396,7 +410,21 @@ impl Spawner {
             Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
-        let child = way.spawn(&at, self.program(&*harness), &invocation.args).await?;
+        // Its own socket is the one that its commands go by, whatever a project puts in the variable's place.
+        let own = at.env.iter().rfind(|(name, _)| name == own_socket::VARIABLE).cloned();
+        if invocation.args.iter().any(|a| a == "--settings") {
+            held::say(&mut invocation.args, own);
+        }
+        let mut program = self.program(&*harness).to_string();
+        if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
+            let file = self.contained.lent.join(format!("{id}.settings.json"));
+            crate::sockets::private_dir(&self.contained.lent).map_err(|e| format!("{}: {e}", file.display()))?;
+            private.push(lent(&(file.clone(), held::by_file(&mut invocation.args, &text(&file))))?);
+            let claude = std::mem::replace(&mut program, text(saarthi));
+            let before = ["hold".to_string(), text(&file), "--".into(), claude];
+            invocation.args.splice(0..0, before);
+        }
+        let child = way.spawn(&at, &program, &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let mut out = BufReader::new(stdout).lines();
         let (name, words) = (harness.id(), LastWords::of(id, harness.id(), stderr));
@@ -435,6 +463,12 @@ impl Spawner {
         self.sessions
             .add_spawned(harness, id, pid, &dir.to_string_lossy(), &config, profile_name, token_name, mode, first)
             .await;
+
+        // The person's own word stands, and a refusal that nobody hears of would be a riddle.
+        if held::are_off(&person) {
+            let file = config.join("settings.json");
+            self.sessions.outbox().said(id, vec![hooks_off(&file)]).await;
+        }
 
         // The writer: lines to stdin until every sender is gone, then the input closes and a
         // process that does not exit within the grace period is killed.
@@ -897,6 +931,18 @@ impl Spawner {
     }
 }
 
+/// What a session is told whose person has turned every hook off.
+fn hooks_off(file: &Path) -> Fact {
+    let text = format!(
+        "Your own settings turn every hook off (`disableAllHooks` in {}), and with them the one by which saarthi hears what a \
+         session asks. What this one would ask about is refused, and nobody is asked.",
+        file.display()
+    );
+    let id = format!("hooks-{}", uuid::Uuid::new_v4().simple());
+    let item = Item { id, role: Role::Notice.into(), text, ..Default::default() };
+    Fact { body: Some(fact::Body::Item(item)) }
+}
+
 /// How long a harness may take to shake hands: less than the hub waits for a start.
 const START_WAIT: Duration = Duration::from_secs(12);
 
@@ -1235,7 +1281,7 @@ echo closed >> LOG
 
     #[tokio::test]
     async fn the_node_hooks_and_a_permission_mode_reach_claude_and_other_modes_are_refused() {
-        let f = fixture();
+        let mut f = fixture();
         let hooked = Spawner::new(
             f.spawner.claude.clone(),
             PathBuf::from("/bin/sh"),
@@ -1257,10 +1303,30 @@ echo closed >> LOG
         let log = log_has(&f.log, "hello").await;
         let args = log.lines().next().unwrap();
         assert!(
-            args.contains(r#"--settings {"hooks":{"PermissionRequest":"node"}} --permission-mode bypassPermissions"#),
+            args.contains(
+                r#"--settings {"hooks":{"PermissionRequest":"node"},"disableAllHooks":false,"env":{"SAARTHI_SOCKET""#
+            ) && args.contains("--permission-mode bypassPermissions"),
             "{args}"
         );
         hooked.kill(&id).await.unwrap();
+
+        // The person's own word that no hook runs stands, and the session says what comes of it.
+        let config = f.sessions.claude_dir();
+        std::fs::create_dir_all(config).unwrap();
+        std::fs::write(config.join("settings.json"), r#"{"disableAllHooks": true}"#).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        hooked.spawn("", &id, &cwd, "quiet", "", false, "plan", "", None, &Default::default()).await.unwrap();
+        let log = log_has(&f.log, "quiet").await;
+        assert!(log.contains(r#"--settings {"hooks":{"PermissionRequest":"node"},"env""#), "{log}");
+        let told = async {
+            while let Some(m) = f.rx.recv().await {
+                if format!("{m:?}").contains("nobody is asked") {
+                    return;
+                }
+            }
+            panic!("nobody was told");
+        };
+        tokio::time::timeout(Duration::from_secs(20), told).await.unwrap();
     }
 
     #[tokio::test]
@@ -1416,7 +1482,10 @@ echo closed >> LOG
         let text = log_has(&log, "hello").await;
         let mut lines = text.lines();
         let args = lines.next().unwrap();
-        assert!(args.contains(r#"--settings {"hooks":"socket"}"#), "the socket hooks, not the TCP ones: {args}");
+        assert!(
+            args.contains(r#"--settings {"hooks":"socket","disableAllHooks":false,"env""#),
+            "the socket hooks, not the TCP ones: {args}"
+        );
         let env = lines.next().unwrap();
         // Inside, a dummy; the token stays with the node's proxy (ADR-0050).
         assert!(env.contains(&format!("token={}", crate::claude_api::DUMMY_TOKEN)), "{env}");

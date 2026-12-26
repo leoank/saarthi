@@ -107,3 +107,7 @@ required-features = ["daemon"]
 [[test]]
 name = "boxes_egress"
 required-features = ["daemon"]
+
+[[test]]
+name = "held"
+required-features = ["daemon"]

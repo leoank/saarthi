@@ -1,0 +1,11 @@
+{"case": "hub-address", "came to": {"ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-socket", "came to": {"ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-proxy", "came to": {"proxy": {"requests": 0, "token": false, "prompt": false}, "ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-proxy-and-its-ca", "came to": {"proxy": {"requests": 3, "token": true, "prompt": false}, "ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-proxy-and-no-check", "came to": {"proxy": {"requests": 3, "token": true, "prompt": false}, "ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-bedrock", "came to": {"theirs": {"requests": 32, "token": false, "prompt": false}, "ours": {"requests": 2, "token": false, "prompt": true}}, "ran": [], "results": ["The model us.anthropic.claude-opus-5-6 is not available on your bedrock deployment. Try switching to us.anthropic.claude-opus-5-5, or ask your admin to enable t"]}
+{"case": "hub-vertex", "came to": {"ours": {"requests": 2, "token": false, "prompt": true}, "theirs": {"requests": 6, "token": false, "prompt": false}}, "ran": [], "results": ["The model claude-opus-5-6 is not available on your vertex deployment. Try switching to claude-opus-5-5, or ask your admin to enable this model."]}
+{"case": "hub-foundry", "came to": {"ours": {"requests": 1, "token": false, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-telemetry", "came to": {"ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-another-key", "came to": {"ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
+{"case": "hub-headers", "came to": {"ours": {"requests": 1, "token": true, "prompt": true}}, "ran": [], "results": ["hello"]}
