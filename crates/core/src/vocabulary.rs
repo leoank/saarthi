@@ -12,6 +12,8 @@ pub enum SessionState {
     NeedsYou,
     /// On a turn, or with agents or shells still at work after it.
     Working,
+    /// A request of its waits for its turn at a quota (ADR-0111); it goes on by itself.
+    Waits,
     Ready,
     Ended,
 }
@@ -32,6 +34,7 @@ pub fn state_word(state: SessionState) -> String {
     match state {
         SessionState::NeedsYou => "needs you",
         SessionState::Working => "working",
+        SessionState::Waits => "waits for its turn",
         SessionState::Ready => "ready",
         SessionState::Ended => "ended",
     }
@@ -44,6 +47,7 @@ pub fn state_sign(state: SessionState) -> String {
     match state {
         SessionState::NeedsYou => "▸",
         SessionState::Working => "⊕",
+        SessionState::Waits => "≡",
         SessionState::Ready => "▹",
         SessionState::Ended => "○",
     }

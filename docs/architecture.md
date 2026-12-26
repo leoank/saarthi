@@ -465,6 +465,9 @@ end: sessions take turns, first the one that was let in the longest ago, and one
 the wrapper, and that puts it before the words of the titles that claude sets. What an answer did not say itself, as it hung or could not be read, is taken once from its transcript
 (`settle`). One that is refused gets a 402 with `billing_error`, which ends claude's turn at once
 ([[EXP-20261225-qemdsq]]). The first quota of an account takes what the transcripts told of the last 32 days.
+`Quotas.List` also says whose each window was (`Quotas::windows`, `windows_for`): the same points put together by project, with what was used
+elsewhere, what no session that the hub knows has used, and, for a caller who does not set quotas there, what sessions used that it may not see.
+The windows of such an account are told as the relay counted them wherever they are told (`accounts_now`), and not as the last reading that a node handed on.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
@@ -790,6 +793,9 @@ the app and the TUI:
 - `agents.rs`: a session's agents, their order in a list and the words for how each stands. An agent's own conversation is
   an `OpenedSession` too, of which the app draws the same rows; where one was started stands by itself between the
   stretches of steps, in the app and in the TUI.
+- `quotas.rs`: the quotas as people read them, which of them a session is nearest to the end of, and to what one can be raised. They come with the accounts
+  (`HubState::load_quotas`), as no change tells of them. `Hub::send_again` moves what stands in the way of a refused turn, the quota or the account, and only then sends its prompt,
+  by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as

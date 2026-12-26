@@ -24,6 +24,9 @@ import uniffi.saarthi_core.HubState
 import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInfo
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.QuotaInfo
+import uniffi.saarthi_core.quotaAmount
+import uniffi.saarthi_core.quotaWho
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.StateListener
@@ -78,6 +81,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** The named Claude tokens the hub holds (ADR-0039), with their expiry and the usage
      *  last seen under each; empty when it holds none or is older than this app. */
     val claudeTokens = mutableStateListOf<ClaudeTokenInfo>()
+    /** The quotas on them that this phone may see (ADR-0111). */
+    val quotas = mutableStateListOf<QuotaInfo>()
     /** Each account's models as the hub lists them from the Models API (ADR-0093), by
      *  account; empty until loaded, and then the pickers offer the aliases only. */
     val models = mutableStateMapOf<String, List<ModelInfo>>()
@@ -290,6 +295,18 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         scope.launch { runCatching { s.loadAccounts() } }
     }
 
+    /** The quotas as they stand now. */
+    fun loadQuotas() {
+        val s = state ?: return
+        scope.launch { runCatching { s.loadQuotas() } }
+    }
+
+    /** Raises a quota; [done] tells whether it went through. */
+    fun raiseQuota(q: QuotaInfo, most: Double, done: (Boolean) -> Unit) = withHub({ through -> loadQuotas(); done(through) }) { h ->
+        h.raiseQuota(q.id, most)
+        say("${quotaWho(q)} may use ${quotaAmount(q, most)} of ${q.account}")
+    }
+
     /** Called when the app comes to the front: everything is asked for anew at once, instead of waiting for the next
      *  try, or for a dead link to be noticed. */
     fun resumed() {
@@ -316,6 +333,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
                 pending.removeAll { it.sessionId == change.sessionId }
             }
             is Change.Accounts -> claudeTokens.replaceAll(change.accounts)
+            is Change.Quotas -> quotas.replaceAll(change.quotas)
             is Change.Models -> models[change.account] = change.models
             is Change.Ready -> linked()
             is Change.Away -> lost(change.why)

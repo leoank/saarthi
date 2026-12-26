@@ -270,7 +270,7 @@ pub fn state(state: SessionState) -> Style {
     match state {
         SessionState::NeedsYou => asks(),
         SessionState::Working => bright(),
-        SessionState::Ready => soft(),
+        SessionState::Waits | SessionState::Ready => soft(),
         SessionState::Ended => dim(),
     }
 }

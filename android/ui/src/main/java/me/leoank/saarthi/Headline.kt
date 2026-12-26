@@ -46,6 +46,7 @@ enum class Pane(val hindi: String, val english: String) {
     NeedsYou("आज्ञा", "needs you"),
     Failed("विघ्न", "failed"),
     Working("कार्यरत", "working"),
+    Waits("प्रतीक्षा", "waits for its turn"),
     Ready("परिणाम", "ready"),
     AllQuiet("विश्राम", "all quiet"),
     NewSession("नव सत्र", "new session"),

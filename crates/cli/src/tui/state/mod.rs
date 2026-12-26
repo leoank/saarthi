@@ -9,6 +9,7 @@ mod answer;
 mod drafts;
 mod filter;
 mod form;
+mod go_on;
 mod history;
 mod input;
 mod machines;
@@ -23,6 +24,7 @@ mod tests;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::time::Instant;
 
 /// One question of an AskUserQuestion, as the core reads it (phase item 6).
 pub use saarthi_core::Question;
@@ -35,6 +37,8 @@ use answer::{answer, answered};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
 pub use form::{FORM_FIELDS, NewForm, form_account};
+use go_on::GoOn;
+pub use go_on::refused;
 pub use history::History;
 pub use input::Purpose;
 use input::input;
@@ -118,6 +122,8 @@ pub enum Mode {
         session: String,
         at: usize,
     },
+    /// How the open session goes on after a turn refused at a quota (ADR-0111).
+    GoOn(GoOn),
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
     /// idle.
     Resume {
@@ -237,6 +243,8 @@ pub struct State {
     /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
     /// or moves the output only while the person still waits for it; one fetch at a time.
     pub output_asked: Option<(String, String, String)>,
+    /// When the request under the cursor became another with nobody moving the cursor, or a key came too early after that.
+    slipped: Option<Instant>,
     /// The requests of which the last drawing has all in their row.
     pub shown_whole: RefCell<HashSet<String>>,
     /// Background shells' commands shown whole rather than folded (`e`, item 11).
@@ -295,8 +303,12 @@ impl State {
             Change::Away { why } | Change::Over { why } => self.say(why.clone(), true),
             _ => {}
         }
+        let was = self.request_here();
         self.live.apply(change);
         self.clamp();
+        if self.request_here().is_some_and(|now| Some(now) != was) {
+            self.slipped = Some(Instant::now());
+        }
     }
 
     /// The last outcome while it is fresh: six seconds, an error twelve; then the keys show
@@ -330,7 +342,11 @@ impl State {
 
     /// A key in the current mode; Some when the event loop has work to do.
     pub fn key(&mut self, key: Key) -> Option<Action> {
-        self.typed_by(|state| state.key_inner(key))
+        let was = (self.tab, self.row);
+        let action = self.typed_by(|state| state.key_inner(key));
+        // Who went there themself knows what is under the cursor.
+        self.slipped.take_if(|_| was != (self.tab, self.row));
+        action
     }
 
     fn typed_by(&mut self, keys: impl FnOnce(&mut Self) -> Option<Action>) -> Option<Action> {
@@ -493,6 +509,7 @@ impl State {
             Mode::Agents { at } => self.team_key(at, key),
             Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
+            Mode::GoOn(g) => self.go_on_key(g, key),
             Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),
             Mode::Filter { field, history, pick: Some(pick) } => self.pick_key(field, history, pick, key),
             Mode::Filter { field, history, pick: None } => self.filter_key(field, history, key),

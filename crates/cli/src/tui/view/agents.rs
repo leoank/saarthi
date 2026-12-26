@@ -7,8 +7,9 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding
 use saarthi_core::format::{ago, amount, short_path};
 use saarthi_core::lists::pending_line;
 use saarthi_core::projects::PROJECT;
+use saarthi_core::quotas::{QuotaState, quota_of_session, quota_short, quota_state};
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
-use saarthi_core::{PendingInfo, SessionInfo};
+use saarthi_core::{PendingInfo, SessionInfo, TurnWait};
 
 use crate::tui::state::{PAGE_ROWS, Row, State};
 use crate::tui::theme::{self as t, Ink};
@@ -224,7 +225,7 @@ pub(super) fn preview(
     };
     let width = inner.width as usize;
     let waiting = s.waiting_for(&id);
-    let state = session_state(sess, waiting as u32);
+    let state = stands(sess, waiting, now_ms);
     let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
     let state = Span::styled(format!("{sign} {}", standing(sess, state)), t::state(state));
     // Everything item 5 showed, as it showed it (the owner, after item 12 shortened it).
@@ -348,6 +349,19 @@ pub(super) fn preview(
     }
 }
 
+/// That it waits for its turn at a quota, once it has for two seconds: a wait can come and go within one.
+pub fn waits_now(sess: &SessionInfo, now_ms: i64) -> Option<&TurnWait> {
+    sess.waits.as_ref().filter(|w| now_ms - w.since_ms >= 2000)
+}
+
+/// How a session stands now, with `waiting` requests open.
+pub fn stands(sess: &SessionInfo, waiting: usize, now_ms: i64) -> SessionState {
+    match session_state(sess, waiting as u32) {
+        SessionState::Working if waits_now(sess, now_ms).is_some() => SessionState::Waits,
+        state => state,
+    }
+}
+
 /// How a session stands, in words: with its turn over, what works is its agents.
 fn standing(sess: &SessionInfo, state: SessionState) -> String {
     match state {
@@ -380,14 +394,14 @@ fn works_on(sess: &SessionInfo) -> Vec<Span<'static>> {
 /// A live session: how it stands and its title, and the start of Claude's last reply.
 fn session_row(s: &State, sess: &SessionInfo, now_ms: i64, width: usize) -> Vec<Line<'static>> {
     let waiting = s.waiting_for(&sess.id);
-    let state = session_state(sess, waiting as u32);
+    let state = stands(sess, waiting, now_ms);
     let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
     let machine = s.live.nodes.get(&sess.node_id).map(|n| n.name.clone()).unwrap_or_default();
     let running = crate::tui::state::running_shells(sess);
     let reply = sess.last_reply.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().to_string();
     // What the section over it does not say: that it waits, its agents, its shells.
     let mut notes = Vec::new();
-    if state == SessionState::NeedsYou {
+    if matches!(state, SessionState::NeedsYou | SessionState::Waits) {
         notes.push(state_word(state));
     } else if !sess.agents.is_empty() {
         notes.push(saarthi_core::agents::agents_said(&sess.agents));
@@ -397,8 +411,17 @@ fn session_row(s: &State, sess: &SessionInfo, now_ms: i64, width: usize) -> Vec<
     }
     let mut said = Vec::new();
     if !notes.is_empty() {
-        let style = if state == SessionState::NeedsYou { t::asks() } else { t::works() };
+        let style = match state {
+            SessionState::NeedsYou => t::asks(),
+            SessionState::Waits => t::soft(),
+            _ => t::works(),
+        };
         said.push(Span::styled(format!("{}  ", notes.join(", ")), style));
+    }
+    if let Some(q) = quota_of_session(&s.live.quotas, sess) {
+        let line = quota_short(&q);
+        let ink = if quota_state(&q) == QuotaState::Spent { t::bad() } else { t::asks() };
+        said.push(Span::styled(format!("{} {}  ", line.who, line.says), ink));
     }
     said.push(Span::styled(reply, t::soft()));
     row(

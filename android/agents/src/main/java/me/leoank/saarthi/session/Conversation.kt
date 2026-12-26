@@ -118,7 +118,8 @@ internal fun Conversation(
     LaunchedEffect(list) {
         snapshotFlow { Triple(list.isScrollInProgress, ours > 0, !list.canScrollForward) }.collect { (scrolls, byUs, atEnd) -> following.saw(scrolls, byUs, atEnd) }
     }
-    val count = rows.size + sent.size
+    val refused = if (v.agent.isEmpty() && !ended) model.refused(s) else null
+    val count = rows.size + sent.size + if (refused != null) 1 else 0
     // While searching, the match shown holds the view, not the end.
     val searching = (find?.trim()?.length ?: 0) >= 2
     // Again when the room for it changes, as with the keyboard or a taller pane under it: the end
@@ -266,6 +267,8 @@ internal fun Conversation(
                 stickyHeader(key = turn.key, contentType = "line") { line(at, turn.prompt) }
                 items(end - at - 1, key = { i -> rows.getOrNull(at + 1 + i)?.key ?: "not here ${at + 1 + i}" }) { i -> row(at + 1 + i) }
             }
+            // Its last turn was refused at a quota: how it can go on.
+            if (refused != null && !working && sent.isEmpty()) item(key = "go on") { GoOn(model, s, refused, remember(version) { v.view.stoppedPrompt() }) }
             itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { i, x ->
                 SentTurn(x, if (i == 0 && rows.size == 0) 15.dp else 43.dp)
             }

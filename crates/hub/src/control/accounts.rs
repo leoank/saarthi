@@ -41,7 +41,7 @@ impl Hub {
     pub(crate) async fn accounts_for(&self, client: &Who) -> Result<Vec<Account>, Status> {
         let names: Vec<String> =
             self.accounts.names().into_iter().filter(|name| self.views_account(client, name)).collect();
-        self.db.accounts(&names).await.map_err(internal)
+        self.accounts_now(&names).await
     }
 
     /// Sets when an account's token expires, by hand or not (a year after it was first seen), and the model that its

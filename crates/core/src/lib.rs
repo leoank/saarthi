@@ -17,6 +17,7 @@ pub mod markdown;
 pub mod models;
 pub mod opened;
 pub mod projects;
+pub mod quotas;
 pub mod rows;
 mod streams;
 mod tailnet;
@@ -33,6 +34,7 @@ pub use demo::{Demo, demo};
 pub use error::CoreError;
 pub use hub::Hub;
 pub use live::{Change, HubState, Live, StateListener};
+pub use quotas::{QuotaInfo, QuotaLine, QuotaPeriod, QuotaState, RefusedTurn, TurnWait};
 pub use streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 pub use tailnet::TailnetLogin;
 pub use types::{

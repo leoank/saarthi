@@ -119,7 +119,39 @@ pub fn state_dir() -> Result<PathBuf> {
     Ok(std::env::var_os("HOME").map(PathBuf::from).context("HOME is not set")?.join(".local/state/saarthi"))
 }
 
-pub async fn join(args: JoinArgs) -> Result<()> {
+/// How a word of the command is written, where a terminal shows it.
+#[derive(Clone, Copy)]
+struct Ink(bool);
+
+impl Ink {
+    fn here() -> Self {
+        Self(std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none())
+    }
+
+    fn with(self, code: &str, text: &str) -> String {
+        if self.0 { format!("\x1b[{code}m{text}\x1b[0m") } else { text.into() }
+    }
+
+    fn strong(self, text: &str) -> String {
+        self.with("1", text)
+    }
+
+    fn dim(self, text: &str) -> String {
+        self.with("2", text)
+    }
+}
+
+/// Joins, and says what came of it in lines: what went wrong first, and under it what that means.
+pub async fn join(args: JoinArgs) -> i32 {
+    let ink = Ink::here();
+    let Err(e) = joins(args, ink).await else { return 0 };
+    let mut why = e.chain().map(|e| e.to_string());
+    eprintln!("{} {}", ink.with("1;31", "×"), why.next().unwrap_or_default());
+    why.for_each(|line| eprintln!("  {}", ink.dim(&line)));
+    1
+}
+
+async fn joins(args: JoinArgs, ink: Ink) -> Result<()> {
     if !args.link.is_empty() {
         bail!(
             "paste the link when you are asked for it, or pipe it in: as an argument `ps` and your shell's history have \
@@ -150,7 +182,7 @@ pub async fn join(args: JoinArgs) -> Result<()> {
             let Some(made) = Joining::known(&joining, &link.code) else { return Err(said(e)) };
             let r = redeem(&link.code, &args.name.unwrap_or_default(), &made, link.machine);
             let joined = redeemed(&mut hub, r, &channel, &made).await?;
-            return keep(&own, &joining, &link, by_tailnet, made, joined).await;
+            return keep(ink, &own, &joining, &link, by_tailnet, made, joined).await;
         }
         Err(e) => return Err(said(e)),
     };
@@ -168,20 +200,20 @@ pub async fn join(args: JoinArgs) -> Result<()> {
             own.display()
         );
     }
-    eprintln!("{}", offer(&link.hub, &what, &name));
+    eprintln!("\n{}", offer(ink, &link.hub, &what, &name));
     if !args.yes {
-        eprint!("Join? [y/N] ");
+        eprint!("{} join? {} ", ink.strong("❯"), ink.dim("[y/N]"));
         std::io::stderr().flush()?;
         let mut answer = String::new();
         stdin.lock().read_line(&mut answer)?;
         if !["y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
-            eprintln!("Not joined. The link is still good.");
+            eprintln!("\n  Not joined. The link is still good.");
             return Ok(());
         }
     }
     let made = Joining::of(&joining, &link.code)?;
     let joined = redeemed(&mut hub, redeem(&link.code, &name, &made, link.machine), &channel, &made).await?;
-    keep(&own, &joining, &link, by_tailnet, made, joined).await
+    keep(ink, &own, &joining, &link, by_tailnet, made, joined).await
 }
 
 fn redeem(code: &str, name: &str, made: &Joining, machine: bool) -> RedeemRequest {
@@ -189,22 +221,26 @@ fn redeem(code: &str, name: &str, made: &Joining, machine: bool) -> RedeemReques
     RedeemRequest { code: code.into(), name: name.into(), client_hash: hash(&made.client), node_hash }
 }
 
-/// What an invite is for, as a person is asked.
-fn offer(hub: &str, what: &InvitedResponse, name: &str) -> String {
+/// What an invite is for, as a person is asked: each thing on a line of its own.
+fn offer(ink: Ink, hub: &str, what: &InvitedResponse, name: &str) -> String {
     let of = &what.person;
-    let mut said = format!("The hub {}, at {hub}, invites this machine. ", what.hub);
-    said += &match what.kind() {
-        Kind::Machine => format!(
-            "It will be {name}, {of}'s: {of}'s clients see and start sessions on it, and `saarthi` here acts as {of}, but \
-             for admin work."
-        ),
-        _ => format!("`saarthi` here will be {name}, a client of {of}'s, and may do what {of} may."),
-    };
-    if what.replaces {
-        said +=
-            &format!(" It takes the place of the {name} there is, whose credentials end when these are first used.");
+    let machine = what.kind() == Kind::Machine;
+    let is = if machine { "machine" } else { "client" };
+    let mut lines = vec![
+        ("hub", format!("{}, at {hub}", ink.strong(&what.hub))),
+        ("this is", format!("{}, {of}'s {is}", ink.strong(name))),
+    ];
+    if machine {
+        lines.push(("so", format!("{of}'s clients see it, and start sessions on it")));
+        lines.push(("", format!("saarthi here acts as {of}, but does no admin work")));
+    } else {
+        lines.push(("so", format!("saarthi here may do what {of} may")));
     }
-    said
+    if what.replaces {
+        lines.push(("", ink.with("33", &format!("it takes the place of the {name} there is, whose way in ends"))));
+        lines.push(("", ink.with("33", "when this one is first used")));
+    }
+    lines.into_iter().map(|(word, text)| format!("  {} {text}\n", ink.dim(&format!("{word:<7}")))).collect()
 }
 
 /// Takes the invite. The answer may be lost: the same again is answered as the first was.
@@ -234,7 +270,8 @@ async fn redeemed(
             Err(_) => "no answer".into(),
         };
         if Instant::now() > until {
-            bail!("the hub did not answer ({lost}). Join again with the same link: it goes on where this was");
+            return Err(anyhow::anyhow!(lost)
+                .context("the hub did not answer. Join again with the same link: it goes on where this was"));
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
@@ -242,6 +279,7 @@ async fn redeemed(
 
 /// Keeps who this machine is now, and says it.
 async fn keep(
+    ink: Ink,
     own: &Path,
     joining: &Path,
     link: &Link,
@@ -259,13 +297,18 @@ async fn keep(
     };
     is.save(own)?;
     let _ = std::fs::remove_file(joining);
-    eprintln!("Joined: this is {}, {}'s. Kept in {}, for you alone.", joined.name, joined.person, own.display());
+    let kept = saarthi_core::format::short_path(&own.to_string_lossy());
+    let (is, whose) = (ink.strong(&joined.name), &joined.person);
+    eprintln!(
+        "\n{} {}: this is {is}, {whose}'s. Kept in {kept}, for you alone.",
+        ink.with("36", "▹"),
+        ink.strong("joined")
+    );
     if link.machine && linked(own.parent().expect("in a directory")).await {
-        eprintln!("Its node is linked, and `saarthi` here goes by it.");
+        eprintln!("  Its node is linked, and `saarthi` here goes by it.");
     } else if link.machine {
-        eprintln!(
-            "Its node links within seconds. If none runs yet: `saarthi-node serve`, with neither --hub nor --token-file."
-        );
+        eprintln!("  Its node links within seconds. None runs yet? {}", ink.strong("saarthi-node serve"));
+        eprintln!("  {}", ink.dim("with neither --hub nor --token-file"));
     }
     Ok(())
 }
@@ -299,7 +342,10 @@ async fn reach(link: &Link, state: &Path) -> Result<(Channel, bool)> {
         Err(e) => e,
     };
     let Some(key) = &link.tailnet_key else {
-        return Err(e.context("the invite is not spent. This machine has to be on a network that has the hub"));
+        let at = link.hub.split_once("://").map_or(link.hub.as_str(), |(_, at)| at);
+        return Err(e
+            .context("this machine has to be on a network that has the hub")
+            .context(format!("{at} is not reached. The invite is not spent")));
     };
     // For the agent, which is a process of its own, until it is on the tailnet.
     let file = state.join("joining-key");
@@ -341,6 +387,30 @@ mod tests {
             let why = Link::parse(bad).unwrap_err().to_string();
             assert!(why.contains(says), "{bad}: {why}");
         }
+    }
+
+    #[test]
+    fn what_one_joins_is_said_in_lines_and_in_colour_only_at_a_terminal() {
+        let box_ = InvitedResponse {
+            kind: Kind::Machine.into(),
+            person: "ana".into(),
+            hub: "home".into(),
+            replaces: true,
+            ..Default::default()
+        };
+        let said = [
+            "  hub     home, at http://hub:7700",
+            "  this is box, ana's machine",
+            "  so      ana's clients see it, and start sessions on it",
+            "          saarthi here acts as ana, but does no admin work",
+            "          it takes the place of the box there is, whose way in ends",
+            "          when this one is first used",
+        ];
+        assert_eq!(offer(Ink(false), "http://hub:7700", &box_, "box").lines().collect::<Vec<_>>(), said);
+        let coloured = offer(Ink(true), "http://hub:7700", &box_, "box");
+        assert!(coloured.contains("\x1b[1mbox\x1b[0m, ana's machine"), "{coloured}");
+        let client = InvitedResponse { kind: Kind::Client.into(), replaces: false, ..box_ };
+        assert!(offer(Ink(false), "h", &client, "study").ends_with("  so      saarthi here may do what ana may\n"));
     }
 
     #[test]

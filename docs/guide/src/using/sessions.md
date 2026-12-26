@@ -127,10 +127,15 @@ Tap a session to open it. The conversation reads loosely like the terminal:
   whole when you tap it; the same for a message from another session. None is a prompt of yours;
 - a turn that was interrupted or killed, and one the API refused, with its words, in pink at the turn's
   end;
+- a turn refused at a [quota](../setup/hub.md#quotas), with how it can go on under it: raise the quota and send the prompt again, send
+  it again, or go on with another account;
 - notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
 - a compaction as the line *Conversation compacted* and, folded under it, the summary
   Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not
   start a turn, count as your last prompt, title a session in History or turn up in search.
+
+From four fifths of a quota on, the head says how much of the account the session's project has used and may use. While others are
+answered before it near the end of a quota, *waits for its turn* stands over the prompt: it goes on by itself.
 
 Opened, the steps hang from a line with a sign for what each did: a command, reading, an edit, a new file, a
 search, the web, an agent, a list of things to do, or another tool. Steps of one kind that follow each other are one

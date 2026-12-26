@@ -1,5 +1,7 @@
 //! What the event loop is asked to do.
 
+use saarthi_core::RefusedTurn;
+
 use super::drafts::DraftKey;
 
 impl Action {
@@ -110,6 +112,18 @@ pub enum Action {
         node: String,
         session: String,
         account: String,
+    },
+    /// The prompt of a turn that was refused at a quota again: once that is raised to `most`, or under another account.
+    SendAgain {
+        session: String,
+        refused: RefusedTurn,
+        text: String,
+        most: Option<f64>,
+        account: Option<String>,
+    },
+    RaiseQuota {
+        quota: String,
+        most: f64,
     },
     /// Sets and removes a session's labels (ADR-0088).
     SetLabels {

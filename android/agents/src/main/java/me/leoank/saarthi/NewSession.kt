@@ -23,9 +23,14 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.ModelInUse
+import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.QuotaState
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.otherAccount
+import uniffi.saarthi_core.quotaState
 import uniffi.saarthi_core.shortPath
+import uniffi.saarthi_core.tightestQuota
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
  *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. */
@@ -128,11 +133,18 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     // The account's models from the hub, newest first (ADR-0093).
     LaunchedEffect(Unit) { conn.loadModels() }
     val llms = conn.modelChoices(account)
+    // Its quota is by what it will belong to and by this phone; the hub decides when it is begun.
+    val labels = forkOf?.labels.orEmpty() + c.labels(forkOf)
+    val quota = if (account.isEmpty()) null else tightestQuota(conn.quotas, account, labels, conn.you)
+    val other = otherAccount(conn.claudeTokens, conn.quotas, account, labels, conn.you)
+    val spent = quota != null && quotaState(quota) == QuotaState.SPENT
+    LaunchedEffect(account) { while (true) { conn.loadQuotas(); delay(30_000) } }
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
         Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+        if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("account", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
         if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
@@ -152,7 +164,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         )
     }
     // Without a prompt the session waits for its first message.
-    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null, onClick = start)
+    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: if (spent) "its quota is used up" else ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null && !spent, onClick = start)
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->

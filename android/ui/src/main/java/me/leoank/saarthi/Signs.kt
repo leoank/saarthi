@@ -32,10 +32,10 @@ import androidx.compose.ui.unit.dp
 
 /** What a sign says (docs/design, *The parts*): each has a form of its own, so that it is told
  *  without its colour. */
-enum class Sign(val said: String) { NeedsYou("needs you"), Works("works"), Ready("ready"), Failed("failed"), Here("chosen") }
+enum class Sign(val said: String) { NeedsYou("needs you"), Works("works"), Waits("waits for its turn"), Ready("ready"), Failed("failed"), Here("chosen") }
 
 /** A state's sign, 16 dp: a full leaf waits for the person, the wheel turns while an agent works,
- *  an open leaf is ready, a cross has failed; the crimson leaf is the person's own place. A leaf's tip
+ *  three lines are a queue it stands in, an open leaf is ready, a cross has failed; the crimson leaf is the person's own place. A leaf's tip
  *  is at what it marks: with [back] it stands at a line's right end and points to the left. */
 @Composable
 fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
@@ -45,6 +45,7 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
         Wheel(17.dp, p.runBright, modifier.semantics { contentDescription = sign.said }, turning = true)
         return
     }
+    if (sign == Sign.Waits) return Box(modifier.semantics { contentDescription = sign.said }) { GlyphSign("queue") }
     Canvas(modifier.semantics { contentDescription = sign.said }.size(16.dp)) {
         when (sign) {
             Sign.NeedsYou -> leaf(s, center, 16.5.dp.toPx(), p.attention, edge = p.attentionEdge, veins = p.attentionVein)
@@ -54,7 +55,7 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
                 val r = 4.6.dp.toPx()
                 for (k in listOf(1f, -1f)) drawLine(p.bad, center + Offset(-r, -r * k), center + Offset(r, r * k), 2.4.dp.toPx())
             }
-            Sign.Works -> {}
+            Sign.Works, Sign.Waits -> {}
         }
     }
 }

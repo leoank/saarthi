@@ -243,6 +243,7 @@ In the terminal the same line is the pane's box rule: see [The terminal](#the-te
 |---|---|---|---|
 | needs you | a full pipal leaf, lying, its tip to the text | `attention` | `▸` |
 | works | the wheel, turning, once in 8 seconds | `run-bright` | `⊕` |
+| waits for its turn | three lines, a queue | `text-soft` | `≡` |
 | ready | the same leaf, open | `text-soft` | `▹` |
 | failed | a cross | `bad` | `×` |
 | your place | the full leaf, in a border or beside the chosen one | `place` | `▸`, or `▐` beside a chosen row |
@@ -562,6 +563,16 @@ seen*. A call that fits, as `ls`, has none of this.
 - While one writes why not, *allow* steps aside.
 - **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else it has *See all* and *Deny*.
 
+**Quotas** are met where they matter, in the words *demo has used 26% of work, may use 30%*. Never a percent of the quota beside percents of the account's window.
+
+- **A new session** says under its account what is left for it, dim. Used up, it says so with a cross, then *use* another account and *raise it*, and the button at the
+  foot has no ground.
+- **A session's head** has a line for its tightest quota from four fifths on, whose name is strong: `attention`, and `bad` once it is used up.
+- **While it waits for its turn** the pane is प्रतीक्षा in `text-soft` in place of कार्यरत, with the three lines of a queue where the wheel would be: nothing turns, as it
+  does not work. In the list it has the same sign. A wait of under two seconds is not shown.
+- **A refused turn** has the ways on under it: *raise it*, *send it again*, *go on with* another account. *raise it* opens a sheet with a bar of the whole window: used in
+  `bad`, what it would get in `text-soft`, a mark at the end of it; then the amounts as words, the chosen one over the crimson line; then the button that does both, and *only raise it*.
+
 **The prompt**, निर्देश.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
@@ -704,6 +715,9 @@ every badge and button. The owner chose its list, its buttons and its settings i
   row has the dial for its five hours, the only place on the hub, with the seven days and a week's worth.
 - **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under
   it is the rest, and what can be done.
+- **An account's quotas** stand in its opened row, when it has any: the week as one bar of the whole window, cut into the projects that it went to, the most first, each
+  named under it with its percent. What is no project's is named as what it is, in `rule-strong`: *elsewhere*, *no session the hub knows*, *sessions you do not see*. Under it each quota on a
+  line, the nearest to its end first, with a bar that is full at its own limit and a mark there: `run`, from four fifths on `attention`, used up `bad` with a cross and the word.
 - **All cells of a row stand on one line**, the name's. What stands under the name (a role, a person) is as
   high with it as the badge beside them.
 - **Settings**: who is here, the four themes as pictures, the system's choice, the Hindi and where it

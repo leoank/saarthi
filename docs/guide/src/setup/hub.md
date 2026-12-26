@@ -182,6 +182,10 @@ $ saarthi ctl set-quota work --project demo --percent 40 --id q_5aaa627b47f0    
 $ saarthi ctl remove-quota q_5aaa627b47f0
 ```
 
+On the hub's page an account's row, opened, has its quotas: *set a quota*, *change* and *remove* are an admin's. Over them stands which projects the
+account's week went to. What was used elsewhere, or by requests of no session that the hub knows, is said as such, and an account without a quota has none of this,
+as nothing is counted there. Somebody who sees the account and sets no quotas on it reads the names of their own sessions' projects, and one sum for the rest.
+
 - **Percent** is of the account's own 5-hour or 7-day window. The hub reads in each answer how much of it is used, and gives each rise
   to the sessions that worked meanwhile, by what their answers would cost. Anthropic says whole percents, so this comes late by
   up to one, and a quota under 5 is held only roughly. What the same account is used for elsewhere at that moment is
@@ -196,6 +200,10 @@ $ saarthi ctl remove-quota q_5aaa627b47f0
   conversation after five seconds, and goes on by itself. At a terminal, under
   `saarthi run`, the window's title says it. Claude itself shows only that it is still working. After nine and a half
   minutes the request is refused, and you send the prompt again.
+- In the app and the terminal UI a session shows its quota from four fifths on. After a refusal it has the ways on under it (Ctrl-R in the
+  terminal UI): **raise it and send the prompt again**, in one touch and once; send it again as things are; or go on with another of the
+  hub's accounts. When raising fails nothing is sent. Raising is offered only to those who may.
+  The form of a new session in the app says what is left for it under the account.
 - A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may
   so take it out of one. What a deleted session used stays used.
 - The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an

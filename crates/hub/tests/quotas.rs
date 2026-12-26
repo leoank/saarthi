@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use common::{HubProc, req};
 use flate2::{Compression, write::GzEncoder};
+use saarthi_hub::node_service::now_ms;
 use saarthi_hub::{accounts::Accounts, config::Config, db::Db};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::labels_client::LabelsClient;
@@ -44,6 +45,8 @@ async fn api() -> (String, Asked) {
             seen.lock().unwrap().push((who, encodings.clone()));
             let body = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
             let asks: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            // Its week, as far as the request says that it is used by now.
+            let week = asks["week"].as_f64().map(|pct| (pct / 100.0).to_string());
             let zips = encodings.split(',').any(|e| e.trim() == "gzip");
             let start = serde_json::json!({"type": "message_start", "message": {"model": "claude-opus-5-6",
                 "usage": {"input_tokens": 1, "cache_read_input_tokens": 5000, "output_tokens": 0}}});
@@ -65,8 +68,13 @@ async fn api() -> (String, Asked) {
                 tokio::time::sleep(Duration::from_millis(wait)).await;
                 Ok::<_, std::io::Error>(piece)
             });
-            axum::http::Response::builder()
-                .header("content-type", "text/event-stream; charset=utf-8")
+            let mut said = axum::http::Response::builder();
+            if let Some(week) = week {
+                said = said
+                    .header("anthropic-ratelimit-unified-7d-utilization", week)
+                    .header("anthropic-ratelimit-unified-7d-reset", (now_ms() / 1000 + 86_400).to_string());
+            }
+            said.header("content-type", "text/event-stream; charset=utf-8")
                 .header("content-encoding", if zips { "gzip" } else { "identity" })
                 .body(axum::body::Body::from_stream(body))
                 .unwrap()
@@ -121,7 +129,8 @@ impl Rig {
         let db = Db::open(&self.db()).await.unwrap();
         let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
         for (id, project) in all {
-            let labels = [("project".to_string(), project.to_string())].into();
+            let project = (!project.is_empty()).then(|| ("project".to_string(), project.to_string()));
+            let labels = project.into_iter().collect();
             db.record_launch(&node, id, "client:test-client", &labels, &Default::default(), &Default::default())
                 .await
                 .unwrap();
@@ -166,6 +175,16 @@ async fn relayed(
     most: u64,
     wait: u64,
 ) -> (u32, Vec<(String, String)>, Vec<u8>) {
+    asked(addr, account, session, wait, serde_json::json!({"max_tokens": most})).await
+}
+
+async fn asked(
+    addr: &str,
+    account: &str,
+    session: &str,
+    wait: u64,
+    body: serde_json::Value,
+) -> (u32, Vec<(String, String)>, Vec<u8>) {
     let mut api = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
     let header = |n: &str, v: String| HttpHeader { name: n.into(), value: v.into_bytes() };
     let head = ClaudeApiHead {
@@ -177,7 +196,7 @@ async fn relayed(
         // As a node of 0.30, which takes a first message without a head for a broken answer.
         hears_waits: false,
     };
-    let first = ClaudeApiRequest { head: Some(head), body: format!("{{\"max_tokens\": {most}}}").into_bytes() };
+    let first = ClaudeApiRequest { head: Some(head), body: body.to_string().into_bytes() };
     let mut request = tonic::Request::new(tokio_stream::iter([first]));
     request.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
     let mut said = api.claude_api(request).await.unwrap().into_inner();
@@ -259,6 +278,80 @@ async fn a_project_is_held_to_its_quota_and_nobody_else_is() {
     rig.asked.lock().unwrap().clear();
     relayed(&rig.addr, "work", "s_a", 1, 0).await;
     assert_eq!(rig.asked.lock().unwrap().pop().unwrap().1, "gzip, deflate, br, zstd");
+    rig.hub.take().unwrap().stop();
+}
+
+/// Of an account with a quota the hub says whose its week was, and all of it: what cannot be placed is said as such. Who may
+/// not see a session does not hear of its project.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_says_which_projects_its_week_went_to() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a"), ("s_b", "b"), ("s_c", "b"), ("s_n", "")]).await;
+    let windows = async |rig: &Rig| {
+        let got = rig.quotas().await.list(req(ListQuotasRequest {})).await.unwrap().into_inner();
+        got.windows.into_iter().map(|w| UsedBy { until_ms: w.until_ms.signum(), ..w }).collect::<Vec<_>>()
+    };
+    let ask = async |rig: &Rig, session: &str, week: f64| {
+        let body = serde_json::json!({"max_tokens": 1000, "week": week});
+        assert_eq!(asked(&rig.addr, "work", session, 0, body).await.0, 200);
+    };
+    ask(&rig, "s_a", 1.0).await;
+    assert_eq!(windows(&rig).await, [], "without a quota nothing is counted");
+    rig.set("a", 1_000_000.0).await;
+    // Each answer says first how much is used by now: what rose since the last is of whom was answered meanwhile.
+    for (session, week) in [("s_a", 2.0), ("s_b", 12.0), ("s_c", 16.0), ("s_n", 17.0), ("", 20.0), ("s_a", 21.0)] {
+        ask(&rig, session, week).await;
+    }
+    let project = |name: Option<&str>, used| used_by::Project { name: name.map(String::from), used };
+    let all = UsedBy {
+        account: "work".into(),
+        period: quota::Period::SevenDays.into(),
+        used: 21.0,
+        until_ms: 1,
+        projects: vec![project(Some("a"), 10.0), project(Some("b"), 5.0), project(None, 3.0)],
+        elsewhere: 0.0,
+        unknown: 1.0,
+        others: 0.0,
+    };
+    let got = windows(&rig).await;
+    // The time before the quota was set is as the transcripts and the readings have it: nothing of ours was there.
+    let before = got[0].elsewhere;
+    assert_eq!(got, [UsedBy { elsewhere: before, ..all.clone() }]);
+    let parts = |w: &UsedBy| w.projects.iter().map(|p| p.used).sum::<f64>() + w.elsewhere + w.unknown + w.others;
+    assert_eq!((parts(&got[0]), before), (21.0, 2.0));
+    rig.restart();
+    assert_eq!(windows(&rig).await, got);
+    // The account itself says the same number, also after a node handed on what an answer that was overtaken said.
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let late = saarthi_hub::accounts::Windows {
+        time_ms: now_ms(),
+        seven_day_pct: Some(17.0),
+        seven_day_resets_s: Some(now_ms() / 1000 + 86_400),
+        ..Default::default()
+    };
+    db.record_account_windows("work", "s_a", &late).await.unwrap();
+    db.close().await;
+    rig.begin();
+    let mut accounts =
+        saarthi_proto::control::v2::accounts_client::AccountsClient::connect(format!("http://{}", rig.addr))
+            .await
+            .unwrap();
+    let told = accounts.list(req(ListAccountsRequest {})).await.unwrap().into_inner().accounts;
+    let week = told.iter().find(|a| a.name == "work").unwrap().windows.clone().unwrap().windows;
+    assert_eq!(week.iter().map(|w| (w.name.as_str(), w.used_pct)).collect::<Vec<_>>(), [("seven_day", Some(21.0))]);
+    assert_eq!(windows(&rig).await, got);
+
+    // One that sets no quotas and does not see project a's sessions: neither its name nor that there is one of that name.
+    let policy = r#"
+        forbid (principal, action == Saarthi::Action::"ManageQuotas", resource);
+        forbid (principal, action == Saarthi::Action::"ViewSession", resource)
+        when { resource.hasTag("project") && resource.getTag("project") == "a" };"#;
+    let mut admin =
+        saarthi_proto::control::v2::admin_client::AdminClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    admin.set_policy(req(SetPolicyRequest { id: "not-a".into(), text: policy.into() })).await.unwrap();
+    let theirs = vec![project(Some("b"), 5.0), project(None, 3.0)];
+    assert_eq!(windows(&rig).await, [UsedBy { elsewhere: before, projects: theirs, others: 10.0, ..all }]);
     rig.hub.take().unwrap().stop();
 }
 

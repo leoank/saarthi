@@ -131,7 +131,8 @@ impl Quotas for Hub {
         unread.retain(|(account, _)| all.iter().any(|s| s.quota.account == *account));
         let unread =
             unread.into_iter().map(|(account, answers)| list_quotas_response::Unread { account, answers }).collect();
-        Ok(Response::new(ListQuotasResponse { quotas, unread }))
+        let windows = self.windows_for(&client).await?;
+        Ok(Response::new(ListQuotasResponse { quotas, unread, windows }))
     }
 
     async fn set(&self, request: Request<SetQuotaRequest>) -> Result<Response<Quota>, Status> {
@@ -245,9 +246,16 @@ impl Labels for Hub {
     async fn values(&self, request: Request<ValuesRequest>) -> Result<Response<ValuesResponse>, Status> {
         let client = self.client(&request)?;
         let label = or_project(request.into_inner().label);
+        Ok(Response::new(ValuesResponse { values: self.label_values(&client, &label).await? }))
+    }
+}
+
+impl Hub {
+    /// The values that a label has on the sessions that a client may see, the latest first.
+    pub(crate) async fn label_values(&self, client: &Who, label: &str) -> Result<Vec<values_response::Value>, Status> {
         let mut values: Vec<values_response::Value> = Vec::new();
         for s in self.db.sessions(&Default::default()).await.map_err(internal)? {
-            let Some(value) = s.labels.get(&label).filter(|_| self.sees(&client, &s)) else { continue };
+            let Some(value) = s.labels.get(label).filter(|_| self.sees(client, &s)) else { continue };
             let last_ms = s.ended_ms.unwrap_or(s.started_ms);
             match values.iter_mut().find(|v| v.value == *value) {
                 Some(v) => {
@@ -258,7 +266,7 @@ impl Labels for Hub {
             }
         }
         values.sort_by(|a, b| b.last_ms.cmp(&a.last_ms).then(a.value.cmp(&b.value)));
-        Ok(Response::new(ValuesResponse { values }))
+        Ok(values)
     }
 }
 
