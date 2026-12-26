@@ -153,7 +153,7 @@ pub async fn run(from: &Path, to: &Path) -> Result<Report> {
     Ok(report)
 }
 
-fn beside(path: &Path, more: &str) -> PathBuf {
+pub(crate) fn beside(path: &Path, more: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(more);
     name.into()

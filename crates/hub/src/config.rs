@@ -65,6 +65,9 @@ impl Hub {
                 tracing::warn!(%node, %app, "the node-token file names an app with no line in the client-token file");
             }
         }
+        if !Db::there(&cfg.db)? {
+            tracing::warn!(db = %cfg.db.display(), "there is no record there: a new and empty one is begun");
+        }
         let db = Db::open(&cfg.db).await?;
         // Who may do what (ADR-0081): the default policies, the owner with every client in the
         // client-token file as a device of theirs, and every node, session and account recorded.

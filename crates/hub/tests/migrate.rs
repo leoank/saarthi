@@ -466,6 +466,19 @@ async fn what_was_thinned_before_the_move_stays_so() {
     }
 }
 
+/// A hub begins no empty record beside a move that was cut, where the way back and the move itself would find it in their way.
+#[test]
+fn no_record_is_begun_beside_half_of_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("hub.db");
+    assert!(!Db::there(&db).unwrap());
+    std::fs::write(dir.path().join("hub.db.part"), "half").unwrap();
+    let why = Db::there(&db).unwrap_err().to_string();
+    assert!(why.contains("hub.db.part") && why.contains("migrate-v1"), "{why}");
+    std::fs::write(&db, "").unwrap();
+    assert!(Db::there(&db).unwrap());
+}
+
 /// The agents of an old session come out of its lines, each with the first words of its report.
 #[tokio::test]
 async fn an_agent_s_report_is_read_out_of_the_old_lines() {

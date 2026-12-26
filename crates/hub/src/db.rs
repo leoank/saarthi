@@ -52,6 +52,22 @@ pub struct Db {
 pub(crate) const LATE_MS: i64 = 60_000;
 
 impl Db {
+    /// Whether there is a record at `path`, for a hub that is to serve it: where there is none it begins an empty one, and
+    /// says so, but not beside a move that was cut or still runs.
+    pub fn there(path: &Path) -> Result<bool> {
+        let there = path.exists();
+        let part = crate::migrate::beside(path, ".part");
+        if !there && part.exists() {
+            bail!(
+                "there is no {}, but a {}: the move of the old record was cut, or still runs. Run `saarthi-hub migrate-v1` \
+                 to its end, then start the hub",
+                path.display(),
+                part.display()
+            );
+        }
+        Ok(there)
+    }
+
     pub async fn open(path: &Path) -> Result<Self> {
         let options = SqliteConnectOptions::new()
             .filename(path)
