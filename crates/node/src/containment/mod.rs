@@ -27,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use saarthi_harness::Harness;
-use saarthi_harness::claude::Claude;
 use serde::Deserialize;
 
 use crate::egress::{Egress, rules::Rules};
@@ -155,6 +154,10 @@ pub struct Profile {
     /// readable inside, such as `CLAUDE.md`, `skills`, `commands`, `agents`.
     #[serde(default)]
     pub claude_files: Vec<String>,
+    /// The same of Pi's `~/.pi/agent`: `models.json`, `AGENTS.md`, and what its key is in, as its requests are its own and
+    /// go through no proxy of the node's.
+    #[serde(default)]
+    pub pi_files: Vec<String>,
     #[serde(default)]
     pub network: Network,
     /// The hosts of an `allowlist`, and whether it only tells what it would refuse.
@@ -301,6 +304,15 @@ impl Profile {
         }
     }
 
+    /// What of the user's own of a harness its sessions have.
+    pub fn files(&self, harness: &dyn Harness) -> &[String] {
+        match harness.folder() {
+            "claude" => &self.claude_files,
+            "pi" => &self.pi_files,
+            _ => &[],
+        }
+    }
+
     /// The rules that its `allow` gives.
     pub fn list(&self) -> Result<Rules, String> {
         Rules::parse(&self.allow, self.audit)
@@ -365,9 +377,9 @@ impl Profile {
         Ok(token)
     }
 
-    /// The environment inside: the node's own variables first, then the profile's. Claude
+    /// The environment inside: the node's own variables first, then the profile's. A harness that takes the hub's accounts
     /// gets a dummy token and sends its API requests to the proxy in its own directory.
-    pub fn env(&self, user: &str, own: &Own) -> Vec<(String, String)> {
+    pub fn env(&self, user: &str, own: &Own, harness: &dyn Harness) -> Vec<(String, String)> {
         let path: Vec<&str> = self.path.iter().map(String::as_str).chain(SYSTEM_PATH).collect();
         let s = |p: PathBuf| p.to_string_lossy().into_owned();
         let mut env: BTreeMap<String, String> = BTreeMap::from([
@@ -379,8 +391,10 @@ impl Profile {
             ("TMPDIR".into(), s(own.dir.join("tmp"))),
             ("XDG_CACHE_HOME".into(), s(own.dir.join("home/.cache"))),
         ]);
-        env.extend(Claude.needs(&own.dir).env);
-        env.extend(Claude.api_env(&own.api_socket()));
+        env.extend(harness.needs(&own.dir).env);
+        if harness.takes_accounts() {
+            env.extend(harness.api_env(&own.api_socket()));
+        }
         env.extend(self.env.clone());
         if cfg!(target_os = "linux") && self.nix() {
             // Without it nix takes the empty directory above the daemon's socket for a store of its own.
@@ -484,6 +498,7 @@ pub fn tool_groups(pid: u32) -> Vec<libc::pid_t> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use saarthi_harness::claude::Claude;
 
     const FILE: &str = r#"
 [profiles.sandbox]
@@ -584,7 +599,7 @@ backend = "host"
         std::fs::write(&token, "a\nb").unwrap();
         assert!(s.file_token().unwrap_err().contains("not valid"));
         let own = s.own("0a1b2c3d-4e5f").unwrap();
-        let env: BTreeMap<_, _> = s.env("me", &own).into_iter().collect();
+        let env: BTreeMap<_, _> = s.env("me", &own, &Claude).into_iter().collect();
         // The token never goes inside: a dummy, and the proxy's socket.
         assert_eq!(env["CLAUDE_CODE_OAUTH_TOKEN"], crate::claude_api::DUMMY_TOKEN);
         assert_eq!(env["ANTHROPIC_UNIX_SOCKET"], own.api_socket().to_string_lossy());
@@ -599,8 +614,8 @@ backend = "host"
         std::fs::create_dir_all(&user_claude).unwrap();
         std::fs::write(user_claude.join("CLAUDE.md"), "be kind").unwrap();
         let files = ["CLAUDE.md".to_string()];
-        own.prepare(&files, &user_claude).unwrap();
-        own.prepare(&files, &user_claude).unwrap();
+        own.prepare(&Claude, &files, &user_claude).unwrap();
+        own.prepare(&Claude, &files, &user_claude).unwrap();
         assert_eq!(std::fs::read_to_string(own.claude().join("CLAUDE.md")).unwrap(), "be kind");
 
         // One memory for a project's sessions, each with a link to it.
@@ -609,7 +624,7 @@ backend = "host"
         assert_eq!(memory, dir.path().join("state/claude/projects/-work-app/memory"));
         std::fs::write(memory.join("a.md"), "known").unwrap();
         let other = s.own("ffff").unwrap();
-        other.prepare(&files, &user_claude).unwrap();
+        other.prepare(&Claude, &files, &user_claude).unwrap();
         other.remember(records, Path::new("/work/app")).unwrap();
         let read = std::fs::read_to_string(other.claude().join("projects/-work-app/memory/a.md"));
         assert_eq!(read.unwrap(), "known");
@@ -619,7 +634,7 @@ backend = "host"
         std::fs::create_dir(&elsewhere).unwrap();
         std::fs::rename(own.claude(), own.dir.join("was")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, own.claude()).unwrap();
-        assert!(own.prepare(&files, &user_claude).unwrap_err().contains("is a link"));
+        assert!(own.prepare(&Claude, &files, &user_claude).unwrap_err().contains("is a link"));
         assert!(own.make(&own.claude().join("projects/x")).unwrap_err().contains("leads out"));
         assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
     }
@@ -642,7 +657,7 @@ backend = "host"
             cwd: Path::new(cwd),
             own: Path::new("/h/st/box/s/1"),
             memory: Some(Path::new("/h/st/box/claude/projects/-h-w/memory")),
-            user_claude: Path::new("/u/.claude"),
+            files: vec!["/u/.claude/CLAUDE.md".into()],
             kept: &kept,
         };
         let all = rules(&p, &start("/h/w/app")).unwrap();

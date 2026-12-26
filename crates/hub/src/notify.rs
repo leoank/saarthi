@@ -319,8 +319,17 @@ fn held(call: Call) -> (String, Vec<String>) {
     };
     let more = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
     let cut = more(what.chars().count().saturating_sub(BODY_CHARS), "character");
-    let change = call.change.map(|_| "what is written".to_string());
-    (clip(&what), cut.into_iter().chain(more(others.count(), "input")).chain(change).collect())
+    let change = call.change.as_ref().map(|_| "what is written".to_string());
+    let how = [
+        call.everywhere.then(|| "it is in every place that has the text".to_string()),
+        call.background.then(|| "it runs in the background".to_string()),
+        call.timeout_ms.map(|ms| match (ms / 1000) as i64 {
+            s @ ..60 => format!("it may take {s} s"),
+            s => format!("it may take {}", span(s)),
+        }),
+    ];
+    let missing = cut.into_iter().chain(more(others.count(), "input")).chain(change).chain(how.into_iter().flatten());
+    (clip(&what), missing.collect())
 }
 
 pub fn for_pending(node: &str, node_id: &str, harness: &str, p: &PendingRequest, by: &str) -> Message {
@@ -690,9 +699,9 @@ mod tests {
         // Its own words of it are no part of it, and hide nothing.
         let m = held("Bash", r#"{"command":"ls","description":"Look around"}"#);
         assert_eq!((m.body.as_str(), &m.push["whole"]), ("ls", &json!(true)));
-        let m = held("Bash", r#"{"command":"ls","dangerouslyDisableSandbox":true,"timeout":5}"#);
+        let m = held("Bash", r#"{"command":"ls","dangerouslyDisableSandbox":true,"timeout":600000,"x":1}"#);
         assert_eq!(m.title, "mac: allow Bash without its sandbox?");
-        assert_eq!(m.body, "Not all of it is here (1 input), open it to see: ls");
+        assert_eq!(m.body, "Not all of it is here (1 input, it may take 10 min), open it to see: ls");
         assert_eq!((&m.push["sandbox_off"], &m.push["whole"]), (&json!(true), &json!(false)));
         let m = held("Edit", r#"{"file_path":"/a","old_string":"x","new_string":"y"}"#);
         assert_eq!(m.body, "Not all of it is here (what is written), open it to see: /a");

@@ -33,6 +33,13 @@ impl Given {
         if let Some(bad) = tools.into_iter().find(|t| t.trim().is_empty() || t.starts_with('-') || t.contains('\n')) {
             return Err(Refusal::invalid(format!("not a rule for a tool: {bad:?}")));
         }
+        let mut tools = self.bounds.allowed_tools.iter().chain(&self.bounds.disallowed_tools);
+        if let Some(bad) = tools.find(|t| !harness.is_rule(t)) {
+            return Err(Refusal::invalid(format!(
+                "{bad:?} is no rule of {}'s, which knows a tool by its whole name alone, as bash",
+                harness.id()
+            )));
+        }
         if sandboxed && self.extras != Extras::default() {
             return Err(Refusal::unsupported("extras", "a session in a sandbox is lent no variables and no servers"));
         }
@@ -84,18 +91,11 @@ impl Given {
 pub(super) struct Private(PathBuf);
 
 impl Private {
-    pub(super) fn at(path: PathBuf) -> Self {
-        Self(path)
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.0
-    }
-
-    pub(super) fn write(&self, text: &str) -> std::io::Result<()> {
-        let _ = std::fs::remove_file(&self.0);
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&self.0)?;
-        file.write_all(text.as_bytes())
+    pub(super) fn write(path: &Path, text: &str) -> std::io::Result<Self> {
+        let _ = std::fs::remove_file(path);
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        let its = Self(path.to_path_buf());
+        file.write_all(text.as_bytes()).map(|()| its)
     }
 }
 

@@ -160,7 +160,7 @@ mod tests {
         let all = Profiles::parse(&text, dir.path()).unwrap();
         let p = Profile { backend: Backend::Seatbelt, ..all.all().next().unwrap().clone() };
         let own = p.own(ID).unwrap();
-        own.prepare(&[], dir.path()).unwrap();
+        own.prepare(&saarthi_harness::claude::Claude, &[], dir.path()).unwrap();
         own.begin(Path::new("/w")).unwrap();
         for d in ["claude", "home", "tmp"] {
             std::fs::write(own.dir.join(d).join("made"), "x").unwrap();
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(own.dir.with_file_name(GONE)).unwrap().count(), 0);
         // Nothing is left to go, and it is there again when it is started again.
         assert!(p.last_there_before(later).is_empty());
-        own.prepare(&[], &decoy).unwrap();
+        own.prepare(&saarthi_harness::claude::Claude, &[], &decoy).unwrap();
         assert_eq!(std::fs::read_dir(own.dir.join("home")).unwrap().count(), 0);
     }
 

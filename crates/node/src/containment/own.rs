@@ -11,7 +11,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
-use saarthi_harness::{Files, Records};
+use saarthi_harness::{Files, Harness, Records};
 
 use super::Profile;
 use crate::disk::Disk;
@@ -172,11 +172,11 @@ impl Profile {
         Some(self.sandboxed()?.join("claude"))
     }
 
-    /// Every config directory in which there may be a session of it.
-    pub fn claude_dirs(&self) -> Vec<PathBuf> {
+    /// Every directory in which there may be a session of it of this harness.
+    pub fn dirs_of(&self, harness: &dyn Harness) -> Vec<PathBuf> {
         let each = self.sandboxed().and_then(|s| std::fs::read_dir(s.join(SESSIONS)).ok());
-        let each = each.into_iter().flatten().flatten().map(|d| d.path().join("claude")).filter(|d| d.is_dir());
-        self.shared().into_iter().chain(each).collect()
+        let each = each.into_iter().flatten().flatten().map(|d| d.path().join(harness.folder())).filter(|d| d.is_dir());
+        self.shared().filter(|d| d.ends_with(harness.folder())).into_iter().chain(each).collect()
     }
 
     /// Whether a path in its state directory is one that its sessions may share when it is granted, as a cache is, and not
@@ -192,6 +192,11 @@ impl Profile {
 impl Own {
     pub fn claude(&self) -> PathBuf {
         self.dir.join("claude")
+    }
+
+    /// Where a harness keeps its own there.
+    pub fn config(&self, harness: &dyn Harness) -> PathBuf {
+        self.dir.join(harness.folder())
     }
 
     pub fn api_socket(&self) -> PathBuf {
@@ -219,9 +224,9 @@ impl Own {
         let _ = file.and_then(|f| f.set_modified(std::time::SystemTime::now()));
     }
 
-    /// Makes it, with links to `files` of the user's config directory in its own.
-    pub fn prepare(&self, files: &[String], user_claude: &Path) -> Result<(), String> {
-        for d in ["", "claude", "tmp", "home"] {
+    /// Makes it, with links to `files` of the user's directory of the harness, `user`, in its own.
+    pub fn prepare(&self, harness: &dyn Harness, files: &[String], user: &Path) -> Result<(), String> {
+        for d in ["", harness.folder(), "tmp", "home"] {
             let dir = self.dir.join(d);
             let failed = |e| format!("the session's own directory {}: {e}", dir.display());
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(failed)?;
@@ -230,7 +235,7 @@ impl Own {
             }
         }
         for f in files {
-            let (from, to) = (user_claude.join(f), self.claude().join(f));
+            let (from, to) = (user.join(f), self.config(harness).join(f));
             if from.exists() && to.symlink_metadata().is_err() {
                 symlink(&from, &to).map_err(|e| format!("linking {}: {e}", to.display()))?;
             }

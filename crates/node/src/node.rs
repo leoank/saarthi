@@ -30,6 +30,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tokio::task::JoinHandle;
 
+use saarthi_harness::{Harness, pi::Pi};
+
 use crate::containment::{self, Profiles, Told};
 use crate::hub_client::HubClient;
 use crate::link::{self, HubAddr};
@@ -132,6 +134,8 @@ pub struct Options {
     pub hook_addr: SocketAddr,
     /// The claude binary, resolved by the login shell `shell`.
     pub claude: String,
+    /// The same of Pi, which the machine's node runs sessions of where it is.
+    pub pi: String,
     pub shell: PathBuf,
     /// Directories clients may spawn sessions under (ADR-0034); none turns spawning off.
     pub spawn_roots: Vec<PathBuf>,
@@ -178,6 +182,7 @@ impl Options {
             state_dir,
             hook_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             claude: "claude".into(),
+            pi: "pi".into(),
             shell: spawner::login_shell(),
             spawn_roots: Vec::new(),
             profiles: Profiles::default(),
@@ -244,8 +249,15 @@ impl Node {
         // How far the hub has each transcript, so a restart resends only what it lacks (item 20).
         outbox.remember_in(state.join("transcripts.json"));
         outbox.ids().remember_in(state.join("session-ids"));
-        let sessions =
-            Arc::new(Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone()));
+        let mut sessions =
+            Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone());
+        if let Some(m) = &opts.machine {
+            match pi(&opts.shell, &opts.pi, &m.home).await {
+                Ok(config) => sessions = sessions.and_harness(Arc::new(Pi), opts.pi.clone(), config),
+                Err(why) => tracing::info!("no sessions of Pi: {why}"),
+            }
+        }
+        let sessions = Arc::new(sessions);
         sessions.begun().remember_in(state.join("begun"));
         sessions.tell_begun().await;
         // Background shells as the transcripts show them, applied to their sessions.
@@ -334,7 +346,7 @@ impl Node {
             // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the
             // proxies of host and terminal sessions spend the hub's tokens (ADR-0051), the local services answer the
             // owner (ADR-0052), and what sessions are lent is another's secret.
-            kept: containment::kept(&told, &opts.profiles, &**sessions.harness()),
+            kept: containment::kept(&told, &opts.profiles),
             profiles: opts.profiles,
             own_claude: own.then(|| claude_dir.clone()),
             api_dir,
@@ -599,6 +611,29 @@ async fn lock(state: &Path) -> Result<Lock> {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     Ok(lock)
+}
+
+/// How long Pi may take to say its version.
+const PI_WAIT: Duration = Duration::from_secs(10);
+
+/// Where the user's Pi keeps its own, asked of their login shell, or why no sessions of it are run.
+async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String> {
+    const ASK: &str = r#"printf '\nsaarthi:%s\n' "$("$0" --version)" "$PI_CODING_AGENT_DIR""#;
+    let mut asking = tokio::process::Command::new(shell);
+    asking.args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
+    asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
+    let said = tokio::time::timeout(PI_WAIT, asking.output()).await;
+    let said = said.map_err(|_| format!("{program} did not say its version"))?.map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut said = said.lines().filter_map(|l| l.strip_prefix("saarthi:"));
+    let version = said.next().filter(|v| !v.is_empty()).ok_or(format!("there is no {program}"))?;
+    let mut parts = version.trim_start_matches('v').split('.').map_while(|p| p.parse::<u32>().ok());
+    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < saarthi_harness::pi::SINCE {
+        let (major, minor) = saarthi_harness::pi::SINCE;
+        return Err(format!("{program} is {version}, and it takes {major}.{minor} or a later one"));
+    }
+    let dir = said.next().filter(|d| Path::new(d).is_absolute()).map(PathBuf::from);
+    Ok(dir.unwrap_or_else(|| Pi.config(home)))
 }
 
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,

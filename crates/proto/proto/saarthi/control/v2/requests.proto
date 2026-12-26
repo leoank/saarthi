@@ -35,8 +35,7 @@ message Call {
   // Whole, every line of it: the command, the file, the address. Empty for a tool whose inputs the harness does not know,
   // as an MCP server's: then `others` has all of them.
   string what = 1;
-  // What else it is given, that neither `what` nor `tool` says. An app that knows the name of one may say it in words, and
-  // shows the others as they are.
+  // What else it is given, that nothing here and no part of `tool` says: to be shown as it is.
   repeated Input others = 2;
   // What the agent says of it: its own words, and nothing that runs.
   string about = 3;
@@ -44,6 +43,9 @@ message Call {
   bool sandbox_off = 4;
   // What it would change or write, whole: a line each, behind "- " or "+ ". `tool.detail` has the same, cut when it is long.
   optional string change = 5;
+  bool background = 6;          // it goes on while the agent does something else
+  uint64 timeout_ms = 7;        // it may take so long at most; 0 when that is not said
+  bool everywhere = 8;          // an edit of every place in the file that has the text, and not of one
 }
 
 message Input {

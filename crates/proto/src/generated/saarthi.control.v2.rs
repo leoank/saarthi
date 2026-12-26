@@ -3367,8 +3367,7 @@ pub struct Call {
     /// as an MCP server's: then `others` has all of them.
     #[prost(string, tag = "1")]
     pub what: ::prost::alloc::string::String,
-    /// What else it is given, that neither `what` nor `tool` says. An app that knows the name of one may say it in words, and
-    /// shows the others as they are.
+    /// What else it is given, that nothing here and no part of `tool` says: to be shown as it is.
     #[prost(message, repeated, tag = "2")]
     pub others: ::prost::alloc::vec::Vec<Input>,
     /// What the agent says of it: its own words, and nothing that runs.
@@ -3380,6 +3379,15 @@ pub struct Call {
     /// What it would change or write, whole: a line each, behind "- " or "+ ". `tool.detail` has the same, cut when it is long.
     #[prost(string, optional, tag = "5")]
     pub change: ::core::option::Option<::prost::alloc::string::String>,
+    /// it goes on while the agent does something else
+    #[prost(bool, tag = "6")]
+    pub background: bool,
+    /// it may take so long at most; 0 when that is not said
+    #[prost(uint64, tag = "7")]
+    pub timeout_ms: u64,
+    /// an edit of every place in the file that has the text, and not of one
+    #[prost(bool, tag = "8")]
+    pub everywhere: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Input {

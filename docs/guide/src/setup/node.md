@@ -367,6 +367,21 @@ shell (`$SHELL -l`), so it gets the PATH and environment a terminal would, even 
 daemon itself runs under launchd or systemd with almost none; `claude` must be on that
 PATH, or named with `--claude`. It runs with this machine's own Claude login.
 
+### Pi
+
+Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…" --harness pi --own-login`, and an
+app of yours names the `harness`. The phone's and the terminal's form for a new session start Claude Code alone, and show every session. The node looks once, as it starts: restart it after you installed Pi. Its log says when there is none, and why.
+
+- **It runs on this machine's own login or key**, those that `pi` has in a terminal here. The hub's accounts are none of its yet, so pick the machine's own login (`local`) when the node has another default; a start under one of the hub's says so.
+- **saarthi holds its calls**, as Pi asks nobody by itself. In `manual`, the mode when none is picked, it reads in its directory and asks you for everything else: every command, every change, every path that leads out of the directory, and every tool of a server. In `acceptEdits` it also writes there without asking, but not to a place with a name that begins with a dot (`.git`, `.envrc`), as something runs what is there by itself. `bypassPermissions` asks nothing. The mode is that of the
+  start, and a session keeps it.
+- **A link is judged by where it leads**, so one that a repository brings opens no way out, nor into `.git`. A file with a second name (a hard link) is not written to without asking, since the other name may be anywhere; to read one is not told from any other file of the directory. What runs by itself from a place without a dot, as a
+  hooks directory that you set in git, saarthi cannot know. And a command that you allowed can change where a path leads, for the calls after it and for those beside it: it could have written there itself.
+- **Your own extensions are not loaded, nor are the project's** (`.pi/`), its packages and its settings: one of them could change a call after you allowed it. `AGENTS.md` and your `models.json` are read as always. In a terminal Pi asks you before it trusts a project, and then loads what the project has, which runs as you. A session that saarthi starts never does.
+- The mode is a guard rail, as Claude Code's are: a command that you allow may do all that you may. For more than that take a [sandbox](sandboxes.md#pi).
+- Tools are allowed and forbidden by their whole names (`--allow-tool bash`), and by no patterns.
+- A session that you start by hand with `pi` is not seen.
+
 ## Sandboxed sessions
 
 A started session can run confined, with its working directory and what a *launch profile* lists in its reach and

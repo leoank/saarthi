@@ -2,6 +2,7 @@
 //! wire is left out: a mark is made into a turn first, and what a session is (its mode, its tasks) goes
 //! with the session.
 
+use saarthi_proto::control::v2 as control;
 use saarthi_proto::event::v1::{self, Launch};
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
@@ -136,6 +137,20 @@ pub fn agent(a: &Agent) -> v2::Agent {
         report: a.report.clone(),
         since_ms: a.state.map_or(0, |(_, at)| at),
         ..Default::default()
+    }
+}
+
+/// A call that waits for a person, as the hub and a machine that answers for itself say it.
+pub fn call(c: crate::fact::Call) -> control::Call {
+    control::Call {
+        what: c.what,
+        others: c.others.into_iter().map(|(name, value)| control::Input { name, value }).collect(),
+        about: c.about,
+        sandbox_off: c.sandbox_off,
+        background: c.background,
+        timeout_ms: c.timeout_ms.unwrap_or_default(),
+        everywhere: c.everywhere,
+        change: c.change,
     }
 }
 

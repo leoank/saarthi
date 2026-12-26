@@ -46,7 +46,7 @@ They say what the code does.
 
 `--mode manual` asks before it does something, whatever the settings on the machine say; `acceptEdits`, `plan`, `auto` and `bypassPermissions` ask less or do less.
 
-`start` takes `--create`, `--mode`, `--model`, `--account` or `--own-login`, `--profile`, `--label key=value`, and for what it is held to `--system-prompt`, `--allow-tool` and `--forbid-tool`.
+`start` takes `--harness` for another agent than Claude Code ([`pi`](../setup/node.md#pi)), `--create`, `--mode`, `--model`, `--account` or `--own-login`, `--profile`, `--label key=value`, and for what it is held to `--system-prompt`, `--allow-tool` and `--forbid-tool`.
 
 ## Looking
 

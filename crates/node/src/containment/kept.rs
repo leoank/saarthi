@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::Profiles;
-use saarthi_harness::Harness;
+use saarthi_harness::KNOWN;
 
 /// Where this node was told to keep what it would keep elsewhere, and who else listens.
 #[derive(Debug, Default)]
@@ -24,14 +24,14 @@ pub struct Told {
 pub struct Kept {
     /// Saarthi's own.
     pub ours: Vec<PathBuf>,
-    /// The harness's directories in the user's home, with every conversation and what else it remembers. What a profile
-    /// names in one of them it has, `claude_files` too; to grant what lies around it does not mean it.
+    /// The harnesses' directories in the user's home, with every conversation and what else they remember. What a profile
+    /// names in one of them it has, `claude_files` and `pi_files` too; to grant what lies around it does not mean it.
     pub harness: Vec<PathBuf>,
     /// The files with the user's own login, which are kept however they are named.
     pub secrets: Vec<PathBuf>,
 }
 
-pub fn kept(told: &Told, profiles: &Profiles, harness: &dyn Harness) -> Kept {
+pub fn kept(told: &Told, profiles: &Profiles) -> Kept {
     let state = std::env::var_os("XDG_STATE_HOME").map_or_else(|| told.home.join(".local/state"), PathBuf::from);
     let mut ours = vec![
         told.state_dir.clone(),
@@ -46,11 +46,13 @@ pub fn kept(told: &Told, profiles: &Profiles, harness: &dyn Harness) -> Kept {
     ours.extend(told.sockets.iter().map(|s| around(s)));
     ours.extend(told.files.iter().cloned());
     ours.extend(profiles.all().flat_map(|p| p.state_dir.iter().chain(&p.token_file)).cloned());
-    ours.extend(harness.needs(Path::new("")).denied);
-    let config = harness.config_env(Path::new("")).0;
-    let named = std::env::var_os(config).filter(|d| !d.is_empty()).map(PathBuf::from);
-    let dirs: Vec<PathBuf> = told.harness.iter().cloned().chain(named).chain([told.home.join(".claude")]).collect();
-    let secrets = dirs.iter().flat_map(|d| harness.secrets(&told.home, d)).collect();
+    ours.extend(KNOWN.iter().flat_map(|h| h.needs(Path::new("")).denied));
+    let of = |h: &dyn saarthi_harness::Harness| {
+        let named = std::env::var_os(h.config_env(Path::new("")).0).filter(|d| !d.is_empty()).map(PathBuf::from);
+        named.into_iter().chain([h.config(&told.home)])
+    };
+    let dirs: Vec<PathBuf> = told.harness.iter().cloned().chain(KNOWN.into_iter().flat_map(of)).collect();
+    let secrets = dirs.iter().flat_map(|d| KNOWN.iter().flat_map(|h| h.secrets(&told.home, d))).collect();
     Kept { ours: both(ours), harness: both(dirs), secrets: both(secrets) }
 }
 

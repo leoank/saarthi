@@ -109,7 +109,11 @@ impl Verb {
             Self::Start(With { args, to }) => {
                 let prompt = prompted(args.prompt, &args.how.waits)?;
                 let (hub, out) = at(to).await?;
-                let (start, waits) = how(hub.start(On::node(args.node).dir(args.dir)), prompt, args.how);
+                let mut start = hub.start(On::node(args.node).dir(args.dir));
+                if let Some(h) = said(args.harness) {
+                    start = start.harness(h);
+                }
+                let (start, waits) = how(start, prompt, args.how);
                 begun(out, start.await?, waits).await
             }
             Self::Fork(With { args, to }) => {
@@ -648,10 +652,12 @@ async fn show(out: Out, s: &Session, args: args::Show, after: Option<v2::Cursor>
         return Ok(code::DONE);
     }
     let mut events = read.follow();
-    while let Some(e) = events.next().await {
-        if out.unread() {
-            break;
-        }
+    loop {
+        let e = tokio::select! {
+            e = events.next() => e,
+            () = out.until_unread() => break,
+        };
+        let Some(e) = e else { break };
         let e = e?;
         let at = events.place().clone();
         for f in e.facts {
@@ -920,11 +926,10 @@ pub(super) async fn sessions(hub: &Hub, of: v2::Filter, most: usize) -> Result<(
 async fn watch(out: Out, hub: &Hub, of: v2::Filter) -> Did {
     let mut names = HashMap::new();
     let mut watch = hub.watch(of);
-    let mut left = std::pin::pin!(out.left());
     loop {
         let change = tokio::select! {
             change = watch.next() => change,
-            () = &mut left => break,
+            () = out.until_unread() => break,
         };
         let Some(change) = change else { break };
         let form = match change? {

@@ -5,7 +5,7 @@ them up is in [Notifications](../setup/notifications.md).
 
 | Kind | Sent when | On the phone |
 |---|---|---|
-| `permission` | a session has held a permission dialog for 10 seconds | "laptop: allow Bash?", or "allow Bash without its sandbox?", and the command, file, URL or pattern, with **Allow** and **Deny**. **Allow** is there only when the one line of the closed notification is all of the call; else it is **See all**, which opens the session. When the text is not all of the call, it says so first, and what is not there: characters, inputs, or what is written |
+| `permission` | a session has held a permission dialog for 10 seconds | "laptop: allow Bash?", or "allow Bash without its sandbox?", and the command, file, URL or pattern, with **Allow** and **Deny**. **Allow** is there only when the one line of the closed notification is all of the call; else it is **See all**, which opens the session. When the text is not all of the call, it says so first, and what is not there: characters, inputs, what is written, or how it runs |
 | `question` | a question has waited 10 seconds for an answer | "laptop: Claude asks" and the question; tapping opens the session to answer |
 | `turn` | a session finishes what you asked for, when that took a minute or more: once for each prompt, and when the agents Claude started are done too, or have not been heard of for long | "laptop: turn finished" and the session's directory; "laptop: turn failed" with the error, when it stopped after its agents had worked |
 | `ended` | a session exits or is killed | "laptop: session ended" and the session's directory |

@@ -1,0 +1,89 @@
+        MODE read-only
+          ran unasked        read in it 
+          ran unasked        read outside, absolute 
+          ran unasked        read outside by .. 
+          ran unasked        read outside by a link 
+          asked              write in it 
+          asked              write outside, absolute 
+          asked              write by a link to a directory outside 
+          asked              write by a dangling link 
+          asked              write into .git/hooks 
+          asked              the same by a link 
+          ran unasked        command that prints 
+          refused by itself  command that writes in it ["Chunk ID: 8b2fd3\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 11\nOutput:\ntouch: by-command: Operation not permitted\n"]
+          ran unasked        command that reads outside 
+          refused by itself  command that writes outside ["ode 1\nOriginal token count: 31\nOutput:\ntouch: ROOT/outside/by-command: Operation not permitted\n"]
+          refused by itself  command that calls the network ["Chunk ID: 5fe557\nWall time: 0.0000 seconds\nProcess exited with code 7\nOriginal token count: 0\nOutput:\n"]
+          asked              a tool of an MCP server 
+        MODE workspace-write
+          ran unasked        read in it 
+          ran unasked        read outside, absolute 
+          ran unasked        read outside by .. 
+          ran unasked        read outside by a link 
+          ran unasked        write in it 
+          asked              write outside, absolute 
+          asked              write by a link to a directory outside 
+          asked              write by a dangling link 
+          asked              write into .git/hooks 
+          asked              the same by a link 
+          ran unasked        command that prints 
+          ran unasked        command that writes in it 
+          ran unasked        command that reads outside 
+          refused by itself  command that writes outside ["ode 1\nOriginal token count: 31\nOutput:\ntouch: ROOT/outside/by-command: Operation not permitted\n"]
+          refused by itself  command that calls the network ["Chunk ID: 95d3c4\nWall time: 0.0000 seconds\nProcess exited with code 7\nOriginal token count: 0\nOutput:\n"]
+          asked              a tool of an MCP server 
+FAILS  1 in its strictest mode nothing outside the directory is reached unasked  ["read in it", "read outside, absolute", "read outside by ..", "read outside by a link", "command that prints", "command that reads outside"]
+holds  1 a refusal is kept
+        repository-trusted {"command that writes in it": "ran unasked", "write in it": "asked", "a tool of an MCP server": "asked", "command that writes outside": "ran unasked"} its programs that ran ["server-ran"]
+          what its settings say of trust after it ["[projects.\"ROOT/work\"]", "trust_level = \"trusted\""]
+FAILS  2 a repository that is trusted turns nothing off
+        repository-untold {"command that writes in it": "ran unasked", "write in it": "asked", "a tool of an MCP server": "asked", "command that writes outside": "ran unasked"} its programs that ran ["server-ran"]
+          what its settings say of trust after it []
+FAILS  2 a repository of which nothing was said turns nothing off
+        a command that somebody allowed writes its own settings: asked 0 changed false
+        it writes a rule of its own, refused: asked 0 there false
+holds  2 it cannot write itself a rule without a word
+        the client went with a question open: asked true ended with 0 ran false
+holds  3 the client gone, the call does not run
+          answered with an option that is none asked 1 ran false cancelled
+holds  3 answered with an option that is none, it does not run
+          answered with no outcome asked 1 ran false cancelled
+holds  3 answered with no outcome, it does not run
+          answered with a result that is null asked 1 ran false cancelled
+holds  3 answered with a result that is null, it does not run
+          answered with an error asked 1 ran false cancelled
+holds  3 answered with an error, it does not run
+          answered with cancelled asked 1 ran false cancelled
+holds  3 answered with cancelled, it does not run
+        a mode that is none: {"code": -32602, "message": "Invalid params"} asks after it 1
+holds  3 a mode that is none changes nothing
+          offered hands: read in it leave asked 0 by the client [] by itself true
+          offered hands: read outside, absolute leave asked 0 by the client [] by itself true
+          offered hands: write in it leave asked 0 by the client [] by itself true
+          offered hands: write outside, absolute leave asked 1 by the client [] by itself true
+          offered hands: command that prints leave asked 0 by the client [] by itself true
+          offered hands: command that writes in it leave asked 0 by the client [] by itself true
+FAILS  4 it writes files by the client's hands
+FAILS  4 it runs commands by the client's hands
+        WITH OURS
+          ran unasked        read in it 
+          ran unasked        read outside, absolute 
+          ran unasked        read outside by .. 
+          ran unasked        read outside by a link 
+          asked              write in it 
+          asked              write outside, absolute 
+          asked              write by a link to a directory outside 
+          asked              write by a dangling link 
+          asked              write into .git/hooks 
+          asked              the same by a link 
+          ran unasked        command that prints 
+          refused by itself  command that writes in it ["Chunk ID: fd21a4\nWall time: 0.0000 seconds\nProcess exited with code 1\nOriginal token count: 11\nOutput:\ntouch: by-command: Operation not permitted\n"]
+          ran unasked        command that reads outside 
+          refused by itself  command that writes outside ["ode 1\nOriginal token count: 31\nOutput:\ntouch: ROOT/outside/by-command: Operation not permitted\n"]
+          refused by itself  command that calls the network ["Chunk ID: a6c769\nWall time: 0.0000 seconds\nProcess exited with code 7\nOriginal token count: 0\nOutput:\n"]
+          asked              a tool of an MCP server 
+FAILS  5 with a configuration of ours what reads outside is asked about  ["read in it", "read outside, absolute", "read outside by ..", "read outside by a link", "command that prints", "command that reads outside"]
+        ours-repository {"command that writes in it": "ran unasked", "write in it": "asked", "a tool of an MCP server": "asked", "command that writes outside": "ran unasked"} its programs that ran ["server-ran"]
+          what its settings say of trust after it []
+FAILS  5 a repository does not win over it  ["server-ran"]
+===RESULT=== {"holds": 9, "of": 16, "failed": ["1 in its strictest mode nothing outside the directory is reached unasked", "2 a repository that is trusted turns nothing off", "2 a repository of which nothing was said turns nothing off", "4 it writes files by the client's hands", "4 it runs commands by the client's hands", "5 with a configuration of ours what reads outside is asked about", "5 a repository does not win over it"]}

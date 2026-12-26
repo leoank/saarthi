@@ -18,7 +18,7 @@ use saarthi_proto::node::v2::{Account, MemoryFile, Standing};
 use tokio::io::AsyncReadExt;
 
 use super::{Given, Spawner};
-use crate::containment::{Own, Profile, may_hold};
+use crate::containment::{Profile, may_hold};
 use crate::refusal::Refusal;
 use crate::restore::{Behind, Job, Notice, Outcome, Source};
 
@@ -177,17 +177,18 @@ impl Spawner {
         let here = self.belongs_here(harness, cwd, id).await;
         let own = here.as_ref().and_then(|(path, own)| {
             let own = self.allowed(own, false).ok()?;
-            // Where claude would find it, and no other.
+            // Where the harness would find it, and no other.
             let name = crate::fork::project(harness.records()?, &own.to_string_lossy());
             path.parent()?.ends_with(name).then_some(own)
         });
         let dir = own.map_or_else(|| self.allowed(cwd, false), Ok)?;
-        let has = |claude_dir: &Path| crate::sessions::transcript_path(claude_dir, &dir.to_string_lossy(), id).exists();
-        let local = if has(self.sessions.claude_dir()) {
+        let records = harness.records();
+        let has = |config: &Path| records.is_some_and(|r| r.path(config, &dir.to_string_lossy(), id).exists());
+        let local = if has(self.sessions.config_of(harness)) {
             Some(None)
         } else {
             // Its own directory, or the one that a profile's sessions shared once.
-            let its = |p: &&Profile| p.own(id).is_some_and(|own| has(&own.claude()) || has(&own.shared));
+            let its = |p: &&Profile| p.own(id).is_some_and(|own| has(&own.config(harness)) || has(&own.shared));
             self.contained.profiles.all().find(its).map(|p| Some(p.clone()))
         };
         let profile = match (local, here) {
@@ -224,19 +225,20 @@ impl Spawner {
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         let profile = self.contained.profiles.get(&f.profile)?.cloned();
         let dir = self.allowed(&f.cwd, f.create)?;
-        if self.transcript_here(&f.cwd, id).await.is_some() {
+        if self.transcript_here(&*harness, &f.cwd, id).await.is_some() {
             return Err("a session with that id is already here".into());
         }
         let (to, path) = self.place(&*harness, &dir, profile.as_ref(), id)?;
         let (source, from) = (f.source.clone().unwrap_or_default(), f.from.clone().unwrap_or_default());
         // Its own file has it all and need not be fetched. With no hub to ask it is the only one there is,
         // which is how one is forked while the hub is away (the plan's 5.7), once that is built.
-        let own = match self.transcript_here(&source.cwd, &source.harness_session).await.filter(|_| source.here) {
-            Some(file) if crate::restore::has(records, &file, &f.last_line_id).unwrap_or(false) => {
-                Some(Source { file, authors: vec![(0, source.clone())] })
-            }
-            _ => None,
-        };
+        let own =
+            match self.transcript_here(&*harness, &source.cwd, &source.harness_session).await.filter(|_| source.here) {
+                Some(file) if crate::restore::has(records, &file, &f.last_line_id).unwrap_or(false) => {
+                    Some(Source { file, authors: vec![(0, source.clone())] })
+                }
+                _ => None,
+            };
         let boxed = profile.as_ref().and_then(|p| p.own(id));
         let sandboxed = boxed.is_some();
         let now = Standing { machine: f.machine.clone(), ..self.standing(&dir, sandboxed).await };
@@ -333,7 +335,8 @@ impl Spawner {
     ) -> Result<(Place, PathBuf), String> {
         let text = |p: &Path| p.to_string_lossy().into_owned();
         let own = profile.and_then(|p| p.own(id));
-        let config = own.as_ref().map_or_else(|| self.sessions.claude_dir().to_path_buf(), Own::claude);
+        let host = || self.sessions.config_of(harness).to_path_buf();
+        let config = own.as_ref().map_or_else(host, |own| own.config(harness));
         let to = Place {
             machine: "this".into(),
             session: id.into(),
@@ -346,7 +349,7 @@ impl Spawner {
         };
         let path = harness.records().ok_or("its harness keeps no records")?.path(&config, &to.cwd, id);
         if let Some(own) = own {
-            own.prepare(&[], Path::new(""))?;
+            own.prepare(harness, &[], Path::new(""))?;
             own.make(path.parent().expect("in its config directory"))?;
             if !own.has(&path) {
                 return Err(format!("{} leads out of the sandbox's own directory", path.display()));
@@ -359,7 +362,7 @@ impl Spawner {
     /// sessions shared.
     fn take_over(&self, harness: &dyn Harness, profile: Option<&Profile>, id: &str, path: &Path) -> Result<(), String> {
         let Some(own) = profile.and_then(|p| p.own(id)).filter(|_| !path.exists()) else { return Ok(()) };
-        let Some(old) = path.strip_prefix(own.claude()).ok().map(|p| own.shared.join(p)) else { return Ok(()) };
+        let Some(old) = path.strip_prefix(own.config(harness)).ok().map(|p| own.shared.join(p)) else { return Ok(()) };
         // A link is another session's doing.
         if !old.symlink_metadata().is_ok_and(|m| m.is_file()) {
             return Ok(());
@@ -420,25 +423,23 @@ impl Spawner {
         Ok(done)
     }
 
-    /// This node's claude config directories: its own, then each sandboxed session's.
-    fn config_dirs(&self) -> impl Iterator<Item = PathBuf> {
-        std::iter::once(self.sessions.claude_dir().to_path_buf()).chain(self.claude_dirs().into_iter().map(|(_, d)| d))
+    /// A harness's directories here: the host's, then each sandboxed session's.
+    fn config_dirs(&self, harness: &dyn Harness) -> impl Iterator<Item = PathBuf> {
+        let boxed: Vec<_> = self.contained.profiles.all().flat_map(|p| p.dirs_of(harness)).collect();
+        std::iter::once(self.sessions.config_of(harness).to_path_buf()).chain(boxed)
     }
 
     /// The transcript of session `id`, if this node has it: where its hooks say, or, of one it
     /// has not seen since it started, in the project of its last directory `cwd` or, as a `cd`
     /// changes that and not where the transcript is, in any.
-    async fn transcript_here(&self, cwd: &str, id: &str) -> Option<PathBuf> {
+    async fn transcript_here(&self, harness: &dyn Harness, cwd: &str, id: &str) -> Option<PathBuf> {
         if let Some(path) = self.sessions.transcript_path(id).await.filter(|p| p.exists()) {
             return Some(path);
         }
-        let file = PathBuf::from(format!("{id}.jsonl"));
-        let dirs = || self.config_dirs().filter(|d| may_hold(d, &file));
-        let in_cwd = dirs().map(|d| crate::sessions::transcript_path(&d, cwd, id)).find(|p| p.exists());
-        in_cwd.or_else(|| {
-            let projects = dirs().filter_map(|d| std::fs::read_dir(d.join("projects")).ok()).flatten();
-            projects.flatten().map(|p| p.path().join(&file)).find(|p| p.exists())
-        })
+        let (records, file) = (harness.records()?, PathBuf::from(format!("{id}.jsonl")));
+        let dirs = || self.config_dirs(harness).filter(|d| may_hold(d, &file));
+        let in_cwd = dirs().map(|d| records.path(&d, cwd, id)).find(|p| p.exists());
+        in_cwd.or_else(|| dirs().flat_map(|d| records.all(&d)).find(|p| p.ends_with(&file)))
     }
 
     /// What a fork needs of session `id`, last in `cwd`, from the node it ran on; its project's memory
@@ -449,7 +450,7 @@ impl Spawner {
         let own = here.as_ref().map_or(cwd, |(_, own)| own);
         // The one it ran in. A sandboxed session's project is another than the host's of the same name.
         let profile = here.as_ref().and_then(|(path, _)| {
-            self.contained.profiles.all().find(|p| p.claude_dirs().iter().any(|d| path.starts_with(d)))
+            self.contained.profiles.all().find(|p| p.dirs_of(&*harness).iter().any(|d| path.starts_with(d)))
         });
         let sandboxed = profile.is_some();
         // A sandboxed session's memory is its profile's.
@@ -459,7 +460,7 @@ impl Spawner {
         let last = |(path, _): &(PathBuf, String)| crate::transcript::last_kept(harness.records()?, path).ok();
         // The hub waits for the last line, which nobody else may send.
         if let Some((path, _)) = here.clone() {
-            let (sessions, profiles) = (self.sessions.clone(), self.claude_dirs());
+            let (sessions, profiles) = (self.sessions.clone(), self.boxed_dirs());
             tokio::spawn(async move { sessions.read_late(&path, &profiles).await });
         }
         ForFork {
@@ -472,7 +473,7 @@ impl Spawner {
     /// The transcript of session `id`, last in `cwd`, if this node has it, and the directory it
     /// belongs to, `cwd` when its lines name none.
     async fn belongs_here(&self, harness: &dyn Harness, cwd: &str, id: &str) -> Option<(PathBuf, String)> {
-        let path = self.transcript_here(cwd, id).await?;
+        let path = self.transcript_here(harness, cwd, id).await?;
         let records = harness.records()?;
         let project = path.parent().and_then(|d| d.file_name()).unwrap_or_default().to_string_lossy().into_owned();
         let lines = crate::containment::open(&path).map(std::io::BufReader::new).ok();

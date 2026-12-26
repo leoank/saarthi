@@ -208,10 +208,14 @@ impl Spawner {
         &self.contained.kept
     }
 
-    /// Claude's config directories of the sandboxed profiles' sessions, with their profiles' names, whose transcripts
+    /// The harnesses' directories of the sandboxed profiles' sessions, with their profiles' names, whose transcripts
     /// the node reads beside its own.
-    pub fn claude_dirs(&self) -> Vec<(String, PathBuf)> {
-        self.contained.profiles.all().flat_map(|p| p.claude_dirs().into_iter().map(|d| (p.name.clone(), d))).collect()
+    pub fn boxed_dirs(&self) -> Vec<(String, PathBuf)> {
+        let of = |p: &Profile| {
+            let dirs: Vec<_> = self.sessions.all().flat_map(|h| p.dirs_of(&**h)).collect();
+            dirs.into_iter().map(|d| (p.name.clone(), d)).collect::<Vec<_>>()
+        };
+        self.contained.profiles.all().flat_map(of).collect()
     }
 
     /// The launch profiles, as the node registers them for the app to offer: those that a session can be started under.
@@ -282,6 +286,17 @@ impl Spawner {
         if !mode.is_empty() && !harness.starts_in().contains(&mode) {
             return Err(Refusal::invalid(format!("{mode} is not a permission mode its harness starts in")));
         }
+        if let Some(a) = account.filter(|a| !a.name.is_empty() && !harness.takes_accounts()) {
+            return Err(Refusal::unsupported(
+                "account",
+                format!(
+                    "{} runs on this machine's own login or key, as the hub has no accounts for it yet, so not under {}: \
+                     pick the machine's own login (`local`) and start it again",
+                    harness.id(),
+                    a.name
+                ),
+            ));
+        }
         let hub = match account.filter(|t| !t.name.is_empty()) {
             Some(t) => Some(self.via_hub(&t.name, Whose::Session(self.sessions.clone(), id.into()))?),
             None => None,
@@ -307,10 +322,17 @@ impl Spawner {
         };
         let cwd = dir.to_string_lossy();
         let servers = given.servers();
-        let private = match servers.is_empty() {
-            true => None,
-            false => Some(Private::at(self.private_file(id)?)),
+        let config = match contained.as_ref() {
+            Some((_, own)) => own.config(&*harness),
+            None => self.sessions.config_of(&*harness).to_path_buf(),
         };
+        let beside = match contained.as_ref() {
+            // In the same place as what else the node writes of it, where no session may ([`Own::begin`]).
+            Some((_, own)) => own.dir.clone(),
+            None => self.contained.lent.join(id),
+        };
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let records = harness.records().map(|r| text(&r.path(&config, &cwd, id))).unwrap_or_default();
         let launch = How {
             id,
             cwd: &cwd,
@@ -325,19 +347,18 @@ impl Spawner {
             allowed: &given.bounds.allowed_tools,
             disallowed: &given.bounds.disallowed_tools,
             servers: &servers,
-            private: private.as_ref().map(Private::path),
+            beside: &text(&beside),
+            records: &records,
+            word: &uuid::Uuid::new_v4().simple().to_string(),
+            now: &jiff::Timestamp::now().to_string(),
         };
-        let claude_dir =
-            contained.as_ref().map_or_else(|| self.sessions.claude_dir().to_path_buf(), |(_, own)| own.claude());
         if resume {
-            self.tell_anew(&harness, &harness.added(&launch), &claude_dir, &cwd, id).await?;
+            self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
         }
         let (invocation, mut driver) = (harness.invocation(&launch), harness.driver(&launch));
-        if let (Some(file), Some(text)) = (&private, &invocation.private) {
-            file.write(text).map_err(|e| format!("what the session is lent could not be written: {e}"))?;
-        }
         let first = !prompt.trim().is_empty();
         let mut opening = driver.open();
+        let shakes = !opening.is_empty();
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
@@ -345,20 +366,50 @@ impl Spawner {
             Some(_) => Some(self.homes.read().await),
             None => None,
         };
-        let (at, proxy, hooked) = match &contained {
+        let (mut at, proxy, hooked) = match &contained {
             Some((p, own)) => self.boxed(&*harness, id, p, own, dir, hub).await?,
             None => {
                 let (at, proxy) = self.on_the_host(&*harness, &invocation, profile, &given.extras.env, dir, hub)?;
                 (at, proxy, None)
             }
         };
+        let lent = |(path, text): &(PathBuf, String)| {
+            Private::write(path, text).map_err(|e| format!("what the session is lent could not be written: {e}"))
+        };
+        if contained.is_none() && !invocation.files.is_empty() {
+            let dir = &self.contained.lent;
+            crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        let private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
+        if contained.is_some() {
+            let its: Vec<_> =
+                invocation.env.iter().filter(|(k, _)| !at.env.iter().any(|(n, _)| n == k)).cloned().collect();
+            at.env.extend(its);
+            at.rules.extend(invocation.files.iter().map(|(path, _)| Rule { path: path.clone(), may: May::Read }));
+        }
+        if let Some((path, text)) = &invocation.begins {
+            begin(path, text, contained.as_ref().map(|(_, own)| own))?;
+        }
         let way: &dyn Containment = match contained {
             // Inside, claude is found on the profile's PATH; no login shell runs there.
             Some((p, _)) => p.backend.sandbox(),
             None => &Host { shell: self.shell.clone() },
         };
-        let child = way.spawn(&at, &self.claude, &invocation.args).await?;
+        let child = way.spawn(&at, self.program(&*harness), &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
+        let mut out = BufReader::new(stdout).lines();
+        let (name, words) = (harness.id(), LastWords::of(id, harness.id(), stderr));
+        // What it said before it was a session, which is the first that is heard of it.
+        let mut early = Vec::new();
+        if shakes {
+            let greeted = greet(&mut *driver, &mut stdin, &mut out, std::mem::take(&mut opening), &mut early);
+            let late = || Err(format!("it did not say within {} s that it is ready", START_WAIT.as_secs()));
+            if let Err(why) = tokio::time::timeout(START_WAIT, greeted).await.unwrap_or_else(|_| late()) {
+                child.kill(pid);
+                child.wait().await;
+                return Err(format!("{name} did not start: {why}{}", words.all().await).into());
+            }
+        }
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
         let token_name = account.map(|t| t.name.as_str()).unwrap_or("");
         tracing::info!(session = %id, pid, cwd = %dir.display(), profile = profile_name,
@@ -381,7 +432,7 @@ impl Spawner {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
         self.sessions
-            .add_spawned(harness, id, pid, &dir.to_string_lossy(), &claude_dir, profile_name, token_name, mode, first)
+            .add_spawned(harness, id, pid, &dir.to_string_lossy(), &config, profile_name, token_name, mode, first)
             .await;
 
         // The writer: lines to stdin until every sender is gone, then the input closes and a
@@ -397,25 +448,25 @@ impl Spawner {
             drop(stdin);
             let _ = closed_tx.send(());
         });
-        let sid = id.to_string();
-        tokio::spawn(async move {
-            let mut err = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = err.next_line().await {
-                tracing::info!(session = %sid, "claude: {line}");
-            }
-        });
         let this = self.clone();
         let sid = id.to_string();
         tokio::spawn(async move {
             // Read once, but by a server that is started again later too. Its sockets go with it.
             let its_own = (private, proxy, hooked);
-            let mut out = BufReader::new(stdout).lines();
+            // The calls that its stream asked about. Dropped with their turn or with the process they are let go
+            // ([`Pending::hold`]): nobody there waits for an answer any more.
+            let mut gates = tokio::task::JoinSet::new();
             let reader = async {
-                while let Ok(Some(line)) = out.next_line().await {
-                    let said = driver.lock().unwrap().decode(&line);
+                let mut said = early;
+                loop {
                     for signal in said {
                         match signal {
-                            Signal::Fact(f) => this.sessions.take(&sid, f.body).await,
+                            Signal::Fact(f) => {
+                                if matches!(f.body, Body::Mark(Mark::End { .. })) {
+                                    gates.shutdown().await;
+                                }
+                                this.sessions.take(&sid, f.body).await
+                            }
                             Signal::Say(line) => {
                                 if let Some(tx) = control.upgrade() {
                                     let _ = tx.send(line).await;
@@ -427,12 +478,15 @@ impl Spawner {
                                 }
                             }
                             Signal::Gate(gate) => {
-                                tokio::spawn(this.clone().gate(sid.clone(), gate));
+                                while gates.try_join_next().is_some() {}
+                                gates.spawn(this.clone().gate(sid.clone(), gate));
                             }
                             // One that names its own sessions waits for v2's two ids.
-                            Signal::Ready { .. } => {}
+                            Signal::Ready { .. } | Signal::Unfit(_) => {}
                         }
                     }
+                    let Ok(Some(line)) = out.next_line().await else { break };
+                    said = driver.lock().unwrap().decode(&line);
                 }
             };
             let killer = async {
@@ -456,6 +510,7 @@ impl Spawner {
             this.accounts.lock().await.remove(&sid);
             this.answers.lock().await.retain(|(session, _), _| *session != sid);
             this.questions.forget(&sid).await;
+            gates.shutdown().await;
             this.sessions.finish(&sid).await;
             drop(its_own);
             // From here on its time runs, after which its scratch and home go.
@@ -515,28 +570,30 @@ impl Spawner {
         dir: &Path,
         hub: Option<Upstream>,
     ) -> Result<(Prepared, Option<Proxy>, Option<Ways>), String> {
-        let user_claude = &self.contained.user_claude;
-        own.prepare(&p.claude_files, user_claude)?;
+        let (files, user) = (p.files(harness), self.users(harness));
+        own.prepare(harness, files, user)?;
         own.begin(dir)?;
         let memory = match harness.records() {
             Some(records) => own.remember(records, &crate::fork::memory_root(dir))?,
             None => None,
         };
-        let start =
-            Start { cwd: dir, own: &own.dir, memory: memory.as_deref(), user_claude, kept: &self.contained.kept };
+        let files = files.iter().map(|f| user.join(f)).collect();
+        let start = Start { cwd: dir, own: &own.dir, memory: memory.as_deref(), files, kept: &self.contained.kept };
         let mut rules = rules(p, &start)?;
         let upstream = match hub {
-            Some(hub) => hub,
+            // It has a key of its own there, or none.
+            _ if !harness.takes_accounts() => None,
+            Some(hub) => Some(hub),
             #[cfg(feature = "sandbox")]
-            None => Upstream::Direct { base: crate::claude_api::UPSTREAM.into(), token: p.file_token()? },
+            None => Some(Upstream::Direct { base: crate::claude_api::UPSTREAM.into(), token: p.file_token()? }),
             #[cfg(not(feature = "sandbox"))]
             None => return Err(p.file_token().err().unwrap_or("this node is built without sandboxes".into())),
         };
-        let proxy =
-            Proxy::start(&own.api_socket(), upstream).map_err(|e| format!("starting the Claude API proxy: {e}"))?;
+        let proxy = upstream.map(|to| Proxy::start(&own.api_socket(), to)).transpose();
+        let proxy = proxy.map_err(|e| format!("starting the Claude API proxy: {e}"))?;
         let hooked = self.hooked.get().map(|h| h.serve_only(id, own.clone())).transpose();
         let hooked = hooked.map_err(|e| format!("the session's hook socket: {e}"))?;
-        let mut env = p.env(&std::env::var("USER").unwrap_or_default(), own);
+        let mut env = p.env(&std::env::var("USER").unwrap_or_default(), own, harness);
         let mut egress = None;
         if p.network == Network::Allowlist {
             let whose = For { id, profile: &p.name, cwd: dir, state_dir: &self.contained.state_dir };
@@ -565,14 +622,20 @@ impl Spawner {
             egress: egress.clone(),
             ..Default::default()
         };
-        Ok((at, Some(proxy), Some(Ways { _hooks: hooked, _egress: egress })))
+        Ok((at, proxy, Some(Ways { _hooks: hooked, _egress: egress })))
     }
 
-    /// Where what session `id` is lent is written, in a directory of this user's alone.
-    fn private_file(&self, id: &str) -> Result<PathBuf, String> {
-        let dir = &self.contained.lent;
-        crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(dir.join(format!("{id}.mcp.json")))
+    /// What starts a harness, as the login shell or the box's `PATH` finds it.
+    fn program(&self, harness: &dyn Harness) -> &str {
+        self.sessions.program_of(harness).unwrap_or(&self.claude)
+    }
+
+    /// The user's own directory of a harness, of which a profile's sessions have some files.
+    fn users(&self, harness: &dyn Harness) -> &Path {
+        match self.sessions.program_of(harness) {
+            Some(_) => self.sessions.config_of(harness),
+            None => &self.contained.user_claude,
+        }
     }
 
     /// A new socket path for a host session's Claude API proxy, in the node's API directory.
@@ -621,7 +684,7 @@ impl Spawner {
 
     /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.
     pub async fn set_model(&self, id: &str, model: &str, effort: &str) -> Result<(), Refusal> {
-        self.say(id, Control::Model { model, effort }).await.map(|_| ())
+        self.exchange(id, Control::Model { model, effort }).await.map(|_| ())
     }
 
     /// Whether the sessions it starts suggest the next prompt (on unless the node says not).
@@ -635,10 +698,20 @@ impl Spawner {
 
     /// Asks something of a session and waits for its reply, or why the session refused it.
     async fn ask(&self, id: &str, control: Control<'_>) -> Result<Answer, Refusal> {
+        self.exchange(id, control).await?.ok_or_else(|| "the session gives no answer to that".into())
+    }
+
+    /// Says something to a session and waits for its reply, if it gives one to that.
+    async fn exchange(&self, id: &str, control: Control<'_>) -> Result<Option<Answer>, Refusal> {
         let gone = || Refusal::state(State::Ended, "the spawned session is not running");
         let process = self.procs.lock().await.get(id).map(|p| p.ends.clone()).ok_or_else(gone)?;
         let sent = process.driver.lock().unwrap().encode(control)?;
-        let Some(name) = sent.reply else { return Err("the session gives no answer to that".into()) };
+        let Some(name) = sent.reply else {
+            for line in sent.lines {
+                send(&process.input, line).await?;
+            }
+            return Ok(None);
+        };
         let (tx, rx) = oneshot::channel();
         // Before it is asked, as the reply may outrun this.
         let key = (id.to_string(), name);
@@ -652,7 +725,7 @@ impl Spawner {
         // Not kept while waiting: it would hold the session's input open.
         drop(process);
         match tokio::time::timeout(ASK_WAIT, rx).await {
-            Ok(Ok(answer)) => answer.map_err(Refusal::from),
+            Ok(Ok(answer)) => answer.map(Some).map_err(Refusal::from),
             Ok(Err(_)) => Err(Refusal::state(State::Ended, "the spawned session ended")),
             Err(_) => {
                 self.answers.lock().await.remove(&key);
@@ -801,6 +874,86 @@ impl Spawner {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+    }
+}
+
+/// How long a harness may take to shake hands: less than the hub waits for a start.
+const START_WAIT: Duration = Duration::from_secs(12);
+
+/// Shakes hands with a harness that was just started, up to when it is ready. What it said besides goes to `early`, what
+/// is to be answered then too.
+async fn greet(
+    driver: &mut dyn Driver,
+    stdin: &mut (impl tokio::io::AsyncWrite + Unpin),
+    out: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    mut say: Vec<String>,
+    early: &mut Vec<Signal>,
+) -> Result<(), String> {
+    loop {
+        for line in say.drain(..) {
+            // One that is gone already has said on its output or its errors why.
+            let _ = stdin.write_all((line + "\n").as_bytes()).await;
+            let _ = stdin.flush().await;
+        }
+        let Ok(Some(line)) = out.next_line().await else { return Err("it ended".into()) };
+        let mut ready = false;
+        for signal in driver.decode(&line) {
+            match signal {
+                Signal::Ready { .. } => ready = true,
+                Signal::Unfit(why) => return Err(why),
+                Signal::Say(line) if !ready => say.push(line),
+                other => early.push(other),
+            }
+        }
+        if ready {
+            return Ok(());
+        }
+    }
+}
+
+/// What a process writes to its errors: to the log, and the last of it for whoever it did not start for.
+struct LastWords {
+    last: Arc<std::sync::Mutex<std::collections::VecDeque<String>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl LastWords {
+    fn of(id: &str, name: &'static str, stderr: impl tokio::io::AsyncRead + Send + Unpin + 'static) -> Self {
+        let last: Arc<std::sync::Mutex<std::collections::VecDeque<String>>> = Default::default();
+        let (id, its) = (id.to_string(), last.clone());
+        let task = tokio::spawn(async move {
+            let mut err = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = err.next_line().await {
+                tracing::info!(session = %id, "{name}: {line}");
+                let mut last = its.lock().unwrap();
+                last.push_back(line.chars().take(300).collect());
+                if last.len() > 5 {
+                    last.pop_front();
+                }
+            }
+        });
+        Self { last, task }
+    }
+
+    /// Those of a process that is gone, though a child of it may still have its end of the pipe.
+    async fn all(self) -> String {
+        let _ = tokio::time::timeout(Duration::from_secs(1), self.task).await;
+        self.last.lock().unwrap().iter().fold(String::new(), |all, line| all + "\n" + line)
+    }
+}
+
+/// Begins the records of a session, unless they have begun; in a box where it keeps its own and nowhere else.
+fn begin(path: &Path, text: &str, own: Option<&Own>) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("could not begin the transcript {}: {e}", path.display());
+    let dir = path.parent().expect("in its directory");
+    match own {
+        Some(own) => own.make(dir)?,
+        None => std::fs::create_dir_all(dir).map_err(failed)?,
+    }
+    match crate::restore::create(path) {
+        Ok(mut file) => std::io::Write::write_all(&mut file, text.as_bytes()).map_err(failed),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(failed(e)),
     }
 }
 
@@ -1216,7 +1369,7 @@ echo closed >> LOG
             f.sessions.clone(),
             None,
         );
-        assert_eq!(spawner.claude_dirs(), [("box".to_string(), base.join("state/claude"))]);
+        assert_eq!(spawner.boxed_dirs(), [("box".to_string(), base.join("state/claude"))]);
         assert_eq!(
             spawner.launch_profiles(),
             [LaunchProfile {

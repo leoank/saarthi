@@ -230,7 +230,7 @@ the node sends its events again.
 ## 4. The harness
 
 `crates/harness` is the one place that knows Claude Code's words (ADR-0100). Each session is of the harness named for it when it started
-(`Session.harness`), of those its node registers; `claude-code` is the only one yet.
+(`Session.harness`), of those its node registers: `claude-code`, and `pi` where there is one.
 
 ### Events
 
@@ -404,6 +404,19 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   subagent of no type whose transcript has the suggestion's instruction.
 - **A project's memory** is under its repository's main directory, for a worktree too.
 - A session started from inside another must not inherit its `CLAUDE*` variables.
+
+### Pi
+
+`crates/harness/src/pi` (ADR-0100, amended; [[EXP-20261225-eza01j]]). At its start the machine's node asks the login shell for `pi --version` and for `PI_CODING_AGENT_DIR`; with 1.11 or later it offers it, and looks in its directory for sessions of ours that it did not
+hear the end of. An embedded node offers none.
+
+- **The stream** (`stream.rs`): `pi --mode rpc`, a command a line, each answered by its id. A turn is over at `agent_settled` and at nothing before. A prompt is a `prompt` that steers when a turn runs; an interrupt is `clear_queue` and then `abort`.
+- **The gate** (`gate.js`): an extension that the node writes for each start, with what the session is given in its first line. It asks through a dialog of Pi's (`extension_ui_request`), and runs the call on an answer that begins with this start's word alone. A prompt goes out once it has said that word. Pi
+  itself does not start with an extension that it cannot load, and refuses a call whose handler throws.
+- **The records** (`records.rs`, `facts.rs`): `sessions/--<directory>--/<id>.jsonl`, named by us. The lines are a tree, and what is last in the file is where it goes on. At the end of each turn the extension writes a line of its own, for a node that did not hear the stream. A fork and a resume take the lines as they are, under a first line with
+  the new id and directory.
+- **Its account** is the machine's own login or key: the hub has none for it (ADR-0108, not built). What it used is counted by its tokens, and by no window.
+- What it lacks: a session that is started by hand is not seen, as that takes an extension in the person's own `~/.pi`; there are no background tasks, no agents and no suggestions.
 
 ## 5. Accounts and the API relay
 
@@ -896,7 +909,7 @@ What a sandbox adds:
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
-  directory but one's own, the token files. So are the harness's own directory in the home, but for what a profile names in it, and
+  directory but one's own, the token files. So are the harnesses' own directories in the home (`~/.claude`, `~/.pi/agent`), but for what a profile names in it, and
   whatever it names the files with the user's login (`Harness::secrets`). On Linux a session whose grants show the directory of a *file* of these is
   refused, as a mount over a file goes when the file is replaced ([[EXP-20261225-rwyvtp]]). No directory above these can be renamed from inside, on macOS by
   a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.
@@ -978,8 +991,7 @@ of ours that lists the interfaces, as the app's sandbox denies netlink.
 
 Harness and events:
 
-- A node watches the files, hooks and registry of its first harness alone, and starts every one with the
-  same program. It still speaks of Claude Code where the account does (the usage endpoint, the
+- A node watches the hooks and the registry of its first harness alone. It still speaks of Claude Code where the account does (the usage endpoint, the
   cached usage, the API proxy) and in what a profile or a command line names.
 - A held request comes to clients with the tool's input as the harness has it, and the core finds what to
   show of it, and a question's options, by Claude Code's names (`lists.rs`); so are an answered question's

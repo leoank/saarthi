@@ -123,8 +123,6 @@ impl Local {
     async fn request(&self, p: PendingRequest) -> OpenRequest {
         let harness = self.parts.sessions.harness_of(&p.session_id).await;
         let input = serde_json::from_str(&p.tool_input_json).unwrap_or_default();
-        let call = harness.asks(&p.tool_name, &input);
-        let others = call.others.into_iter().map(|(name, value)| Input { name, value }).collect();
         OpenRequest {
             session: self.parts.sessions.outbox().ids().id(&p.session_id),
             kind: match p.kind() {
@@ -135,18 +133,12 @@ impl Local {
             .into(),
             id: p.id,
             tool: Some(wire::tool(&harness.shown(&p.tool_name, &input))),
+            call: Some(wire::call(harness.asks(&p.tool_name, &input))),
             tool_name: p.tool_name,
             input_json: p.tool_input_json,
             created_ms: p.created_ms,
             can_resolve: true,
             asked_by: String::new(),
-            call: Some(Call {
-                what: call.what,
-                others,
-                about: call.about,
-                sandbox_off: call.sandbox_off,
-                change: call.change,
-            }),
         }
     }
 

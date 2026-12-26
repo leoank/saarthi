@@ -526,7 +526,6 @@ pub fn asks(full: &str, input: &Value) -> Call {
         _ => return Call { sandbox_off: input[SANDBOX_OFF] == true, ..Call::of(input, "", &[], "") },
     };
     let mut call = Call::of(input, what, shown, about);
-    call.sandbox_off = input[SANDBOX_OFF] == true;
     let text = |k: &str| input[k].as_str().unwrap_or_default();
     call.change = match full {
         "Edit" => Some(diff(text("old_string"), text("new_string"))),
@@ -536,8 +535,17 @@ pub fn asks(full: &str, input: &Value) -> Call {
     // One that is no text is shown as it is.
     let odd = shown.iter().filter(|k| !input[**k].is_string() && !input[**k].is_null());
     call.others.extend(odd.map(|k| (k.to_string(), input[*k].to_string())));
-    // Said already, or as it is when it is not said.
-    call.others.retain(|(name, value)| !(name == SANDBOX_OFF && call.sandbox_off) && value != "false");
+    // As it is when it is not said.
+    call.others.retain(|(_, value)| value != "false");
+    // A yes alone is one, whatever stands there as a text.
+    let is = |name: &str| input[name] == true;
+    call.sandbox_off = is(SANDBOX_OFF) && call.takes(SANDBOX_OFF);
+    call.background = is("run_in_background") && call.takes("run_in_background");
+    call.everywhere = is("replace_all") && call.takes("replace_all");
+    call.timeout_ms = input["timeout"].as_u64().filter(|_| full == "Bash");
+    if call.timeout_ms.is_some() {
+        call.others.retain(|(name, _)| name != "timeout");
+    }
     call
 }
 
@@ -614,7 +622,7 @@ fn tool_use(full: &str, input: &Value) -> (String, String, Option<String>) {
     (name, headline, detail)
 }
 
-fn diff(old: &str, new: &str) -> String {
+pub(crate) fn diff(old: &str, new: &str) -> String {
     let mut out = Vec::new();
     for l in old.lines() {
         out.push(format!("- {l}"));
@@ -662,11 +670,11 @@ fn push_file(out: &mut String, path: &str, hunks: &Value) {
     }
 }
 
-pub(super) fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-pub(super) fn result_text(content: &Value) -> String {
+pub(crate) fn result_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts
@@ -683,7 +691,7 @@ pub(super) fn result_text(content: &Value) -> String {
     }
 }
 
-pub(super) fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &s[..i]),
         None => s.to_string(),
@@ -702,10 +710,11 @@ mod tests {
         let asks = |tool: &str, input: Value| super::asks(tool, &input);
         let other = |c: &Call| c.others.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         let input = json!({"command": "git status\nrm -rf ~/work", "description": "Look", "timeout": 600000,
-            "run_in_background": false, "dangerouslyDisableSandbox": true});
+            "run_in_background": false, "dangerouslyDisableSandbox": true, "later": 1});
         let c = asks("Bash", input);
         assert_eq!((c.what.as_str(), c.about.as_str(), c.sandbox_off), ("git status\nrm -rf ~/work", "Look", true));
-        assert_eq!(other(&c), "timeout=600000");
+        assert_eq!((other(&c).as_str(), c.timeout_ms, c.background), ("later=1", Some(600_000), false));
+        assert!(asks("Bash", json!({"command": "ls", "run_in_background": true})).background);
         // As long as it is on, that is no news; and what is no yes or no is shown as it is.
         let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": false}));
         assert_eq!((c.sandbox_off, other(&c).as_str()), (false, ""));
@@ -713,8 +722,8 @@ mod tests {
         assert_eq!((c.sandbox_off, other(&c).as_str()), (false, "dangerouslyDisableSandbox=true"));
         let c = asks("Edit", json!({"file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true}));
         assert_eq!(
-            (c.what.as_str(), c.change.as_deref(), other(&c).as_str()),
-            ("/a", Some("- x\n+ y"), "replace_all=true")
+            (c.what.as_str(), c.change.as_deref(), c.everywhere, other(&c).as_str()),
+            ("/a", Some("- x\n+ y"), true, "")
         );
         // However long it is, and with its empty lines, as more may stand under them.
         let long = format!("{}\n\n", "x\n".repeat(150_000));

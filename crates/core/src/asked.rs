@@ -157,7 +157,15 @@ pub fn visible(text: &str) -> (String, bool) {
 /// What a request says of its call. A hub of before revision 3 says it by the harness's input alone: then each is shown by its
 /// raw name, but for the one that it is about.
 pub(crate) fn call_of(call: Option<v2::Call>, input: &Value, about: Option<String>) -> v2::Call {
-    if let Some(call) = call {
+    if let Some(mut call) = call {
+        // By the names that `in_words` knows, so that there is one way to say them, and none is left out.
+        let how = [
+            (call.background, "run_in_background", "true".to_string()),
+            (call.timeout_ms > 0, "timeout", call.timeout_ms.to_string()),
+            (call.everywhere, "replace_all", "true".to_string()),
+        ];
+        let how = how.into_iter().filter(|(is, ..)| *is);
+        call.others.extend(how.map(|(_, name, value)| v2::Input { name: name.into(), value }));
         return call;
     }
     let what = about.unwrap_or_default();
@@ -270,6 +278,11 @@ mod tests {
     #[test]
     fn of_an_older_hub_all_inputs_are_shown_by_their_names() {
         let input = serde_json::json!({"command": "ls", "dangerouslyDisableSandbox": true, "timeout": 5});
+        // What the hub says of how it runs is shown as well.
+        let said = v2::Call { background: true, timeout_ms: 600_000, everywhere: true, ..Default::default() };
+        let c = call_of(Some(said), &input, None);
+        let said: Vec<_> = c.others.iter().map(|i| (i.name.as_str(), i.value.as_str())).collect();
+        assert_eq!(said, [("run_in_background", "true"), ("timeout", "600000"), ("replace_all", "true")]);
         let c = call_of(None, &input, Some("ls".into()));
         assert_eq!((c.what.as_str(), c.sandbox_off, c.others.len()), ("ls", true, 2));
         let c = call_of(None, &serde_json::json!({"file_path": "/a", "content": "x"}), Some("/a".into()));

@@ -185,12 +185,23 @@ pub struct Call {
     /// The agent's words of it.
     pub about: String,
     pub sandbox_off: bool,
+    pub background: bool,
+    pub timeout_ms: Option<u64>,
+    /// An edit of each place in the file that has the text.
+    pub everywhere: bool,
     /// The change that it would make, or the text of a file that it would write: a line each, behind `- ` or `+ `. Whole, where
     /// [`Tool::detail`] is cut.
     pub change: Option<String>,
 }
 
 impl Call {
+    /// Takes an input out of the others that says a yes; whether it was there.
+    pub fn takes(&mut self, name: &str) -> bool {
+        let before = self.others.len();
+        self.others.retain(|(k, v)| !(k == name && v == "true"));
+        before != self.others.len()
+    }
+
     /// `input` told apart by which of it is what: the one that it is `about`, those that [`Self::change`] shows, which are `shown`,
     /// and the others.
     pub fn of(input: &serde_json::Value, what: &str, shown: &[&str], about: &str) -> Self {

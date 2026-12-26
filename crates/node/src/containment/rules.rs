@@ -36,7 +36,8 @@ pub struct Start<'a> {
     pub own: &'a Path,
     /// The memory of its project, which every session of the profile has.
     pub memory: Option<&'a Path>,
-    pub user_claude: &'a Path,
+    /// What it has of the user's own of its harness.
+    pub files: Vec<PathBuf>,
     /// What no box may have ([`super::kept`]).
     pub kept: &'a Kept,
 }
@@ -58,11 +59,10 @@ pub fn rules(p: &Profile, s: &Start) -> Result<Vec<Rule>, String> {
             k.display()
         ));
     }
-    let claude_files = p.claude_files.iter().map(|f| s.user_claude.join(f));
     // On Linux a directory of its `PATH` that is not granted is not there.
     let programs = p.path.iter().map(PathBuf::from).filter(|_| p.backend == Backend::Bubblewrap);
     let read = std::iter::once(PathBuf::from("/nix/store")).chain(p.readonly.iter().cloned());
-    let read = read.chain(claude_files).chain(programs);
+    let read = read.chain(s.files.iter().cloned()).chain(programs);
     let write = std::iter::once(s.cwd.to_path_buf()).chain(p.readwrite.iter().cloned());
     // Of a path that is named twice the lesser holds.
     let mut out: Vec<Rule> = write.map(rule(May::Write)).chain(read.map(rule(May::Read))).collect();

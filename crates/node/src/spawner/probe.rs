@@ -92,6 +92,7 @@ impl Spawner {
             for signal in driver.decode(&line) {
                 match signal {
                     Signal::Say(line) => say.push(line),
+                    Signal::Unfit(why) => return Err(why),
                     Signal::Fact(Fact { body: Body::Windows(w), .. }) => windows = Some(wire::windows(&w)),
                     Signal::Fact(Fact { body: Body::Mark(Mark::End { reason, reply, .. }), .. }) => {
                         if reason != Reason::Done {

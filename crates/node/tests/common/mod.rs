@@ -142,6 +142,8 @@ impl World {
         std::fs::write(&file, services).unwrap();
         opts.services = saarthi_node::services::Services::load(&file, &self.home).unwrap();
         opts.reach = Some(daemon());
+        // That of the flake, and not one that this machine may have; the dev shell and the checks name it.
+        opts.pi = std::env::var("SAARTHI_TEST_PI").unwrap_or("no pi here".into());
         // As a machine that has yet to join, which has its own socket already.
         opts.identity = Some(self.state.join("identity.toml"));
         opts.machine = Some(Machine {
