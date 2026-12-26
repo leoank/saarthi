@@ -22,6 +22,25 @@ macro_rules! forms {
 
 type Said = Option<String>;
 
+/// As it is printed. JSON itself leaves the controls from U+007F on as they are, and a terminal obeys some of them.
+pub fn json(form: &impl Serialize) -> String {
+    let text = serde_json::to_string(form).expect("it has text for keys");
+    if !text.contains(|c| matches!(c, '\u{7f}'..='\u{9f}')) {
+        return text;
+    }
+    // They stand in strings alone.
+    let each = |c| match c {
+        '\u{7f}'..='\u{9f}' => format!("\\u{:04x}", c as u32),
+        c => String::from(c),
+    };
+    text.chars().map(each).collect()
+}
+
+/// The mode by the one word that a start takes too: a session that runs calls `manual` `default`.
+pub fn mode(of: &str) -> String {
+    if of == "default" { "manual".into() } else { of.into() }
+}
+
 forms! {
     Started { session: String, note: Said, memory_added: Vec<String>, memory_kept: Vec<String>, cursor: Said, }
     Sent { session: String, queued: Said, note: Said, cursor: Said, }
@@ -98,6 +117,12 @@ forms! {
     }
     Tokens { input: u64, output: u64, cache_read: u64, cache_write: u64, }
     Split { key: Said, tokens: Tokens, }
+    /// What the tools of `saarthi mcp` give beside those above.
+    AtWork { session: String, at_work: bool, cursor: Said, }
+    Items { items: Vec<Item>, }
+    Sessions { sessions: Vec<Session>, more: bool, }
+    Nodes { nodes: Vec<Node>, }
+    Requests { requests: Vec<Request>, }
     Failed { error: Why, }
     Why {
         kind: String, message: String, action: Said, resource: Said, what: Said, state: Said, node: Said,
@@ -207,6 +232,20 @@ impl From<v2::OpenRequest> for Request {
     }
 }
 
+impl Request {
+    /// All that a person decides by: the command or the file, whole, and under it each other argument by its name.
+    pub fn whole(&self) -> String {
+        let text = |v: &serde_json::Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        let Some(all) = self.arguments.as_object().filter(|a| !a.is_empty()) else {
+            return self.input.clone().unwrap_or_default();
+        };
+        let first =
+            ["command", "file_path", "url", "pattern"].into_iter().find(|k| all.get(*k).is_some_and(|v| v.is_string()));
+        let rest = all.iter().filter(|(k, _)| Some(k.as_str()) != first).map(|(k, v)| format!("{k}: {}", text(v)));
+        first.map(|k| text(&all[k])).into_iter().chain(rest).collect::<Vec<_>>().join("\n")
+    }
+}
+
 fn labels(all: impl IntoIterator<Item = (String, v2::Label)>) -> BTreeMap<String, String> {
     all.into_iter().map(|(k, l)| (k, l.value)).collect()
 }
@@ -268,7 +307,7 @@ pub fn session(s: v2::Session, node: Option<&str>) -> Session {
         account: some(&s.account),
         model: some(&s.model),
         effort: some(&s.effort),
-        mode: some(&s.mode),
+        mode: some(&mode(&s.mode)),
         profile: some(&s.profile),
         bounds: s.bounds.map(|b| Bounds {
             system_prompt: some(&b.system_prompt),
@@ -568,13 +607,18 @@ mod tests {
                 "value" => again::<Value>,
                 "rule" => again::<Rule>,
                 "group" => again::<Group>,
+                "at_work" => again::<AtWork>,
+                "items" => again::<Items>,
+                "sessions" => again::<Sessions>,
+                "nodes" => again::<Nodes>,
+                "requests" => again::<Requests>,
                 "error" => again::<Failed>,
                 other => panic!("the guide has a form called {other}"),
             };
             assert_eq!(of(&v).unwrap_or_else(|e| panic!("{name}: {e}")), v, "{name}");
             seen.push(name);
         }
-        assert_eq!(seen.len(), 26, "{seen:?}");
+        assert_eq!(seen.len(), 31, "{seen:?}");
     }
 
     /// Each word that a key can have is in the guide's table.

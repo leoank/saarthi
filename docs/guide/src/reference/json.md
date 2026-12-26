@@ -47,7 +47,7 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**request**: `ls requests`. `arguments` is what the tool was called with, in the agent's own words. For a question `kind` is `question`, and `asked_by` says which app asks, when it is not the agent.
+**request**: `ls requests`. **`input` is the first line alone**, of the command or of the file's path, to put in a list. Whoever decides goes by `arguments`, which is all that the tool was called with, in the agent's own words. For a question `kind` is `question`, and `asked_by` says which app asks, when it is not the agent.
 
 ```json
 {
@@ -58,7 +58,7 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**session**: `ls`. `bounds` is what it was started with, `waits` is there while it waits for its turn at a quota, and `can` is what you would not be refused now.
+**session**: `ls`. `mode` is the permission mode, by the words that `start --mode` takes: `manual` is the one that asks. `bounds` is what it was started with, `waits` is there while it waits for its turn at a quota, and `can` is what you would not be refused now.
 
 ```json
 {
@@ -67,7 +67,7 @@ The project's tests read each example here as the program writes it, so what is 
   "remote": "git@github.com:me/app.git", "origin": "spawned", "state": "idle", "started_ms": 1798270843781,
   "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test",
   "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120},
-  "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "default", "profile": "host",
+  "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host",
   "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]},
   "launched_by": "client:ctl", "parent": null, "labels": {"project": "app"},
   "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}],
@@ -81,7 +81,7 @@ The project's tests read each example here as the program writes it, so what is 
 
 ```json
 {
-  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "git@github.com:me/app.git", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "default", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "parent": null, "labels": {"project": "app"}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "can": ["read", "send", "interrupt", "kill", "fork"]},
+  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "git@github.com:me/app.git", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "parent": null, "labels": {"project": "app"}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "can": ["read", "send", "interrupt", "kill", "fork"]},
   "pid": 4711, "transcript": "/Users/me/.claude/projects/-Users-me-workspace-app/0b6c3f1e.jsonl",
   "held": {"events": 812, "bytes": 1048576, "lines": 640, "first_ms": 1798270843781, "last_ms": 1798270899120},
   "forked_from": {"session": "s_9d0e11", "node_id": "34c8448e45f342e285d99386e9882fb5"}
@@ -242,6 +242,52 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
+## What the tools of `saarthi mcp` give
+
+`start` gives a **started**, `send` a **sent**, `interrupt`, `allow` and `deny` a **done**, and a tool that failed the **error** below. `wait` gives a **turn**, an **asked** when the session waits for a person, or this:
+
+**at_work**: the time is over, and the session at work. `wait` again, with this `cursor`.
+
+```json
+{
+  "session": "s_4f1c2a", "at_work": true, "cursor": "cEgA"
+}
+```
+
+A list is one object here, of what is in it. The things in it are as above, with every key.
+
+**items**: `show`. What a tool took and gave is cut at 2000 characters, and what was said at 20000; a cut text ends with `… (812 characters more)`.
+
+```json
+{
+  "items": [{"id": "u1#0", "time_ms": 1798270850000, "role": "assistant", "text": "All 41 pass now.", "tool": null, "agent": null, "from": null, "joined": false, "cursor": "cEgA"}]
+}
+```
+
+**sessions**: `ls`. `more` when there are more than these 50.
+
+```json
+{
+  "sessions": [], "more": false
+}
+```
+
+**nodes**: `ls` with `what: nodes`.
+
+```json
+{
+  "nodes": []
+}
+```
+
+**requests**: `ls` with `what: requests`.
+
+```json
+{
+  "requests": []
+}
+```
+
 ## What changes
 
 `watch` prints an object with one key, which says what is another than it was. It begins with every node, the live sessions, their requests and drafts, then `{"ready": true}`.
@@ -280,13 +326,13 @@ The project's tests read each example here as the program writes it, so what is 
 | `away` | the machine is not connected; nothing was done | `node` | 4 |
 | `unreached` | the hub is not reached; nothing was done | | 4 |
 | `unsure` | it may have been done | `request_id` | 6 |
-| `timeout` | the time is over, and the session at work | `session`, `cursor`; `request_id` of an `ask` | 2 |
+| `timeout` | the time is over, and the session at work, or the hub not heard: the `message` says which | `session`, `cursor`; `request_id` of an `ask` | 2 |
 | `not_found` | there is no such thing, or none that you may see | | 1 |
 | `wrong_state` | the session has ended, or waits for a person | `state` | 1 |
 | `closed` | the request was decided already | | 1 |
 | `unsupported` | the session's agent cannot do it | `what` | 1 |
 | `outdated` | the hub or `saarthi` is too old for the other | | 1 |
-| `invalid` | it makes no sense, by the hub (1) or by the command line itself (64) | | 1, 64 |
+| `invalid` | it makes no sense, by the hub (1), as a `--request-id` that something else was asked for by, or by the command line itself (64) | | 1, 64 |
 | `other` | anything else | | 1 |
 
 ## Words

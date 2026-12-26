@@ -767,7 +767,7 @@ minutes (`Connection.once`).
 
 **The command line.** `saarthi tui` does everything through the core, over one connection. The verbs
 (`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
-for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. `saarthi ctl` is a
+for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. What is printed for a person goes through `plain.rs`, which leaves a terminal nothing to obey in what a session wrote. `saarthi ctl` is a
 command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
 hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
 

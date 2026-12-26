@@ -11,6 +11,9 @@ use clap::{Args, Parser, Subcommand};
 
 use saarthi_node::wrapper;
 
+#[macro_use]
+mod plain;
+
 mod agent;
 mod connect;
 mod ctl;
