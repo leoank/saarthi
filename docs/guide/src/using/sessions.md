@@ -77,7 +77,8 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
   it is released, with no update to saarthi. It stands under the prompt, at the right;
 - **runs as**, when the node has launch profiles: *this node's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
-  under a profile shows its name beside it;
+  under a profile shows its name beside it. A profile whose sandbox has less than the whole network says
+  so: *no network*, or *a list of hosts*;
 - the **Claude account**, when the hub holds [named tokens](../setup/hub.md#claude-accounts):
   the node's default account, another one, or *own login*, the Claude login of the machine
   itself;

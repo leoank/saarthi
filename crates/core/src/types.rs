@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::agents::Agent;
 use crate::conversation::{ModelTotals, by_model, key_input};
 use crate::lists;
+use crate::vocabulary::network_word;
 use saarthi_client::v2;
 use saarthi_proto::event::v2::{self as facts, RequestKind};
 use serde_json::Value;
@@ -208,6 +209,8 @@ pub struct ProfileInfo {
     pub description: String,
     /// Runs confined rather than as the node's user.
     pub sandboxed: bool,
+    /// What its sandbox has of the network, in a few words, when that is not all of it.
+    pub reaches: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -495,7 +498,12 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
         profiles: n
             .profiles
             .into_iter()
-            .map(|p| ProfileInfo { name: p.name, description: p.description, sandboxed: p.sandboxed })
+            .map(|p| ProfileInfo {
+                reaches: network_word(&p.network, p.nix),
+                name: p.name,
+                description: p.description,
+                sandboxed: p.sandboxed,
+            })
             .collect(),
         default_claude_token: unless(LOCAL, n.account),
         services: n.services,

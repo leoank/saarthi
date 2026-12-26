@@ -178,7 +178,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
-        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, it.description) }, c.profile, done) { c.profile = it }
+        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, c.profile, done) { c.profile = it }
         Choosing.Mode -> ModeSheet(mode, dismiss = done) { c.mode = if (it == "default") "manual" else it }
         Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
         null -> Unit
