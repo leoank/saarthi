@@ -410,12 +410,20 @@ impl Spawner {
             // Read once, but by a server that is started again later too. Its sockets go with it.
             let its_own = (private, proxy, hooked);
             let mut out = BufReader::new(stdout).lines();
+            // The calls that its stream asked about. Dropped with their turn or with the process they are let go
+            // ([`Pending::hold`]): nobody there waits for an answer any more.
+            let mut gates = tokio::task::JoinSet::new();
             let reader = async {
                 while let Ok(Some(line)) = out.next_line().await {
                     let said = driver.lock().unwrap().decode(&line);
                     for signal in said {
                         match signal {
-                            Signal::Fact(f) => this.sessions.take(&sid, f.body).await,
+                            Signal::Fact(f) => {
+                                if matches!(f.body, Body::Mark(Mark::End { .. })) {
+                                    gates.shutdown().await;
+                                }
+                                this.sessions.take(&sid, f.body).await
+                            }
                             Signal::Say(line) => {
                                 if let Some(tx) = control.upgrade() {
                                     let _ = tx.send(line).await;
@@ -427,7 +435,8 @@ impl Spawner {
                                 }
                             }
                             Signal::Gate(gate) => {
-                                tokio::spawn(this.clone().gate(sid.clone(), gate));
+                                while gates.try_join_next().is_some() {}
+                                gates.spawn(this.clone().gate(sid.clone(), gate));
                             }
                             // One that names its own sessions waits for v2's two ids.
                             Signal::Ready { .. } => {}
@@ -456,6 +465,7 @@ impl Spawner {
             this.accounts.lock().await.remove(&sid);
             this.answers.lock().await.retain(|(session, _), _| *session != sid);
             this.questions.forget(&sid).await;
+            gates.shutdown().await;
             this.sessions.finish(&sid).await;
             drop(its_own);
             // From here on its time runs, after which its scratch and home go.

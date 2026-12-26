@@ -18,7 +18,7 @@ use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_node::spawner::{Contained, Spawner};
 use saarthi_node::wrapper::Wrappers;
-use saarthi_proto::event::v1::{Resolution, SessionStatus, resolution};
+use saarthi_proto::event::v1::{ReleaseReason, Resolution, SessionStatus, resolution};
 use saarthi_proto::event::v2::{self as event, RecordKind};
 use saarthi_proto::node::v2::{NodeMessage, node_message};
 use serde_json::{Value, json};
@@ -332,6 +332,48 @@ esac; done
     let control = n.controls.of(&id, soon()).await;
     assert_eq!(&*control.set_mode("plan").await.unwrap_err(), "this agent cannot do that");
     control.kill().await.unwrap();
+}
+
+/// A call that its stream asked about is held for as long as somebody there waits for the answer: not after the turn, nor after
+/// the agent is gone. Else a phone shows it for minutes more, and an answer to it is taken and reaches nobody.
+#[tokio::test]
+async fn what_a_stream_asked_about_is_over_with_its_turn_and_with_its_agent() {
+    let agent = r#"#!/bin/sh
+while IFS= read -r line; do case "$line" in
+  *session/new*) echo '{"id":2,"result":{"sessionId":"theirs"}}' ;;
+  *session/prompt*leaves*) echo '{"id":"g2","method":"session/request_permission","params":{"tool":"shell","input":{}}}'
+    while [ ! -e DIR/go ]; do sleep 0.02; done; exit 0 ;;
+  *session/prompt*) echo '{"id":"g1","method":"session/request_permission","params":{"tool":"shell","input":{}}}' ;;
+  *session/cancel*) echo '{"id":3,"result":{"stopReason":"cancelled"}}' ;;
+esac; done
+"#;
+    let mut n = node(Arc::new(Agent), agent);
+    let id = uuid::Uuid::new_v4().to_string();
+    let cwd = n.root.to_string_lossy().into_owned();
+    n.controls.spawner.spawn("", &id, &cwd, "build it", "", false, "", "", None, &Default::default()).await.unwrap();
+    let control = n.controls.of(&id, soon()).await;
+    for turn in ["is interrupted", "leaves"] {
+        let held = loop {
+            if let node_message::Body::Pending(p) = n.next().await {
+                break p;
+            }
+        };
+        match turn {
+            "leaves" => std::fs::write(n.dir.path().join("go"), "").unwrap(),
+            _ => drop(control.interrupt(None).await.unwrap()),
+        }
+        let closed = loop {
+            if let node_message::Body::PendingClosed(c) = n.next().await {
+                break c;
+            }
+        };
+        assert_eq!((&closed.pending_id, closed.reason()), (&held.id, ReleaseReason::SessionEnded), "{turn}");
+        let allow = Resolution { pending_id: held.id, decision: Some(resolution::Decision::Allow(Default::default())) };
+        assert!(n.pending.resolve(&allow, "phone").await.is_err(), "{turn}");
+        if turn != "leaves" {
+            control.prompt("one that leaves").await.unwrap();
+        }
+    }
 }
 
 /// A session is of the harness it was started with, whatever else its node runs.
