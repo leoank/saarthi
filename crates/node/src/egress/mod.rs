@@ -56,7 +56,7 @@ impl Egress {
     pub async fn start(rules: Rules, whose: Whose<'_>, outbox: Outbox) -> std::io::Result<Self> {
         let cwd = whose.cwd.to_string_lossy();
         let log = Log::new(outbox, whose.id, &dir(whose.state_dir), whose.profile, &cwd, rules.audit)?;
-        let way = Arc::new(Way { rules, log: log.clone(), room: tokio::sync::Semaphore::new(MOST) });
+        let way = Arc::new(Way { rules, log: log.clone(), room: Arc::new(tokio::sync::Semaphore::new(MOST)) });
         let mut tasks = vec![tokio::spawn(log.keep())];
         let mut proxy = None;
         if cfg!(target_os = "macos") {
@@ -92,7 +92,7 @@ impl Egress {
 struct Way {
     rules: Rules,
     log: Arc<Log>,
-    room: tokio::sync::Semaphore,
+    room: Arc<tokio::sync::Semaphore>,
 }
 
 /// Has `one` take each connection of `listener`, as many at once as a session may have. Those that are open go with this.
@@ -112,9 +112,11 @@ async fn each<F: Future<Output = ()> + Send + 'static>(
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
-        let (room, one) = (way.clone(), one(conn, way.clone()));
+        // One waits here and the others in the kernel, or a session could take every descriptor that the node may have.
+        let Ok(room) = way.room.clone().acquire_owned().await else { return };
+        let one = one(conn, way.clone());
         open.spawn(async move {
-            let Ok(_room) = room.room.acquire().await else { return };
+            let _room = room;
             one.await;
         });
     }
