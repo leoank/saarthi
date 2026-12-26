@@ -101,7 +101,7 @@ fn updates_add_end_and_close() {
         request: Some(pending("p1", PendingKind::Permission, r#"{"command":"ls -la\nmore"}"#)),
     }));
     assert_eq!(s.waiting_for("a", "s1"), 1);
-    assert_eq!(summary(&s.pending[0].1), "Bash  ls -la");
+    assert_eq!(summary(&s.pending[0].1), "Bash, 2 lines  ls -la");
     s.apply(update::Body::PendingClosed(PendingClosedOnNode {
         node_id: "a".into(),
         closed: Some(PendingClosed { pending_id: "p1".into(), ..Default::default() }),

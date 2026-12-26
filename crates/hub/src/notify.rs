@@ -251,7 +251,12 @@ pub fn for_pending(node: &str, node_id: &str, p: &PendingRequest, by: &str) -> M
             .find_map(|k| input[k].as_str())
             .map(str::to_string)
             .unwrap_or_else(|| p.tool_input_json.clone());
-        (format!("{node}: allow {}?", p.tool_name), clip(&what))
+        // It may be allowed from the notification: what is not there is said before the rest.
+        let body = match what.chars().count().saturating_sub(BODY_CHARS) {
+            0 => what,
+            more => format!("{more} characters more than here, open it to see all: {}", clip(&what)),
+        };
+        (format!("{node}: allow {}?", p.tool_name), body)
     };
     let push = json!({
         "kind": if question { "question" } else { "permission" },
@@ -520,7 +525,9 @@ mod tests {
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("Ship it?", &json!("question")));
         let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(500));
         let clipped = for_pending("mac", "n1", &pending(PendingKind::Permission, "Bash", &long), "Claude").body;
-        assert_eq!(clipped.chars().count(), BODY_CHARS + 1);
+        // What is left out is said first, as it can be allowed from there.
+        let left = clipped.strip_prefix("300 characters more than here, open it to see all: ").expect("said first");
+        assert_eq!(left.chars().count(), BODY_CHARS + 1);
 
         let m = for_turn("mac", "n1", "s1", "/w/saarthi", None);
         assert_eq!((m.body.as_str(), &m.push["kind"]), ("/w/saarthi", &json!("turn")));

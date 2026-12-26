@@ -822,7 +822,26 @@ fn pane(
     out
 }
 
+/// All of what is to be allowed. Where it takes more than `room` lines it says how many are not there, so that nobody allows
+/// what they were not told of.
+fn asked_to_allow(p: &PendingRequest, width: usize, room: usize) -> Vec<Line<'static>> {
+    let what = saarthi_core::lists::pending_whole(&p.tool_name, &p.tool_input_json);
+    // What moves the cursor or writes over a line is seen.
+    let seen = |c: char| if c.is_control() && c != '\n' { c.escape_default().collect() } else { c.to_string() };
+    let what: String = what.replace('\t', "    ").chars().map(seen).collect();
+    let mut lines = wrap_in(&[(what, t::strong())], width, Span::raw(""), Span::raw(""));
+    let room = room.max(3);
+    if lines.len() > room {
+        let (first, last) = (room / 2, (room - 1) / 2);
+        let more = lines.len() - first - last;
+        let said = format!("… {more} more lines are not shown here: saarthi ctl pending has all");
+        lines.splice(first..first + more, [Line::from(Span::styled(t::cut(&said, width), t::asks()))]);
+    }
+    lines
+}
+
 /// The pane at the bottom: the prompt being typed, or a request of the session's waiting for an answer.
+/// It has `room` lines at most.
 #[allow(clippy::too_many_arguments)]
 fn input_box(
     sc: &Screen,
@@ -832,7 +851,7 @@ fn input_box(
     suggestion: &str,
     ended: bool,
     here: bool,
-    width: usize,
+    (width, room): (usize, usize),
 ) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
     let asked = |lines: Vec<Line<'static>>| pane(t::ASKS, Span::raw(""), t::asks_rule(), lines, true, width);
@@ -868,7 +887,7 @@ fn input_box(
         return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let mut lines = wrap_in(&[(super::state::summary(p), t::strong())], inner, Span::raw(""), Span::raw(""));
+        let mut lines = asked_to_allow(p, inner, room.saturating_sub(6));
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
@@ -1022,13 +1041,15 @@ pub fn draw(
     let caps = session.and_then(|s| s.caps.clone()).unwrap_or_default();
     let own = sc.agent.is_none();
     let agent = sc.agents.iter().find(|a| Some(&a.id) == sc.agent.as_ref());
+    // the conversation keeps a few lines however tall the box
+    let room = (area.height as usize).saturating_sub(6).max(3);
     let mut bottom = if own {
-        input_box(sc, draft, waiting, mode, suggestion, session.is_none(), caps.dialogs, area.width as usize)
+        let size = (area.width as usize, room);
+        input_box(sc, draft, waiting, mode, suggestion, session.is_none(), caps.dialogs, size)
     } else {
         agent_foot(agent, area.width as usize, now_ms)
     };
-    // the conversation keeps a few lines however tall the box
-    bottom.truncate((area.height as usize).saturating_sub(6).max(3));
+    bottom.truncate(room);
     let mut queued: Vec<Line<'static>> = sc
         .queued
         .iter()
@@ -1342,6 +1363,29 @@ mod tests {
 
     fn text(lines: &[Line]) -> Vec<String> {
         lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect()
+    }
+
+    #[test]
+    fn all_of_a_command_is_seen_before_it_is_allowed_or_how_much_is_not() {
+        let asks = |command: &str, room| {
+            let tool_input_json = serde_json::json!({ "command": command }).to_string();
+            let p = PendingRequest { tool_name: "Bash".into(), tool_input_json, ..Default::default() };
+            text(&asked_to_allow(&p, 40, room))
+        };
+        assert_eq!(asks("git status\nrm -rf ~/work\n", 10), ["Bash  git status", "rm -rf ~/work"]);
+        let long: Vec<String> = (0..50).map(|n| format!("echo {n}")).collect();
+        let seen = asks(&long.join("\n"), 9);
+        assert_eq!((seen.len(), seen[0].as_str(), seen[8].as_str()), (9, "Bash  echo 0", "echo 49"));
+        assert!(seen[4].starts_with("… 42 more lines are not shown"), "{seen:?}");
+        let fetch = PendingRequest {
+            tool_name: "mcp__box__send".into(),
+            tool_input_json: r#"{"body":"all of it","n":2,"url":"http://x"}"#.into(),
+            ..Default::default()
+        };
+        assert_eq!(text(&asked_to_allow(&fetch, 40, 10)), ["mcp__box__send  http://x", "body: all of it", "n: 2"]);
+        // One long line is as many of the pane, and what would write over it is seen.
+        assert_eq!(asks(&"x".repeat(90), 10).concat().matches('x').count(), 90);
+        assert_eq!(asks("make\u{1b}[2K\rls", 10), ["Bash  make\\u{1b}[2K\\rls"]);
     }
 
     #[test]

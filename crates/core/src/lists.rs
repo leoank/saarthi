@@ -315,13 +315,35 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
         .collect()
 }
 
-/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`.
+/// A request in one line, for a list: `Bash  git push`, `Question  Which one?`. Of one with more lines it says how many
+/// before anything else, as it may be allowed from there: `Bash, 3 lines  git status`.
 pub fn pending_line(tool_name: &str, input_json: &str) -> String {
     let input: Value = serde_json::from_str(input_json).unwrap_or_default();
-    let question = input["questions"].is_array();
+    let name = if input["questions"].is_array() { "Question" } else { tool_name };
     let what = crate::conversation::key_input(&input).unwrap_or_else(|| input_json.to_string());
-    let what = what.lines().next().unwrap_or_default();
-    format!("{}  {what}", if question { "Question" } else { tool_name })
+    let more = match what.trim_end().lines().count() {
+        0 | 1 => String::new(),
+        n => format!(", {n} lines"),
+    };
+    format!("{name}{more}  {}", what.lines().next().unwrap_or_default())
+}
+
+/// All that a call is made with, for whoever is asked to allow it: what it is about, and every other input under it by its
+/// name.
+pub fn pending_whole(tool_name: &str, input_json: &str) -> String {
+    let input: Value = serde_json::from_str(input_json).unwrap_or_default();
+    let Some(about) = crate::conversation::key_input(&input) else { return format!("{tool_name}  {input_json}") };
+    let mut whole = format!("{tool_name}  {}", about.trim_end());
+    let mut said = false;
+    for (name, value) in input.as_object().into_iter().flatten() {
+        if !said && value.as_str() == Some(&about) {
+            said = true;
+            continue;
+        }
+        let value = value.as_str().map_or_else(|| value.to_string(), |v| v.trim_end().to_string());
+        whole += &format!("\n{name}: {value}");
+    }
+    whole
 }
 
 /// An option chosen by its number, as typed in the prompt box: the single question of `p`
@@ -445,7 +467,8 @@ mod tests {
             (vec!["A".to_string(), "B".into()], vec!["first".to_string(), String::new()])
         );
         assert_eq!(pending_line("AskUserQuestion", input), "Question  Which?");
-        assert_eq!(pending_line("Bash", r#"{"command":"git push\nmore"}"#), "Bash  git push");
+        assert_eq!(pending_line("Bash", r#"{"command":"git push"}"#), "Bash  git push");
+        assert_eq!(pending_line("Bash", r#"{"command":"git push\n\nmore\n"}"#), "Bash, 3 lines  git push");
         let p = PendingInfo {
             node_id: String::new(),
             id: String::new(),
