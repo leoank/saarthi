@@ -7,13 +7,15 @@ the first request), late (whoever asks, after a tool call), both (an agent's sec
 helpers (claude's own requests, the session served). Options: quiet=<s with nothing sent after the end>, bg=1 (the
 agent in the background), helpers=1 (titles and suggestions on), judge=1 (only auto mode's classifier is refused), watch=1 (CLAUDE_CODE_RETRY_WATCHDOG), text=1 (the agent says something first),
 warm=<n prompts answered before anything is refused>."""
-import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
+import fcntl, glob, hashlib, http.server, json, os, pty, re, select, shutil, signal, socket, socketserver, struct, subprocess, sys, tempfile, termios, threading, time, uuid
 
 WAY, PLACE, MODE, OUT = sys.argv[1:5]
 OPT = dict(a.split("=", 1) for a in sys.argv[5:])
 CLAUDE = os.environ.get("CLAUDE") or re.search(r"exec (/nix/store/\S+/bin/claude) \"\$@\"", open(shutil.which("claude")).read())[1]
 WORDS = "saarthi: the project demo has used its 30% of the account work for this week. An admin can raise it in saarthi; it starts anew on Mon 4 Jan 00:00."
-PATIENCE = 400
+# `held<seconds>` refuses nobody: the request gets no byte for so long, and then its answer.
+HELD = int(WAY[4:]) if WAY.startswith("held") else 0
+PATIENCE = 1500 if HELD else 400
 now = int(time.time())
 UNIFIED = {f"anthropic-ratelimit-unified-{k}": str(v) for k, v in {
     "status": "rejected", "reset": now + 7200, "representative-claim": "five_hour", "5h-status": "rejected", "5h-utilization": "1.0",
@@ -106,7 +108,18 @@ class Api(http.server.BaseHTTPRequestHandler):
         for t in q.get("tools") or []:
             if t["name"] in ("Agent", "Task") and not any("agent tool" in n for n in notes):
                 notes.append(f"agent tool {t['name']}: {sorted(t['input_schema']['properties'])}")
-        if no:
+        if no and HELD:
+            row["held"] = True
+            self.connection.settimeout(1)
+            end = time.time() + HELD
+            while time.time() < end:
+                try:
+                    if self.connection.recv(1, socket.MSG_PEEK) == b"":
+                        row["given up"] = at()
+                        return
+                except TimeoutError:
+                    pass
+        elif no:
             late.set()
             status, sort, headers = WAYS[WAY]
             if sort is None:
