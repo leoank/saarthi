@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Can the owner's hub and nodes move from 0.29.4 to 0.30 and back, by the guide's words, with nothing lost and nothing twice
 asks: Can the owner's hub and nodes move from 0.29.4 to 0.30 and back, by the guide's words, with nothing lost and nothing twice, and for how long is the hub down
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): the live record moves whole in two to three minutes and back, with no difference unexplained; it took 8.5 GB of memory, now 3 to 4; a node beside it loses nothing and doubles nothing, there, back and there again; the way back needs its copy on the disk before the old hub starts"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive           # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-k2gsd2, EXP-20261224-j0eeyq]
 created: 2026-12-25
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [cutover, record]
@@ -50,4 +51,24 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261226-0090xq]] (the live record's copy, on ghost001) and [[RUN-20261226-009psm]] (a node, with stand-in sessions). **Nothing stands in the way of the cut-over in what was tried.**
+
+| | predicted | found |
+|---|---|---|
+| P1 | 2 to 3 minutes warm, 4 to 5 cold, 0.6 to 0.7 of the size, under 2 GB of memory | 1.6 and 2.8 minutes, 0.66; **memory fails: 8.5 GB**, 3 to 4.3 since it was mended |
+| P2 | what differs is on the guide's list | holds; besides that list, 3 errors of the API that only their lines have, and forks that read their parent's copy of a line |
+| P3 | up within 5 s, no slower than 0.29.4, each under a second | 0.12 s, all under a second; **the statistics are slower by a fifth** (0.7 s for 0.6), all else as fast or up to twelve times faster |
+| P4 | the real 0.29.4 goes on with the file put back; moved again it is the same | **the first try failed**: it gave up on its first write while the copy was on its way to the disk. With a `sync` after the `cp` it holds, and so does moving again |
+| P5 | the guide says too little of room, and not that the hub makes no copy | holds; and it had no steps for NixOS, where a new hub that finds no file begins an empty one |
+| P6, P7 | the two sides refuse each other in plain words; nothing lost, nothing twice | hold, three times of three |
+
+**Mended on the way**: the move keeps no line as JSON; an answer of the hub's goes out at once (the lists took 48 ms on Linux and take 5); the guide's page.
+
+**For the runbook** (ghost001; `/srv` is a disk of its own, 88 GB free)
+1. Before: 5 GB of memory free, and two and a half times the size of `hub.db` on its disk. `nixos-rebuild build`; automatic upgrades of that machine off; `cat hub.db > /dev/null` as the hub's user.
+2. `systemctl stop saarthi-hub`; `mkdir v1 && mv hub.db* v1/`; `migrate-v1 v1/hub.db hub.db` as the hub's user with the new system's program: two to three minutes. Then switch. Down for some five minutes with the switch.
+3. Nodes in any order after that. One that is not upgraded says so in its log, keeps what it has (up to 200,000 events) and sends it when it is.
+4. Back: stop, `mkdir v2 && mv hub.db* v2/`, `cp v1/hub.db* . && sync` (a minute and a half for 5 GB), the old hub, the old nodes. Sessions that ended on the new side are in `v2` and in their transcripts.
+5. There again: `migrate-v1` from the file the old hub was stopped on, then `delete-again v2/hub.db hub.db`.
+
+**Not known from this**: accounts, tokens, passkeys and phones of the real record, whose tables were emptied before the copy could be read, so that a client's sign-in and an account's sealed token over the move rest on the tests alone; sessions that a node started itself; a node under systemd or launchd and over the tailnet; real Claude Code. The plan's step in which a node copies its state aside is not built, and was not missed.

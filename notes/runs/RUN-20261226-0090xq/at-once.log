@@ -1,0 +1,16 @@
+the sessions that live                          2.2       3.4 ms       3        25 KB
+every session                                  24.0      26.2 ms     316       228 KB
+history, 50                                     4.8       5.3 ms      50        79 KB
+history, 50 from two weeks ago                  4.8       5.2 ms      50        34 KB
+search, a common word                           9.9      15.6 ms      30        80 KB
+search, two words                              14.9      15.8 ms      26        72 KB
+search, a word nobody wrote                     0.6       1.1 ms       0         0 KB
+statistics, 30 days by account                405.5     482.4 ms       3         1 KB
+statistics, 30 days by project                411.1     460.5 ms      10         3 KB
+statistics, all by model                      674.6     714.2 ms       8         3 KB
+statistics, all by node                       668.5     703.8 ms       4         2 KB
+about the longest session                      99.0     105.2 ms       1         0 KB
+the longest session, its last 200 lines        27.0      29.5 ms     253       118 KB
+the longest session, whole                    854.3     900.3 ms   62730     36780 KB
+what waits                                      0.4       0.8 ms       1         0 KB
+the machines                                    1.0       1.2 ms       1         1 KB

@@ -1,0 +1,45 @@
+4dc7285a433f56d1
+journal: wal
+76a3a32afab5a987
+== nothing read before
+         2  accounts
+    301837  lines
+     49639  reports of usage, which the lines add up to
+      9536  hooks kept whole
+     92439  hooks whose body the lines have or nothing reads
+       858  other reports of the node's
+       366  files before an edit, which no line has
+      3994  turns
+       227  requests
+    359356  events
+       317  sessions
+        18  forks that now read their first lines from their parent
+      5779  lines of those, stored once now
+       317  titles and directories to search
+   2117021  health samples, those of the last seven days
+hub-new2 migrate-v1: exit 0, 166.8 s, processor 36 + 15 s, memory 3.12 GB
+v1/hub.db 4919078912
+hub.db 3236679680
+free 48G
+== the old file read first
+         2  accounts
+    301837  lines
+     49639  reports of usage, which the lines add up to
+      9536  hooks kept whole
+     92439  hooks whose body the lines have or nothing reads
+       858  other reports of the node's
+       366  files before an edit, which no line has
+      3994  turns
+       227  requests
+    359356  events
+       317  sessions
+        18  forks that now read their first lines from their parent
+      5779  lines of those, stored once now
+       317  titles and directories to search
+   2117021  health samples, those of the last seven days
+hub-new2 migrate-v1: exit 0, 94.4 s, processor 41 + 17 s, memory 4.18 GB
+v1/hub.db 4919078912
+hub.db 3236765696
+free 48G
+76a3a32afab5a987
+compared 0
