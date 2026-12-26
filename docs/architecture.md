@@ -800,7 +800,8 @@ the app and the TUI:
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
   `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
-  answered, so the same link opened again, by an app that was killed too, joins once. Opening a link only asks what it is.
+  answered, so the same link opened again, by an app that was killed too, joins once. Opening a link only asks what it is, over
+  the phone's own network: it goes on the link's tailnet when the person has said so, and `leave_tailnet` ends that identity, in the middle of a join too, and removes its directory.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
