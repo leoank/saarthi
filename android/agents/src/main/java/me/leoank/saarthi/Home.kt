@@ -75,7 +75,8 @@ fun HomeScreen(
             // Only a request whose session this phone does not know shows here in full.
             val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
             val settling = remember { Settling(SystemClock::uptimeMillis) }
-            settling.show(orphans.map { it.id })
+            // The rows over them move them as well.
+            settling.show(asking.map { it.id } + orphans.map { it.id })
             LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
