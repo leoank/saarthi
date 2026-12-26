@@ -106,9 +106,10 @@ impl Out {
     /// Until nobody reads it any more, looked for each second: a reader may go after the last thing there was to say, and the
     /// next may be hours away.
     async fn until_unread(self) {
-        // An error or a hang-up is told whatever is asked for; a file or a terminal has neither.
+        // An error or a hang-up is told whatever is asked for, but a Mac tells it only to who asks for something, here what never
+        // comes at the end that is written to. A file or a terminal has neither.
         let closed = || {
-            let mut fd = libc::pollfd { fd: libc::STDOUT_FILENO, events: 0, revents: 0 };
+            let mut fd = libc::pollfd { fd: libc::STDOUT_FILENO, events: libc::POLLRDBAND, revents: 0 };
             // SAFETY: one descriptor, which lives as long as the call.
             unsafe { libc::poll(&mut fd, 1, 0) > 0 && fd.revents & (libc::POLLERR | libc::POLLHUP) != 0 }
         };
