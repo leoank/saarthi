@@ -361,10 +361,13 @@ async fn answer(
     Ok(Box::pin(head.chain(body)))
 }
 
-/// Whether a request uses something of its account: counting the tokens of one does not.
+/// Whether a request uses something of its account: counting the tokens of one does not. A path that the API may read
+/// otherwise than it is written, as `/v1/%6dessages`, counts as one that does: claude writes none so.
 fn costs(method: &reqwest::Method, path: &str) -> bool {
     let path = path.split('?').next().unwrap_or_default();
-    method == reqwest::Method::POST && path.starts_with("/v1/messages") && path != "/v1/messages/count_tokens"
+    let asks = ["/v1/messages", "/v1/complete"].iter().any(|p| path.starts_with(p));
+    let odd = path.contains('%') || path.contains("//");
+    method == reqwest::Method::POST && (asks || odd) && path != "/v1/messages/count_tokens"
 }
 
 /// Waits until a request has room under every quota that it is under; with one that is used up, the answer that ends
@@ -561,6 +564,29 @@ mod tests {
         assert!(api.due("personal", &w(2_000, 2.0)));
         assert!(!api.due("work", &w(30_000, 2.0)));
         assert!(api.due("work", &w(62_000, 2.0)));
+    }
+
+    /// The API may read a path otherwise than it is written here: one that is written in an odd way costs something, or
+    /// a session with a quota would go round it.
+    #[test]
+    fn no_way_of_writing_a_path_is_free_but_that_of_counting() {
+        let post = |path: &str| costs(&reqwest::Method::POST, path);
+        for path in [
+            "/v1/messages",
+            "/v1/messages?beta=true",
+            "/v1/messages/batches",
+            "/v1/%6dessages",
+            "/v1//messages",
+            "/v1/messages/count%5ftokens",
+            "/v1/messages/count_tokens/",
+            "/v1/complete",
+        ] {
+            assert!(post(path), "{path}");
+        }
+        for path in ["/v1/messages/count_tokens", "/v1/messages/count_tokens?beta=true&a=%20", "/v1/files"] {
+            assert!(!post(path), "{path}");
+        }
+        assert!(!costs(&reqwest::Method::GET, "/v1/models/claude-opus-5-6%5B1m%5D"));
     }
 
     #[test]
