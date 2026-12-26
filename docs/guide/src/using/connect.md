@@ -3,8 +3,8 @@
 When ssh cannot reach a machine (a broken route, a firewall, a VPN down) but its node is
 linked to the hub, `saarthi connect` and `saarthi cp` stand in for `ssh` and `scp`. They go
 through the hub, as the app's shells do, under the same rule: only a machine whose node runs
-with `--terminal` (`terminal = true` in the node module) takes them. They read the hub and
-your client token as [saarthi ctl](ctl.md) does, and reach it the same way: through the CLI's
+with `--terminal` (`terminal = true` in the node module) takes them. They find the hub
+as [saarthi ctl](ctl.md) does: by this machine's node, or by your client token through the CLI's
 own identity on the hub's tailnet, so they work when this machine's own network cannot reach
 the hub either, or with `--direct` over this machine's network.
 

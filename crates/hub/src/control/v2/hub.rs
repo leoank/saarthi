@@ -1,6 +1,10 @@
-use saarthi_proto::control::v2::{HelloRequest, HelloResponse, REVISION, You, hub_server};
+use saarthi_proto::control::v2::{
+    HelloRequest, HelloResponse, InvitedRequest, InvitedResponse, REVISION, RedeemRequest, RedeemResponse, You,
+    hub_server,
+};
 use tonic::{Request, Response, Status};
 
+use crate::activity::From;
 use crate::node_service::Hub;
 
 /// The oldest clients it serves.
@@ -25,5 +29,25 @@ impl hub_server::Hub for Hub {
                 tailnet: tailnet.unwrap_or_default(),
             }),
         }))
+    }
+
+    async fn invited(&self, request: Request<InvitedRequest>) -> Result<Response<InvitedResponse>, Status> {
+        let from = self.whence(&request).await;
+        self.look_at_invite(&request.into_inner().code, &from).await.map(Response::new)
+    }
+
+    async fn redeem(&self, request: Request<RedeemRequest>) -> Result<Response<RedeemResponse>, Status> {
+        let from = self.whence(&request).await;
+        Hub::redeem(self, request.into_inner(), &from).await.map(Response::new)
+    }
+}
+
+impl Hub {
+    /// Where somebody is of whom nothing else is known.
+    async fn whence<T>(&self, request: &Request<T>) -> String {
+        match request.extensions().get::<From>() {
+            Some(from) => self.activity.address(from).await,
+            None => String::new(),
+        }
     }
 }

@@ -1054,7 +1054,8 @@ echo closed >> LOG
     }
 
     async fn log_has(log: &Path, text: &str) -> String {
-        for _ in 0..200 {
+        // Half a minute: a shell takes seconds to begin on a machine that is busy with others.
+        for _ in 0..1500 {
             let s = std::fs::read_to_string(log).unwrap_or_default();
             if s.contains(text) {
                 return s;

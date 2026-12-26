@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
+use saarthi_client::Token;
 use saarthi_node::wrapper;
 
 #[macro_use]
@@ -17,6 +18,8 @@ mod plain;
 mod agent;
 mod connect;
 mod ctl;
+mod invite;
+mod join;
 mod route;
 mod tui;
 mod verbs;
@@ -44,6 +47,8 @@ enum Command {
     /// Talk to the hub's control service as a client, by the names that scripts had before the verbs above; and what is an
     /// admin's.
     Ctl(CtlArgs),
+    Join(join::JoinArgs),
+    Invite(Inviting),
     /// Run Claude Code under a PTY the node daemon can interrupt and kill.
     Run(RunArgs),
     /// A shell on a machine, or a command run there, through the hub, as ssh would
@@ -116,7 +121,7 @@ struct CpArgs {
     paths: Vec<String>,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 struct HubArgs {
     /// The hub, `http://host:port`. Defaults to `hub` in `~/.config/saarthi/ctl.toml`.
     #[arg(long, env = "SAARTHI_HUB")]
@@ -131,19 +136,59 @@ struct HubArgs {
     direct: bool,
 }
 
-/// The way to the hub and this client's token: `--hub`, `--token-file` and `--direct`, else
-/// `ctl.toml`.
-fn hub_route(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) -> Result<(route::Route, String)> {
+/// The way to the hub and this client's token (ADR-0109, 11): `--hub`, `--token-file` and `--direct`; else the socket that
+/// `SAARTHI_SOCKET` names; else `ctl.toml` when it names a token file; else this machine's node, by its own socket; else who
+/// this machine joined as. The first that is there is the one: when it fails no other is tried in its place.
+fn to_the_hub(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) -> Result<(route::Route, Token)> {
+    let given = hub.is_some() || token_file.is_some() || direct;
+    let by = |address: Option<String>, socket: PathBuf| {
+        let address = address.unwrap_or_else(|| "this machine's node".into());
+        Ok((route::Route { address, via: route::Via::Socket(socket) }, Token::None))
+    };
+    if let Some(socket) = std::env::var_os("SAARTHI_SOCKET").filter(|_| !given) {
+        return by(None, socket.into());
+    }
     let path = ctl::config_path().context("HOME is not set")?;
-    let (route, token_file) = ctl::Config::load(&path)?.resolve(hub, token_file, direct, &path)?;
-    let token = std::fs::read_to_string(&token_file).with_context(|| format!("reading {}", token_file.display()))?;
-    Ok((route, token.trim().to_string()))
+    let config = ctl::Config::load(&path)?;
+    if token_file.is_none() && config.token_file.is_none() {
+        let own = std::env::var_os("SAARTHI_IDENTITY_FILE").map(PathBuf::from);
+        let file = own.map_or_else(|| Ok(join::state_dir()?.join(saarthi_node::identity::FILE)), anyhow::Ok)?;
+        let own = saarthi_node::identity::Identity::load(&file)?;
+        // Of one that joined as a command line alone no node knows.
+        let alone = own.as_ref().is_some_and(|own| own.node.is_none());
+        if !given
+            && !alone
+            && let Some(socket) = saarthi_client::machines_socket()
+        {
+            return by(own.map(|own| own.hub), socket);
+        }
+        if let Some(own) = own
+            && let Some(token) = own.client
+        {
+            // Without a key of its tailnet the machine's own network has the hub.
+            let via = match own.tailnet_key.is_some() && !direct && !config.direct {
+                true => route::Via::Agent(Some(file)),
+                false => route::Via::Direct,
+            };
+            return Ok((route::Route { address: hub.unwrap_or(own.hub), via }, Token::Text(token)));
+        }
+    }
+    let (route, token_file) = config.resolve(hub, token_file, direct, &path)?;
+    Ok((route, Token::File(token_file)))
 }
 
-/// A client of the hub that `--hub`, `--token-file` and `--direct` name, else `ctl.toml`.
+/// A client of the hub that `--hub`, `--token-file` and `--direct` name, else as [`to_the_hub`] finds it.
 async fn hub_client(args: HubArgs) -> Result<saarthi_client::Client> {
-    let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+    let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
     route.client(&token).await
+}
+
+#[derive(Args)]
+struct Inviting {
+    #[command(flatten)]
+    hub: HubArgs,
+    #[command(flatten)]
+    invite: invite::InviteArgs,
 }
 
 #[derive(Args)]
@@ -236,14 +281,19 @@ async fn main() -> Result<()> {
             std::process::exit(code)
         }
         Command::Tui(args) => {
-            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+            let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
             let config = ctl::Config::load(&ctl::config_path().context("HOME is not set")?)?;
             let theme = args.theme.filter(|t| !t.is_empty()).or(config.theme);
-            tui::run(&route, &token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
+            tui::run(&route, token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
+        }
+        Command::Join(args) => join::join(args).await,
+        Command::Invite(args) => {
+            let (route, token) = to_the_hub(args.hub.hub, args.hub.token_file, args.hub.direct)?;
+            invite::invite(route, token, args.invite).await
         }
         Command::Ctl(args) => {
-            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
-            ctl::run(&route, &token, args.cmd).await
+            let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
+            ctl::run(&route, token, args.cmd).await
         }
         Command::Why(args) => {
             let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is not set")?;

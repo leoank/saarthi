@@ -11,6 +11,7 @@ use common::{HubProc, req};
 use flate2::{Compression, write::GzEncoder};
 use saarthi_hub::{accounts::Accounts, config::Config, db::Db};
 use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::control::v2::labels_client::LabelsClient;
 use saarthi_proto::control::v2::notifications_client::NotificationsClient;
 use saarthi_proto::control::v2::quotas_client::QuotasClient;
 use saarthi_proto::control::v2::sessions_client::SessionsClient;
@@ -467,6 +468,15 @@ async fn a_start_a_resume_a_fork_and_a_switch_are_refused_when_there_is_no_room(
     assert!(spent(
         c.start(req(StartRequest { from, account: "work".into(), ..Default::default() })).await.unwrap_err()
     ));
+    // Of a directory that a rule says it of, however that is typed.
+    let labels = [("project".to_string(), "a".to_string())].into();
+    let rule = Rule { id: "a".into(), cwd: "/w/a".into(), labels, everyone: true, ..Default::default() };
+    let mut rules = LabelsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    rules.set_rule(req(SetRuleRequest { rule: Some(rule), ..Default::default() })).await.unwrap();
+    for cwd in ["/w/a", "/w//b/../a/src/"] {
+        let r = StartRequest { cwd: cwd.into(), labels: Default::default(), ..start("a", "work") };
+        assert!(spent(c.start(req(r)).await.unwrap_err()), "{cwd}");
+    }
     // The node is not there, and that is why these fail: they had room.
     for other in [start("b", "work"), start("a", "home"), start("a", "local")] {
         let e = c.start(req(other)).await.unwrap_err();

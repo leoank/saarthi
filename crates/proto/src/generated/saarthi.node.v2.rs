@@ -150,6 +150,30 @@ pub struct Arrival {
     pub event: ::core::option::Option<super::super::event::v2::Event>,
     #[prost(message, optional, tag = "3")]
     pub record: ::core::option::Option<super::super::event::v2::Record>,
+    /// How the event's session was begun, of one that somebody at the machine started while the hub was away (ADR-0109).
+    /// The event has no facts then.
+    #[prost(message, optional, tag = "4")]
+    pub begun: ::core::option::Option<Begun>,
+}
+/// What only whoever starts a session knows of it, and no record of its harness says: as the hub writes it down itself
+/// of one that is started by way of it.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Begun {
+    #[prost(map = "string, string", tag = "1")]
+    pub labels: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
+    #[prost(message, optional, tag = "2")]
+    pub bounds: ::core::option::Option<super::super::control::v2::Bounds>,
+    /// what it was lent, by name alone
+    #[prost(string, repeated, tag = "3")]
+    pub lent: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// empty for the host
+    #[prost(string, tag = "4")]
+    pub profile: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub permission_mode: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Register {
@@ -178,6 +202,9 @@ pub struct Register {
     /// those it can start a session of, the first when none is named
     #[prost(string, repeated, tag = "9")]
     pub harnesses: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The latest requests that are over, with who decided: of one that the hub has open, that is how it ended.
+    #[prost(message, repeated, tag = "10")]
+    pub closed: ::prost::alloc::vec::Vec<super::super::event::v1::PendingClosed>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {

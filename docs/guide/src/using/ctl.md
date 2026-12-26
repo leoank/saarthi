@@ -1,7 +1,8 @@
 # saarthi ctl
 
 `saarthi ctl` is a command-line client of the hub: everything the app does, from a
-terminal or a script. It needs a file holding a client token and the way to the hub. Put
+terminal or a script. On a machine that [joined by an invite](../setup/node.md#1-joining-the-hub) it needs nothing more: it goes by [the machine's node](../setup/node.md#the-machines-own-socket). Else
+it needs a file holding a client token and the way to the hub, and with that file named it goes by them. Put
 them in `~/.config/saarthi/ctl.toml` (or `$XDG_CONFIG_HOME/saarthi/ctl.toml`) once:
 
 ```toml
@@ -16,7 +17,7 @@ hub = "http://ghost001:7700"
 
 The same file says how `saarthi tui` looks, with `theme` and `hindi`: see [How it looks](tui.md#how-it-looks).
 
-By default `saarthi ctl`, `saarthi tui`, `saarthi connect` and `saarthi cp` reach the hub
+With such a file `saarthi ctl`, `saarthi tui`, `saarthi connect` and `saarthi cp` reach the hub
 through a tailnet identity of their own, as the app does, whatever network this machine is
 on and whether or not a node runs here. One background process per user, `saarthi agent`,
 holds that identity for all of them: the first command starts it (a second or two; the

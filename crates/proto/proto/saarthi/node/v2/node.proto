@@ -123,6 +123,19 @@ message Arrival {
   uint64 seq = 1;
   saarthi.event.v2.Event event = 2;
   saarthi.event.v2.Record record = 3;
+  // How the event's session was begun, of one that somebody at the machine started while the hub was away (ADR-0109).
+  // The event has no facts then.
+  Begun begun = 4;
+}
+
+// What only whoever starts a session knows of it, and no record of its harness says: as the hub writes it down itself
+// of one that is started by way of it.
+message Begun {
+  map<string, string> labels = 1;
+  saarthi.control.v2.Bounds bounds = 2;
+  repeated string lent = 3;     // what it was lent, by name alone
+  string profile = 4;           // empty for the host
+  string permission_mode = 5;
 }
 
 message Register {
@@ -139,6 +152,8 @@ message Register {
   // Whether it offers a shell to clients (`--terminal`, ADR-0054).
   bool terminal = 8;
   repeated string harnesses = 9; // those it can start a session of, the first when none is named
+  // The latest requests that are over, with who decided: of one that the hub has open, that is how it ended.
+  repeated saarthi.event.v1.PendingClosed closed = 10;
 }
 
 message HubMessage {

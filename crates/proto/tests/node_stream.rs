@@ -115,7 +115,7 @@ async fn link_round_trip() {
             body: Some(node_message::Body::Event(Arrival {
                 seq: 1,
                 event: Some(Event { session: "s1".into(), ..Default::default() }),
-                record: None,
+                ..Default::default()
             })),
         },
     ]);

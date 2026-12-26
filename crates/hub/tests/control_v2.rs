@@ -223,7 +223,7 @@ async fn accounts_labels_and_people_are_read_and_set() {
 
     let mut admin = AdminClient::new(ch);
     admin.onboard(req(OnboardRequest { name: "ana".into(), role: "member".into() })).await.unwrap();
-    let invite = InviteRequest { kind: Some(invite_request::Kind::Person("ana".into())) };
+    let invite = InviteRequest { kind: Some(invite_request::Kind::Person("ana".into())), ..Default::default() };
     assert!(admin.invite(req(invite)).await.unwrap().into_inner().link.starts_with("https://hub.example/enrol#"));
     let people = admin.people(req(PeopleRequest {})).await.unwrap().into_inner().people;
     let people: Vec<_> = people.iter().map(|p| (p.name.as_str(), p.role.as_str(), p.owner)).collect();
@@ -1333,7 +1333,7 @@ async fn what_a_caller_that_hangs_up_asked_for_is_told_of_and_in_force_or_not_th
         let gone = format!("s_{n}");
         cut!(sessions.delete(req(DeleteRequest { session: gone.clone() })));
         let guest = credentials.iter().find(|c| c.name == format!("guest{n}")).unwrap().id.clone();
-        cut!(admin.revoke_credential(req(RevokeCredentialRequest { id: guest.clone() })));
+        cut!(admin.revoke_credential(req(RevokeCredentialRequest { id: guest.clone(), invited: false })));
         let text = r#"forbid (principal, action == Saarthi::Action::"ViewAudit", resource);"#.to_string();
         if n % 2 == 0 {
             cut!(admin.set_policy(req(SetPolicyRequest { id: "no".into(), text })));

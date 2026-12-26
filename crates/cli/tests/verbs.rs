@@ -428,6 +428,7 @@ async fn a_verb_whose_reader_has_gone_keeps_its_code_and_does_not_panic() {
         assert!(since.elapsed() < Duration::from_secs(20), "it goes on for nobody");
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(watch.wait().unwrap().code(), Some(0));
     for errors_too in [false, true] {
         assert_eq!(unheard(&["start", "laptop", &dir, "fail now", "--wait"], errors_too), Some(5));
         assert_eq!(unheard(&["about", "s_nobody"], errors_too), Some(1));

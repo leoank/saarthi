@@ -1074,6 +1074,7 @@ function policies() {
   $("bootstrap-what").textContent = p.bootstrap_source;
   $("bootstrap-source").textContent = `Read from ${p.bootstrap_source}.`;
   $("bootstrap-text").textContent = p.bootstrap;
+  $("always-text").textContent = p.always;
   $("stored-list").replaceChildren(
     ...p.stored.map((s) =>
       el("li", {},
@@ -1136,7 +1137,7 @@ function suggest(list, kind) {
 }
 
 function verdict(label, r) {
-  const by = r.reasons.map((x) => (x.part === "bootstrap" ? `bootstrap ${x.policy}` : `stored ${x.part} (${x.policy})`));
+  const by = r.reasons.map((x) => ({ always: `the hub's own ${x.policy}`, bootstrap: `bootstrap ${x.policy}` })[x.part] || `stored ${x.part} (${x.policy})`);
   const why = r.reasons.length ? `by ${by.join(", ")}` : r.allowed ? "" : "no policy permits it";
   return el("div", { class: `status ${r.allowed ? "passed" : "wrong"}` },
     el("strong", {}, r.allowed ? "allowed" : "refused"), ` ${label}${why ? ", " + why : ""}`,

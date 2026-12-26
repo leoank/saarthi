@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use saarthi_client::Client;
+use saarthi_client::{Client, Token};
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
 
@@ -49,14 +49,14 @@ async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
     Ok(())
 }
 
-pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
+pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
         return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
     }
     if matches!(cmd, Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
         return quotas(saarthi_client::Hub::over(route.channel().await?, token), cmd).await;
     }
-    let mut c = route.client(token).await?;
+    let mut c = route.client(&token).await?;
     match cmd {
         Ctl::Nodes => {
             let r = c.list_nodes(ListNodesRequest {}).await?;
@@ -523,9 +523,12 @@ async fn pair(
     let key = key_file.map(read_secret).transpose()?;
     let hub = route.address.as_str();
     let address = address.unwrap_or_else(|| hub.to_string());
+    if !address.contains("://") {
+        bail!("say with --address where the phone reaches the hub");
+    }
     // The phone's token, tried from here: a wrong one is better found now than on the phone.
     let check = async {
-        let mut c = route.client(&token).await?;
+        let mut c = route.client(&token.as_str().into()).await?;
         c.list_nodes(ListNodesRequest {}).await?;
         anyhow::Ok(())
     };
@@ -538,15 +541,7 @@ async fn pair(
         eprintln!("warning: {address} is this machine's own address; pass --address with one the phone reaches");
     }
     let link = pair_link(name, &address, &token, key.as_deref());
-    let code = qrcode::QrCode::new(link.as_bytes()).context("making the QR code")?;
-    // Light modules as blocks, for a terminal with a dark background.
-    let art = code
-        .render::<qrcode::render::unicode::Dense1x2>()
-        .dark_color(qrcode::render::unicode::Dense1x2::Light)
-        .light_color(qrcode::render::unicode::Dense1x2::Dark)
-        .quiet_zone(true)
-        .build();
-    println!("{art}");
+    println!("{}", crate::invite::qr(&link)?);
     eprintln!(
         "Scan this with the phone's camera and open it in saarthi. It holds the hub's token{}: show it to no one else.",
         if key.is_some() { " and a tailnet key" } else { "" }

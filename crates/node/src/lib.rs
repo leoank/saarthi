@@ -5,6 +5,7 @@
 
 mod asked;
 pub mod awake;
+pub mod begun;
 pub mod claude_api;
 mod commands;
 pub mod containment;
@@ -18,10 +19,13 @@ pub mod health;
 pub mod heard;
 pub mod hooks;
 pub mod hub_client;
+pub mod identity;
 pub mod ids;
 pub mod link;
+mod local;
 pub mod node;
 pub mod outbox;
+pub mod own_socket;
 pub mod pending;
 pub mod questions;
 pub mod queue;

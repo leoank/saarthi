@@ -155,7 +155,8 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
         }
     }
     let added = sqlx::query(
-        "SELECT id, name, person, app, hash FROM tokens WHERE kind = ?1 AND bootstrap = 0 AND revoked_ms IS NULL",
+        "SELECT t.id, t.name, t.person, t.app, t.hash, coalesce(i.machine, 0) AS machine, coalesce(i.waits, 0) AS waits
+         FROM tokens t LEFT JOIN invited i ON i.token = t.id WHERE t.kind = ?1 AND t.bootstrap = 0 AND t.revoked_ms IS NULL",
     )
     .bind(kind.as_str())
     .fetch_all(&db.pool)
@@ -163,16 +164,34 @@ pub async fn load_tokens(db: &Db, kind: Kind, tokens: &Tokens, authz: &crate::au
     for r in added {
         tokens.insert(
             r.get("hash"),
-            Holder { id: r.get("id"), name: r.get("name"), person: r.get("person"), app: r.get("app") },
+            Holder {
+                id: r.get("id"),
+                name: r.get("name"),
+                person: r.get("person"),
+                app: r.get("app"),
+                machine: r.get("machine"),
+                waits: r.get("waits"),
+            },
         );
     }
-    for (_, holder) in tokens.holders() {
-        match kind {
-            Kind::Client => authz.set_client(&holder.name, &holder.person)?,
-            Kind::Node => authz.own_node(&holder.name, &holder.person),
-        }
+    let mut holders = tokens.holders();
+    // What waits comes first, so that a name stands for what it waits to take the place of.
+    holders.sort_by_key(|(_, h)| !h.waits);
+    for (_, holder) in &holders {
+        stands_for(authz, kind, holder)?;
     }
     Ok(())
+}
+
+/// Tells the policies whose this is by its name, and what.
+pub(crate) fn stands_for(authz: &crate::authz::Authz, kind: Kind, h: &Holder) -> Result<()> {
+    match kind {
+        Kind::Client => authz.set_client(&h.name, &h.person, h.machine),
+        Kind::Node => {
+            authz.own_node(&h.name, &h.person);
+            Ok(())
+        }
+    }
 }
 
 /// At start: the people onboarded, in their roles, and those offboarded, in none.
@@ -277,7 +296,12 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     for q in [
         "DELETE FROM passkeys WHERE person = ?1",
         "DELETE FROM admin_sessions WHERE person = ?1",
-        "DELETE FROM enrolments WHERE person = ?1",
+        "DELETE FROM enrolments WHERE person = ?1 OR used_ms IS NULL AND created_by IN (
+           SELECT 'Saarthi::Person::\"' || ?1 || '\"' UNION
+           SELECT 'Saarthi::Client::\"' || name || '\"' FROM tokens WHERE kind = 'client' AND person = ?1)",
+        "UPDATE invites SET withdrawn_ms = unixepoch() * 1000
+         WHERE used_ms IS NULL AND withdrawn_ms IS NULL AND (person = ?1 OR created_by = 'Saarthi::Person::\"' || ?1 || '\"'
+           OR by_token IN (SELECT id FROM tokens WHERE person = ?1))",
     ] {
         sqlx::query(q).bind(name).execute(&mut *tx).await.map_err(internal)?;
     }
@@ -295,7 +319,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     Ok(())
 }
 
-fn tokens_of(hub: &Hub, kind: Kind) -> &Tokens {
+pub(crate) fn tokens_of(hub: &Hub, kind: Kind) -> &Tokens {
     match kind {
         Kind::Client => &hub.client_tokens,
         Kind::Node => &hub.node_tokens,
@@ -328,14 +352,52 @@ pub async fn add_token(
     if tokens.names().iter().any(|n| n == name) {
         return Err(conflict(format!("a {} named {name} has a token: rotate or revoke it", kind.as_str())));
     }
+    not_anothers(&hub.db, kind, name, person).await?;
     if !app.is_empty() && !hub.client_tokens.names().iter().any(|n| n == app) {
         return Err(Status::not_found(format!("no client {app} for the node to be in")));
     }
-    issue(hub, kind, name, person, app, device, by).await
+    issue(hub, kind, name, person, app, device, by, None).await
+}
+
+/// Refuses a name that somebody else held before: what a client launched is its person's by its name, and a machine keeps by
+/// its name all that it has on the record.
+pub(crate) async fn not_anothers(db: &Db, kind: Kind, name: &str, person: &str) -> Result<(), Status> {
+    let last: Option<String> = sqlx::query_scalar(
+        "SELECT person FROM tokens WHERE kind = ?1 AND name = ?2 ORDER BY created_ms DESC, rowid DESC LIMIT 1",
+    )
+    .bind(kind.as_str())
+    .bind(name)
+    .fetch_optional(&db.pool)
+    .await
+    .map_err(internal)?;
+    // Of a line that is gone from a token file, which was the owner's, only what it did says that it was there.
+    let was = match (last, kind) {
+        (Some(person), _) => Some(person),
+        (None, Kind::Client) => {
+            sqlx::query_scalar("SELECT ?2 FROM sessions WHERE launched_by = 'client:' || ?1 LIMIT 1")
+                .bind(name)
+                .bind(OWNER)
+                .fetch_optional(&db.pool)
+                .await
+                .map_err(internal)?
+        }
+        (None, Kind::Node) => sqlx::query_scalar("SELECT ?2 FROM nodes WHERE name = ?1")
+            .bind(name)
+            .bind(OWNER)
+            .fetch_optional(&db.pool)
+            .await
+            .map_err(internal)?,
+    };
+    match was {
+        Some(was) if was != person => {
+            Err(conflict(format!("{name} was another's, and what it did stays theirs: pick another name")))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// What a client may be said to be; the empty one is not said.
-fn check_device(kind: Kind, device: &str) -> Result<(), Status> {
+pub(crate) fn check_device(kind: Kind, device: &str) -> Result<(), Status> {
     match device {
         "" => Ok(()),
         "phone" | "terminal" | "web" | "app" if kind == Kind::Client => Ok(()),
@@ -356,6 +418,7 @@ pub async fn set_device(hub: &Hub, id: &str, device: &str) -> Result<(), Status>
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn issue(
     hub: &Hub,
     kind: Kind,
@@ -364,6 +427,7 @@ async fn issue(
     app: &str,
     device: &str,
     by: &str,
+    instead_of: Option<&str>,
 ) -> Result<(String, String), Status> {
     let token = mint(kind);
     let h = hash(&token);
@@ -384,11 +448,23 @@ async fn issue(
     .execute(&hub.db.pool)
     .await
     .map_err(internal)?;
-    let holder = Holder { id: id.clone(), name: name.to_string(), person: person.to_string(), app: app.to_string() };
-    match kind {
-        Kind::Client => hub.authz.set_client(name, person).map_err(internal)?,
-        Kind::Node => hub.authz.own_node(name, person),
-    }
+    // What a machine's is stays one.
+    let machine = match instead_of {
+        Some(old) => sqlx::query_scalar(
+            "INSERT INTO invited (token, invite, machine, waits)
+             SELECT ?1, invite, machine, 0 FROM invited WHERE token = ?2 RETURNING machine",
+        )
+        .bind(&id)
+        .bind(old)
+        .fetch_optional(&hub.db.pool)
+        .await
+        .map_err(internal)?
+        .unwrap_or(false),
+        None => false,
+    };
+    let holder =
+        Holder { id: id.clone(), name: name.into(), person: person.into(), app: app.into(), machine, waits: false };
+    stands_for(&hub.authz, kind, &holder).map_err(internal)?;
     tokens_of(hub, kind).insert(h, holder);
     tracing::info!(kind = kind.as_str(), %name, %person, %by, "token added");
     Ok((id, token))
@@ -418,22 +494,48 @@ pub async fn token_owner(db: &Db, id: &str) -> Result<(Kind, String, String), St
     Ok((kind, row.get("name"), row.get("person")))
 }
 
-/// Revokes a token: its next call fails, and what it has open (a watch, a node's link)
-/// closes now. A token-file line's revocation holds while the line stays.
-pub async fn revoke_token(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
+/// Revokes a token: its next call fails, what it has open (a watch, a node's link) closes now, and its invites that
+/// nobody took are over. A token-file line's revocation holds while the line stays. With `invited` all that it invited
+/// goes too, and what that did; otherwise it is said what is left of that, by the ids.
+pub async fn revoke_token(hub: &Hub, id: &str, invited: bool, by: &str) -> Result<Vec<String>, Status> {
     let _changing = hub.changing.lock().await;
-    revoke(hub, id, by).await
+    let mut came = crate::invites::came_of(&hub.db, id).await?;
+    revoke(hub, id, by).await?;
+    if invited {
+        for id in came.drain(..) {
+            revoke(hub, &id, by).await?;
+        }
+    }
+    Ok(came)
 }
 
-async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
+pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
     let (kind, name, ..) = live_token(&hub.db, id).await?;
+    let mut tx = hub.db.pool.begin().await.map_err(internal)?;
+    let now = now_ms();
     sqlx::query("UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE id = ?1")
         .bind(id)
-        .bind(now_ms())
+        .bind(now)
         .bind(by)
-        .execute(&hub.db.pool)
+        .execute(&mut *tx)
         .await
         .map_err(internal)?;
+    sqlx::query(
+        "UPDATE invites SET withdrawn_ms = ?2 WHERE by_token = ?1 AND used_ms IS NULL AND withdrawn_ms IS NULL",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    if kind == Kind::Client {
+        sqlx::query("DELETE FROM enrolments WHERE created_by = ?1 AND used_ms IS NULL")
+            .bind(crate::who::Who::client(&name, "").recorded())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+    }
+    tx.commit().await.map_err(internal)?;
     tokens_of(hub, kind).remove(id);
     hub.activity.revoke(id);
     tracing::info!(kind = kind.as_str(), %name, %by, "token revoked");
@@ -450,7 +552,7 @@ pub async fn rotate_token(hub: &Hub, id: &str, by: &str) -> Result<(String, Stri
         .await
         .map_err(internal)?;
     revoke(hub, id, by).await?;
-    issue(hub, kind, &name, &person, &app, &device, by).await
+    issue(hub, kind, &name, &person, &app, &device, by, Some(id)).await
 }
 
 /// A person, as an admin sees them.
@@ -511,13 +613,17 @@ pub struct Credential {
     pub created_by: String,
     pub revoked_ms: Option<i64>,
     pub revoked_by: Option<String>,
+    /// The invite that made it, if one did; and whether that was a machine's, and it waits for its first use.
+    pub invite: String,
+    pub machine: bool,
+    pub waits: bool,
 }
 
 /// Every token there is or was.
 pub async fn credentials(hub: &Hub) -> Result<Vec<Credential>, Status> {
     sqlx::query_as(
-        "SELECT id, kind, name, person, app, device, bootstrap, created_ms, created_by, revoked_ms, revoked_by
-         FROM tokens ORDER BY kind, name, created_ms",
+        "SELECT t.*, coalesce(i.invite, '') AS invite, coalesce(i.machine, 0) AS machine, coalesce(i.waits, 0) AS waits
+         FROM tokens t LEFT JOIN invited i ON i.token = t.id ORDER BY kind, name, created_ms",
     )
     .fetch_all(&hub.db.pool)
     .await

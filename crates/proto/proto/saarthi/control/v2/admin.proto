@@ -9,6 +9,9 @@ service Admin {
   rpc Offboard(OffboardRequest) returns (OffboardResponse);
   // A single-use link, shown this once.
   rpc Invite(InviteRequest) returns (InviteResponse);
+  // Those of devices and machines, the latest first; one's own unless one may manage credentials.
+  rpc Invites(InvitesRequest) returns (InvitesResponse);
+  rpc Withdraw(WithdrawRequest) returns (WithdrawResponse);
   // Their names and dates, never their values.
   rpc Credentials(CredentialsRequest) returns (CredentialsResponse);
   rpc RevokeCredential(RevokeCredentialRequest) returns (RevokeCredentialResponse);
@@ -57,13 +60,71 @@ message OffboardResponse {}
 message InviteRequest {
   oneof kind {
     string person = 1;          // a passkey of theirs on the admin page (ADR-0082)
+    Device client = 2;          // a phone, a laptop, a program
+    Machine machine = 3;        // a node, and its person's client there, which does no admin work
+  }
+  uint32 minutes = 4;           // how long it is good; 0: ten, and a passkey's a day. A day at most
+  // Puts the key of the hub's tailnet in the link, for whoever is on no network that has the hub. The key outlives
+  // the invite.
+  bool tailnet = 5;
+  string address = 6;           // where the hub is reached; empty: as it says itself
+
+  message Device {
+    string person = 1;          // whose
+    string name = 2;            // empty: as whoever joins says
+    string device = 3;          // as in `Credential`
+  }
+  message Machine {
+    string person = 1;
+    string name = 2;
+    // In place of the machine of this name, which keeps its record. The old credentials end when the new ones are first
+    // used.
+    bool replace = 3;
   }
 }
 
 message InviteResponse {
   string link = 1;
   int64 expires_ms = 2;
+  string id = 3;                // to withdraw it by; empty for a passkey's
 }
+
+message InvitesRequest {}
+
+message InvitesResponse {
+  repeated Invited invites = 1;
+}
+
+message Invited {
+  string id = 1;
+  string kind = 2;              // `client`, `machine`
+  string person = 3;
+  string name = 4;
+  bool replaces = 5;
+  string by = 6;                // `Saarthi::Person::"owner"`, `hub:socket`
+  string by_credential = 7;     // the id of the credential that made it, with which it ends; empty for none
+  int64 created_ms = 8;
+  int64 expires_ms = 9;
+  State state = 10;
+  int64 taken_ms = 11;
+  string taken_as = 12;         // its name
+  string taken_from = 13;       // the address
+  repeated string credentials = 14; // that came of it, by their ids
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_OPEN = 1;
+    STATE_TAKEN = 2;
+    STATE_WITHDRAWN = 3;
+    STATE_OVER = 4;
+  }
+}
+
+message WithdrawRequest {
+  string id = 1;
+}
+
+message WithdrawResponse {}
 
 message Credential {
   string id = 1;
@@ -77,6 +138,9 @@ message Credential {
   int64 revoked_ms = 9;         // 0 while it holds
   string revoked_by = 10;
   string device = 11;           // what a client is: `phone`, `terminal`, `web`, `app`; empty: not said
+  string invite = 12;           // the invite that made it, by its id; empty: none did
+  bool machine = 13;            // of a machine's invite: as a client it does no admin work and invites nobody
+  bool waits = 14;              // in place of another, which holds until this is first used
 }
 
 message CredentialsRequest {}
@@ -87,9 +151,12 @@ message CredentialsResponse {
 
 message RevokeCredentialRequest {
   string id = 1;
+  bool invited = 2;             // and all that it invited, and what that did
 }
 
-message RevokeCredentialResponse {}
+message RevokeCredentialResponse {
+  repeated string left = 1;     // what it had invited and is not revoked, by the ids
+}
 
 message AddAccountRequest {
   string name = 1;
@@ -116,6 +183,7 @@ message Policy {
 message PoliciesRequest {}
 
 message PoliciesResponse {
+  string always = 4;            // the hub's own, which hold beside all others
   string bootstrap = 1;
   string bootstrap_source = 2;  // its file, or `built in`
   repeated Policy stored = 3;

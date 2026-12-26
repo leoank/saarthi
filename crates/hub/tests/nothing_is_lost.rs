@@ -95,11 +95,11 @@ fn hub(dir: &Path, addr: &str) -> Killed {
     Killed(hub.current_dir(dir).stdout(Stdio::null()).stderr(log(dir, "hub.log")).spawn().unwrap())
 }
 
-/// Copies the hub's database, all of its files, over what is there.
+/// Copies the hub's database, all of its files, over what is there. The hub's socket is beside them, and is none.
 fn copy_db(from: &Path, to: &Path) {
     let _ = std::fs::remove_dir_all(to);
     std::fs::create_dir(to).unwrap();
-    for f in std::fs::read_dir(from).unwrap().flatten() {
+    for f in std::fs::read_dir(from).unwrap().flatten().filter(|f| f.file_type().unwrap().is_file()) {
         std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
     }
 }

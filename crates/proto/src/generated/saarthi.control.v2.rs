@@ -1195,16 +1195,55 @@ pub struct OffboardRequest {
 pub struct OffboardResponse {}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InviteRequest {
-    #[prost(oneof = "invite_request::Kind", tags = "1")]
+    /// how long it is good; 0: ten, and a passkey's a day. A day at most
+    #[prost(uint32, tag = "4")]
+    pub minutes: u32,
+    /// Puts the key of the hub's tailnet in the link, for whoever is on no network that has the hub. The key outlives
+    /// the invite.
+    #[prost(bool, tag = "5")]
+    pub tailnet: bool,
+    /// where the hub is reached; empty: as it says itself
+    #[prost(string, tag = "6")]
+    pub address: ::prost::alloc::string::String,
+    #[prost(oneof = "invite_request::Kind", tags = "1, 2, 3")]
     pub kind: ::core::option::Option<invite_request::Kind>,
 }
 /// Nested message and enum types in `InviteRequest`.
 pub mod invite_request {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Device {
+        /// whose
+        #[prost(string, tag = "1")]
+        pub person: ::prost::alloc::string::String,
+        /// empty: as whoever joins says
+        #[prost(string, tag = "2")]
+        pub name: ::prost::alloc::string::String,
+        /// as in `Credential`
+        #[prost(string, tag = "3")]
+        pub device: ::prost::alloc::string::String,
+    }
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Machine {
+        #[prost(string, tag = "1")]
+        pub person: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub name: ::prost::alloc::string::String,
+        /// In place of the machine of this name, which keeps its record. The old credentials end when the new ones are first
+        /// used.
+        #[prost(bool, tag = "3")]
+        pub replace: bool,
+    }
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Kind {
         /// a passkey of theirs on the admin page (ADR-0082)
         #[prost(string, tag = "1")]
         Person(::prost::alloc::string::String),
+        /// a phone, a laptop, a program
+        #[prost(message, tag = "2")]
+        Client(Device),
+        /// a node, and its person's client there, which does no admin work
+        #[prost(message, tag = "3")]
+        Machine(Machine),
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1213,7 +1252,109 @@ pub struct InviteResponse {
     pub link: ::prost::alloc::string::String,
     #[prost(int64, tag = "2")]
     pub expires_ms: i64,
+    /// to withdraw it by; empty for a passkey's
+    #[prost(string, tag = "3")]
+    pub id: ::prost::alloc::string::String,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InvitesRequest {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct InvitesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub invites: ::prost::alloc::vec::Vec<Invited>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Invited {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    /// `client`, `machine`
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub person: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(bool, tag = "5")]
+    pub replaces: bool,
+    /// `Saarthi::Person::"owner"`, `hub:socket`
+    #[prost(string, tag = "6")]
+    pub by: ::prost::alloc::string::String,
+    /// the id of the credential that made it, with which it ends; empty for none
+    #[prost(string, tag = "7")]
+    pub by_credential: ::prost::alloc::string::String,
+    #[prost(int64, tag = "8")]
+    pub created_ms: i64,
+    #[prost(int64, tag = "9")]
+    pub expires_ms: i64,
+    #[prost(enumeration = "invited::State", tag = "10")]
+    pub state: i32,
+    #[prost(int64, tag = "11")]
+    pub taken_ms: i64,
+    /// its name
+    #[prost(string, tag = "12")]
+    pub taken_as: ::prost::alloc::string::String,
+    /// the address
+    #[prost(string, tag = "13")]
+    pub taken_from: ::prost::alloc::string::String,
+    /// that came of it, by their ids
+    #[prost(string, repeated, tag = "14")]
+    pub credentials: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Nested message and enum types in `Invited`.
+pub mod invited {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum State {
+        Unspecified = 0,
+        Open = 1,
+        Taken = 2,
+        Withdrawn = 3,
+        Over = 4,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "STATE_UNSPECIFIED",
+                Self::Open => "STATE_OPEN",
+                Self::Taken => "STATE_TAKEN",
+                Self::Withdrawn => "STATE_WITHDRAWN",
+                Self::Over => "STATE_OVER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "STATE_UNSPECIFIED" => Some(Self::Unspecified),
+                "STATE_OPEN" => Some(Self::Open),
+                "STATE_TAKEN" => Some(Self::Taken),
+                "STATE_WITHDRAWN" => Some(Self::Withdrawn),
+                "STATE_OVER" => Some(Self::Over),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WithdrawRequest {
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WithdrawResponse {}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Credential {
     #[prost(string, tag = "1")]
@@ -1242,6 +1383,15 @@ pub struct Credential {
     /// what a client is: `phone`, `terminal`, `web`, `app`; empty: not said
     #[prost(string, tag = "11")]
     pub device: ::prost::alloc::string::String,
+    /// the invite that made it, by its id; empty: none did
+    #[prost(string, tag = "12")]
+    pub invite: ::prost::alloc::string::String,
+    /// of a machine's invite: as a client it does no admin work and invites nobody
+    #[prost(bool, tag = "13")]
+    pub machine: bool,
+    /// in place of another, which holds until this is first used
+    #[prost(bool, tag = "14")]
+    pub waits: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CredentialsRequest {}
@@ -1254,9 +1404,16 @@ pub struct CredentialsResponse {
 pub struct RevokeCredentialRequest {
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
+    /// and all that it invited, and what that did
+    #[prost(bool, tag = "2")]
+    pub invited: bool,
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RevokeCredentialResponse {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RevokeCredentialResponse {
+    /// what it had invited and is not revoked, by the ids
+    #[prost(string, repeated, tag = "1")]
+    pub left: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AddAccountRequest {
     #[prost(string, tag = "1")]
@@ -1294,6 +1451,9 @@ pub struct Policy {
 pub struct PoliciesRequest {}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PoliciesResponse {
+    /// the hub's own, which hold beside all others
+    #[prost(string, tag = "4")]
+    pub always: ::prost::alloc::string::String,
     #[prost(string, tag = "1")]
     pub bootstrap: ::prost::alloc::string::String,
     /// its file, or `built in`
@@ -1614,6 +1774,55 @@ pub mod admin_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Admin", "Invite"));
             self.inner.unary(req, path, codec).await
         }
+        /// Those of devices and machines, the latest first; one's own unless one may manage credentials.
+        pub async fn invites(
+            &mut self,
+            request: impl tonic::IntoRequest<super::InvitesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::InvitesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Admin/Invites",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Admin", "Invites"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn withdraw(
+            &mut self,
+            request: impl tonic::IntoRequest<super::WithdrawRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::WithdrawResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Admin/Withdraw",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Admin", "Withdraw"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Their names and dates, never their values.
         pub async fn credentials(
             &mut self,
@@ -1891,6 +2100,18 @@ pub mod admin_server {
             &self,
             request: tonic::Request<super::InviteRequest>,
         ) -> std::result::Result<tonic::Response<super::InviteResponse>, tonic::Status>;
+        /// Those of devices and machines, the latest first; one's own unless one may manage credentials.
+        async fn invites(
+            &self,
+            request: tonic::Request<super::InvitesRequest>,
+        ) -> std::result::Result<tonic::Response<super::InvitesResponse>, tonic::Status>;
+        async fn withdraw(
+            &self,
+            request: tonic::Request<super::WithdrawRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::WithdrawResponse>,
+            tonic::Status,
+        >;
         /// Their names and dates, never their values.
         async fn credentials(
             &self,
@@ -2197,6 +2418,92 @@ pub mod admin_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = InviteSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Admin/Invites" => {
+                    #[allow(non_camel_case_types)]
+                    struct InvitesSvc<T: Admin>(pub Arc<T>);
+                    impl<T: Admin> tonic::server::UnaryService<super::InvitesRequest>
+                    for InvitesSvc<T> {
+                        type Response = super::InvitesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::InvitesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Admin>::invites(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = InvitesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Admin/Withdraw" => {
+                    #[allow(non_camel_case_types)]
+                    struct WithdrawSvc<T: Admin>(pub Arc<T>);
+                    impl<T: Admin> tonic::server::UnaryService<super::WithdrawRequest>
+                    for WithdrawSvc<T> {
+                        type Response = super::WithdrawResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::WithdrawRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Admin>::withdraw(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = WithdrawSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -5987,6 +6294,98 @@ pub struct Again {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Unsure {}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InvitedRequest {
+    #[prost(string, tag = "1")]
+    pub code: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InvitedResponse {
+    #[prost(enumeration = "invited_response::Kind", tag = "1")]
+    pub kind: i32,
+    /// whose the device will be
+    #[prost(string, tag = "2")]
+    pub person: ::prost::alloc::string::String,
+    /// what it will be called; empty: as whoever joins says
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    /// the hub's name, for the person who is to say yes
+    #[prost(string, tag = "4")]
+    pub hub: ::prost::alloc::string::String,
+    #[prost(int64, tag = "5")]
+    pub expires_ms: i64,
+    /// it takes the place of the machine that has the name
+    #[prost(bool, tag = "6")]
+    pub replaces: bool,
+}
+/// Nested message and enum types in `InvitedResponse`.
+pub mod invited_response {
+    #[derive(
+        Clone,
+        Copy,
+        Debug,
+        PartialEq,
+        Eq,
+        Hash,
+        PartialOrd,
+        Ord,
+        ::prost::Enumeration
+    )]
+    #[repr(i32)]
+    pub enum Kind {
+        Unspecified = 0,
+        /// a phone, a laptop, a program: one secret
+        Client = 1,
+        /// a node and its person's client there: two
+        Machine = 2,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "KIND_UNSPECIFIED",
+                Self::Client => "KIND_CLIENT",
+                Self::Machine => "KIND_MACHINE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "KIND_UNSPECIFIED" => Some(Self::Unspecified),
+                "KIND_CLIENT" => Some(Self::Client),
+                "KIND_MACHINE" => Some(Self::Machine),
+                _ => None,
+            }
+        }
+    }
+}
+/// Whoever joins makes each secret itself, 32 random bytes as `sc_…` and `sn_…`, and sends the SHA-256 of its text in
+/// lower hex. The same request again is answered as it was for as long as the invite is good.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemRequest {
+    #[prost(string, tag = "1")]
+    pub code: ::prost::alloc::string::String,
+    /// where the invite names none
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub client_hash: ::prost::alloc::string::String,
+    /// a machine's alone
+    #[prost(string, tag = "4")]
+    pub node_hash: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RedeemResponse {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub person: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub hub: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct HelloRequest {
     /// `saarthi-android 0.30.0`, for the hub's log
     #[prost(string, tag = "1")]
@@ -6141,6 +6540,53 @@ pub mod hub_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Hub", "Hello"));
             self.inner.unary(req, path, codec).await
         }
+        /// The two calls that take no credential (ADR-0109): what an invite is for, which does not spend it, and taking it. A
+        /// code that is not good, whatever it was before, is NOT_FOUND in the same words.
+        pub async fn invited(
+            &mut self,
+            request: impl tonic::IntoRequest<super::InvitedRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::InvitedResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Hub/Invited",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Hub", "Invited"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn redeem(
+            &mut self,
+            request: impl tonic::IntoRequest<super::RedeemRequest>,
+        ) -> std::result::Result<tonic::Response<super::RedeemResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Hub/Redeem",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Hub", "Redeem"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -6161,6 +6607,16 @@ pub mod hub_server {
             &self,
             request: tonic::Request<super::HelloRequest>,
         ) -> std::result::Result<tonic::Response<super::HelloResponse>, tonic::Status>;
+        /// The two calls that take no credential (ADR-0109): what an invite is for, which does not spend it, and taking it. A
+        /// code that is not good, whatever it was before, is NOT_FOUND in the same words.
+        async fn invited(
+            &self,
+            request: tonic::Request<super::InvitedRequest>,
+        ) -> std::result::Result<tonic::Response<super::InvitedResponse>, tonic::Status>;
+        async fn redeem(
+            &self,
+            request: tonic::Request<super::RedeemRequest>,
+        ) -> std::result::Result<tonic::Response<super::RedeemResponse>, tonic::Status>;
     }
     #[derive(Debug)]
     pub struct HubServer<T> {
@@ -6266,6 +6722,92 @@ pub mod hub_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = HelloSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Hub/Invited" => {
+                    #[allow(non_camel_case_types)]
+                    struct InvitedSvc<T: Hub>(pub Arc<T>);
+                    impl<T: Hub> tonic::server::UnaryService<super::InvitedRequest>
+                    for InvitedSvc<T> {
+                        type Response = super::InvitedResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::InvitedRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Hub>::invited(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = InvitedSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Hub/Redeem" => {
+                    #[allow(non_camel_case_types)]
+                    struct RedeemSvc<T: Hub>(pub Arc<T>);
+                    impl<T: Hub> tonic::server::UnaryService<super::RedeemRequest>
+                    for RedeemSvc<T> {
+                        type Response = super::RedeemResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::RedeemRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Hub>::redeem(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = RedeemSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

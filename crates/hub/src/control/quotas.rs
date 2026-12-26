@@ -9,7 +9,7 @@ use tonic::Status;
 
 use super::{check_labels, internal};
 use crate::authz::Res;
-use crate::labels::from_rules;
+use crate::labels::{from_rules, plain};
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Period, Quota, Spender, Stand, Whom};
 use crate::who::Who;
@@ -97,7 +97,7 @@ impl Hub {
         labels: &HashMap<String, String>,
         cwd: &str,
     ) -> Result<Spender, Status> {
-        let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, cwd);
+        let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, &plain(cwd));
         all.extend(labels.clone());
         Ok(Spender { labels: all, launched_by: client.launcher() })
     }

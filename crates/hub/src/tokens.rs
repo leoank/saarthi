@@ -14,12 +14,16 @@ use sha2::{Digest, Sha256};
 
 /// Who a token is: its row's id, the name, the person holding it and, for a node in an
 /// app, the app's client name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Holder {
     pub id: String,
     pub name: String,
     pub person: String,
     pub app: String,
+    /// An invite of a machine made it (ADR-0109).
+    pub machine: bool,
+    /// Made in place of another of the name, which holds until this is first used.
+    pub waits: bool,
 }
 
 #[derive(Debug, Default)]
@@ -64,6 +68,7 @@ impl Tokens {
                 name: name.to_string(),
                 person: crate::authz::OWNER.to_string(),
                 app,
+                ..Default::default()
             };
             if by_hash.insert(h, holder).is_some() {
                 bail!("line {}: token used twice", n + 1);
@@ -121,6 +126,11 @@ impl Tokens {
         self.by_hash.write().unwrap().insert(hash, holder);
     }
 
+    /// The token with this row id is in use, and what its name stands for.
+    pub fn waits_no_more(&self, id: &str) {
+        self.by_hash.write().unwrap().values_mut().filter(|h| h.id == id).for_each(|h| h.waits = false);
+    }
+
     /// Takes away the token with this row id; whether there was one.
     pub fn remove(&self, id: &str) -> bool {
         let mut map = self.by_hash.write().unwrap();
@@ -159,7 +169,7 @@ mod tests {
     #[test]
     fn tokens_come_and_go_by_their_row() {
         let t = Tokens::default();
-        let holder = Holder { id: "t1".into(), name: "ci".into(), person: "ana".into(), app: String::new() };
+        let holder = Holder { id: "t1".into(), name: "ci".into(), person: "ana".into(), ..Default::default() };
         t.insert(hash("sc_abc"), holder.clone());
         assert_eq!(t.holder("Bearer sc_abc"), Some(holder));
         assert_eq!(t.person_of("ci").as_deref(), Some("ana"));

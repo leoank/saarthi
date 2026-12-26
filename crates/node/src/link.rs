@@ -42,6 +42,9 @@ use crate::wrapper::{TURN_WAIT, Wrappers};
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
+/// How often a machine that has joined no hub looks whether it has.
+const JOINS_WITHIN: Duration = Duration::from_secs(5);
+
 /// How many lines of transcripts are held for the hub, and how many bytes of them. The next line of a session that
 /// runs waits behind them: with 64 MB some minutes at 0.85 MB a second, with this 3 seconds, and on a fast
 /// link as much gets through (`spikes/29-moved-again/slow.py`).
@@ -95,14 +98,27 @@ impl Parts {
 }
 
 /// Runs until the outbox closes, which happens only when the node shuts down.
-pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts) {
+pub async fn run(cfg: Config, rx: mpsc::Receiver<NodeMessage>, parts: Parts) {
+    let parts = Arc::new(parts);
+    let commands = Arc::new(commands(&cfg, &parts));
+    run_by(cfg, rx, parts, commands).await
+}
+
+/// By what the hub's commands are carried out, and those of somebody at the machine.
+pub(crate) fn commands(cfg: &Config, parts: &Arc<Parts>) -> Commands {
+    Commands::new(parts.clone(), cfg.terminal.is_some().then(|| cfg.shells.clone()), cfg.asked.clone())
+}
+
+pub(crate) async fn run_by(
+    cfg: Config,
+    mut rx: mpsc::Receiver<NodeMessage>,
+    parts: Arc<Parts>,
+    commands: Arc<Commands>,
+) {
     // The hub's commands run on tasks of their own: the link alone empties the outbox, so waiting
     // for a command there stopped the node's events, and for good when the command had something
     // to send and the outbox was full. Kept across connections, so a command taken is carried out
     // though the link drops.
-    let parts = Arc::new(parts);
-    let holder = cfg.terminal.is_some().then(|| cfg.shells.clone());
-    let mut commands = Commands::new(parts.clone(), holder, cfg.asked.clone());
     // Those of a transcript are read as they fit, so that what is full leaves none of them out.
     parts.sessions.outbox().lines_at_most(LINES_MOST.min(cfg.buffer_cap / 2), BYTES_MOST);
     let (log, unacked) = Unacked::open(cfg.unacked.as_ref());
@@ -134,9 +150,17 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
     // Down until `stream` has registered.
     parts.pending.linked(false);
     loop {
-        match stream(&cfg, &mut rx, &parts, &mut commands, &mut buffer, &mut backoff).await {
-            Ok(()) => return,
-            Err(e) => {
+        // Also when the hub refused what it was before: a changed secret needs no restart.
+        cfg.hub.look();
+        let linked = match cfg.hub.is_known() {
+            true => Some(stream(&cfg, &mut rx, &parts, &commands, &mut buffer, &mut backoff).await),
+            false => None,
+        };
+        match linked {
+            // Nobody waits longer for a machine that has just joined.
+            None => backoff = JOINS_WITHIN,
+            Some(Ok(())) => return,
+            Some(Err(e)) => {
                 parts.pending.linked(false);
                 let refused = e.downcast_ref::<tonic::Status>().map(|s| s.code() == tonic::Code::Unauthenticated);
                 parts.sessions.outbox().hub_is_away(refused == Some(true));
@@ -155,7 +179,7 @@ pub async fn run(cfg: Config, mut rx: mpsc::Receiver<NodeMessage>, parts: Parts)
                 },
             }
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
+        backoff = if cfg.hub.is_known() { (backoff * 2).min(MAX_BACKOFF) } else { MIN_BACKOFF };
     }
 }
 
@@ -401,18 +425,18 @@ async fn stream(
     cfg: &Config,
     rx: &mut mpsc::Receiver<NodeMessage>,
     parts: &Parts,
-    commands: &mut Commands,
+    commands: &Commands,
     buffer: &mut Buffer,
     backoff: &mut Duration,
 ) -> Result<()> {
-    let mut client = NodeServiceClient::new(cfg.hub.addr.dial().await?);
+    let mut client = NodeServiceClient::new(cfg.hub.dial().await?);
     let (tx, outbound) = mpsc::channel(256);
     let outbox = parts.sessions.outbox().clone();
     let (mut sessions, mut pending) = (parts.sessions.snapshot().await, parts.pending.snapshot().await);
     sessions.iter_mut().for_each(|s| s.id = outbox.ids().id(&s.harness_session));
     pending.iter_mut().for_each(|p| p.session_id = outbox.ids().id(&p.session_id));
     let register = Register {
-        name: cfg.name.clone(),
+        name: cfg.hub.name().unwrap_or_else(|| cfg.name.clone()),
         version: env!("CARGO_PKG_VERSION").to_string(),
         sessions,
         pending,
@@ -421,6 +445,7 @@ async fn stream(
         services: parts.services.names(),
         terminal: cfg.terminal.is_some(),
         harnesses: parts.sessions.harnesses(),
+        closed: parts.pending.over_lately(),
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;
@@ -474,6 +499,7 @@ async fn stream(
     if let Some(who) = saarthi_proto::release::behind(&registered.version, env!("CARGO_PKG_VERSION")) {
         tracing::warn!(hub = %registered.version, "the hub is of another release: what is new does not work until {who} is upgraded");
     }
+    cfg.hub.calls_this_node(&registered.node_id);
     tracing::info!(node_id = %registered.node_id, resending = buffer.events.len(), "registered with the hub");
     *backoff = MIN_BACKOFF;
     parts.pending.linked(true);
@@ -515,7 +541,12 @@ async fn stream(
                     urgent.push_back(msg);
                 }
             }
-            _ = keep.tick() => outbox.save(),
+            _ = keep.tick() => {
+                outbox.save();
+                if cfg.hub.look() {
+                    bail!("this machine has another identity now");
+                }
+            }
             reply = inbound.message() => match reply?.ok_or_else(|| anyhow!("the hub closed the link"))?.body {
                 Some(hub_message::Body::Ack(ack)) => {
                     buffer.ack(ack.seq);
@@ -595,7 +626,15 @@ pub(crate) fn own(mut cmd: Command, ids: &Ids) -> Command {
 /// Carries out one command from the hub. Ok carries a note for the person, if any. `holder`
 /// is the shell holder's socket when the node offers a terminal (ADR-0078).
 /// What waits before it begins, and is not cut once it has, begins by `by` or not at all.
-pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path::Path>, by: Instant) -> CommandResult {
+///
+/// `labels` are those of a session that somebody at the machine starts, whom the hub does not know of.
+pub(crate) async fn act(
+    cmd: &Command,
+    parts: &Parts,
+    holder: Option<&std::path::Path>,
+    by: Instant,
+    labels: Option<&std::collections::HashMap<String, String>>,
+) -> CommandResult {
     let mut gone = false;
     let mut shells = Vec::new();
     let mut queued = String::new();
@@ -627,10 +666,19 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             wanted = Some(spawner.for_a_fork(id, &m.cwd, m.skip).await);
             Ok(String::new())
         }
-        Some(command::Action::Fork(f)) => spawner.fork(id, f).await.map(|c| {
-            carried = c;
-            String::new()
-        }),
+        Some(command::Action::Fork(f)) => {
+            let account = f.account.as_ref().map_or("", |a| &a.name);
+            let under = (f.profile.as_str(), f.permission_mode.as_str(), account);
+            let before = sessions.begun().begins(id, under, &f.bounds, &f.extras, None);
+            let done = spawner.fork(id, f).await;
+            if done.is_err() {
+                sessions.begun().takes_back(id, before);
+            }
+            done.map(|c| {
+                carried = c;
+                String::new()
+            })
+        }
         Some(command::Action::SwitchAccount(a)) if a.account.is_empty() => {
             Err(Refusal::invalid("name one of the hub's accounts to move the session to"))
         }
@@ -679,42 +727,52 @@ pub(crate) async fn act(cmd: &Command, parts: &Parts, holder: Option<&std::path:
             Ok("it was not running on this node any more; it is marked ended".into())
         }
         Some(command::Action::Kill(_)) => controls.of(id, by).await.kill().await,
-        Some(command::Action::Spawn(s)) => spawner
-            .spawn(
-                &s.harness,
-                id,
-                &s.cwd,
-                &s.prompt,
-                &s.model,
-                s.create,
-                &s.permission_mode,
-                &s.profile,
-                s.account.as_ref(),
-                &Given::new(&s.bounds, &s.extras),
-            )
-            .await
-            .map(|()| String::new()),
-        Some(command::Action::Resume(r)) => spawner
-            .resume(
-                &r.harness,
-                id,
-                &r.cwd,
-                &r.prompt,
-                &r.model,
-                r.account.as_ref(),
-                &r.profile,
-                &r.last_line_id,
-                &r.permission_mode,
-                &Given::new(&r.bounds, &r.extras),
-            )
-            .await
-            .and_then(|done| match done {
-                Resumed::InPlace => Ok(String::new()),
-                Resumed::Fork { cwd, why } => {
-                    fork_in = cwd;
-                    Err(why.into())
-                }
-            }),
+        Some(command::Action::Spawn(s)) => {
+            let account = s.account.as_ref().map_or("", |a| &a.name);
+            let under = (s.profile.as_str(), s.permission_mode.as_str(), account);
+            let before = sessions.begun().begins(id, under, &s.bounds, &s.extras, labels.cloned());
+            let given = Given::new(&s.bounds, &s.extras);
+            let (mode, profile) = (&s.permission_mode, &s.profile);
+            let done = spawner
+                .spawn(&s.harness, id, &s.cwd, &s.prompt, &s.model, s.create, mode, profile, s.account.as_ref(), &given)
+                .await;
+            match (&done, labels) {
+                (Err(_), _) => sessions.begun().takes_back(id, before),
+                (Ok(()), Some(_)) => sessions.tell_begun().await,
+                (Ok(()), None) => {}
+            }
+            done.map(|()| String::new())
+        }
+        Some(command::Action::Resume(r)) => {
+            let account = r.account.as_ref().map_or("", |a| &a.name);
+            let under = (r.profile.as_str(), r.permission_mode.as_str(), account);
+            let before = sessions.begun().begins(id, under, &r.bounds, &r.extras, None);
+            let done = spawner
+                .resume(
+                    &r.harness,
+                    id,
+                    &r.cwd,
+                    &r.prompt,
+                    &r.model,
+                    r.account.as_ref(),
+                    &r.profile,
+                    &r.last_line_id,
+                    &r.permission_mode,
+                    &Given::new(&r.bounds, &r.extras),
+                )
+                .await
+                .and_then(|done| match done {
+                    Resumed::InPlace => Ok(String::new()),
+                    Resumed::Fork { cwd, why } => {
+                        fork_in = cwd;
+                        Err(why.into())
+                    }
+                });
+            if done.is_err() {
+                sessions.begun().takes_back(id, before);
+            }
+            done
+        }
         Some(command::Action::SetKeepAwake(k)) => {
             keep_awake.store(k.on, Ordering::Relaxed);
             tracing::info!(on = k.on, "keep-awake switched from a client");

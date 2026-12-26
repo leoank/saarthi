@@ -2,6 +2,7 @@
 //! wire is left out: a mark is made into a turn first, and what a session is (its mode, its tasks) goes
 //! with the session.
 
+use saarthi_proto::control::v2 as control;
 use saarthi_proto::event::v1::{self, Launch};
 use saarthi_proto::event::v2::{self, fact::Body as Wire};
 
@@ -9,6 +10,19 @@ use crate::fact::{
     Agent, AgentState, Body, Fact, Item, Message, Reason, Role, Sender, Tool, ToolKind, ToolStatus, Turn, Usage, Window,
 };
 use crate::{Caps, Origin, Record};
+
+/// How much of a session's first prompt and of its latest reply a list shows.
+pub const PROMPT_CHARS: usize = 300;
+pub const REPLY_CHARS: usize = 280;
+
+/// The start of a text on one line.
+pub fn opening(text: &str, chars: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(chars) {
+        Some((at, _)) => format!("{}…", &flat[..at]),
+        None => flat,
+    }
+}
 
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
 /// hub can read it a second time and put them in the place of the first.
@@ -123,6 +137,19 @@ pub fn agent(a: &Agent) -> v2::Agent {
         report: a.report.clone(),
         since_ms: a.state.map_or(0, |(_, at)| at),
         ..Default::default()
+    }
+}
+
+/// A call that waits for a person, as the hub and a machine that answers for itself say it.
+pub fn call(c: crate::fact::Call) -> control::Call {
+    control::Call {
+        what: c.what,
+        others: c.others.into_iter().map(|(name, value)| control::Input { name, value }).collect(),
+        about: c.about,
+        sandbox_off: c.sandbox_off,
+        background: c.background,
+        timeout_ms: c.timeout_ms.unwrap_or_default(),
+        everywhere: c.everywhere,
     }
 }
 

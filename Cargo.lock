@@ -3394,11 +3394,13 @@ dependencies = [
 name = "saarthi-client"
 version = "0.31.0-dev"
 dependencies = [
+ "hyper-util",
  "saarthi-proto",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
  "tonic",
+ "tower",
  "uuid",
 ]
 
@@ -3451,6 +3453,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "http-body",
+ "hyper-util",
  "jiff 0.2.38",
  "libc",
  "openssl",
@@ -3486,10 +3489,12 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "bytes",
  "cc",
  "clap",
  "core-foundation",
+ "getrandom 0.4.3",
  "glob",
  "hex",
  "http-body-util",

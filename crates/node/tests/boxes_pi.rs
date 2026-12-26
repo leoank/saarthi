@@ -113,17 +113,24 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
     assert!(std::fs::read_to_string(&gate).unwrap().starts_with("const GIVEN"));
     assert!(said.contains(&*own.join("pi").to_string_lossy()) && said.contains("0"), "{said}");
 
-    // Gone on with, in its box, with what was said before; held in `manual`, where nobody is there to allow it.
+    // Gone on with, in its box, with what was said before; held in `manual` for whoever answers at the machine, and not run
+    // when its turn is broken off before anybody does.
     world.rt.block_on(node.spawner().kill(&id)).unwrap();
     assert!(!gate.exists());
     let ask = r#"do: tool bash {"command": "echo again > again.txt"} ;; echo"#;
     let resumed = node.spawner().resume("pi", &id, &cwd, ask, "", None, "box", "", "manual", &given);
     world.rt.block_on(resumed).unwrap();
-    let said = turn();
-    assert!(said.contains("Nobody decided it") && !work.join("again.txt").exists(), "{said}");
+    let file = world.rt.block_on(sessions.transcript_path(&id)).unwrap();
+    until("it asks to run it", || {
+        std::fs::read_to_string(&file).unwrap().contains("echo again > again.txt\"}").then_some(())
+    });
+    until("the model answered", || (std::fs::read_to_string(&asked).unwrap().lines().count() == 3).then_some(()));
+    assert_eq!(world.rt.block_on(sessions.idle(&id)), Some(false), "it waits");
+    world.rt.block_on(node.spawner().interrupt(&id, None)).unwrap();
+    until("its turn ends", || (world.rt.block_on(sessions.idle(&id)) == Some(true)).then_some(()));
+    assert!(!work.join("again.txt").exists());
     let last = std::fs::read_to_string(&asked).unwrap().lines().last().unwrap().to_string();
     assert!(last.contains("UNREMOVED"), "the model has what came before: {last}");
-    let file = world.rt.block_on(sessions.transcript_path(&id)).unwrap();
     assert_eq!(file, Pi.records().unwrap().path(&own.join("pi"), &cwd, &id));
     world.rt.block_on(async { tokio::time::timeout(Duration::from_secs(20), node.stop()).await }).unwrap();
 }

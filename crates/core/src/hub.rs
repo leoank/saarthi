@@ -36,7 +36,10 @@ pub struct Hub {
 impl Hub {
     /// A hub over a channel made otherwise, as `saarthi`'s commands reach it through their
     /// agent's tailnet identity (ADR-0085); the token is checked at once, as `connect` does.
-    pub async fn over(channel: tonic::transport::Channel, token: String) -> Result<Arc<Self>, CoreError> {
+    pub async fn over(
+        channel: tonic::transport::Channel,
+        token: impl Into<saarthi_client::Token>,
+    ) -> Result<Arc<Self>, CoreError> {
         let hub = saarthi_client::Hub::over(channel, token);
         // Fail now on a wrong token, or a hub that is too old, rather than at the first screen.
         let hello = hub.clone().patience(HELLO_IN).hello().await.map_err(CoreError::at_first)?;

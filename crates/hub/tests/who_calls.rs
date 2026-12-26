@@ -56,7 +56,14 @@ async fn no_call_of_control_is_answered_before_it_is_known_who_makes_it() {
     assert!(all.len() > 80 && all.iter().any(|c| c == "/saarthi.control.v2.Quotas/Set"), "{all:?}");
     // One that nobody serves is refused all the same: it is the layer that says so.
     all.push("/saarthi.control.v2.Sessions/NoSuchCall".into());
-    for path in &all {
+    // But the two by which somebody joins whom it cannot know yet (ADR-0109), which know a code or nothing.
+    let joins = ["/saarthi.control.v2.Hub/Invited", "/saarthi.control.v2.Hub/Redeem"];
+    for path in joins {
+        assert!(all.iter().any(|c| c == path));
+        let said = called(&addr, path, None).await;
+        assert_eq!(said, (Code::NotFound, "this invite was used, or is over: ask for another".into()), "{path}");
+    }
+    for path in all.iter().filter(|c| !joins.contains(&c.as_str())) {
         // A node's is no client's.
         for token in [None, Some("nobody's"), Some("t-node")] {
             let said = called(&addr, path, token).await;

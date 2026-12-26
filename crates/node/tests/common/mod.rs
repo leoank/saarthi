@@ -144,6 +144,8 @@ impl World {
         opts.reach = Some(daemon());
         // That of the flake, and not one that this machine may have; the dev shell and the checks name it.
         opts.pi = std::env::var("SAARTHI_TEST_PI").unwrap_or("no pi here".into());
+        // As a machine that has yet to join, which has its own socket already.
+        opts.identity = Some(self.state.join("identity.toml"));
         opts.machine = Some(Machine {
             home: self.home.clone(),
             claude_dir: self.home.join(".claude"),

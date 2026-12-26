@@ -120,8 +120,11 @@ pub struct Usage {
 
 /// What a node is built from. [`Options::new`] gives an embedded node's defaults.
 pub struct Options {
-    /// The hub to link to; `None` writes every event to stdout as JSON lines.
+    /// The hub to link to; `None` writes every event to stdout as JSON lines, unless there is an `identity`.
     pub hub: Option<Hub>,
+    /// With no `hub`: the file where the machine's identity is or will be, which names one (ADR-0109). Until it is there the
+    /// events go to stdout too, and wait.
+    pub identity: Option<PathBuf>,
     /// The name it registers under; the hub keys nodes by token, not by name.
     pub name: String,
     /// Where everything the node binds or writes lives unless given below. Two nodes may
@@ -174,6 +177,7 @@ impl Options {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         Self {
             hub: None,
+            identity: None,
             name: name.into(),
             state_dir,
             hook_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
@@ -254,11 +258,46 @@ impl Node {
             }
         }
         let sessions = Arc::new(sessions);
+        sessions.begun().remember_in(state.join("begun"));
+        sessions.tell_begun().await;
         // Background shells as the transcripts show them, applied to their sessions.
         tokio::spawn(sessions.clone().follow_seen());
         let pending = Pending::new(outbox.clone());
         let asked = pending.clone();
-        let hub = opts.hub.as_ref().map(|h| HubClient::new(h.addr.clone(), h.token.clone()));
+        let of_the_machine = |file: PathBuf| {
+            #[cfg(feature = "tailnet")]
+            let (dir, name, joining) = (state.join("tailnet"), opts.name.clone(), Mutex::new(None::<JoinHandle<()>>));
+            HubClient::of_the_machine(file, move |own| {
+                #[cfg(feature = "tailnet")]
+                {
+                    // The identity of before leaves the tailnet with its task.
+                    let mut joining = joining.lock().expect("not poisoned");
+                    if let Some(before) = joining.take() {
+                        before.abort();
+                    }
+                    if let Some(key) = &own.tailnet_key {
+                        let addr = HubAddr::via_tailnet(&*own.hub);
+                        let name = if own.name.is_empty() { &name } else { &own.name };
+                        let opts = saarthi_tailnet::Options {
+                            name: "hub".to_string(),
+                            dir: dir.clone(),
+                            hostname: format!("saarthi-{name}"),
+                            authkey: Some(AuthKey::Value(key.clone())),
+                            ephemeral: false,
+                            give_up_after: None,
+                        };
+                        *joining = Some(tokio::spawn(join_tailnet(addr.clone(), opts)));
+                        return addr;
+                    }
+                }
+                HubAddr::direct(&*own.hub)
+            })
+        };
+        let joins = opts.hub.is_none();
+        let hub = match &opts.hub {
+            Some(h) => Some(HubClient::new(h.addr.clone(), h.token.clone())),
+            None => opts.identity.clone().map(of_the_machine),
+        };
         let wrappers = Wrappers::new(sessions.clone(), pending.clone(), hub.clone());
         // Account switches of wrapped sessions, kept across a restart of this node.
         wrappers.remember_switches_in(state.join("switched-accounts.json")).await;
@@ -298,7 +337,7 @@ impl Node {
             state_dir: state.clone(),
             home,
             sockets: machine.chain(services.sockets()).collect(),
-            files: opts.tokens.clone(),
+            files: opts.tokens.iter().chain(&opts.identity).cloned().collect(),
             harness: vec![opts.user_claude.clone()],
         };
         let contained = Contained {
@@ -386,7 +425,7 @@ impl Node {
                 let questions = spawner.questions();
                 questions.set_url(format!("http://{hook_addr}/mcp"));
                 asking = Some((questions, pending.clone()));
-                let parts = link::Parts {
+                let parts = Arc::new(link::Parts {
                     sessions: sessions.clone(),
                     pending,
                     wrappers,
@@ -395,9 +434,32 @@ impl Node {
                     services: services.clone(),
                     queue: crate::queue::Queue::new(sessions.clone()),
                     uploads,
-                };
+                });
                 tasks.push(link::run_queue(&parts));
-                tokio::spawn(link::run(cfg, rx, parts))
+                let commands = Arc::new(link::commands(&cfg, &parts));
+                // Of a machine that joined, or will. One with a token has no client that could be its own.
+                if joins {
+                    match crate::own_socket::bind(state) {
+                        Ok(listener) => {
+                            let (hub, parts, commands) = (cfg.hub.clone(), parts.clone(), commands.clone());
+                            let local = crate::local::Local { parts, commands, hub: hub.clone() };
+                            let carries = crate::own_socket::serve(listener, hub, outbox.hub(), local);
+                            tasks.push(tokio::spawn(carries));
+                        }
+                        // The sessions and the link do without it.
+                        Err(e) => tracing::error!(error = %e, "this machine has no socket of its own"),
+                    }
+                }
+                let rx = match cfg.hub.is_known() {
+                    true => rx,
+                    false => {
+                        let (on, to_link) = tokio::sync::mpsc::channel(1);
+                        let hub = cfg.hub.clone();
+                        tasks.push(tokio::spawn(sink::also_to_stdout(rx, on, move || hub.is_known())));
+                        to_link
+                    }
+                };
+                tokio::spawn(link::run_by(cfg, rx, parts, commands))
             }
             None => tokio::spawn(sink::stdout(rx)),
         };

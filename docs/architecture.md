@@ -532,6 +532,37 @@ row opens. Its look is `design/web`'s, shapes
 and fonts built into the hub: the page's content policy takes only files of the hub's own, nothing
 inline.
 
+**Invites** (`invites.rs`, ADR-0109). Whoever may manage a person's clients makes an invite: a link with a code, good once
+and for ten minutes unless longer is asked for. Whoever joins makes their own secrets and sends the hashes (`Hub.Redeem`),
+so the hub never has one. `Hub.Invited` and `Hub.Redeem` are the only calls without a credential: the layer lets them by,
+sixteen at once and ten bad codes a minute from an address, and a code that is not good is answered in the same words
+and time whatever it was. The same hashes again are answered as before, so a lost answer costs nothing. All of it is done
+under the one lock of who may what, in one transaction, and to its end though the caller hangs up. A credential knows its
+invite, and an invite the credential that made it: with that it ends, and what came of it can be revoked along. In place of
+a machine that is there the new credentials wait (`Holder::waits`), and the first call with one ends the old
+(`takes_over`). A machine's client is of the kind `machine`, which `authz/always.cedar` holds to no admin work and no
+invite, beside whatever the policies are. A name that was another person's is given to nobody.
+
+**Who a machine is** (`crates/node/src/identity.rs`, ADR-0109, 7) is one file, `identity.toml`: the hub, the name, the person, and
+the secrets of its node and its command line. `saarthi join` (`crates/cli/src/join.rs`) makes the secrets, keeps them in `joining.toml` until
+the hub has answered, and writes it into the state directory; or a secrets manager has it elsewhere (`--identity-file`). A node
+without `--hub` waits for it, reads it again before each attempt and every three seconds while linked (`HubClient::look`), and moves to
+another identity without a restart. What it hears until it has one goes to stdout and waits in the link's buffer. A file that cannot be read changes nothing. No sandbox may read either file.
+
+**The machine's own socket** (`crates/node/src/own_socket.rs`, ADR-0109, 8) is `<state>/run/control.sock`, of a node that goes by an
+identity. A call on it is carried whole, as HTTP/2, over a connection to the hub that is for these calls alone, with the machine's client as
+its bearer unless it brings one. Only the calls of a list are carried (`CARRIED`; a test holds it against the protos), none of an admin's and none of
+invites, and only from the node's own uid. The directory is 0700 and made anew when something else was in its place, and is kept from every
+sandbox with the state directory (`containment/kept.rs`; `tests/boxes.rs` tries it from inside).
+
+**While the hub is away** (`crates/node/src/local/`) the node serves on it the part of control v2 that is a machine's to answer, for its own sessions; the rest is `Away`. What is done goes through
+`Commands`, as the hub's commands do, in the same lines and by the same ids (`asked.rs`, which also keeps a hash of what was asked and where the session stood), so that what is asked at both ends is done once. What is
+read comes out of the harness's records (`read.rs`), of the latest turns and of what a list shows (`heard.rs`), and `crates/hub/tests/away.rs` holds it against what the hub says of the same session. The side changes with the link: *up* once
+the hub has what waited. What is followed ends with `Again` then and is opened again at the other side. A request is decided by whoever is first, and the node tells the other, and the hub as it registers (`Register.closed`), whose that was.
+
+**How a session was begun** is in none of its harness's records: its bounds, mode, profile, account and labels. The node writes it down before the start (`begun.rs`), for a resume without the hub and for one that a killed node finds again by its
+transcript. Of one started without the hub it tells the hub (`Arrival.begun`), which has it launched by the client that came with the machine.
+
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
@@ -552,6 +583,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `turns` | Where each turn began and ended, by seq |
 | `set_aside` | Events that could not be stored, whole, and why |
 | `asked` | What clients asked for under ids of their own, for a day, and what came of it |
+| `asked_hash` | A hash of what was asked under each such id, so that the same id with something else is refused |
 | `requests` | Permission requests and questions, how each ended, and who decided it |
 | `sent_prompts` | Prompts on their way to a session that takes them as another session's message |
 | `health` | Node health, a row per sample and metric |
@@ -576,6 +608,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
 | `passkeys` | Passkeys for the admin page |
 | `enrolments` | One-time enrolment links, as hashes |
+| `invites` | Invites of devices and machines, their codes as hashes: for whom, by whom, until when, and what came of each (ADR-0109) |
+| `invited` | Which credentials an invite made, whether a machine's, and whether one waits to take the place of another |
 | `admin_sessions` | Sign-ins to the admin page, as hashes |
 | `policies` | Stored Cedar policies |
 | `refusals` | The last calls the policies refused |
@@ -782,7 +816,8 @@ minutes (`Connection.once`).
 (`saarthi start`, `send`, `wait`, `ls`, …; `crates/cli/src/verbs/`, ADR-0112) are calls of control v2 by `saarthi-client`, with JSON in forms of their own (`forms.rs`, held to the guide's page by a test) and an exit code
 for each way to fail. `saarthi mcp` offers some of them to an agent over stdin and stdout, for the sessions that it started. What is printed for a person goes through `plain.rs`, which leaves a terminal nothing to obey in what a session wrote. `saarthi ctl` is a
 command per call of v1, as scripts have had it. `saarthi connect` and `saarthi cp` are ssh and scp through the
-hub. Each reads the hub and its token file from `~/.config/saarthi/ctl.toml`.
+hub. Each goes by the first of these that is there (`to_the_hub`): flags and their variables, `SAARTHI_SOCKET`, the token file that `~/.config/saarthi/ctl.toml` names,
+the machine's own socket, and who the machine joined as.
 
 What the TUI looks like is in one file, `tui/theme.rs` (ADR-0106): a style for each meaning over the generated
 `tokens.rs`, in 24-bit colours, 256, 16 or none, the mark of what is chosen, the headings, the bar of keys. No screen
@@ -886,7 +921,7 @@ through libtailscale (ADR-0004, 0015, 0048, [[EXP-20261112-rq8kgc]]).
   so for the hub.
 - **The app** has an identity per hub that has an auth key, kept encrypted under the Android
   Keystore as the hub's client token is, and out of the phone's backups; without one it uses the phone's network (ADR-0049, [[EXP-20261113-1h4ztf]]).
-- **The command line** goes by default through `saarthi agent`, a process per user that holds one
+- **The command line** goes by the machine's node where that has a socket of its own; else through `saarthi agent`, a process per user that holds one
   identity and carries bytes from a private socket. It starts on demand and leaves after ten
   idle minutes (ADR-0085): two processes on one tsnet state knock each other off
   ([[EXP-20261211-j444nn]]). `--direct` uses the machine's network.
