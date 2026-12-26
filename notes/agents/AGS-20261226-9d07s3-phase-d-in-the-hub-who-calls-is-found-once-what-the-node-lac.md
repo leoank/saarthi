@@ -69,3 +69,6 @@ From the coordinator ([[PHS-20261224-fy1g33]], phase D, by "The order to build D
 - A call that names a session beside a client's credential is refused. It was the client's own before, who may more.
 - The change from 0.30.1 to 0.31 was rehearsed whole, in both orders and back at each step ([[EXP-20261226-qc8ea6]]). Nothing was lost. A machine with a token file does not go on alone when the hub is away, which had been taken for granted of 0.31.
 - The node's own `token_file` is left out of 0.31: a profile's does what 0.30 did.
+- H6: the hub's page behind a feature, by moves and gates alone.
+- E4, before the relay: [[EXP-20261226-rxf7fd]]. Two things that ADR-0108 took for granted were wrong. A handler of Pi's that throws does not stop a request, so another provider's model would have been paid by the person's own login; and Pi needs a key to start, which the dummy can be. A way back would have had an
+  older hub send an OpenAI key to Anthropic, as it reads the row and not its provider: the sealing keeps it from that.

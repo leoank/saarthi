@@ -72,6 +72,18 @@ cannot be had leaves the picker with a field to type in.
 **10. What is told of use.** Windows, their alerts and the probes (ADR-0032, ADR-0043) are for accounts with windows, now an Anthropic `oauth-token` alone. For an `api-key` the clients show tokens, and dollars where the harness
 tells them: the `Usage` fact gains a cost, empty when it is not told, and the hub makes up none. An answer is charged by its request's id (ADR-0092) where the harness gives it, which Pi does by the extension; else by the times of the switches, as now.
 
+**Amended 2026-12-26**, by [[EXP-20261226-rxf7fd]], before anything of it is built:
+- **Exact calls, not prefixes** (2, 3). For an `api-key`: `POST /v1/messages`, `POST /v1/messages/count_tokens`; `POST /v1/responses`; `POST /v1beta/models/<id>:streamGenerateContent`, `:generateContent`, `:countTokens`; and each provider's `GET` of its models. A key
+  is one for all who use the account, so `/v1/responses/<id>`, `/v1/files` or a batch would be a session's way to another's. An Anthropic `oauth-token` has its `/v1/`, as Claude Code asks for more of it. Codex and Gemini CLI get what they turn out to need, call by call.
+- **A provider's word about its key is the hub's own word** (3): in place of a 401, a 403 or a redirect the session gets a 403 of the hub's, in the provider's shape of an error. Whoever owns the account is told, without the provider's text. In any other answer the key is covered with as many `*`, in pieces cut
+  anywhere. Of the head of an answer only the named headers go back.
+- **The secret is sealed under the provider too** (1): the sealing's associated data is `<name>`, a line end and `<provider>`; of `anthropic` it stays `<name>`. A hub from before this knows no providers and would send every account's secret to Anthropic after a way back; it cannot open one of another provider's, and leaves the account out. A file with a line of three words it does not read at all.
+- **Pi's extension** (7) leaves Pi's addresses as they are, as Pi goes by them (Anthropic's threads, OpenAI's cache). Its `fetch` sends what goes to the account's provider over the socket, and **refuses the request of another provider's model**, which would go out with the person's own login. A handler that throws does not stop it.
+  The node refuses such a model at `SetModel` as well, before Pi hears of it, and names the model at each resume. Pi is started with `--api-key` and the dummy, `sk-saarthi-proxied` for OpenAI: without a key it starts no turn, and by one that does not begin so it takes itself for signed in with ChatGPT.
+- **A quota counts tokens of every provider** (10), by a reader for each shape: OpenAI's input has what was read from the cache in it, Google's output lacks the thinking. Of an answer of OpenAI's that was cut nothing is known but its letters. A quota in per cent of a window is refused for an account that has none.
+- **A cost is kept only of a model that Pi has in its list** (10): of another it makes one up from its neighbour's price.
+- The call between node and hub keeps its name `ClaudeApi` on the wire (3), as nodes of 0.30 and 0.31 speak it. The provider is the account's, so the hub knows it, and no message changes.
+
 ## Alternatives considered
 - **An account with a secret for each provider**, as Pi's `auth.json` is: one name to pick, and Pi could change provider freely. But usage, windows, defaults, policies and what a person may use are all by account, and each would have to become by account and provider.
 - **The key given to the node, in Pi's environment**: the plan's way out had no route worked. One does. It would undo ADR-0051 for the kind of secret that costs money.

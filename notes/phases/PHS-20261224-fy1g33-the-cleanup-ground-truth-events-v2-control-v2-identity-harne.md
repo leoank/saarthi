@@ -181,6 +181,8 @@ plan's.
 - [x] E3. ADR: accounts by provider
   ADR-0108, proposed.
 - [ ] E4. Providers on the accounts table, the relay and `ListModels` per provider
+  Tried with the real Pi and stand-ins ([[EXP-20261226-rxf7fd]]), and ADR-0108 amended by it. Not built: whether it
+  is in 0.31 is the owner's to say, who has no key for it yet.
 - [x] E5. `harness/pi`
   Pi 1.11, behind a gate of ours that fails closed, in both sandboxes and beside 0.30.0's hub;
   offered whenever it answers. The model was a stand-in: six commands for a real key are in the
