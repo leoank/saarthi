@@ -73,7 +73,7 @@ The third line is from ten and nine projects in one account's record. How the sh
 
 **6. At the limit**
 - At 80% a push, once a period. At 100% another, which offers to raise the quota.
-- An answer under way is let finish, whatever it uses. The next request is refused with the 402, `x-should-retry: false`, `retry-after` until the period ends, and words that are the same for the whole period: who, how much of what, who can raise it, and when it starts anew.
+- An answer under way is let finish, whatever it uses. The next request is refused with the 402, `x-should-retry: false`, `retry-after` until the period ends, and words that are the same for the whole period: who, how much of what, who can raise it, and when it starts anew. Claude hands back the words alone, so the hub keeps them with the quota that they were of, and puts that on the end of a turn, or on an agent, that failed with them (`at_quota`): a client offers to raise it without reading a sentence.
 - A start, resume or fork is refused before its node is asked, by a `Failure` of its own (`Spent`), and so is a switch to that account. A prompt to a session is let through, and its turn ends with the words: its next account may have room.
 - One that only warns pushes at both marks and refuses nothing.
 - Raised or removed, the next request goes. Nothing goes on by itself.
@@ -82,7 +82,7 @@ The third line is from ten and nine projects in one account's record. How the sh
 
 **8. Who may.** `ManageQuotas` on an account is the admin's; a policy can give it to others. Whoever may see the account sees its quotas and what is left. An app sees those that count itself.
 
-**9. Old and new side by side.** Nothing is needed of a node: one of 0.30 names the session already and passes the 402 on as it is. It is not told that a request waits, as it would take that for a broken answer. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The migration only adds tables. A hub of 0.30.0 does not start on a record that has it; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version = 2` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the three new tables gone first, and the quotas set anew. The guide has the steps.
+**9. Old and new side by side.** Nothing is needed of a node: one of 0.30 names the session already and passes the 402 on as it is. It is not told that a request waits, as it would take that for a broken answer. An app or command line of 0.30 shows the refusal as the turn's error, and the push by its title and words, without the offer. The two migrations only add tables. A hub of 0.30.0 does not start on a record that has them; with the hub stopped, `DELETE FROM _sqlx_migrations WHERE version > 1` lets it, tried with the real one, and it keeps everything else, but holds nobody to a quota. Moving forward again then needs the four new tables gone first, and the quotas set anew. The guide has the steps.
 
 **What a quota is not.** It holds back what goes through the hub's accounts and nothing else: not a machine's own login, nor a profile's own `token_file`, nor the same account used elsewhere. It is no wall against somebody who may relabel sessions or run what they like on a node.
 

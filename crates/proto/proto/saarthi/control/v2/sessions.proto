@@ -132,6 +132,7 @@ message LastTurn {
   saarthi.event.v2.Reason reason = 1;
   string error = 2;             // what the API said, for ERROR
   int64 ended_ms = 3;
+  saarthi.event.v2.AtQuota at_quota = 4; // which quota refused it, for ERROR
 }
 
 message Label {

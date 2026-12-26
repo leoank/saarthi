@@ -397,6 +397,12 @@ async fn enter(
     };
     let words = if stand.is_spent() { stand.words() } else { stand.never_came() };
     tracing::info!(%account, %session, quota = %stand.quota.id, "refused a Claude API request: {words}");
+    // Before it is told, as its turn's end may come at once.
+    if !session.is_empty()
+        && let Err(e) = hub.db.note_refused(session, &words, &stand).await
+    {
+        tracing::warn!(error = %format!("{e:#}"), "a refusal was not kept: the turn will not say at which quota");
+    }
     let mut headers = vec![("content-type", "application/json".to_string()), ("x-should-retry", "false".into())];
     if let Some(until) = stand.until_ms {
         headers.push(("retry-after", ((until - now_ms()) / 1000).max(1).to_string()));

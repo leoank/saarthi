@@ -491,11 +491,11 @@ the hub had not acknowledged; the app reconnects by itself.
 **From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas). With the hub stopped, as the user it runs as:
 
 ```console
-$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version = 2'
+$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
 
 Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
 
 ```console
-$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders;'
+$ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'
 ```

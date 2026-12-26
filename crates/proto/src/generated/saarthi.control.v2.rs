@@ -3329,6 +3329,9 @@ pub struct LastTurn {
     pub error: ::prost::alloc::string::String,
     #[prost(int64, tag = "3")]
     pub ended_ms: i64,
+    /// which quota refused it, for ERROR
+    #[prost(message, optional, tag = "4")]
+    pub at_quota: ::core::option::Option<super::super::event::v2::AtQuota>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Label {

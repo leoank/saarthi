@@ -544,6 +544,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `readings` | What each account's windows said over time: a row for each whole percent and each new window |
 | `quotas` | Who may use how much of an account in what period, set by whom (ADR-0111) |
 | `spent` | An answer a row, of accounts that have a quota alone: its tokens as the relay read them and what its headers said of the windows, or, marked `told`, what the transcripts and readings had of the time before the first quota. What a quota has used is worked out of it alone, so a restart changes nothing |
+| `refused` | The words that the hub refused a session with at a quota, and which quota that was: a turn or an agent that fails with them says it (`at_quota`), also when the hub began anew in between |
 | `spenders` | The labels and the launcher of a deleted session with rows in `spent`: what it used stays used |
 | `usage_alerts` | Rate-limit alerts already sent |
 | `people` | People besides the owner, with their role |

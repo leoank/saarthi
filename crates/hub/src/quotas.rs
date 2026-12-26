@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
-use sqlx::Row;
+use saarthi_proto::event::v2::AtQuota;
+use sqlx::{Row, SqliteConnection};
 use tokio::sync::Notify;
 
 use crate::accounts::Windows;
@@ -814,7 +815,36 @@ impl Drop for Passing {
     }
 }
 
+/// The quota that the hub refused a session something at, by the words that an error of its has.
+pub(crate) async fn refused_at(c: &mut SqliteConnection, session: &str, error: &str) -> Result<Option<AtQuota>> {
+    if error.is_empty() {
+        return Ok(None);
+    }
+    let row: Option<(String, String, i64)> =
+        sqlx::query_as("SELECT quota, account, until_ms FROM refused WHERE session_id = ?1 AND instr(?2, words) > 0")
+            .bind(session)
+            .bind(error)
+            .fetch_optional(c)
+            .await?;
+    Ok(row.map(|(quota, account, until_ms)| AtQuota { quota, account, until_ms }))
+}
+
 impl Db {
+    /// Keeps that a session is refused something with these words.
+    pub(crate) async fn note_refused(&self, session: &str, words: &str, stand: &Stand) -> Result<()> {
+        sqlx::query(
+            "INSERT OR REPLACE INTO refused (session_id, words, quota, account, until_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(session)
+        .bind(words)
+        .bind(&stand.quota.id)
+        .bind(&stand.quota.account)
+        .bind(stand.until_ms.unwrap_or_default())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn quotas(&self) -> Result<Vec<Quota>> {
         let rows = sqlx::query("SELECT * FROM quotas ORDER BY account, id").fetch_all(&self.pool).await?;
         rows.iter()
