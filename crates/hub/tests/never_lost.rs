@@ -246,6 +246,8 @@ async fn story(seed: u64) {
     // The apps may have given up while one of them was away.
     a_hub.get_or_insert_with(|| hub(dir, &addr));
     a_node.get_or_insert_with(|| node(dir, &addr));
+    // It may take long to start on a busy machine, which is not what is looked at here.
+    linked(&client("t-client")).await;
     person.abort();
     let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
     let told = story.told.lock().unwrap().clone();
