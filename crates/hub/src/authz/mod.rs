@@ -459,6 +459,28 @@ impl Authz {
         Ok(())
     }
 
+    /// Whether a member's sessions may use an account of their own. A bootstrap file from before 0.31 lacks the policy for
+    /// it, `member-use`, and nothing is put in its place: the file is somebody's, and may mean it.
+    pub fn members_may_use_accounts(&self) -> Result<bool> {
+        let (bootstrap, stored) = self.sources.lock().unwrap().clone();
+        let asked = Self::new(&bootstrap, [], [])?;
+        asked.set_stored(stored)?;
+        asked.set_person("somebody", "member")?;
+        asked.set_account_of("theirs", "somebody", &[])?;
+        Ok(asked.allows(&Who::Person("somebody".into()), "UseAccount", Res::Account("theirs"), json!({})))
+    }
+
+    /// Says so in the log when they may not.
+    pub fn warn_of_members(&self) {
+        if !self.members_may_use_accounts().unwrap_or(true) {
+            tracing::warn!(
+                from = %self.bootstrap().1,
+                "the policies have no `member-use`: every session of a member's is refused under every account of this hub. \
+                 It is in saarthi's default.cedar. If that is meant, there is nothing to do"
+            );
+        }
+    }
+
     /// The policies stored in the hub's database, put in force at start.
     pub async fn load_stored(&self, db: &crate::db::Db) -> Result<()> {
         let stored = db.policies().await?.into_iter().map(|(id, text, ..)| (id, text)).collect();
@@ -754,7 +776,10 @@ pub async fn watch_file(authz: Arc<Authz>, path: std::path::PathBuf) {
             continue;
         }
         match authz.set_bootstrap(&text, &path.display().to_string()) {
-            Ok(()) => tracing::info!(path = %path.display(), "bootstrap policies read again"),
+            Ok(()) => {
+                tracing::info!(path = %path.display(), "bootstrap policies read again");
+                authz.warn_of_members();
+            }
             Err(e) => {
                 tracing::error!(path = %path.display(), error = %format!("{e:#}"), "bootstrap policies refused; the ones in force stay")
             }
@@ -1082,6 +1107,20 @@ mod tests {
         assert_eq!(e.message(), "not allowed: GetTranscript on this session");
         // A node is not a client: it may not prompt.
         assert!(a.check_node("n1", "Prompt", Res::Session { node: "n1", id: "s1" }, json!({})).is_err());
+    }
+
+    /// Said by what comes of it and not by a name: a policy of one's own may give the same, stored or in the file.
+    #[test]
+    fn a_policy_file_from_before_member_use_is_known_as_one() {
+        let a = authz();
+        assert!(a.members_may_use_accounts().unwrap());
+        let i = DEFAULT_POLICIES.find("@id(\"member-use\")").unwrap();
+        let j = i + DEFAULT_POLICIES[i..].find("};").unwrap() + 2;
+        let (its, old) = (&DEFAULT_POLICIES[i..j], format!("{}{}", &DEFAULT_POLICIES[..i], &DEFAULT_POLICIES[j..]));
+        a.set_bootstrap(&old, "a file").unwrap();
+        assert!(!a.members_may_use_accounts().unwrap());
+        a.set_stored(vec![("mine".into(), its.replace("member-use", "mine"))]).unwrap();
+        assert!(a.members_may_use_accounts().unwrap());
     }
 
     #[test]

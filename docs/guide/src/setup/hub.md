@@ -575,6 +575,11 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
+**To 0.31 with a `--policies` file of your own**: a request of a session's is asked of its person as well since then, and the built-in policies
+have `member-use` for it. A file from before lacks it, and then every session of a member's is refused under every account of the hub's; an admin's are not. The hub's log says
+so in a line at its start, *the policies have no `member-use`*. Copy that policy, and `member-share`, `session-…` and `app-…` if you want what they are for, from
+[`default.cedar`](https://github.com/leoank/saarthi/blob/main/crates/hub/src/authz/default.cedar). Without such a file there is nothing to do.
+
 **From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas), invites, apps and shared accounts. With the hub stopped, as the user it runs as:
 
 ```console

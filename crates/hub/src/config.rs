@@ -102,6 +102,7 @@ impl Hub {
                 cfg.db.display()
             )
         })?;
+        authz.warn_of_members();
         authz.record_refusals(db.clone());
         let authz = Arc::new(authz);
         let mut notifier = Notifier::new(cfg.ntfy, db.clone(), cfg.no_notify).heard_by(authz.clone());
