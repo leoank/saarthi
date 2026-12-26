@@ -42,19 +42,19 @@ The project's tests read each example here as the program writes it, so what is 
 ```json
 {
   "session": "s_4f1c2a",
-  "request": {"id": "r_7c1f", "session": "s_4f1c2a", "kind": "permission", "tool": "Bash", "input": "make deploy", "arguments": {"command": "make deploy"}, "diff": null, "questions": [], "asked_by": null, "created_ms": 1798270843781, "can_resolve": true},
+  "request": {"id": "r_7c1f", "session": "s_4f1c2a", "kind": "permission", "tool": "Bash", "input": "make deploy", "arguments": {"command": "make deploy"}, "diff": null, "questions": [], "sandbox_off": false, "asked_by": null, "created_ms": 1798270843781, "can_resolve": true},
   "cursor": "cEgA"
 }
 ```
 
-**request**: `ls requests`. **`input` is the first line alone**, of the command or of the file's path, to put in a list. Whoever decides goes by `arguments`, which is all that the tool was called with, in the agent's own words. For a question `kind` is `question`, and `asked_by` says which app asks, when it is not the agent.
+**request**: `ls requests`. **`input` is the first line alone**, of the command or of the file's path, to put in a list. Whoever decides goes by `arguments`, which is all that the tool was called with, in the agent's own words. `sandbox_off` is `true` for a call that is made outside the agent's own sandbox, and `null` from a hub that does not say. For a question `kind` is `question`, and `asked_by` says which app asks, when it is not the agent.
 
 ```json
 {
   "id": "r_7c1f", "session": "s_4f1c2a", "kind": "question", "tool": "AskUserQuestion", "input": "Which database?",
   "arguments": {}, "diff": null,
   "questions": [{"text": "Which database?", "header": "Database", "multi": false, "options": [{"label": "Postgres", "description": "what production has"}, {"label": "SQLite", "description": null}]}],
-  "asked_by": null, "created_ms": 1798270843781, "can_resolve": true
+  "sandbox_off": false, "asked_by": null, "created_ms": 1798270843781, "can_resolve": true
 }
 ```
 

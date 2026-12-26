@@ -2784,6 +2784,37 @@ pub struct OpenRequest {
     /// `tool.name` is "send". Since revision 2; empty from an older hub.
     #[prost(string, tag = "9")]
     pub tool_name: ::prost::alloc::string::String,
+    /// Since revision 3; absent from an older hub, which leaves all of it to `input_json`.
+    #[prost(message, optional, tag = "10")]
+    pub call: ::core::option::Option<Call>,
+}
+/// What whoever allows a call decides by, with no word of its harness's to be known. `tool` has the change that an edit
+/// would make, and the text that a file would have, in its `detail`.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Call {
+    /// Whole, every line of it: the command, the file, the address. Empty for a tool whose inputs the harness does not know,
+    /// as an MCP server's: then `others` has all of them.
+    #[prost(string, tag = "1")]
+    pub what: ::prost::alloc::string::String,
+    /// What else it is given, that neither `what` nor `tool` says. An app that knows the name of one may say it in words, and
+    /// shows the others as they are.
+    #[prost(message, repeated, tag = "2")]
+    pub others: ::prost::alloc::vec::Vec<Input>,
+    /// What the agent says of it: its own words, and nothing that runs.
+    #[prost(string, tag = "3")]
+    pub about: ::prost::alloc::string::String,
+    /// It is made outside the agent's own sandbox.
+    #[prost(bool, tag = "4")]
+    pub sandbox_off: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Input {
+    /// as the harness has it
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// a text as it is, anything else as JSON
+    #[prost(string, tag = "2")]
+    pub value: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListRequestsRequest {

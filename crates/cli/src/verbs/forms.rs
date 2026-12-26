@@ -48,7 +48,7 @@ forms! {
     Asked { session: String, request: Request, cursor: Said, }
     Request {
         id: String, session: String, kind: Said, tool: Said, input: Said, arguments: serde_json::Value, diff: Said,
-        questions: Vec<Question>, asked_by: Said, created_ms: Option<i64>, can_resolve: bool,
+        questions: Vec<Question>, sandbox_off: Option<bool>, asked_by: Said, created_ms: Option<i64>, can_resolve: bool,
     }
     Question { text: String, header: Said, multi: bool, options: Vec<Choice>, }
     Choice { label: String, description: Said, }
@@ -225,6 +225,7 @@ impl From<v2::OpenRequest> for Request {
             arguments: serde_json::from_str(&r.input_json).unwrap_or_default(),
             diff: tool.diff,
             questions: tool.questions.into_iter().map(question).collect(),
+            sandbox_off: r.call.map(|c| c.sandbox_off),
             asked_by: some(&r.asked_by),
             created_ms: when(r.created_ms),
             can_resolve: r.can_resolve,

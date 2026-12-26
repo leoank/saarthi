@@ -192,7 +192,7 @@ impl Hub {
             tool_input_json: input.to_string(),
             created_ms: now,
         };
-        self.notifier.pending(&self.node_name(node).await?, node, &p, &client.to_string());
+        self.notifier.pending(&self.node_name(node).await?, node, &k.session.harness, &p, &client.to_string());
         let on = PendingOnNode { node_id: node.clone(), request: Some(p) };
         self.live.publish(saarthi_proto::control::v1::Update { body: Some(update::Body::Pending(on)) });
         Ok(())

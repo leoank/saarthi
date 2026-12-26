@@ -574,7 +574,8 @@ fn waits_for(r: &forms::Request) -> String {
         let more = if r.questions.len() > 1 { format!(" and {} more", r.questions.len() - 1) } else { String::new() };
         return format!("waits for a person: {}{more} (saarthi answer {} …)", q.text, r.id);
     }
-    let tool = r.tool.as_deref().unwrap_or("a call");
+    let outside = if r.sandbox_off == Some(true) { " without its sandbox" } else { "" };
+    let tool = r.tool.as_deref().unwrap_or("a call").to_string() + outside;
     match first_line(&r.whole()) {
         (line, _) if line.is_empty() => format!("waits for a person: {tool} (saarthi allow {})", r.id),
         (line, more) if more.is_empty() => format!("waits for a person: {tool}: {line} (saarthi allow {})", r.id),
@@ -843,7 +844,8 @@ async fn ls(out: Out, hub: &Hub, args: args::Ls) -> Did {
                 let form = forms::Request::from(r);
                 let asked: Vec<_> = form.questions.iter().map(|q| q.text.as_str()).collect();
                 let what = if asked.is_empty() { form.whole() } else { asked.join("\n") };
-                let tool = form.tool.clone().unwrap_or_default();
+                let outside = if form.sandbox_off == Some(true) { " without its sandbox" } else { "" };
+                let tool = form.tool.clone().unwrap_or_default() + outside;
                 out.say(&form, || format!("{}  {}  {tool}  {}", form.id, form.session, what.replace('\n', "\n    ")));
             }
         }

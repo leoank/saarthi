@@ -307,7 +307,7 @@ async fn a_held_call_is_shown_whole_and_no_text_moves_the_cursor() {
     let raw = laptop.saarthi(&["ls", "requests", "--json"]);
     assert!(raw.contains("\\u009b") && !raw.contains('\u{9b}'), "{raw}");
     let r: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(r["input"], "make");
+    assert_eq!((&r["input"], &r["sandbox_off"]), (&json!("make"), &json!(false)));
     assert_eq!(r["arguments"]["command"], "make\nrm -rf ~/work \u{1b}[1A\u{9b}2K");
     // The clipboard's sequence, a line that is written over, and a title's.
     let id = r["session"].as_str().unwrap();

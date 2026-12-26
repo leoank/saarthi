@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::{agents, hooks, restore, tasks};
 use crate::fact::{
-    AgentState, Body, Fact, Item, Mark, Message, Reason, Role, Sender, Tool, ToolKind, ToolStatus, Usage,
+    AgentState, Body, Call, Fact, Item, Mark, Message, Reason, Role, Sender, Tool, ToolKind, ToolStatus, Usage,
 };
 use crate::{ParseState, Record};
 
@@ -508,6 +508,31 @@ pub fn shown(full: &str, input: &Value) -> Tool {
     Tool { kind, name, input, detail, questions, ..Default::default() }
 }
 
+/// The input by which a command is run outside Claude Code's own sandbox.
+const SANDBOX_OFF: &str = "dangerouslyDisableSandbox";
+
+/// All of a call for whoever is to allow it. Of a tool that is not Claude Code's own, or none that is known here, every input
+/// is said by its name.
+pub fn asks(full: &str, input: &Value) -> Call {
+    let (what, shown, about): (_, &[&str], _) = match full {
+        "Bash" => ("command", &[], "description"),
+        "Edit" => ("file_path", &["old_string", "new_string"], ""),
+        "Write" => ("file_path", &["content"], ""),
+        "Read" => ("file_path", &[], ""),
+        "Glob" | "Grep" => ("pattern", &[], ""),
+        "WebFetch" => ("url", &[], ""),
+        "WebSearch" => ("query", &[], ""),
+        "Agent" | "Task" => ("prompt", &[], "description"),
+        _ => return Call { sandbox_off: input[SANDBOX_OFF] == true, ..Call::of(input, "", &[], "") },
+    };
+    let mut call = Call::of(input, what, shown, about);
+    call.sandbox_off = input[SANDBOX_OFF] == true;
+    call.changes = !shown.is_empty();
+    // Said already, or as it is when it is not said.
+    call.others.retain(|(name, value)| !(name == SANDBOX_OFF && call.sandbox_off) && value != "false");
+    call
+}
+
 fn tool_use(full: &str, input: &Value) -> (String, String, Option<String>) {
     // MCP tools are `mcp__<server>__<tool>`; the tool's own name is enough.
     let name = full.rsplit("__").next().unwrap_or(full).to_string();
@@ -662,6 +687,29 @@ mod tests {
     use super::*;
     use crate::{Harness, NoFiles};
     use serde_json::json;
+
+    /// What a person allows is all of it, by what it is and by the harness's names.
+    #[test]
+    fn a_held_call_says_all_that_it_is_given() {
+        let asks = |tool: &str, input: Value| super::asks(tool, &input);
+        let other = |c: &Call| c.others.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
+        let input = json!({"command": "git status\nrm -rf ~/work", "description": "Look", "timeout": 600000,
+            "run_in_background": false, "dangerouslyDisableSandbox": true});
+        let c = asks("Bash", input);
+        assert_eq!((c.what.as_str(), c.about.as_str(), c.sandbox_off), ("git status\nrm -rf ~/work", "Look", true));
+        assert_eq!(other(&c), "timeout=600000");
+        // As long as it is on, that is no news; and what is no yes or no is shown as it is.
+        let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": false}));
+        assert_eq!((c.sandbox_off, other(&c).as_str()), (false, ""));
+        let c = asks("Bash", json!({"command": "ls", "dangerouslyDisableSandbox": "true"}));
+        assert_eq!((c.sandbox_off, other(&c).as_str()), (false, "dangerouslyDisableSandbox=true"));
+        let c = asks("Edit", json!({"file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true}));
+        assert_eq!((c.what.as_str(), c.changes, other(&c).as_str()), ("/a", true, "replace_all=true"));
+        // A server's tool may mean anything by its names, and by a no too.
+        let c = asks("mcp__mail__send", json!({"to": "crew@example.org", "url": "https://x", "dry_run": false}));
+        assert_eq!((c.what.as_str(), other(&c).as_str()), ("", "to=crew@example.org url=https://x dry_run=false"));
+        assert_eq!(other(&asks("Bash", json!({"command": ["rm", "x"]}))), r#"command=["rm","x"]"#);
+    }
 
     #[test]
     fn a_switch_is_read_from_the_command_s_answer_and_not_from_words_that_quote_it() {
