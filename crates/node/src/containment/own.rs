@@ -8,7 +8,6 @@
 
 use std::fs::File;
 use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
 
@@ -71,6 +70,7 @@ fn lies_at(file: &File) -> std::io::Result<PathBuf> {
     return std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
     #[cfg(not(target_os = "linux"))]
     {
+        use std::os::unix::ffi::OsStrExt;
         let mut path = [0u8; libc::PATH_MAX as usize];
         // SAFETY: it writes a path of at most PATH_MAX, with its end.
         if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } < 0 {
@@ -84,6 +84,7 @@ fn lies_at(file: &File) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 #[test]
 fn a_file_in_a_sessions_own_directory_is_opened_where_it_lies() {
+    use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().unwrap();
     let own = dir.path().join("box/s/0a1b2c3d4e5f4789");
     std::fs::create_dir_all(own.join("claude")).unwrap();
