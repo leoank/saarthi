@@ -379,7 +379,13 @@ esac; done
 /// A session is of the harness it was started with, whatever else its node runs.
 #[tokio::test]
 async fn a_session_is_of_the_harness_named_for_it() {
-    let n = node(Arc::new(Agent), "#!/bin/sh\nexec cat >/dev/null\n");
+    // It is started once it has shaken hands.
+    let agent = r#"#!/bin/sh
+while IFS= read -r line; do case "$line" in
+  *session/new*) echo '{"id":2,"result":{"sessionId":"theirs"}}' ;;
+esac; done
+"#;
+    let n = node(Arc::new(Agent), agent);
     let (sessions, spawner) = (&n.controls.sessions, &n.controls.spawner);
     assert_eq!(sessions.harnesses(), ["acp:made", "claude-code"]);
     let cwd = n.root.to_string_lossy().into_owned();

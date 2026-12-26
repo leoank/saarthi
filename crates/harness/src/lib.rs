@@ -14,6 +14,7 @@ use serde_json::Value;
 
 pub mod claude;
 pub mod fact;
+pub mod pi;
 pub mod turns;
 pub mod wire;
 
@@ -22,6 +23,23 @@ use fact::{Fact, Status};
 pub trait Harness: Send + Sync + 'static {
     /// `Session.harness`.
     fn id(&self) -> &'static str;
+
+    /// The name of its own directory in a sandbox's.
+    fn folder(&self) -> &'static str {
+        self.programs()[0]
+    }
+    /// The directory in which it keeps its own of a user whose home is `home`, unless it was told another.
+    fn config(&self, home: &Path) -> PathBuf {
+        home.join(format!(".{}", self.folder()))
+    }
+    /// Whether the hub's accounts are any use to it.
+    fn takes_accounts(&self) -> bool {
+        true
+    }
+    /// Whether this is one of its rules for a tool. One that it would not understand allows or forbids nothing, unsaid.
+    fn is_rule(&self, _rule: &str) -> bool {
+        true
+    }
 
     /// What a client may offer for a session, by how it was started: one harness does more for a
     /// session the node drives than for one it only watches.
@@ -101,10 +119,12 @@ pub trait Harness: Send + Sync + 'static {
     fn terminal(&self) -> Option<&dyn Terminal>;
 }
 
+/// Every harness there is code for, on whatever machine.
+pub const KNOWN: [&dyn Harness; 2] = [&claude::Claude, &pi::Pi];
+
 /// The harness a session names, to read its records again.
 pub fn named(id: &str) -> Option<&'static dyn Harness> {
-    let known: [&'static dyn Harness; 1] = [&claude::Claude];
-    known.into_iter().find(|h| h.id() == id)
+    KNOWN.into_iter().find(|h| h.id() == id)
 }
 
 /// How a session came to be, as far as it decides what can be done with it.
@@ -189,11 +209,17 @@ pub struct Launch<'a> {
     /// Tools that run without asking, each as the harness writes such a rule, and tools that never do.
     pub allowed: &'a [String],
     pub disallowed: &'a [String],
-    /// MCP servers beside the person's, and the file that they are written to for the harness to read: they may
-    /// hold secrets, which the arguments of a process show to everybody on the machine.
+    /// MCP servers beside the person's. They may hold secrets, which the arguments of a process show to everybody on the
+    /// machine.
     pub servers: &'a [(String, Server)],
-    pub private: Option<&'a Path>,
     pub suggest: bool,
+    /// Where [`Invocation::files`] go: this path with an ending. The session can read them and, in a sandbox, not write them.
+    pub beside: &'a str,
+    /// Its records ([`Records::path`]); empty for a harness that keeps none.
+    pub records: &'a str,
+    /// A word that nobody else knows and no other start has, and the time, as RFC 3339 has it.
+    pub word: &'a str,
+    pub now: &'a str,
 }
 
 /// An MCP server that a session is lent.
@@ -219,8 +245,10 @@ pub struct AskTool<'a> {
 pub struct Invocation {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// What the file at [`Launch::private`] is to hold, when there is to be one.
-    pub private: Option<String>,
+    /// Files to be there for as long as it runs, for this user alone, each with its text: written anew at each start.
+    pub files: Vec<(PathBuf, String)>,
+    /// Its records as they are to begin, when there are none yet.
+    pub begins: Option<(PathBuf, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -274,6 +302,8 @@ pub enum Signal {
         session: Option<String>,
         caps: Option<Caps>,
     },
+    /// It came up as it must not be used, and why: nothing was asked of it.
+    Unfit(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -284,7 +314,8 @@ pub enum Answer {
 }
 
 pub trait Driver: Send {
-    /// What is said before anything else, for a harness that shakes hands first.
+    /// What is said before anything else, for a harness that shakes hands first: a session of it is started once
+    /// [`Signal::Ready`] came.
     fn open(&mut self) -> Vec<String> {
         Vec::new()
     }

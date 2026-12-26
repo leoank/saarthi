@@ -49,7 +49,14 @@ pub struct Sessions {
     /// No transcript is to be read now.
     stopped: AtomicBool,
     /// Those a session can be of; the first is the one of a session that names none.
-    harnesses: Vec<Arc<dyn Harness>>,
+    harnesses: Vec<Runs>,
+}
+
+/// A harness that this node runs sessions of.
+struct Runs {
+    harness: Arc<dyn Harness>,
+    /// What starts one, and where it keeps its own of the user's; `None` for those of the node's first.
+    apart: Option<(String, PathBuf)>,
 }
 
 /// The agents that work, as a session has them: who they are the hub knows.
@@ -134,28 +141,62 @@ impl Sessions {
             wrapped_tokens: Mutex::new(HashMap::new()),
             catching: Default::default(),
             stopped: Default::default(),
-            harnesses: vec![Arc::new(Claude)],
+            harnesses: vec![Runs { harness: Arc::new(Claude), apart: None }],
         }
     }
 
     /// With another harness, before the ones it has.
     pub fn with_harness(mut self, harness: Arc<dyn Harness>) -> Self {
-        self.harnesses.insert(0, harness);
+        self.harnesses.insert(0, Runs { harness, apart: None });
         self
+    }
+
+    /// With one more, which `program` starts and which keeps its own in `config`.
+    pub fn and_harness(mut self, harness: Arc<dyn Harness>, program: String, config: PathBuf) -> Self {
+        self.harnesses.push(Runs { harness, apart: Some((program, config)) });
+        self
+    }
+
+    fn apart(&self, harness: &dyn Harness) -> Option<&(String, PathBuf)> {
+        self.harnesses.iter().find(|r| r.harness.id() == harness.id())?.apart.as_ref()
+    }
+
+    /// What starts a harness that has a program of its own here.
+    pub fn program_of(&self, harness: &dyn Harness) -> Option<&str> {
+        self.apart(harness).map(|(program, _)| program.as_str())
+    }
+
+    /// Where a harness keeps its own on the host.
+    pub fn config_of(&self, harness: &dyn Harness) -> &Path {
+        self.apart(harness).map_or(&self.claude_dir, |(_, config)| config)
+    }
+
+    /// The harness whose records are at `file`, on the host or in a directory of one of the `profiles`.
+    fn harness_at(&self, file: &Path, profiles: &[(String, PathBuf)]) -> &Arc<dyn Harness> {
+        let boxed = profiles.iter().map(|(_, dir)| dir).find(|dir| file.starts_with(dir));
+        let its = |r: &&Runs| match boxed {
+            Some(dir) => dir.ends_with(r.harness.folder()),
+            None => file.starts_with(self.config_of(&*r.harness)),
+        };
+        self.harnesses.iter().find(its).map_or(self.harness(), |r| &r.harness)
     }
 
     /// The harness whose own files, hooks and registry the node watches.
     pub fn harness(&self) -> &Arc<dyn Harness> {
-        &self.harnesses[0]
+        &self.harnesses[0].harness
     }
 
     pub fn harnesses(&self) -> Vec<String> {
-        self.harnesses.iter().map(|h| h.id().to_string()).collect()
+        self.all().map(|h| h.id().to_string()).collect()
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
+        self.harnesses.iter().map(|r| &r.harness)
     }
 
     /// The one called `name`; the first when it is empty.
     pub fn harness_called(&self, name: &str) -> Result<Arc<dyn Harness>, String> {
-        let known = self.harnesses.iter().find(|h| name.is_empty() || h.id() == name);
+        let known = self.all().find(|h| name.is_empty() || h.id() == name);
         known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
     }
 
@@ -740,22 +781,30 @@ impl Sessions {
         let task = tokio::spawn(async move {
             let (all, dirs, outbox) = (this.clone(), profiles.clone(), this.outbox.reader());
             let owed = tokio::task::spawn_blocking(move || {
-                let Some(records) = all.harness().records() else { return Default::default() };
                 let (now, since, known) = (now_ms(), all.outbox.looked(), all.outbox.files());
-                let dirs = std::iter::once(&all.claude_dir).chain(dirs.iter().map(|(_, dir)| dir));
-                let its = |dir: &PathBuf| {
-                    let all = records.all(dir).into_iter();
+                let its = |dir: &Path| {
+                    let of = all.harness_at(dir, &dirs).records();
+                    let all = of.map(|r| r.all(dir)).unwrap_or_default().into_iter();
                     all.filter(|file| crate::containment::may_hold(dir, file)).collect::<Vec<_>>()
                 };
-                let mut found: Vec<PathBuf> = dirs.flat_map(its).collect();
+                let hosts = all.all().map(|h| all.config_of(&**h));
+                let mut found: Vec<PathBuf> =
+                    hosts.chain(dirs.iter().map(|(_, dir)| dir.as_path())).flat_map(its).collect();
                 found.retain(|file| {
                     let new = !known.contains_key(file) && crate::disk::written_ms(file).is_some_and(|at| at >= since);
-                    let session = new.then(|| transcript::session_of(&**all.harness(), file)).flatten();
+                    let session = new.then(|| transcript::session_of(&**all.harness_at(file, &dirs), file)).flatten();
                     session.is_some_and(|s| !all.ignored(&s.cwd))
                 });
                 all.outbox.have_looked(now, found);
                 let files = all.outbox.files();
-                let mut owed = transcript::owed(records, &files, |file, end| outbox.read_to(file, end));
+                let mut owed = BTreeSet::new();
+                for h in all.all() {
+                    let its = |file: &PathBuf| all.harness_at(file, &dirs).id() == h.id();
+                    let its =
+                        files.iter().filter(|(file, _)| its(file)).map(|(file, at)| (file.clone(), *at)).collect();
+                    let Some(records) = h.records() else { continue };
+                    owed.extend(transcript::owed(records, &its, |file, end| outbox.read_to(file, end)));
+                }
                 let of: HashSet<String> = of.iter().filter_map(|id| all.outbox.ids().own(id)).collect();
                 owed.extend(files.into_keys().filter(|f| of.contains(&own(f))));
                 owed
@@ -804,7 +853,8 @@ impl Sessions {
 
     /// Reads the transcript of a session that is over to its end, unless it is followed.
     async fn read_out(&self, file: &Path, profiles: &[(String, PathBuf)]) {
-        let (harness, path) = (self.harness().clone(), file.to_path_buf());
+        let (harness, path) = (self.harness_at(file, profiles).clone(), file.to_path_buf());
+        let of = harness.clone();
         let told = tokio::task::spawn_blocking(move || transcript::session_of(&*harness, &path)).await;
         let Ok(Some(mut session)) = told else {
             tracing::warn!(file = %file.display(), "it does not say where its session ran, so its lines stay here");
@@ -820,7 +870,7 @@ impl Sessions {
         {
             let mut entries = self.entries.lock().await;
             let entry = entries.entry(id.clone()).or_insert_with(|| {
-                let new = Entry::new(&id, self.harness().clone());
+                let new = Entry::new(&id, of);
                 Entry { session, ..new }
             });
             if entry.tail.is_some() || entry.session.ended_ms.is_none() {
@@ -851,7 +901,7 @@ impl Sessions {
                 return;
             }
             entry.session.transcript_path =
-                records_path(&*entry.harness, &self.claude_dir, &entry.session.cwd, &entry.session.id);
+                records_path(&*entry.harness, self.config_of(&*entry.harness), &entry.session.cwd, &entry.session.id);
         }
         if entry.tail.as_ref().is_some_and(|t| t.stop.borrow().is_none()) || self.stopped.load(Ordering::Relaxed) {
             return;

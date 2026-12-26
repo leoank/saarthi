@@ -149,16 +149,16 @@ impl Harness for Claude {
             };
             servers.insert(name.clone(), server);
         }
-        let mut private = None;
+        let mut files = Vec::new();
         if !servers.is_empty() {
             let config = json!({"mcpServers": servers}).to_string();
             args.push("--mcp-config".into());
-            match l.private.filter(|_| !l.servers.is_empty()) {
-                Some(file) => {
-                    args.push(file.to_string_lossy().into_owned());
-                    private = Some(config);
-                }
-                None => args.push(config),
+            if l.servers.is_empty() {
+                args.push(config);
+            } else {
+                let file = Path::new(l.beside).with_extension("mcp.json");
+                args.push(file.to_string_lossy().into_owned());
+                files.push((file, config));
             }
         }
         allowed.extend_from_slice(l.allowed);
@@ -173,7 +173,7 @@ impl Harness for Claude {
         if !added.is_empty() {
             args.extend(["--append-system-prompt".to_string(), added]);
         }
-        Invocation { args, env, private }
+        Invocation { args, env, files, begins: None }
     }
 
     /// Claude Code takes one such prompt.
@@ -351,16 +351,16 @@ mod tests {
             allowed: &["Bash(git log:*)".to_string()],
             disallowed: &["Write".to_string(), "Bash(rm:*)".to_string()],
             servers: &servers,
-            private: Some(Path::new("/run/x/mcp")),
+            beside: "/run/x/s1",
             ..Default::default()
         });
         let at = |flag: &str| held.args.iter().position(|a| a == flag).unwrap();
-        assert_eq!(held.args[at("--mcp-config") + 1], "/run/x/mcp");
+        assert_eq!(held.args[at("--mcp-config") + 1], "/run/x/s1.mcp.json");
         assert_eq!(held.args[at("--allowedTools") + 1..][..2], ["mcp__saarthi__ask", "Bash(git log:*)"]);
         assert_eq!(held.args[at("--disallowedTools") + 1..][..2], ["Write", "Bash(rm:*)"]);
         assert!(held.args[at("--append-system-prompt") + 1].ends_with("can ask.\n\nTeach."));
         assert!(!held.args.join(" ").contains("s3cret") && !held.args.join(" ").contains("Bearer"));
-        let config: serde_json::Value = serde_json::from_str(&held.private.unwrap()).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&held.files[0].1).unwrap();
         assert_eq!(config["mcpServers"]["notes"]["env"]["KEY"], "s3cret");
         assert_eq!(config["mcpServers"]["web"]["url"], "http://w");
         assert!(config["mcpServers"]["saarthi"]["headers"]["Authorization"].is_string());

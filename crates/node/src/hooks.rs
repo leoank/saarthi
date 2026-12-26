@@ -209,7 +209,7 @@ mod tests {
         let sessions =
             Arc::new(Sessions::new(dir.path().join("host"), outbox.clone(), Duration::from_millis(10), Vec::new()));
         let own = Own { dir: dir.path().join("own"), shared: dir.path().join("shared") };
-        own.prepare(&[], dir.path()).unwrap();
+        own.prepare(&saarthi_harness::claude::Claude, &[], dir.path()).unwrap();
         let served = Hooks::new(outbox, sessions.clone(), None).serve_only("s1", own.clone()).unwrap();
         let post = async |session: &str, file: &std::path::Path| {
             let body =

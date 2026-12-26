@@ -468,7 +468,7 @@ async fn stream(
     }
     outbox.acked(registered.last_seq);
     if behind || first {
-        parts.sessions.catch_up(parts.spawner.claude_dirs(), std::mem::take(&mut buffer.of));
+        parts.sessions.catch_up(parts.spawner.boxed_dirs(), std::mem::take(&mut buffer.of));
     }
     let mut keep = tokio::time::interval(Duration::from_secs(3));
     if let Some(who) = saarthi_proto::release::behind(&registered.version, env!("CARGO_PKG_VERSION")) {

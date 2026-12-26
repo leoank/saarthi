@@ -581,7 +581,7 @@ fn tool_use(full: &str, input: &Value) -> (String, String, Option<String>) {
     (name, headline, detail)
 }
 
-fn diff(old: &str, new: &str) -> String {
+pub(crate) fn diff(old: &str, new: &str) -> String {
     let mut out = Vec::new();
     for l in old.trim_end().lines() {
         out.push(format!("- {l}"));
@@ -629,11 +629,11 @@ fn push_file(out: &mut String, path: &str, hunks: &Value) {
     }
 }
 
-pub(super) fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-pub(super) fn result_text(content: &Value) -> String {
+pub(crate) fn result_text(content: &Value) -> String {
     match content {
         Value::String(s) => s.clone(),
         Value::Array(parts) => parts
@@ -650,7 +650,7 @@ pub(super) fn result_text(content: &Value) -> String {
     }
 }
 
-pub(super) fn clip(s: &str, max: usize) -> String {
+pub(crate) fn clip(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &s[..i]),
         None => s.to_string(),

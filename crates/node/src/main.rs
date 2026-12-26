@@ -159,6 +159,9 @@ struct Serve {
     /// they start through.
     #[arg(long, default_value = "claude")]
     claude: String,
+    /// The same of Pi. Where there is one of 1.11 or later, sessions of it can be started too.
+    #[arg(long, default_value = "pi")]
+    pi: String,
     /// A TOML file of launch profiles a spawn may name, such as a sandbox (ADR-0038,
     /// ADR-0105). Without it every spawned session runs on the host.
     #[arg(long)]
@@ -267,6 +270,7 @@ async fn serve(args: Serve) -> Result<()> {
         state_dir: args.state_dir.unwrap_or_else(|| home.join(".local/state/saarthi")),
         hook_addr: args.hook_addr,
         claude: args.claude,
+        pi: args.pi,
         shell: spawner::login_shell(),
         spawn_roots: args.spawn_roots,
         profiles,
