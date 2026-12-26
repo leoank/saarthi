@@ -47,11 +47,19 @@ pub struct Read<T> {
     hub: Hub,
     ask: EventsRequest,
     of: fn(Event) -> Vec<T>,
+    beginnings: bool,
 }
 
 impl<T> Read<T> {
     pub(crate) fn new(hub: Hub, session: &str, of: fn(Event) -> Vec<T>) -> Self {
-        Self { hub, ask: EventsRequest { session: session.into(), ..Default::default() }, of }
+        Self { hub, ask: EventsRequest { session: session.into(), ..Default::default() }, of, beginnings: false }
+    }
+
+    /// Also the hub's own first event each time that it goes on from where one was: what stood there, as the usage so far
+    /// and the queue. Nothing is to be dropped for it: it has the `reading` of the one before.
+    pub fn beginnings(mut self) -> Self {
+        self.beginnings = true;
+        self
     }
 
     /// Only what the last so many lines of the harness's say.
@@ -106,7 +114,7 @@ impl<T> Read<T> {
             let over = tx.clone();
             tokio::select! {
                 () = over.closed() => {}
-                done = read(self.hub, ask, tx) => if let Err(e) = done {
+                done = read(self.hub, ask, self.beginnings, tx) => if let Err(e) = done {
                     let _ = over.send(Err(e)).await;
                 },
             }
@@ -116,10 +124,10 @@ impl<T> Read<T> {
 }
 
 /// Sends the session's events until it has all, or for good, whatever happens to the connection.
-async fn read(hub: Hub, mut ask: EventsRequest, tx: mpsc::Sender<Told>) -> Result<(), Failure> {
+async fn read(hub: Hub, mut ask: EventsRequest, beginnings: bool, tx: mpsc::Sender<Told>) -> Result<(), Failure> {
     let mut pause = if ask.follow { Pause::endless() } else { hub.pause() };
     loop {
-        let failure = match on(&hub, &mut ask, &tx, &mut pause).await {
+        let failure = match on(&hub, &mut ask, beginnings, &tx, &mut pause).await {
             Ok(()) if !ask.follow => return Ok(()),
             Ok(()) => Failure::Again { message: "the hub closed the stream".into() },
             Err(e) => e,
@@ -131,7 +139,13 @@ async fn read(hub: Hub, mut ask: EventsRequest, tx: mpsc::Sender<Told>) -> Resul
 type Told = Result<(Event, Cursor), Failure>;
 
 /// One stream of them, from where `ask` is, which moves on with it.
-async fn on(hub: &Hub, ask: &mut EventsRequest, tx: &mpsc::Sender<Told>, pause: &mut Pause) -> Result<(), Failure> {
+async fn on(
+    hub: &Hub,
+    ask: &mut EventsRequest,
+    beginnings: bool,
+    tx: &mpsc::Sender<Told>,
+    pause: &mut Pause,
+) -> Result<(), Failure> {
     let mut events = hub.calls()?.sessions().events(ask.clone()).await?.into_inner();
     let mut first = true;
     while let Some(e) = events.message().await? {
@@ -143,7 +157,10 @@ async fn on(hub: &Hub, ask: &mut EventsRequest, tx: &mpsc::Sender<Told>, pause: 
                 || (!at.record.is_empty() && e.from_record == at.record);
             if goes_on {
                 at.reading = reading;
-                ask.after = Some(at);
+                ask.after = Some(at.clone());
+                if beginnings && tx.send(Ok((e, at))).await.is_err() {
+                    break;
+                }
                 continue;
             }
             // It begins elsewhere: at first, or as what it held says something else now.
