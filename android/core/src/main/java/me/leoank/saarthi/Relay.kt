@@ -326,7 +326,7 @@ class Relay(private val nodeId: String, private val service: String, private val
     private fun describe(e: Exception): String = when (e) {
         is uniffi.saarthi_core.CoreException.Connection -> "Cannot reach the hub: ${e.reason}"
         is uniffi.saarthi_core.CoreException.Hub -> e.reason
-        is uniffi.saarthi_core.CoreException.Refused -> e.reason
+        is uniffi.saarthi_core.CoreException.Unsure -> e.reason
         else -> e.message ?: e.toString()
     }
 }

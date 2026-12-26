@@ -12,7 +12,8 @@ There are three programs. A machine that runs Claude Code needs the first two, a
 | `saarthi-node` | the daemon that reports this machine's sessions |
 | `saarthi-hub` | the hub that all of them, and the phone, connect to |
 
-The hub, the nodes and the app are of one version. Update them together, the hub first.
+The hub, the nodes and the app are of one version. Update them together, the hub first. The app and `saarthi tui` from
+0.31 on need a hub of 0.30 or later, and say so when they meet an older one.
 
 ## With Nix
 

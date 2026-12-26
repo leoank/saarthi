@@ -14,6 +14,15 @@ impl Action {
             _ => None,
         }
     }
+
+    /// What it answers: the request, or the session whose question no request holds.
+    pub fn answers(&self) -> Option<String> {
+        match self {
+            Action::Answer { pending, .. } | Action::Deny { pending, .. } => Some(pending.clone()),
+            Action::AnswerQuestion { session, .. } => Some(session.clone()),
+            _ => None,
+        }
+    }
 }
 
 /// What the event loop is asked to do.

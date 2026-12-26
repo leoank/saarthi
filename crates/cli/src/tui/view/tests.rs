@@ -4,8 +4,7 @@ use super::shells::{fold, own_description};
 use super::*;
 
 use crate::tui::state::{Key, State};
-use saarthi_proto::control::v1::{ClaudeToken, Node, PendingOnNode, update};
-use saarthi_proto::event::v1::{PendingKind, PendingRequest, Session, SessionStatus};
+use saarthi_core::{BackgroundTask, Change, ClaudeTokenInfo, NodeInfo, PendingInfo, SessionInfo};
 
 fn text(s: &State, w: u16, h: u16) -> String {
     shown(s, None, w, h)
@@ -17,7 +16,7 @@ fn a_long_command_folds_and_a_description_that_is_only_the_command_is_not_shown(
     assert_eq!(lines, vec!["x".repeat(10), format!("{}…", "x".repeat(9))]);
     assert!(cut);
     assert_eq!(fold("a\nb", 10, usize::MAX), (vec!["a".to_string(), "b".to_string()], false));
-    let t = |description: &str| saarthi_proto::event::v1::BackgroundTask {
+    let t = |description: &str| BackgroundTask {
         description: description.into(),
         command: "S=/tmp/x && cd y && make".into(),
         ..Default::default()
@@ -40,7 +39,7 @@ fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, 
 
 fn sample() -> State {
     let mut s = State::new("http://ghost001:7700");
-    let node = |id: &str, name: &str, on: bool| Node {
+    let node = |id: &str, name: &str, on: bool| NodeInfo {
         id: id.into(),
         name: name.into(),
         connected: on,
@@ -48,43 +47,41 @@ fn sample() -> State {
         default_claude_token: if on { "work".into() } else { String::new() },
         ..Default::default()
     };
-    let sess = |n: &str, id: &str, cwd: &str, busy: bool| Session {
+    let sess = |n: &str, id: &str, cwd: &str, busy: bool| SessionInfo {
         id: id.into(),
         node_id: n.into(),
         cwd: cwd.into(),
         started_ms: 0,
-        status: if busy { SessionStatus::Busy } else { SessionStatus::Idle }.into(),
-        launch: saarthi_proto::event::v1::Launch::Wrapper.into(),
-        account: "work".into(),
+        busy,
+        wrapped: true,
+        claude_token: "work".into(),
         ..Default::default()
     };
-    s.load(
-        vec![node("g", "ghost001", true), node("r", "rogue", true), node("c", "curiosity", false)],
-        vec![
-            sess("g", "s1", "/home/ank/workspace/saarthi", true),
-            sess("r", "s2", "/Users/ank/workspace/hub/leoank/neusis", false),
-        ],
-        vec![],
-        vec![ClaudeToken {
-            name: "work".into(),
-            usage_ms: 1,
-            five_hour_pct: Some(3.0),
-            seven_day_pct: Some(37.0),
-            expires_ms: 400 * 86_400_000,
-            ..Default::default()
-        }],
-    );
-    s.apply(update::Body::Pending(PendingOnNode {
+    let accounts = vec![ClaudeTokenInfo {
+        name: "work".into(),
+        usage_ms: 1,
+        five_hour_pct: Some(3.0),
+        seven_day_pct: Some(37.0),
+        expires_ms: 400 * 86_400_000,
+        ..Default::default()
+    }];
+    let pending = PendingInfo {
         node_id: "r".into(),
-        request: Some(PendingRequest {
-            id: "p1".into(),
-            session_id: "s2".into(),
-            kind: PendingKind::Permission.into(),
-            tool_name: "Bash".into(),
-            tool_input_json: r#"{"command":"nix flake check"}"#.into(),
-            created_ms: 0,
-        }),
-    }));
+        id: "p1".into(),
+        session_id: "s2".into(),
+        tool_name: "Bash".into(),
+        summary: "nix flake check".into(),
+        ..Default::default()
+    };
+    let nodes = [node("g", "ghost001", true), node("r", "rogue", true), node("c", "curiosity", false)];
+    let sessions = [
+        sess("g", "s1", "/home/ank/workspace/saarthi", true),
+        sess("r", "s2", "/Users/ank/workspace/hub/leoank/neusis", false),
+    ];
+    let all = nodes.map(|node| Change::Node { node }).into_iter();
+    let all = all.chain(sessions.map(|session| Change::Session { session }));
+    all.chain([Change::Accounts { accounts }, Change::PendingOpened { pending }, Change::Ready])
+        .for_each(|c| s.apply(c));
     s
 }
 
@@ -109,8 +106,8 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
         assert!(screen.contains(want), "{want:?} missing from the preview\n{screen}");
     }
     // its conversation, the end of it, once followed (item 12); tab gives it the keys
-    let (node, id) = s.selected_session().unwrap();
-    let o = saarthi_core::opened::OpenedSession::new(node, id, false, None);
+    let (_, id) = s.selected_session().unwrap();
+    let o = saarthi_core::opened::OpenedSession::new(id, false, None);
     let line = |seq: u64, role: saarthi_core::Role, text: &str| saarthi_core::Item {
         id: seq.to_string(),
         seq,
@@ -221,7 +218,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     }
     // the accounts keep their line while something is said, with when each window resets;
     // what was said gives the keys their line back once it is old
-    s.tokens[0].five_hour_resets_s = Some((10 * 60_000 + 2 * 3_600_000) / 1000);
+    s.live.accounts[0].five_hour_resets_s = Some((10 * 60_000 + 2 * 3_600_000) / 1000);
     s.say("labelled", false);
     s.status_ms = 10 * 60_000;
     let screen = text(&s, 110, 22);
@@ -231,12 +228,8 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     assert!(!screen.contains("labelled") && screen.contains("→ preview"), "{screen}");
     assert_eq!((until(45 * 60_000), until(26 * 3_600_000 + 60_000)), ("45m".to_string(), "1d2h".to_string()));
     // a session's running background shells, on its card and in the counts
-    let shell = |status: &str| saarthi_proto::event::v1::BackgroundTask {
-        id: "b".into(),
-        status: status.into(),
-        ..Default::default()
-    };
-    s.sessions.values_mut().next().unwrap().background_tasks =
+    let shell = |status: &str| BackgroundTask { id: "b".into(), status: status.into(), ..Default::default() };
+    s.live.sessions.values_mut().next().unwrap().background_tasks =
         vec![shell("running"), shell("running"), shell("completed")];
     let screen = text(&s, 110, 22);
     assert!(screen.contains("· 2 shells in the background") && screen.contains("2 shells"), "{screen}");
@@ -280,7 +273,7 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
         text: text.into(),
         ..Default::default()
     };
-    let o = saarthi_core::opened::OpenedSession::new("a".into(), "s1".into(), false, None);
+    let o = saarthi_core::opened::OpenedSession::new("s1".into(), false, None);
     let rows = o.view().push(vec![
         item(1, Role::User, "fix the test"),
         Item {
@@ -310,7 +303,7 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
     assert!(!screen.contains("cargo test"), "the tool call folds with its turn: {screen}");
     assert!(screen.contains("▐") && screen.contains("4 s · $0.01"), "{screen}");
     // without the request the prompt box is there
-    s.pending.clear();
+    s.live.pending.clear();
     let screen = shown(&s, Some(&o), 100, 30);
     assert!(screen.contains("❯ █type a prompt for Claude"), "{screen}");
     // the turn opened, the call shows with the first lines of its output
@@ -365,7 +358,7 @@ fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>)
         within,
         ..item(seq, Role::Message, text)
     };
-    let o = saarthi_core::opened::OpenedSession::new("a".into(), "s2".into(), true, None);
+    let o = saarthi_core::opened::OpenedSession::new("s2".into(), true, None);
     let rows = o.view().push(vec![
         item(1, Role::User, "Uploads must survive a restart."),
         item(2, Role::Assistant, "Three things to find out first."),
@@ -382,7 +375,7 @@ fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>)
         told(7, Sender::Parent, false, true, "Does anything push before the folder exists?"),
         item(8, Role::Assistant, "The queue is on disk."),
     ]);
-    s.pending.clear();
+    s.live.pending.clear();
     s.open("r", "s2", rows as usize);
     let agent = |id: &str, name: &str, call: &str, parent: &str, state| Agent {
         id: id.into(),
@@ -452,7 +445,7 @@ fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
 #[test]
 fn a_prompt_that_was_not_taken_has_its_reason_over_it() {
     let (mut s, _) = with_agents();
-    let o = saarthi_core::opened::OpenedSession::new("r".into(), "s2".into(), false, None);
+    let o = saarthi_core::opened::OpenedSession::new("s2".into(), false, None);
     s.paste("fix it");
     let sent = s.key(Key::Enter).unwrap();
     let screen = shown(&s, Some(&o), 100, 24);
@@ -473,7 +466,7 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
     let open = s.key(Key::Enter);
     assert!(matches!(&open, Some(Action::OpenAgent { id }) if id == "a1" || id == "a3"), "{open:?}");
     s.open_agent("a2");
-    let o = saarthi_core::opened::OpenedSession::of_agent("r".into(), "s2".into(), "a2".into(), false);
+    let o = saarthi_core::opened::OpenedSession::of_agent("s2".into(), "a2".into(), false);
     let told = |seq: u64, from, report, text: &str| saarthi_core::Item {
         id: seq.to_string(),
         seq,
@@ -513,7 +506,7 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
 fn a_session_whose_agents_work_is_not_called_ready() {
     let (mut s, _) = with_agents();
     s.screen = None;
-    let idle = s.sessions.values_mut().find(|s| s.status() == SessionStatus::Idle).unwrap();
+    let idle = s.live.sessions.values_mut().find(|s| !s.busy).unwrap();
     idle.agents = vec![Default::default(); 2];
     let screen = text(&s, 110, 30);
     assert!(screen.contains("2 agents at work"), "{screen}");
@@ -578,7 +571,7 @@ fn a_window_of_any_size_is_drawn_and_the_head_and_the_keys_say_what_matters_most
     let (head, keys) = (screen.lines().next().unwrap(), screen.lines().last().unwrap());
     assert!(head.contains("5 stats") && !head.contains("7700"), "the hub goes first: {head}");
     assert!(keys.contains("⏎ open   a allow, answer   d deny") && keys.ends_with("? keys"), "{keys}");
-    s.linked = false;
+    s.live.linked = false;
     let screen = text(&s, 60, 24);
     let head = screen.lines().next().unwrap();
     assert!(head.contains("▸1 agents") && head.contains("reconnecting") && !head.contains("history"), "{head}");

@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use saarthi_proto::control::v2::update::Body;
 use saarthi_proto::control::v2::{Draft, Filter, Node, OpenRequest, Session, State, WatchRequest};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio_stream::Stream;
 
 use crate::facts::RequestClosed;
@@ -135,31 +136,51 @@ type Told = Result<Change, Failure>;
 /// # Ok(())
 /// # }
 /// ```
-pub struct Watch(mpsc::Receiver<Told>);
+pub struct Watch {
+    told: mpsc::Receiver<Told>,
+    again: Again,
+}
+
+/// Has a [`Watch`] ask anew at once, in place of waiting for its next try, or for a dead connection to be noticed: for a
+/// program that knows that the network is back.
+#[derive(Clone, Default)]
+pub struct Again(Arc<Notify>);
+
+impl Again {
+    pub fn now(&self) {
+        self.0.notify_one();
+    }
+}
 
 pub(crate) fn begin(hub: Hub, filter: Filter) -> Watch {
     // One that is not read holds a prompt up at the hub, so little waits here.
-    let (tx, rx) = mpsc::channel(64);
+    let (tx, told) = mpsc::channel(64);
+    let again = Again::default();
+    let asked = again.clone();
     tokio::spawn(async move {
         let over = tx.clone();
         tokio::select! {
             () = over.closed() => {}
-            Err(e) = follow(hub, filter, tx) => drop(over.send(Err(e)).await),
+            Err(e) = follow(hub, filter, asked, tx) => drop(over.send(Err(e)).await),
         }
     });
-    Watch(rx)
+    Watch { told, again }
 }
 
 /// Tells what changes for good, or until it cannot.
-async fn follow(hub: Hub, filter: Filter, tx: mpsc::Sender<Told>) -> Result<(), Failure> {
+async fn follow(hub: Hub, filter: Filter, again: Again, tx: mpsc::Sender<Told>) -> Result<(), Failure> {
     let (mut held, mut mark, mut pause) = (Seen::default(), String::new(), Pause::endless());
     loop {
-        let failure = on(&hub, &filter, &mut held, &mut mark, &tx, &mut pause).await.of_reading();
+        let failure = on(&hub, &filter, &mut held, &mut mark, &again, &tx, &mut pause).await.of_reading();
         // It is opened again at once, and nobody has to know.
         if !matches!(failure, Failure::Again { .. }) && held.apply(Change::Away(failure.to_string())) {
             let _ = tx.send(Ok(Change::Away(failure.to_string()))).await;
         }
-        let failure = match hub.passes(failure, &mut pause).await {
+        let passed = tokio::select! {
+            passed = hub.passes(failure, &mut pause) => passed,
+            () = again.0.notified() => Ok(()),
+        };
+        let failure = match passed {
             Ok(()) => continue,
             Err(e) => e,
         };
@@ -176,16 +197,25 @@ async fn on(
     filter: &Filter,
     held: &mut Seen,
     mark: &mut String,
+    again: &Again,
     tx: &mpsc::Sender<Told>,
     pause: &mut Pause,
 ) -> Failure {
     let told = async {
         let known = held.sessions.keys().cloned().collect();
         let ask = WatchRequest { filter: Some(filter.clone()), known, since: mark.clone() };
-        let mut updates = hub.calls()?.watch().watch(ask).await?.into_inner();
+        let anew = || Failure::Again { message: "asked anew".into() };
+        let mut calls = hub.calls()?.watch();
+        let mut updates = tokio::select! {
+            opened = calls.watch(ask) => opened?.into_inner(),
+            () = again.0.notified() => return Err(anew()),
+        };
         // Until all is there, what was held stands.
         let mut now = Some(Seen::default());
-        while let Some(update) = updates.message().await? {
+        while let Some(update) = tokio::select! {
+            update = updates.message() => update?,
+            () = again.0.notified() => return Err(anew()),
+        } {
             let Some(body) = update.body else { continue };
             let changes = match (body, &mut now) {
                 (Body::Ready(ready), now) => {
@@ -219,7 +249,12 @@ async fn on(
 impl Watch {
     /// The next change, when there is one. Dropped before that, it loses nothing.
     pub async fn next(&mut self) -> Option<Result<Change, Failure>> {
-        self.0.recv().await
+        self.told.recv().await
+    }
+
+    /// To have it ask anew, from elsewhere than where it is read.
+    pub fn again(&self) -> Again {
+        self.again.clone()
     }
 
     /// Keeps what it tells, to look at whenever one likes, from any thread: `borrow()` is all there is now, `changed()`
@@ -259,7 +294,7 @@ impl Stream for Watch {
     type Item = Told;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Told>> {
-        self.get_mut().0.poll_recv(cx)
+        self.get_mut().told.poll_recv(cx)
     }
 }
 

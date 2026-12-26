@@ -73,8 +73,8 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let h = lines.len() as u16 + 1;
             popup(f, s, word, title, lines, 70, h.min(14));
         }
-        Mode::ConfirmKill { node, session } => {
-            let name = s.sessions.get(&(node.clone(), session.clone())).map(|x| x.cwd.clone()).unwrap_or_default();
+        Mode::ConfirmKill { session, .. } => {
+            let name = s.live.sessions.get(session).map(|x| x.cwd.clone()).unwrap_or_default();
             let lines = vec![
                 Line::from(short_path(&name)).ink(t::strong()),
                 Line::from(""),
@@ -97,9 +97,9 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 1;
             popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
-        Mode::Model { node, session, at, effort } => model_overlay(f, s, node, session, *at, *effort),
+        Mode::Model { session, at, effort, .. } => model_overlay(f, s, session, *at, *effort),
         Mode::Account { at, .. } => {
-            let lines = choices(s.tokens.iter().map(|a| a.name.clone()), *at, inside(f, 60));
+            let lines = choices(s.live.accounts.iter().map(|a| a.name.clone()), *at, inside(f, 60));
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::ACCOUNTS), "run under", lines, 60, h);
         }
@@ -136,7 +136,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         Mode::Project { sessions, query, at } => project_overlay(f, s, sessions, query, *at),
         Mode::DefaultAccount { node, at } => {
             let lines = choices(s.default_choices().into_iter().map(|c| c.0), *at, inside(f, 60));
-            let name = s.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
+            let name = s.live.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::ACCOUNTS), &format!("{name} starts sessions under"), lines, 60, h);
         }
@@ -157,16 +157,16 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         Mode::Agents { .. } => {}
         Mode::Tasks { node, session, at } => tasks_overlay(f, s, node, session, *at, now_ms),
         Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, s, title, lines, *anchor, *at),
-        Mode::Output { node, session, task, text, truncated, back } => {
-            output_overlay(f, s, (node, session, task), text, *truncated, *back, now_ms)
+        Mode::Output { session, task, text, truncated, back, .. } => {
+            output_overlay(f, s, (session, task), text, *truncated, *back, now_ms)
         }
         Mode::New(form) => form_overlay(f, s, form),
     }
 }
 
 /// An open session's model and thinking effort.
-fn model_overlay(f: &mut Frame, s: &State, node: &str, session: &str, at: usize, effort: usize) {
-    let choices = s.session_choices(node, session);
+fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize) {
+    let choices = s.session_choices(session);
     let room = f.area().height.saturating_sub(8) as usize;
     let mut lines = model_lines(&choices, at, room, inside(f, 60));
     // the thinking effort, as Claude Code's /effort sets it (item 29), of those the

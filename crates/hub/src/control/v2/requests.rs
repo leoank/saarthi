@@ -40,6 +40,7 @@ impl Hub {
             id: p.id,
             session: p.session_id,
             tool: shown,
+            tool_name: p.tool_name,
             input_json: p.tool_input_json,
             created_ms: p.created_ms,
             asked_by: asked_by.unwrap_or_default(),

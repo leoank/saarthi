@@ -62,10 +62,8 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
 
     fun projectOr(s: SessionInfo?): String = project ?: s?.let(model.projects::of)?.ifEmpty { null } ?: model.projects.likely(nodeId, cwd).orEmpty()
 
-    /** Gives the session that was started from this its project. */
-    fun belongs(id: String, project: String, node: String) {
-        if (project.isNotEmpty()) model.projects.give(listOf(node to id), project)
-    }
+    /** What the session that is started from this is given: its project. */
+    fun labels(of: SessionInfo?): Map<String, String> = projectOr(of).let { if (it.isEmpty()) emptyMap() else mapOf(PROJECT to it) }
 }
 
 /** A new session, begun from the area over the tabs: where the last one was started from here, or on the
@@ -94,11 +92,9 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
             val node = c.nodeId
-            val project = c.projectOr(null)
             val said = c.prompt.text
             c.starting = true
-            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, taken = { c.starting = false }) { id ->
-                c.belongs(id, project, node)
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, c.labels(null), taken = { c.starting = false }) { id ->
                 // Started: the draft is used up (item 7).
                 model.draftTaken("", "", said)
                 c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length))
@@ -178,7 +174,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
-        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, it.description) }, c.profile, done) { c.profile = it }
+        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, c.profile, done) { c.profile = it }
         Choosing.Mode -> ModeSheet(mode, dismiss = done) { c.mode = if (it == "default") "manual" else it }
         Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
         null -> Unit

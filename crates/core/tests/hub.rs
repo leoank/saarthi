@@ -1,46 +1,28 @@
 //! The core against a real hub and node on loopback, as the app uses it: connect, list,
-//! watch a held request arrive, answer it, read a session's conversation, and see a
-//! refused command's reason.
+//! follow a held request, answer it, read a session's conversation, go on over a hub that went and
+//! came back, and see a refused command's reason.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use saarthi_core::opened::{OpenedListener, OpenedSession, SentPrompt};
-use saarthi_core::{Change, Conversation, CoreError, EventListener, Hub, Item, WatchListener};
+use saarthi_core::{Change, CoreError, Hub, HubState, StateListener};
 use saarthi_hub::tokens::Tokens;
 use saarthi_node::outbox::Outbox;
 use saarthi_node::pending::Pending;
 use saarthi_node::sessions::Sessions;
 use saarthi_node::wrapper::Wrappers;
-use saarthi_proto::event::v2::Event;
 
 #[derive(Default)]
 struct Changes(Mutex<Vec<Change>>);
-impl WatchListener for Changes {
+impl StateListener for Changes {
     fn on_change(&self, change: Change) {
         self.0.lock().unwrap().push(change);
     }
-    fn on_error(&self, message: String) {
-        panic!("watch ended: {message}");
-    }
 }
-
-/// A session's items as its events bring them.
-#[derive(Default)]
-struct Said(Mutex<(Conversation, Vec<Item>)>);
-impl EventListener for Said {
-    fn on_event(&self, e: Event) {
-        let mut s = self.0.lock().unwrap();
-        let heard = s.0.push(&e);
-        s.1.extend(heard.items);
-    }
-    fn on_error(&self, message: String) {
-        panic!("stream ended: {message}");
-    }
-}
-impl Said {
-    fn prompts(&self) -> Vec<Item> {
-        self.0.lock().unwrap().1.iter().filter(|i| i.is_prompt()).cloned().collect()
+impl Changes {
+    async fn next<T>(&self, what: &str, is: impl Fn(&Change) -> Option<T>) -> T {
+        until(what, || self.0.lock().unwrap().iter().find_map(&is)).await
     }
 }
 
@@ -58,6 +40,29 @@ impl OpenedListener for Opened {
     fn on_error(&self, message: String) {
         panic!("stream ended: {message}");
     }
+}
+
+/// A way to the hub that can be cut.
+async fn way(to: std::net::SocketAddr) -> (std::net::SocketAddr, tokio::sync::watch::Sender<bool>) {
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let (open, is) = tokio::sync::watch::channel(true);
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = l.accept().await {
+            let mut is = is.clone();
+            if !*is.borrow() {
+                continue;
+            }
+            tokio::spawn(async move {
+                let mut on = tokio::net::TcpStream::connect(to).await.unwrap();
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut from, &mut on) => {}
+                    _ = is.wait_for(|open| !open) => {}
+                }
+            });
+        }
+    });
+    (addr, open)
 }
 
 async fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
@@ -153,89 +158,75 @@ async fn the_core_lists_watches_answers_and_streams() {
     // A wrong token fails at connect.
     let wrong = Hub::connect(format!("http://{addr}"), "nope".into()).await;
     assert!(matches!(wrong, Err(CoreError::Hub { .. })));
+    let (addr, open_way) = way(addr).await;
     let core = Hub::connect(format!("http://{addr}"), "t-phone".into()).await.unwrap();
 
-    // List first, then watch: the watch carries changes from when it starts.
-    let mut nodes = Vec::new();
-    for _ in 0..500 {
-        nodes = core.nodes().await.unwrap();
-        if nodes.first().is_some_and(|n| n.connected) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let node_id = nodes[0].id.clone();
+    // Everything there is, and then what changes.
     let changes = Arc::new(Changes::default());
-    let _watch = core.watch(changes.clone()).await.unwrap();
-    assert_eq!(core.nodes().await.unwrap()[0].name, "mac");
+    let state = HubState::follow(core.clone(), changes.clone()).await;
+    state.ready().await.unwrap();
+    let node_id = changes
+        .next("the machine", |c| match c {
+            Change::Node { node } if node.connected && node.name == "mac" => Some(node.id.clone()),
+            _ => None,
+        })
+        .await;
+    state.load_accounts().await.unwrap();
+    changes
+        .next("the accounts", |c| matches!(c, Change::Accounts { accounts } if accounts.is_empty()).then_some(()))
+        .await;
 
-    // A question arrives through the watch, with its questions parsed, and is answered.
+    // A question arrives, with its questions parsed, and is answered.
     let question = serde_json::json!({"hook_event_name": "PermissionRequest", "session_id": "s1",
         "cwd": "/w", "tool_name": "AskUserQuestion", "tool_input": {"questions": [
             {"question": "Which db?", "header": "DB", "multiSelect": false,
              "options": [{"label": "sqlite", "description": "One file"}, {"label": "postgres"}]}]}});
     let hook = tokio::spawn(post_hook(hooks, question.to_string()));
-    let held = until("the question", || {
-        changes.0.lock().unwrap().iter().find_map(|c| match c {
+    let held = changes
+        .next("the question", |c| match c {
             Change::PendingOpened { pending } => Some(pending.clone()),
             _ => None,
         })
-    })
-    .await;
-    assert_eq!(held.summary, "Which db?");
+        .await;
+    assert_eq!((held.summary.as_str(), held.question, &held.node_id), ("Which db?", true, &node_id));
     assert_eq!(held.questions[0].options, ["sqlite", "postgres"]);
     assert_eq!(held.questions[0].descriptions, ["One file", ""]);
-    assert_eq!(core.pending().await.unwrap(), std::slice::from_ref(&held));
+    let sessions = core.sessions().await.unwrap();
+    assert!(sessions[0].busy, "it waits in the middle of a turn");
+    assert_eq!(core.pending(&sessions).await.unwrap(), std::slice::from_ref(&held));
     let answers = [("Which db?".to_string(), vec!["sqlite".to_string()])].into();
-    core.answer(node_id.clone(), held.id.clone(), answers).await.unwrap();
+    core.answer(held.id.clone(), answers).await.unwrap();
     let reply: serde_json::Value = serde_json::from_str(&hook.await.unwrap()).unwrap();
     assert_eq!(reply["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Which db?"], "sqlite");
-    until("the request closed", || {
-        changes.0.lock().unwrap().iter().find_map(|c| match c {
-            Change::PendingClosed { reason, .. } => Some(reason.clone()),
+    changes
+        .next("its end", |c| matches!(c, Change::PendingClosed { pending_id } if *pending_id == held.id).then_some(()))
+        .await;
+
+    // A draft is told of with its machine.
+    core.set_draft("s1".into(), "later".into()).await.unwrap();
+    let typed = changes
+        .next("the draft", |c| match c {
+            Change::Draft { draft } => Some(draft.clone()),
             _ => None,
         })
-    })
-    .await;
+        .await;
+    assert_eq!((typed.text.as_str(), &typed.node_id, typed.by.as_str()), ("later", &node_id, "client:phone"));
 
     // The conversation: a transcript line stored before the stream, and one after.
     let line = |text: &str| {
         serde_json::json!({"type": "user", "uuid": text, "message": {"role": "user", "content": text}}).to_string()
     };
     say_line(&outbox, line("first")).await;
-    let convo = Arc::new(Said::default());
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    let _stream = core.stream_session(&node_id, "s1", "", 0, 0, None, convo.clone()).await.unwrap();
     say_line(&outbox, line("second")).await;
-    let texts = until("both lines", || {
-        let users: Vec<String> = convo.prompts().into_iter().map(|i| i.text).collect();
-        (users.len() == 2).then_some(users)
-    })
-    .await;
-    assert_eq!(texts, ["first", "second"]);
-
-    // Paged: a stream with a tail of one line starts at the last, and older pages bring in
-    // what came before, until there is no more (phase PHS-20261117-f22kxe item 9).
-    let tail = Arc::new(Said::default());
-    let _tail = core.stream_session(&node_id, "s1", "", 0, 1, None, tail.clone()).await.unwrap();
-    let shown = until("the last line", || tail.prompts().pop()).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(tail.prompts().len(), 1);
-    assert_eq!(shown.text, "second");
-    let page = core.older(&node_id, "s1", "", shown.seq, 1).await.unwrap();
-    let older: Vec<&str> = page.items.iter().filter(|i| i.is_prompt()).map(|i| i.text.as_str()).collect();
-    assert_eq!(older, ["first"]);
-    let none = core.older(&node_id, "s1", "", page.after + 1, 1).await.unwrap();
-    assert!(none.items.iter().all(|i| !i.is_prompt()) && none.after == 0, "{none:?}");
 
     // An open session, as the app and the terminal hold one (ADR-0083): a first open shows
     // the stored lines in one piece once the stream is quiet, a prompt sent from here is
     // delivered by its echo, and a reopen from the cache streams only what came after.
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("s1.json").to_string_lossy().to_string();
-    let open = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache.clone()));
+    let open = OpenedSession::new("s1".into(), false, Some(cache.clone()));
     let heard = Arc::new(Opened::default());
-    open.start(core.clone(), heard.clone()).await.unwrap();
+    open.start(core.clone(), heard.clone()).await;
     until("the listener told", || (*heard.0.lock().unwrap() > 0).then_some(())).await;
     // On a busy machine the stream's first event may come after it was taken for quiet.
     until("the stored lines", || (open.apply() == 2).then_some(())).await;
@@ -247,19 +238,43 @@ async fn the_core_lists_watches_answers_and_streams() {
     open.stop();
     open.save().unwrap();
     say_line(&outbox, line("fourth")).await;
-    let again = OpenedSession::new(node_id.clone(), "s1".into(), false, Some(cache));
+    let again = OpenedSession::new("s1".into(), false, Some(cache));
     assert_eq!(again.view().len(), 3, "the cache");
-    again.start(core.clone(), Arc::new(Opened::default())).await.unwrap();
+    again.start(core.clone(), Arc::new(Opened::default())).await;
     until("only the new line", || (again.apply() == 4).then_some(())).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(again.apply(), 4);
     let texts: Vec<String> = again.view().rows(0, 9).into_iter().map(|r| r.item.text).collect();
     assert_eq!(texts, ["first", "second", "third", "fourth"]);
 
+    // The link goes, and what is said meanwhile comes with it when it is back, once.
+    changes.0.lock().unwrap().clear();
+    open_way.send_replace(false);
+    changes.next("that it went", |c| matches!(c, Change::Away { .. }).then_some(())).await;
+    say_line(&outbox, line("fifth")).await;
+    open_way.send_replace(true);
+    state.look_again();
+    changes.next("that it is back", |c| matches!(c, Change::Ready).then_some(())).await;
+    until("what was missed", || (again.apply() == 5).then_some(())).await;
+    say_line(&outbox, line("sixth")).await;
+    until("what comes", || (again.apply() == 6).then_some(())).await;
+
+    // A long one opens with its end, and has the page before it when it is asked for.
+    for n in 0..300 {
+        say_line(&outbox, line(&format!("line {n}"))).await;
+    }
+    until("them all", || (again.apply() == 306).then_some(())).await;
+    let long = OpenedSession::new("s1".into(), false, None);
+    long.start(core.clone(), Arc::new(Opened::default())).await;
+    until("its end", || (long.apply() == 300).then_some(())).await;
+    assert!(long.older_more() && long.load_older(core.clone()).await.unwrap());
+    assert_eq!((long.apply(), long.older_more()), (306, false));
+    assert_eq!(long.view().rows(0, 1)[0].item.text, "first");
+
     // A command the node refuses comes back with its reason.
-    let refused = core.interrupt(node_id, "s1".into(), None).await;
+    let refused = core.interrupt("s1".into()).await;
     match refused {
-        Err(CoreError::Refused { reason }) => assert!(reason.contains("wrapper"), "{reason}"),
+        Err(CoreError::Hub { reason }) => assert!(reason.contains("wrapper"), "{reason}"),
         other => panic!("{other:?}"),
     }
 }

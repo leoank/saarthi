@@ -1,11 +1,11 @@
 //! A session's background shells: their sheet, and what one wrote.
 
-use saarthi_proto::event::v1::{BackgroundTask, Session};
+use saarthi_core::{BackgroundTask, SessionInfo};
 
 use super::{Key, Mode, PAGE_ROWS, State, action::Action, now_ms};
 
 /// How many shells Claude runs in the background for a session now.
-pub fn running_shells(s: &Session) -> usize {
+pub fn running_shells(s: &SessionInfo) -> usize {
     s.background_tasks.iter().filter(|t| t.status == "running").count()
 }
 
@@ -17,12 +17,8 @@ pub fn shells(n: usize) -> String {
 impl State {
     /// A session's background shells, as the hub last said.
     /// A session's background shells: the running first, then the latest started (item 8).
-    pub fn tasks(&self, node: &str, session: &str) -> Vec<BackgroundTask> {
-        let mut tasks = self
-            .sessions
-            .get(&(node.to_string(), session.to_string()))
-            .map(|s| s.background_tasks.clone())
-            .unwrap_or_default();
+    pub fn tasks(&self, session: &str) -> Vec<BackgroundTask> {
+        let mut tasks = self.live.sessions.get(session).map(|s| s.background_tasks.clone()).unwrap_or_default();
         tasks.sort_by_key(|t| (t.status != "running", std::cmp::Reverse(t.started_ms)));
         tasks
     }
@@ -33,7 +29,7 @@ impl State {
     pub fn due_sheet(&mut self, now_ms: i64) -> Option<(String, String, String)> {
         let Mode::Tasks { node, session, at } = self.mode() else { return None };
         let (node, session, at) = (node.clone(), session.clone(), *at);
-        let t = self.tasks(&node, &session).into_iter().nth(at)?;
+        let t = self.tasks(&session).into_iter().nth(at)?;
         let key = (node, session, t.id.clone());
         if self.sheet_asked.is_some() {
             return None;
@@ -97,7 +93,7 @@ impl State {
     pub fn due_output(&mut self, now_ms: i64) -> Option<Action> {
         let Mode::Output { node, session, task, .. } = self.mode() else { return None };
         let (node, session, task) = (node.clone(), session.clone(), task.clone());
-        let running = self.tasks(&node, &session).iter().any(|t| t.id == task && t.status == "running");
+        let running = self.tasks(&session).iter().any(|t| t.id == task && t.status == "running");
         if !running || self.output_asked.is_some() || now_ms - self.output_fetched_ms < 3_000 {
             return None;
         }
@@ -107,7 +103,7 @@ impl State {
 
     /// A key in the sheet of a session's background shells.
     pub(super) fn tasks_key(&mut self, node: String, session: String, at: usize, key: Key) -> (Mode, Option<Action>) {
-        let tasks = self.tasks(&node, &session);
+        let tasks = self.tasks(&session);
         let task = tasks.get(at).map(|t| t.id.clone());
         // The detail pane, with the keys: ↑↓ PgUp PgDn scroll it, ← h Esc back to the list.
         let in_detail = self.sheet_focus
@@ -244,7 +240,7 @@ impl State {
                 (Mode::Select { title: "its output".into(), lines, anchor: at, at, back: back_to }, None)
             }
             _ => {
-                let at = self.tasks(&node, &session).iter().position(|t| t.id == task).unwrap_or(0);
+                let at = self.tasks(&session).iter().position(|t| t.id == task).unwrap_or(0);
                 (Mode::Tasks { node, session, at }, None)
             }
         }

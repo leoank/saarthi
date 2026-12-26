@@ -4,8 +4,8 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
+use saarthi_core::NodeInfo;
 use saarthi_core::format::{ago, short_path, until};
-use saarthi_proto::control::v1::Node;
 use std::collections::HashMap;
 
 use crate::tui::state::State;
@@ -31,7 +31,7 @@ pub(super) fn machines(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         }
         lines.push(Line::from(""));
     }
-    if s.nodes.is_empty() {
+    if s.live.nodes.is_empty() {
         lines.push(Line::from("   No machine has linked to the hub yet.").ink(t::dim()));
     }
     // Keep the cursor's machine in sight.
@@ -112,7 +112,7 @@ fn health_lines(s: &State, node: &str, now_ms: i64) -> Vec<Line<'static>> {
     out
 }
 
-fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
+fn machine_card(s: &State, n: &NodeInfo, now_ms: i64) -> Vec<Line<'static>> {
     // Off is a hollow ring, its name dimmed with it.
     let (dot, name) = match n.connected {
         true => (Span::styled(" ● ", t::bright()), t::strong()),
@@ -159,14 +159,14 @@ fn machine_card(s: &State, n: &Node, now_ms: i64) -> Vec<Line<'static>> {
 /// The Claude accounts with their usage, expiry and default model; `e` and `m` change them.
 pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let width = area.width as usize;
-    let note = Span::styled(format!("{} ", s.tokens.len()), t::soft());
+    let note = Span::styled(format!("{} ", s.live.accounts.len()), t::soft());
     let head = t::heading(t::ACCOUNTS, None, note, t::soft(), t::rule(), width);
     let mut lines = vec![head, Line::from("")];
-    if s.tokens.is_empty() {
+    if s.live.accounts.is_empty() {
         lines.push(Line::from("   No Claude accounts on the hub.").ink(t::dim()));
     }
-    let row = s.account_row.min(s.tokens.len().saturating_sub(1));
-    for (i, a) in s.tokens.iter().enumerate() {
+    let row = s.account_row.min(s.live.accounts.len().saturating_sub(1));
+    for (i, a) in s.live.accounts.iter().enumerate() {
         let days = (a.expires_ms - now_ms) / 86_400_000;
         let left = format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" });
         let mut head = vec![

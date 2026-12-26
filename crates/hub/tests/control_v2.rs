@@ -529,6 +529,7 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
     };
     let tool = open.tool.clone().unwrap();
     assert_eq!((tool.name.as_str(), tool.input.as_str(), open.can_resolve), ("Bash", "make all", true));
+    assert_eq!(open.tool_name, "Bash");
     assert!(requests.list(of(first)).await.unwrap().into_inner().requests.is_empty());
     let s = c.get(req(GetRequest { session: third.clone() })).await.unwrap().into_inner().session.unwrap();
     assert_eq!(s.state(), State::Waiting);
@@ -540,6 +541,18 @@ async fn sessions_are_listed_by_a_filter_in_pages_and_labelled_together() {
     assert!(held.await.unwrap().contains("allow"));
     let e = requests.resolve(decide()).await.unwrap_err();
     assert!(matches!(why(&e), Some(Why::Closed(c)) if c.by == "client:test-client" && c.decision == "allow"), "{e:?}");
+
+    // One of an MCP server says whose it is.
+    let mcp = ask(&own.harness_session).replace("\"Bash\"", "\"mcp__mail__send\"");
+    let held = tokio::spawn(post_hook(hooks, mcp));
+    let open = loop {
+        if let Some(r) = requests.list(of(third)).await.unwrap().into_inner().requests.pop() {
+            break r;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!((open.tool.unwrap().name.as_str(), open.tool_name.as_str()), ("send", "mcp__mail__send"));
+    held.abort();
     m.hub.unwrap().stop();
 }
 

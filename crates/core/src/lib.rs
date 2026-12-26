@@ -11,6 +11,7 @@ mod error;
 pub mod format;
 mod hub;
 pub mod lists;
+pub mod live;
 pub mod markdown;
 pub mod models;
 pub mod opened;
@@ -29,15 +30,14 @@ pub use conversation::{
 pub use demo::{Demo, demo};
 pub use error::CoreError;
 pub use hub::Hub;
-pub use streams::{
-    EventListener, NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener, WatchListener,
-};
+pub use live::{Change, HubState, Live, StateListener};
+pub use streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 pub use tailnet::TailnetLogin;
 pub use types::{
-    BackgroundTask, Caps, Change, ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, MetricValue,
-    NodeInfo, NotebookInfo, OlderPage, PendingInfo, Photo, ProfileInfo, PromptSent, Question, Resumed, SearchHit,
-    SessionAbout, SessionFilter, SessionInfo, ShellInfo, StatsGroupInfo, StatsInfo, StatsSplitInfo, TaskOutput,
-    session_info,
+    BackgroundTask, Caps, ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelValue,
+    MetricValue, NodeInfo, NotebookInfo, PendingInfo, Photo, ProfileInfo, PromptSent, Question, Resumed, SearchHit,
+    SendWhen, SessionAbout, SessionFilter, SessionInfo, ShellInfo, StatsGroupInfo, StatsInfo, StatsSplitInfo,
+    TaskOutput,
 };
 
 uniffi::setup_scaffolding!();

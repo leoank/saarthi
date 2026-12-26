@@ -33,6 +33,17 @@ class DraftTest {
     }
 
     @Test
+    fun whatNobodySaidArrivedGoesAgainByTheSameId() {
+        val d = saved("look at it")
+        val first = d.goes()
+        d.failed()
+        assertEquals(first, d.goes())
+        d.failed()
+        d.typed("look at it all", 0)
+        assertTrue(first != d.goes())
+    }
+
+    @Test
     fun anOlderWordOfTheHubsTakesNothingBack() {
         val d = Draft()
         d.typed("first", 0)

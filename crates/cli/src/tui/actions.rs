@@ -4,68 +4,29 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
 use saarthi_core::opened::{OpenedSession, SentPrompt};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::rows::RowKind;
-use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
+use saarthi_core::{CoreError, DraftInfo, HealthPoint, Hub, SendWhen};
 use tokio::sync::mpsc;
 
 use super::CALL;
 use super::loads::{Loaded, in_time};
 use super::state::{Action, DraftKey, State};
 use super::watch::{FromSession, Listen, Open, cache_dir, cost, end_preview};
-use crate::ctl::Client;
 
-/// The actions on the history, which go through the core.
-pub(super) fn hub_action(a: &Action) -> bool {
-    matches!(
-        a,
-        Action::HistoryLoad { .. }
-            | Action::StatsLoad
-            | Action::Search { .. }
-            | Action::DeleteSession { .. }
-            | Action::Health { .. }
-            | Action::SetKeepAwake { .. }
-            | Action::SetDefaultAccount { .. }
-            | Action::SetExpiry { .. }
-            | Action::SetAccountModel { .. }
-    )
+/// What a tab shows, asked for beside the event loop; it comes back as [`Loaded`].
+pub(super) fn loads(a: &Action) -> bool {
+    matches!(a, Action::HistoryLoad { .. } | Action::StatsLoad | Action::Search { .. })
 }
 
-/// The core's client, made on first need.
-async fn core_hub(
-    address: &crate::route::Route,
-    token: &str,
-    open: &mut Open,
-    state: &mut State,
-) -> Option<Arc<saarthi_core::Hub>> {
-    if open.hub.is_none() {
-        match tokio::time::timeout(CALL, address.core_hub(token)).await {
-            Ok(Ok(h)) => open.hub = Some(h),
-            Ok(Err(e)) => state.say(format!("the hub: {e:#}"), true),
-            Err(_) => state.say("the hub did not answer", true),
-        }
-    }
-    open.hub.clone()
-}
-
-/// Loads, searches or deletes (phase item 9).
-/// Loads and searches run in the background and come back as [`Loaded`].
-pub(super) async fn act_with_hub(
-    address: &crate::route::Route,
-    token: &str,
-    open: &mut Open,
-    state: &mut State,
-    action: Action,
-    loaded: &mpsc::UnboundedSender<Loaded>,
-) {
-    let Some(hub) = core_hub(address, token, open, state).await else { return };
+pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &mpsc::UnboundedSender<Loaded>) {
+    let hub = hub.clone();
     let hf = &state.history.filter;
     let filter = saarthi_core::SessionFilter {
         launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()),
         labels: hf.labels.clone(),
+        ..Default::default()
     };
     let node = hf.node_id.clone();
     match action {
@@ -73,11 +34,11 @@ pub(super) async fn act_with_hub(
             state.history.loading = true;
             state.history.asked_gen += 1;
             let asked_gen = state.history.asked_gen;
-            let before = saarthi_core::lists::history_before(&state.history.items, more);
+            let from = if more { state.history.next.clone() } else { String::new() };
             let tx = loaded.clone();
             tokio::spawn(async move {
                 let page = in_time(
-                    tokio::time::timeout(CALL, hub.history(node, before, saarthi_core::lists::HISTORY_PAGE, filter))
+                    tokio::time::timeout(CALL, hub.history(node, from, saarthi_core::lists::HISTORY_PAGE, filter))
                         .await,
                 );
                 let _ = tx.send(Loaded::History { asked_gen, more, page });
@@ -115,74 +76,7 @@ pub(super) async fn act_with_hub(
                 let _ = tx.send(Loaded::Search { asked_gen, hits });
             });
         }
-        Action::Health { node } => {
-            let since = saarthi_node::outbox::now_ms() - 3_600_000;
-            match tokio::time::timeout(CALL, hub.health(node.clone(), since)).await {
-                Ok(Ok(points)) => {
-                    state.health.insert(node, points);
-                }
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
-            }
-        }
-        Action::SetKeepAwake { node, on } => {
-            let r = tokio::time::timeout(CALL, hub.set_keep_awake(node.clone(), on)).await;
-            report_core(state, r, if on { "keep awake on" } else { "keep awake off" });
-            // the node reports the switch in its next sample
-            state.health.remove(&node);
-        }
-        Action::SetDefaultAccount { node, name } => {
-            let r = tokio::time::timeout(CALL, hub.set_default_claude_token(node, name.clone()))
-                .await
-                .map(|r| r.map(|()| String::new()));
-            report_core(
-                state,
-                r,
-                &if name.is_empty() { "now on its own login".to_string() } else { format!("now under {name}") },
-            );
-        }
-        Action::SetExpiry { name, expires_ms } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_expiry(name, expires_ms))
-                .await
-                .map(|r| r.map(|_| String::new()));
-            report_core(state, r, if expires_ms == 0 { "expiry estimated again" } else { "expiry set" });
-        }
-        Action::SetAccountModel { name, model } => {
-            let r = tokio::time::timeout(CALL, hub.set_claude_token_model(name, model.clone()))
-                .await
-                .map(|r| r.map(|_| String::new()));
-            report_core(
-                state,
-                r,
-                &if model.is_empty() { "Claude Code's own default".to_string() } else { format!("starts on {model}") },
-            );
-        }
-        Action::DeleteSession { node, session } => {
-            match tokio::time::timeout(CALL, hub.delete_session(node.clone(), session.clone())).await {
-                Ok(Ok(_)) => {
-                    state.history.items.retain(|h| !(h.session.node_id == node && h.session.id == session));
-                    state.history.hits.retain(|h| !(h.session.node_id == node && h.session.id == session));
-                    state.say("deleted", false);
-                }
-                Ok(Err(e)) => state.say(e.to_string(), true),
-                Err(_) => state.say("the hub did not answer in time", true),
-            }
-        }
         _ => {}
-    }
-}
-
-/// Tells the person how a core call went: `done`, with the node's note if any.
-fn report_core(
-    state: &mut State,
-    r: Result<Result<String, saarthi_core::CoreError>, tokio::time::error::Elapsed>,
-    done: &str,
-) {
-    match r {
-        Ok(Ok(note)) if note.is_empty() => state.say(done, false),
-        Ok(Ok(note)) => state.say(format!("{done}: {note}"), false),
-        Ok(Err(e)) => state.say(e.to_string(), true),
-        Err(_) => state.say("the hub did not answer in time", true),
     }
 }
 
@@ -199,23 +93,13 @@ pub(super) fn session_action(a: &Action) -> bool {
 }
 
 /// Follows a conversation from what it holds on.
-pub(super) async fn follow(
-    o: &Arc<OpenedSession>,
-    hub: Arc<saarthi_core::Hub>,
-    state: &mut State,
-    tx: &mpsc::UnboundedSender<FromSession>,
-) {
-    match tokio::time::timeout(CALL, o.start(hub, Arc::new(Listen(tx.clone())))).await {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => state.say(format!("the session: {e}"), true),
-        Err(_) => state.say("the hub did not answer", true),
-    }
+async fn follow(o: &OpenedSession, hub: &Arc<Hub>, tx: &mpsc::UnboundedSender<FromSession>) {
+    o.start(hub.clone(), Arc::new(Listen(tx.clone()))).await;
 }
 
 /// The actions on the session open full screen, which go through the core.
 pub(super) async fn act_in_session(
-    address: &crate::route::Route,
-    token: &str,
+    hub: &Arc<Hub>,
     open: &mut Open,
     state: &mut State,
     action: Action,
@@ -226,26 +110,25 @@ pub(super) async fn act_in_session(
             // The preview's cache first, so the open starts from what it already holds.
             let same = open.preview.as_ref().is_some_and(|(k, _)| k == &(node.clone(), session.clone()));
             end_preview(open, same);
-            let Some(hub) = core_hub(address, token, open, state).await else { return };
             for o in [open.session.take(), open.under.take()].into_iter().flatten() {
                 o.stop();
                 let _ = o.save();
             }
             state.under = None;
             let cache = cache_dir().map(|d| d.join(format!("{node}_{session}.json")).to_string_lossy().into_owned());
-            let o = OpenedSession::new(node.clone(), session.clone(), false, cache);
+            let o = OpenedSession::new(session.clone(), false, cache);
             state.open(&node, &session, o.view().len() as usize);
             if let Some(sc) = &mut state.screen {
                 sc.cost = cost(&o.usage());
                 sc.open_question = super::session::open_question(&o);
             }
-            follow(&o, hub, state, tx).await;
+            follow(&o, hub, tx).await;
             open.session = Some(o);
+            ask_draft(hub, state, tx);
         }
         Action::OpenAgent { id } => {
-            let Some(hub) = core_hub(address, token, open, state).await else { return };
             let Some(sc) = &state.screen else { return };
-            let o = OpenedSession::of_agent(sc.node.clone(), sc.session.clone(), id.clone(), false);
+            let o = OpenedSession::of_agent(sc.session.clone(), id.clone(), false);
             // The session waits as it is, and goes on from there.
             if let Some(was) = open.session.replace(o.clone()) {
                 was.stop();
@@ -254,7 +137,7 @@ pub(super) async fn act_in_session(
                 }
             }
             state.open_agent(&id);
-            follow(&o, hub, state, tx).await;
+            follow(&o, hub, tx).await;
         }
         Action::Close if open.under.is_some() => {
             if let Some(o) = open.session.take() {
@@ -262,8 +145,8 @@ pub(super) async fn act_in_session(
             }
             state.close_agent();
             open.session = open.under.take();
-            if let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) {
-                follow(&o, hub, state, tx).await;
+            if let Some(o) = &open.session {
+                follow(o, hub, tx).await;
             }
         }
         Action::Close => {
@@ -283,13 +166,14 @@ pub(super) async fn act_in_session(
             } else if let Some(a) = sc.agents.iter().find(|a| sc.agent.is_none() && a.call == r.item.id) {
                 // The line an agent was started at is the way to it.
                 let id = a.id.clone();
-                Box::pin(act_in_session(address, token, open, state, Action::OpenAgent { id }, tx)).await;
+                Box::pin(act_in_session(hub, open, state, Action::OpenAgent { id }, tx)).await;
             } else if !sc.expanded.remove(&r.key) {
                 sc.expanded.insert(r.key);
             }
         }
         Action::Older => {
-            let (Some(o), Some(hub)) = (open.session.clone(), open.hub.clone()) else { return };
+            let Some(o) = open.session.clone() else { return };
+            let hub = hub.clone();
             if !o.older_more() || o.older_loading() {
                 return;
             }
@@ -360,7 +244,9 @@ pub(super) fn copy_from(open: &Open, state: &mut State, action: Action) {
                 .find(|r| r.kind != saarthi_core::rows::RowKind::Header && r.item.role == saarthi_core::Role::Assistant)
                 .map(|r| r.item.text)
                 // A long turn of tool calls can fill all it holds: the hub's record has the reply.
-                .or_else(|| state.sessions.get(key).map(|s| s.last_reply.clone()).filter(|t| !t.trim().is_empty()));
+                .or_else(|| {
+                    state.live.sessions.get(&key.1).map(|s| s.last_reply.clone()).filter(|t| !t.trim().is_empty())
+                });
             match reply {
                 Some(text) => copy(state, &text, "Claude's latest reply"),
                 None => state.say("no reply of Claude's yet", true),
@@ -389,33 +275,9 @@ pub(super) fn copy_from(open: &Open, state: &mut State, action: Action) {
     }
 }
 
-/// Files sessions under a project, one after the other, as the hub labels one a call.
-async fn file(c: &mut Client, state: &mut State, sessions: Vec<(String, String)>, project: String) {
-    let of = |n: usize| if n == 1 { "1 session".to_string() } else { format!("{n} sessions") };
-    let (set, remove) = match project.is_empty() {
-        true => (Vec::new(), vec![PROJECT.to_string()]),
-        false => (vec![(PROJECT.to_string(), project.clone())], Vec::new()),
-    };
-    for (i, (node, session)) in sessions.iter().enumerate() {
-        let (node, session) = (node.clone(), session.clone());
-        let ask = Action::SetLabels {
-            node: node.clone(),
-            session: session.clone(),
-            set: set.clone(),
-            remove: remove.clone(),
-        };
-        if let Err(e) = in_time(tokio::time::timeout(CALL, call(c, ask)).await) {
-            return state.say(format!("{} of {} filed: {e}", i, of(sessions.len())), true);
-        }
-        state.relabel(&node, &session, &set, &remove);
-    }
-    let n = of(sessions.len());
-    state.say(if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }, false);
-}
-
 /// Sends a prompt, a start, a resume or a fork, off the event loop: the box is free at once, and takes the text back when
 /// the answer is that it was not taken, or when none comes.
-pub(super) fn send(c: &Client, state: &mut State, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
+pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
     let (word, wait) = match action {
         // It may fetch a long conversation, for minutes: the hub says when it gives up.
         Action::Fork { .. } => ("forking…", Duration::MAX),
@@ -427,43 +289,68 @@ pub(super) fn send(c: &Client, state: &mut State, action: Action, tx: &mpsc::Unb
     if state.screen.is_none() || !matches!(action, Action::Prompt { .. }) {
         state.say(word, false);
     }
-    let (mut c, tx) = (c.clone(), tx.clone());
+    let id = action.prompt().and_then(|(key, _)| Some(state.drafts.get(&key)?.request_id().to_string()));
+    let (hub, tx, id) = (hub.clone(), tx.clone(), id.unwrap_or_default());
     tokio::spawn(async move {
         let mut went_on_as = None;
         let answer = async {
-            let Action::Resume { node, session, prompt, account } = &action else {
-                return call(&mut c, action.clone()).await;
-            };
-            let req = ResumeRequest {
-                node_id: node.clone(),
-                session_id: session.clone(),
-                prompt: prompt.clone(),
-                model: String::new(),
-                claude_token: account.clone(),
-            };
-            let r = c.resume(req).await.map_err(|s| why(&s))?.into_inner();
-            if !r.ok {
-                return Err(r.error);
-            }
-            if !r.session_id.is_empty() {
-                went_on_as = Some((node.clone(), r.session_id));
-                return Ok("its copies had diverged: it went on as a fork".to_string());
-            }
-            Ok(if r.note.is_empty() { "resumed".to_string() } else { format!("resumed: {}", r.note) })
+            Ok(match action.clone() {
+                Action::Prompt { session, text, .. } => {
+                    noted("sent", hub.prompt(session, text, SendWhen::Now, Vec::new(), id).await?.note)
+                }
+                Action::Resume { node, session, prompt, account } => {
+                    let r = hub.resume(session, prompt, String::new(), account, id).await?;
+                    if r.session_id.is_empty() {
+                        noted("resumed", r.note)
+                    } else {
+                        went_on_as = Some((node, r.session_id));
+                        "its copies had diverged: it went on as a fork".into()
+                    }
+                }
+                Action::Spawn { node, cwd, prompt, model, mode, token, project } => {
+                    let labels = [(PROJECT.to_string(), project)].into_iter().filter(|(_, p)| !p.is_empty()).collect();
+                    let started = hub.spawn(node, cwd, prompt, model, true, mode, String::new(), token, labels, id);
+                    format!("started {}", short(&started.await?))
+                }
+                Action::Fork { session, to, cwd, prompt, model, token, .. } => {
+                    let r = hub.fork(session, to, cwd, true, prompt, model, token, HashMap::new()).await?;
+                    noted(&format!("forked as {}", short(&r.session_id)), r.note)
+                }
+                _ => String::new(),
+            })
         };
         let got = tokio::time::timeout(wait, answer).await.unwrap_or_else(|_| Err(NO_ANSWER.into()));
-        let _ = tx.send(Loaded::Went { action, got, went_on_as });
+        let _ = tx.send(Loaded::Went { action, got: got.map_err(|Said(why)| why), went_on_as });
     });
 }
 
-/// It was sent, and nobody said how it went.
-const NO_ANSWER: &str = "no answer came, so it may have arrived";
+/// What was done, with what the node said of it.
+fn noted(done: &str, note: String) -> String {
+    if note.is_empty() { done.to_string() } else { format!("{done}: {note}") }
+}
 
-/// Why a call failed: the hub's word, or that it had none.
-fn why(s: &tonic::Status) -> String {
-    match std::error::Error::source(s) {
-        Some(_) => NO_ANSWER.to_string(),
-        None => s.message().to_string(),
+fn short(session: &str) -> &str {
+    &session[..session.len().min(8)]
+}
+
+/// It was sent, and nobody said how it went.
+pub(super) const NO_ANSWER: &str = "no answer came, so it may have arrived";
+
+/// Why something was not done, as the box says it.
+struct Said(String);
+
+impl From<&str> for Said {
+    fn from(why: &str) -> Self {
+        Self(why.into())
+    }
+}
+
+impl From<CoreError> for Said {
+    fn from(e: CoreError) -> Self {
+        match e {
+            CoreError::Unsure { .. } => NO_ANSWER.into(),
+            e => Self(e.to_string()),
+        }
     }
 }
 
@@ -502,199 +389,162 @@ pub(super) fn arrived(o: &OpenedSession, state: &mut State) {
 }
 
 /// Saves a draft, off the event loop.
-pub(super) fn save_draft(c: &Client, key: DraftKey, text: String, tx: &mpsc::UnboundedSender<Loaded>) {
-    let (mut c, tx) = (c.clone(), tx.clone());
+pub(super) fn save_draft(hub: &Arc<Hub>, key: DraftKey, text: String, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (hub, tx) = (hub.clone(), tx.clone());
     tokio::spawn(async move {
-        let req = SetDraftRequest { node_id: key.0.clone(), session_id: key.1.clone(), text };
-        let got = in_time(tokio::time::timeout(CALL, c.set_draft(req)).await).map(|d| d.into_inner().updated_ms);
-        let _ = tx.send(Loaded::Kept { key, got });
+        let got = in_time(tokio::time::timeout(CALL, hub.set_draft(key.1.clone(), text)).await);
+        let _ = tx.send(Loaded::Kept { key, got: got.map(|d| d.updated_ms) });
     });
 }
 
-/// The draft the hub keeps for the open session, typed here or on another client.
-pub(super) async fn ask_draft(c: &mut Client, state: &mut State) {
+/// The draft the hub keeps for the open session when it has ended: of those that run it tells by itself.
+fn ask_draft(hub: &Arc<Hub>, state: &mut State, tx: &mpsc::UnboundedSender<FromSession>) {
     let Some(key) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) else { return };
-    let asked = state.draft(&key).at();
-    let req = GetDraftRequest { node_id: key.0, session_id: key.1 };
-    if let Ok(Ok(d)) = tokio::time::timeout(CALL, c.get_draft(req)).await {
-        state.apply_draft(d.into_inner(), Some(asked));
+    if state.live.sessions.contains_key(&key.1) {
+        return;
     }
+    let (hub, tx, asked) = (hub.clone(), tx.clone(), state.draft(&key).at());
+    tokio::spawn(async move {
+        if let Ok(d) = hub.get_draft(key.1.clone()).await {
+            let _ = tx.send(FromSession::Draft(DraftInfo { node_id: key.0, session_id: key.1, ..d }, asked));
+        }
+    });
 }
 
-pub(super) async fn perform(c: &mut Client, state: &mut State, action: Action) {
-    if let Action::SetProject { sessions, project } = action {
-        return file(c, state, sessions, project).await;
-    }
-    let labels = match &action {
-        Action::SetLabels { node, session, set, remove } => {
-            Some((node.clone(), session.clone(), set.clone(), remove.clone()))
-        }
-        _ => None,
-    };
-    let outcome = tokio::time::timeout(CALL, call(c, action)).await;
-    match outcome {
-        Ok(Ok(done)) => {
-            if let Some((node, session, set, remove)) = labels {
-                state.relabel(&node, &session, &set, &remove);
-            }
-            state.say(done, false)
-        }
-        Ok(Err(e)) => state.say(e, true),
-        Err(_) => state.say("the hub did not answer in time", true),
-    }
+/// Carries out one action, beside the event loop: a link that is down is waited for, and no key with it.
+pub(super) fn perform(hub: &Arc<Hub>, action: Action, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        let got = in_time(tokio::time::timeout(CALL, call(&hub, action.clone())).await);
+        let _ = tx.send(Loaded::Done { action, got });
+    });
 }
 
-/// Carries out one action; Ok is what to tell the person, Err why it failed.
-pub(super) async fn call(c: &mut Client, action: Action) -> Result<String, String> {
-    let report = |r: Result<tonic::Response<CommandResponse>, tonic::Status>, done: &str| match r {
-        Ok(r) => {
-            let r = r.into_inner();
-            if r.ok {
-                Ok(if r.note.is_empty() { done.to_string() } else { format!("{done}: {}", r.note) })
-            } else {
-                Err(r.error)
+/// How an action went.
+pub(super) fn done(state: &mut State, action: Action, got: Result<Did, String>) {
+    let said = match got {
+        Ok(Did::Health(points)) => {
+            if let Action::Health { node } = action {
+                state.health.insert(node, points);
             }
+            return;
         }
-        Err(s) => Err(why(&s)),
+        Ok(Did::Said(said)) => said,
+        Err(why) => return state.not_taken(&action, why),
     };
-    let resolve = |node: String, pending: String, decision: resolution::Decision| ResolveRequest {
-        node_id: node,
-        resolution: Some(Resolution { pending_id: pending, decision: Some(decision) }),
-    };
+    state.answers.remove(&action.answers().unwrap_or_default());
     match action {
-        Action::Quit | Action::Reload | Action::FilterChanged => Ok(String::new()),
-        Action::Open { .. } | Action::OpenAgent { .. } | Action::Close => Ok(String::new()),
-        Action::Activate { .. } | Action::Older | Action::JumpPrompt { .. } => Ok(String::new()),
-        Action::Unqueue { node, session, id, send } => {
-            let req = UnqueueRequest { node_id: node, session_id: session, queued_id: id, send };
-            report(c.unqueue(req).await, if send { "sent now" } else { "dropped" })
-        }
-        Action::TaskOutput { .. }
-        | Action::EditDraft
-        | Action::SetProject { .. }
-        | Action::Copy { .. }
-        | Action::CopyPreview
-        | Action::SelectPreview
-        | Action::CopyRow { .. }
-        | Action::SelectFrom { .. } => Ok(String::new()),
         Action::SetLabels { node, session, set, remove } => {
-            let req = SetLabelsRequest { node_id: node, session_id: session, set: set.into_iter().collect(), remove };
-            report(c.set_labels(req).await, "labels")
+            state.relabel(&node, &session, &set, &remove);
+            return state.say(noted(&said, state.labels_of(&node, &session)), false);
         }
-        // These go through the core, in `act_with_hub`.
-        Action::HistoryLoad { .. }
-        | Action::StatsLoad
-        | Action::Search { .. }
-        | Action::Resume { .. }
-        | Action::DeleteSession { .. }
-        | Action::Health { .. }
-        | Action::SetKeepAwake { .. }
-        | Action::SetDefaultAccount { .. }
-        | Action::SetExpiry { .. }
-        | Action::SetAccountModel { .. } => Ok(String::new()),
-        Action::StopTask { node, session, task } => {
-            let req = StopTaskRequest { node_id: node, session_id: session, task_id: task };
-            report(c.stop_task(req).await, "stopping it")
+        Action::SetProject { sessions, project } => {
+            let (set, remove) = under(&project);
+            sessions.iter().for_each(|(node, session)| state.relabel(node, session, &set, &remove));
         }
-        Action::SetPermissionMode { node, session, mode } => {
-            let req = SetPermissionModeRequest { node_id: node, session_id: session, mode: mode.clone() };
-            report(c.set_permission_mode(req).await, &format!("now {mode}"))
+        // The node reports the switch in its next sample.
+        Action::SetKeepAwake { node, .. } => drop(state.health.remove(&node)),
+        Action::DeleteSession { session, .. } => {
+            state.history.items.retain(|h| h.session.id != session);
+            state.history.hits.retain(|h| h.session.id != session);
         }
-        Action::Fork { node, session, to, cwd, prompt, model, token } => {
-            let req = ForkRequest {
-                node_id: node,
-                session_id: session,
-                to_node_id: to,
-                cwd,
-                create: true,
-                prompt,
-                model,
-                claude_token: token,
-                ..Default::default()
-            };
-            match c.fork(req).await {
-                Ok(r) => {
-                    let r = r.into_inner();
-                    if r.ok {
-                        let id = &r.session_id[..r.session_id.len().min(8)];
-                        Ok(if r.note.is_empty() {
-                            format!("forked as {id}")
-                        } else {
-                            format!("forked as {id}: {}", r.note)
-                        })
-                    } else {
-                        Err(r.error)
-                    }
-                }
-                Err(s) => Err(why(&s)),
-            }
-        }
-        Action::SwitchAccount { node, session, account } => {
-            let req = SwitchAccountRequest { node_id: node, session_id: session, claude_token: account.clone() };
-            report(c.switch_account(req).await, &format!("now under {account}"))
-        }
-        Action::SetModel { node, session, model, effort } => {
-            let req = SetModelRequest { node_id: node, session_id: session, model: model.clone(), effort };
-            report(c.set_model(req).await, &format!("now {model}"))
-        }
-        Action::Allow { node, pending } => {
-            let req = resolve(node, pending, resolution::Decision::Allow(Default::default()));
-            report(c.resolve(req).await, "allowed")
-        }
-        Action::Deny { node, pending, message } => {
-            let req = resolve(node, pending, resolution::Decision::Deny(Deny { message }));
-            report(c.resolve(req).await, "denied")
-        }
-        Action::AnswerQuestion { node, session, answers } => {
-            let map: HashMap<String, AnswerValue> =
-                answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
-            let req =
-                AnswerQuestionRequest { node_id: node, session_id: session, answers: Some(Answers { answers: map }) };
-            report(c.answer_question(req).await, "answered")
-        }
-        Action::Answer { node, pending, answers } => {
-            let map: HashMap<String, AnswerValue> =
-                answers.into_iter().map(|(q, values)| (q, AnswerValue { values })).collect();
-            let req = resolve(node, pending, resolution::Decision::Answers(Answers { answers: map }));
-            report(c.resolve(req).await, "answered")
-        }
-        Action::Prompt { node, session, text } => {
-            let req = PromptRequest { node_id: node, session_id: session, text, attachments: Vec::new(), queue: false };
-            report(c.prompt(req).await, "sent")
-        }
-        Action::Interrupt { node, session } => {
-            let req = InterruptRequest { node_id: node, session_id: session, then_prompt: None };
-            report(c.interrupt(req).await, "interrupted")
-        }
-        Action::Kill { node, session } => {
-            let req = KillRequest { node_id: node, session_id: session };
-            report(c.kill(req).await, "ended")
-        }
-        Action::Spawn { node, cwd, prompt, model, mode, token, project } => {
-            let req = SpawnRequest {
-                node_id: node,
-                cwd,
-                prompt,
-                model,
-                create: true,
-                permission_mode: mode,
-                profile: String::new(),
-                claude_token: token,
-                labels: [(PROJECT.to_string(), project)].into_iter().filter(|(_, p)| !p.is_empty()).collect(),
-            };
-            match c.spawn(req).await {
-                Ok(r) => {
-                    let r = r.into_inner();
-                    if r.ok {
-                        Ok(format!("started {}", &r.session_id[..r.session_id.len().min(8)]))
-                    } else {
-                        Err(r.error)
-                    }
-                }
-                Err(s) => Err(why(&s)),
-            }
-        }
+        _ => {}
     }
+    state.say(said, false);
+}
+
+/// Labels to set and to take off, to file a session under a project, or under none.
+fn under(project: &str) -> (Vec<(String, String)>, Vec<String>) {
+    match project.is_empty() {
+        true => (Vec::new(), vec![PROJECT.to_string()]),
+        false => (vec![(PROJECT.to_string(), project.to_string())], Vec::new()),
+    }
+}
+
+/// What came of an action: words for the person, or what they asked to see.
+pub(super) enum Did {
+    Said(String),
+    Health(Vec<HealthPoint>),
+}
+
+/// Carries out one action; Ok is what to tell the person.
+async fn call(hub: &Hub, action: Action) -> Result<Did, CoreError> {
+    let map = |answers: Vec<(String, Vec<String>)>| -> HashMap<String, Vec<String>> { answers.into_iter().collect() };
+    Ok(Did::Said(match action {
+        Action::Unqueue { session, id, send, .. } => match (hub.unqueue(session, id, send).await?, send) {
+            (false, _) => "it was no longer queued".into(),
+            (true, true) => "sent now".into(),
+            (true, false) => "dropped".into(),
+        },
+        Action::SetLabels { session, set, remove, .. } => {
+            hub.set_labels(vec![session], set.into_iter().collect(), remove).await?;
+            "labels".into()
+        }
+        Action::StopTask { session, task, .. } => noted("stopping it", hub.stop_task(session, task).await?),
+        Action::SetPermissionMode { session, mode, .. } => {
+            noted(&format!("now {mode}"), hub.set_permission_mode(session, mode).await?)
+        }
+        Action::SwitchAccount { session, account, .. } => {
+            noted(&format!("now under {account}"), hub.switch_account(session, account).await?)
+        }
+        Action::SetModel { session, model, effort, .. } => {
+            noted(&format!("now {model}"), hub.set_model(session, model, effort).await?)
+        }
+        Action::Allow { pending, .. } => {
+            hub.allow(pending).await?;
+            "allowed".into()
+        }
+        Action::Deny { pending, message, .. } => {
+            hub.deny(pending, message).await?;
+            "denied".into()
+        }
+        Action::AnswerQuestion { session, answers, .. } => {
+            hub.answer_question(session, map(answers)).await?;
+            "answered".into()
+        }
+        Action::Answer { pending, answers, .. } => {
+            hub.answer(pending, map(answers)).await?;
+            "answered".into()
+        }
+        Action::Interrupt { session, .. } => {
+            hub.interrupt(session).await?;
+            "interrupted".into()
+        }
+        Action::Kill { session, .. } => {
+            hub.kill(session).await?;
+            "ended".into()
+        }
+        Action::SetProject { sessions, project } => {
+            let (set, remove) = under(&project);
+            let n = if sessions.len() == 1 { "1 session".to_string() } else { format!("{} sessions", sessions.len()) };
+            hub.set_labels(sessions.into_iter().map(|(_, s)| s).collect(), set.into_iter().collect(), remove).await?;
+            if project.is_empty() { format!("{n} in no project") } else { format!("{n} in {project}") }
+        }
+        Action::Health { node } => {
+            return Ok(Did::Health(hub.health(node, saarthi_node::outbox::now_ms() - 3_600_000).await?));
+        }
+        Action::SetKeepAwake { node, on } => {
+            noted(if on { "keep awake on" } else { "keep awake off" }, hub.set_keep_awake(node, on).await?)
+        }
+        Action::SetDefaultAccount { node, name } => {
+            hub.set_default_claude_token(node, name.clone()).await?;
+            if name.is_empty() { "now on its own login".into() } else { format!("now under {name}") }
+        }
+        Action::SetExpiry { name, expires_ms } => {
+            hub.set_claude_token_expiry(name, expires_ms).await?;
+            if expires_ms == 0 { "expiry estimated again" } else { "expiry set" }.into()
+        }
+        Action::SetAccountModel { name, model } => {
+            hub.set_claude_token_model(name, model.clone()).await?;
+            if model.is_empty() { "Claude Code's own default".into() } else { format!("starts on {model}") }
+        }
+        Action::DeleteSession { session, .. } => {
+            hub.delete_session(session).await?;
+            "deleted".into()
+        }
+        // The rest is done where it is asked for.
+        _ => String::new(),
+    }))
 }
 
 /// Edits `text` in `$VISUAL`, `$EDITOR` or `vi`, as git does, in a temporary file; the text

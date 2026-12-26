@@ -11,8 +11,8 @@ use crate::{Failure, Hub, Session};
 /// What an awaited builder is.
 pub(crate) type Made<T> = Pin<Box<dyn Future<Output = Result<T, Failure>> + Send>>;
 
-/// An id for one call, that no other has.
-pub(crate) fn new_id() -> String {
+/// An id for one call, that no other has: for a `request_id` that is kept, to make the same call again later.
+pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 

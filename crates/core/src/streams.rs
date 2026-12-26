@@ -1,19 +1,10 @@
 //! What stays open: what a client is told of, and what it holds to end it.
 
-use saarthi_proto::control::v1::*;
-use saarthi_proto::event::v2::Event;
+use saarthi_client::v2::{ServiceDown, Size, TerminalUp, service_down, terminal_up::Body};
 use tokio::sync::watch;
 
 use super::error::CoreError;
-use super::types::{Change, HeaderInfo};
-
-/// Receives the hub's changes to nodes, sessions and pending requests.
-#[uniffi::export(with_foreign)]
-pub trait WatchListener: Send + Sync {
-    fn on_change(&self, change: Change);
-    /// The stream ended; list again and watch again.
-    fn on_error(&self, message: String);
-}
+use super::types::HeaderInfo;
 
 /// Receives the hub's notifications on a held stream (ADR-0075).
 #[uniffi::export(with_foreign)]
@@ -23,12 +14,6 @@ pub trait NotificationListener: Send + Sync {
     /// The hub's keep-alive: the stream is still open.
     fn on_beat(&self);
     /// The stream ended; open it again.
-    fn on_error(&self, message: String);
-}
-
-/// Receives a session's events, first the one that says where they begin.
-pub trait EventListener: Send + Sync {
-    fn on_event(&self, event: Event);
     fn on_error(&self, message: String);
 }
 
@@ -58,14 +43,14 @@ pub struct TerminalHandle {
 impl TerminalHandle {
     /// Bytes for the shell: typed text, or a key's sequence.
     pub fn input(&self, bytes: Vec<u8>) {
-        self.send(saarthi_proto::node::v2::TerminalIn { input: bytes, ..Default::default() });
+        self.send(Body::Input(bytes));
     }
 
     /// The window's new size in cells, and in pixels for programs that draw images (0 if
     /// unknown).
     pub fn resize(&self, cols: u32, rows: u32, width_px: u32, height_px: u32) {
         if cols > 0 && rows > 0 {
-            self.send(saarthi_proto::node::v2::TerminalIn { cols, rows, width_px, height_px, ..Default::default() });
+            self.send(Body::Resize(Size { cols, rows, width_px, height_px }));
         }
     }
 
@@ -79,16 +64,16 @@ impl TerminalHandle {
 }
 
 impl TerminalHandle {
-    fn send(&self, m: saarthi_proto::node::v2::TerminalIn) {
+    fn send(&self, body: Body) {
         if let Ok(up) = self.up.lock()
             && let Some(up) = up.as_ref()
         {
-            let _ = up.send(TerminalUp { node_id: String::new(), r#in: Some(m), shell_id: String::new() });
+            let _ = up.send(TerminalUp { body: Some(body) });
         }
     }
 }
 
-/// A running watch or session stream; dropping it or calling `cancel` stops it.
+/// A running stream; dropping it or calling `cancel` stops it.
 #[derive(uniffi::Object)]
 pub struct Subscription {
     pub(super) stop: watch::Sender<bool>,
@@ -113,7 +98,7 @@ impl Drop for Subscription {
 pub struct ServiceResponse {
     pub(super) status: u32,
     pub(super) headers: Vec<HeaderInfo>,
-    pub(super) body: tokio::sync::Mutex<Option<tonic::Streaming<ServiceResponsePart>>>,
+    pub(super) body: tokio::sync::Mutex<Option<tonic::Streaming<ServiceDown>>>,
     pub(super) stop: watch::Sender<bool>,
 }
 
@@ -142,8 +127,8 @@ impl ServiceResponse {
             tokio::select! {
                 _ = stopped.changed() => continue,
                 m = stream.message() => match m {
-                    Ok(Some(p)) if p.body.is_empty() => continue,
-                    Ok(Some(p)) => return Ok(Some(p.body)),
+                    Ok(Some(ServiceDown { body: Some(service_down::Body::BodyPiece(p)) })) => return Ok(Some(p)),
+                    Ok(Some(_)) => continue,
                     Ok(None) => {
                         *body = None;
                         return Ok(None);

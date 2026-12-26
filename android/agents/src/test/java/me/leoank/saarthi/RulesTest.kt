@@ -1,6 +1,5 @@
 package me.leoank.saarthi
 
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,15 +90,6 @@ class RulesTest {
         assertEquals("parcel", g.over("parcel"))
         assertTrue(g.done("parcel"))
         assertEquals("quill", g.over("quill"))
-    }
-
-    @Test
-    fun oneThatFailsHoldsUpNoOther() = runBlocking {
-        val done = ArrayList<Int>()
-        val (failed, why) = each(listOf(1, 2, 3, 4)) { if (it % 2 == 0) error("no $it") else done += it }
-        assertEquals(listOf(1, 3), done)
-        assertEquals(listOf(2, 4), failed)
-        assertEquals("no 2", why?.message)
     }
 
     @Test

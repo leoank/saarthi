@@ -111,8 +111,6 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             val said = when {
                 past.loading -> "one moment"
                 past.error != null -> past.error!!
-                // No hub can be asked for sessions without a label: how far they were looked for is said.
-                name.isEmpty() && past.more -> "looked through the newest ${past.seen} sessions"
                 name.isEmpty() && items.isEmpty() -> "every session has a project"
                 items.isEmpty() -> if (name.startsWith(OF_APP)) "none yet" else "none passes the filter"
                 else -> null

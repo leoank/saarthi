@@ -4,7 +4,48 @@ use std::collections::BTreeSet;
 
 use saarthi_core::Question;
 
-use super::{Key, Mode, action::Action, input::typed};
+use super::{Key, Mode, State, action::Action, input::typed};
+
+/// The box as it was when `action` was sent from it, the last pick made.
+pub(super) fn answered(from: Mode, action: &Action) -> Mode {
+    match (from, action) {
+        (
+            Mode::Answer { node, pending, questions, at, cursor, mut picks, own },
+            Action::Answer { answers, .. } | Action::AnswerQuestion { answers, .. },
+        ) => {
+            let (options, last) =
+                (&questions[at].options, answers.last().map(|(_, a)| a.as_slice()).unwrap_or_default());
+            let taken: BTreeSet<usize> = (0..options.len()).filter(|i| last.contains(&options[*i])).collect();
+            // By its number one is taken wherever the cursor was.
+            let cursor =
+                if questions[at].multi_select { cursor } else { taken.first().copied().unwrap_or(options.len()) };
+            picks[at] = taken;
+            Mode::Answer { node, pending, questions, at, cursor, picks, own }
+        }
+        (from, _) => from,
+    }
+}
+
+impl State {
+    /// An action that the hub did not take, and why. An answer or a denial stands again where it was given, if nothing
+    /// else is open there by now, or when its request is gone to again.
+    pub fn not_taken(&mut self, action: &Action, why: String) {
+        self.say(why, true);
+        let Some(id) = action.answers() else { return };
+        let waits = match action {
+            Action::AnswerQuestion { session, .. } => {
+                self.screen.as_ref().is_some_and(|sc| sc.session == *session && sc.open_question.is_some())
+            }
+            _ => self.live.pending.iter().any(|p| p.id == id),
+        };
+        if waits && *self.mode() == Mode::Normal {
+            self.mode = self.answers.remove(&id);
+        } else if !waits && !matches!(action, Action::AnswerQuestion { .. }) {
+            // Somebody else decided it.
+            self.answers.remove(&id);
+        }
+    }
+}
 
 /// As Claude Code asks: ↑↓ move over the options and, after them, the person's own answer;
 /// a number picks its option; space ticks one of a multi-select; on the own answer, typing

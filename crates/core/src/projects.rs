@@ -78,7 +78,7 @@ mod tests {
             cwd: cwd.into(),
             started_ms,
             labels: labels.into_iter().collect(),
-            ..crate::session_info(Default::default())
+            ..Default::default()
         }
     }
 
