@@ -381,7 +381,11 @@ impl OpenedSession {
                 return Ok(());
             }
             // What the stream brought and the view does not have yet is asked for again.
-            let last_seq = i.pending.first().map_or(i.last_seq, |p| p.seq - 1);
+            let last_seq = i.pending.first().map_or(i.last_seq, |p| p.seq.saturating_sub(1));
+            // A machine that answers by itself gives no number of the hub's: what is kept stays as it was.
+            if last_seq == 0 {
+                return Ok(());
+            }
             Kept { reading: i.reading, last_seq, usage: i.usage.clone(), items }
         };
         let tmp = path.with_extension("tmp");
@@ -459,6 +463,24 @@ mod tests {
         feed.on_event(says(9, Role::User, "go on"));
         late.apply();
         assert_eq!(late.working(), Some(TurnProgress { since_ms: 9, output_tokens: None }));
+    }
+
+    /// What a machine says while the hub is away has no place among the hub's events: the cache stays at the last that had.
+    #[test]
+    fn what_a_machine_said_alone_moves_no_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.json").to_string_lossy().to_string();
+        let (s, feed) = open(Some(&path));
+        feed.on_event(says(7, Role::User, "go"));
+        s.apply();
+        s.save().unwrap();
+        feed.on_event(says(0, Role::User, "alone"));
+        s.save().unwrap();
+        s.apply();
+        s.save().unwrap();
+        let (again, _) = open(Some(&path));
+        assert_eq!(again.inner.lock().unwrap().last_seq, 7);
+        assert_eq!(again.view.items_len(), 1);
     }
 
     #[test]
