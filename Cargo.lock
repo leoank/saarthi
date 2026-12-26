@@ -3394,11 +3394,13 @@ dependencies = [
 name = "saarthi-client"
 version = "0.31.0-dev"
 dependencies = [
+ "hyper-util",
  "saarthi-proto",
  "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
  "tonic",
+ "tower",
  "uuid",
 ]
 

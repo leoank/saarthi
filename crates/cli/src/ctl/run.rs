@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use saarthi_client::Client;
+use saarthi_client::{Client, Token};
 use saarthi_proto::control::v1::*;
 use saarthi_proto::event::v1::{AnswerValue, Answers, Deny, Resolution, resolution};
 
@@ -49,14 +49,14 @@ async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
     Ok(())
 }
 
-pub async fn run(route: &crate::route::Route, token: &str, cmd: Ctl) -> Result<()> {
+pub async fn run(route: &crate::route::Route, token: Token, cmd: Ctl) -> Result<()> {
     if let Ctl::Pair { phone_token_file, address, name, tailnet_key_file, link } = cmd {
         return pair(route, &phone_token_file, address, &name, tailnet_key_file.as_deref(), link).await;
     }
     if matches!(cmd, Ctl::Quotas | Ctl::SetQuota { .. } | Ctl::RemoveQuota { .. }) {
         return quotas(saarthi_client::Hub::over(route.channel().await?, token), cmd).await;
     }
-    let mut c = route.client(token).await?;
+    let mut c = route.client(&token).await?;
     match cmd {
         Ctl::Nodes => {
             let r = c.list_nodes(ListNodesRequest {}).await?;
@@ -523,9 +523,12 @@ async fn pair(
     let key = key_file.map(read_secret).transpose()?;
     let hub = route.address.as_str();
     let address = address.unwrap_or_else(|| hub.to_string());
+    if !address.contains("://") {
+        bail!("say with --address where the phone reaches the hub");
+    }
     // The phone's token, tried from here: a wrong one is better found now than on the phone.
     let check = async {
-        let mut c = route.client(&token).await?;
+        let mut c = route.client(&token.as_str().into()).await?;
         c.list_nodes(ListNodesRequest {}).await?;
         anyhow::Ok(())
     };

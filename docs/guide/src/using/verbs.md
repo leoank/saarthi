@@ -4,8 +4,8 @@ What the app does with sessions, a terminal does with a word: `saarthi start`, `
 request are named by their id alone, a node by its name or its id. With `--json` each of them prints JSON, and each ends with an
 [exit code](#the-exit-code) that a script can go by. An agent has the same by [`saarthi mcp`](#for-an-agent-saarthi-mcp).
 
-They find the hub as [`saarthi ctl`](ctl.md) does, by `~/.config/saarthi/ctl.toml`, or `--hub`, `--token-file` and `--direct`, or
-`SAARTHI_HUB`, `SAARTHI_TOKEN_FILE` and `SAARTHI_DIRECT`. `saarthi whoami` says whether they do. Every option is in the [command line reference](../reference/cli.md).
+On a machine that has [joined](../setup/node.md#1-joining-the-hub) they need nothing. Else they find the hub as [`saarthi ctl`](ctl.md) does, by `~/.config/saarthi/ctl.toml`, or `--hub`, `--token-file` and `--direct`, or
+`SAARTHI_HUB`, `SAARTHI_TOKEN_FILE` and `SAARTHI_DIRECT`. `saarthi whoami` says whether they do, as whom, and which way. Every option is in the [command line reference](../reference/cli.md).
 
 ## Starting, and waiting
 

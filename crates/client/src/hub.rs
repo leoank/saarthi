@@ -17,7 +17,7 @@ use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
 use tonic::{Request, Response, Status};
 
-use crate::{Failure, On, Session, Start, Watch, endpoint, watch};
+use crate::{Failure, On, Session, Start, Watch, endpoint, machines_socket, over_socket, watch};
 
 /// The hub answers any call within 20 seconds, but for those that say how long they wait.
 pub(crate) const ANSWERS_IN: Duration = Duration::from_secs(25);
@@ -140,14 +140,27 @@ pub struct Hub {
     patience: Duration,
 }
 
-/// Connects to the hub at `$SAARTHI_HUB` with the token in the file `$SAARTHI_TOKEN_FILE`, and has it say who this
-/// client is.
+/// Connects to the hub and has it say who this client is. The hub is the one at `$SAARTHI_HUB`, with the token in the file
+/// `$SAARTHI_TOKEN_FILE`. Where that is not set it is the hub of this machine's node, through the socket
+/// `$SAARTHI_SOCKET` or else the node's own: as the owner of the machine, who does no admin work there, or as the client
+/// whose token `$SAARTHI_TOKEN_FILE` has. A token that is given and not good is never made up for by the machine's.
 pub async fn connect() -> Result<Hub, Failure> {
-    let var = |name: &str| {
-        let unset = |_| Failure::Invalid { message: format!("set {name}, or say where the hub is with `connect_to`") };
-        std::env::var(name).map_err(unset)
+    let var = |name: &str| std::env::var_os(name);
+    let invalid = |message: String| Failure::Invalid { message };
+    let token = var("SAARTHI_TOKEN_FILE").map(PathBuf::from);
+    if let Some(hub) = var("SAARTHI_HUB") {
+        let token = token.ok_or_else(|| invalid("set SAARTHI_TOKEN_FILE too, with SAARTHI_HUB".into()))?;
+        return connect_to(&hub.to_string_lossy(), token).await;
+    }
+    let socket = match var("SAARTHI_SOCKET") {
+        Some(socket) => PathBuf::from(socket),
+        None => machines_socket().ok_or_else(|| {
+            invalid(
+                "no node of this machine answers: set SAARTHI_HUB and SAARTHI_TOKEN_FILE, or use `connect_to`".into(),
+            )
+        })?,
     };
-    connect_to(&var("SAARTHI_HUB")?, PathBuf::from(var("SAARTHI_TOKEN_FILE")?)).await
+    greeted(Hub::over(over_socket(&socket), token.map_or(Token::None, Token::File))).await
 }
 
 /// Connects to the hub at `address`, `http://<host>:<port>`, and has it say who this client is.
@@ -161,7 +174,10 @@ pub async fn connect() -> Result<Hub, Failure> {
 /// # }
 /// ```
 pub async fn connect_to(address: &str, token: impl Into<Token>) -> Result<Hub, Failure> {
-    let hub = Hub::at(address, token)?;
+    greeted(Hub::at(address, token)?).await
+}
+
+async fn greeted(hub: Hub) -> Result<Hub, Failure> {
     // Once: whoever connects is told at once that there is no hub.
     let calls = hub.calls()?;
     let said = timeout(ANSWERS_IN, calls.hub().hello(hello())).await.map_err(|_| no_answer())??;

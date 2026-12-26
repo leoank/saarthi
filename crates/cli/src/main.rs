@@ -118,7 +118,7 @@ struct CpArgs {
     paths: Vec<String>,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 struct HubArgs {
     /// The hub, `http://host:port`. Defaults to `hub` in `~/.config/saarthi/ctl.toml`.
     #[arg(long, env = "SAARTHI_HUB")]
@@ -133,15 +133,33 @@ struct HubArgs {
     direct: bool,
 }
 
-/// The way to the hub and this client's token: `--hub`, `--token-file` and `--direct`, else `ctl.toml`; and with no token
-/// file named in either, who this machine joined as.
+/// The way to the hub and this client's token (ADR-0109, 11): `--hub`, `--token-file` and `--direct`; else the socket that
+/// `SAARTHI_SOCKET` names; else `ctl.toml` when it names a token file; else this machine's node, by its own socket; else who
+/// this machine joined as. The first that is there is the one: when it fails no other is tried in its place.
 fn to_the_hub(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) -> Result<(route::Route, Token)> {
+    let given = hub.is_some() || token_file.is_some() || direct;
+    let by = |address: Option<String>, socket: PathBuf| {
+        let address = address.unwrap_or_else(|| "this machine's node".into());
+        Ok((route::Route { address, via: route::Via::Socket(socket) }, Token::None))
+    };
+    if let Some(socket) = std::env::var_os("SAARTHI_SOCKET").filter(|_| !given) {
+        return by(None, socket.into());
+    }
     let path = ctl::config_path().context("HOME is not set")?;
     let config = ctl::Config::load(&path)?;
     if token_file.is_none() && config.token_file.is_none() {
         let own = std::env::var_os("SAARTHI_IDENTITY_FILE").map(PathBuf::from);
         let file = own.map_or_else(|| Ok(join::state_dir()?.join(saarthi_node::identity::FILE)), anyhow::Ok)?;
-        if let Some(own) = saarthi_node::identity::Identity::load(&file)?
+        let own = saarthi_node::identity::Identity::load(&file)?;
+        // Of one that joined as a command line alone no node knows.
+        let alone = own.as_ref().is_some_and(|own| own.node.is_none());
+        if !given
+            && !alone
+            && let Some(socket) = saarthi_client::machines_socket()
+        {
+            return by(own.map(|own| own.hub), socket);
+        }
+        if let Some(own) = own
             && let Some(token) = own.client
         {
             // Without a key of its tailnet the machine's own network has the hub.
@@ -156,23 +174,9 @@ fn to_the_hub(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) ->
     Ok((route, Token::File(token_file)))
 }
 
-/// The same with the token as it is now.
-fn hub_route(hub: Option<String>, token_file: Option<PathBuf>, direct: bool) -> Result<(route::Route, String)> {
-    let (route, token) = to_the_hub(hub, token_file, direct)?;
-    let token = match token {
-        Token::Text(token) => token,
-        Token::None => String::new(),
-        Token::File(file) => {
-            let token = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
-            token.trim().to_string()
-        }
-    };
-    Ok((route, token))
-}
-
-/// A client of the hub that `--hub`, `--token-file` and `--direct` name, else `ctl.toml`.
+/// A client of the hub that `--hub`, `--token-file` and `--direct` name, else as [`to_the_hub`] finds it.
 async fn hub_client(args: HubArgs) -> Result<saarthi_client::Client> {
-    let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+    let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
     route.client(&token).await
 }
 
@@ -274,19 +278,19 @@ async fn main() -> Result<()> {
             std::process::exit(code)
         }
         Command::Tui(args) => {
-            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
+            let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
             let config = ctl::Config::load(&ctl::config_path().context("HOME is not set")?)?;
             let theme = args.theme.filter(|t| !t.is_empty()).or(config.theme);
-            tui::run(&route, &token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
+            tui::run(&route, token, tui::Looks { theme, hindi: args.hindi.or(config.hindi).unwrap_or(true) }).await
         }
         Command::Join(args) => join::join(args).await,
         Command::Invite(args) => {
-            let (route, token) = hub_route(args.hub.hub, args.hub.token_file, args.hub.direct)?;
+            let (route, token) = to_the_hub(args.hub.hub, args.hub.token_file, args.hub.direct)?;
             invite::invite(route, token, args.invite).await
         }
         Command::Ctl(args) => {
-            let (route, token) = hub_route(args.hub, args.token_file, args.direct)?;
-            ctl::run(&route, &token, args.cmd).await
+            let (route, token) = to_the_hub(args.hub, args.token_file, args.direct)?;
+            ctl::run(&route, token, args.cmd).await
         }
         Command::Why(args) => {
             let home = std::env::var_os("HOME").map(PathBuf::from).context("HOME is not set")?;

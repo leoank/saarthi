@@ -22,14 +22,21 @@ pub struct HubClient {
     /// Where it is and who this node is there; none before the machine has joined one.
     at: RwLock<Option<At>>,
     identity: Option<Source>,
-    /// By which of those it was made.
-    channel: tokio::sync::Mutex<Option<(u64, Channel)>>,
+    channel: Kept,
+    /// For what comes over the machine's own socket: a client that reads slowly holds up its own connection and not the
+    /// requests of the sessions.
+    clients: Kept,
 }
+
+/// A connection, and by which of the machine's identities it was made.
+type Kept = tokio::sync::Mutex<Option<(u64, Channel)>>;
 
 #[derive(Clone)]
 struct At {
     addr: HubAddr,
     token: String,
+    /// The secret of the client that came with the machine.
+    client: Option<String>,
     /// The name that the machine joined by.
     name: Option<String>,
     /// How often this was another.
@@ -50,15 +57,15 @@ type Answer<T> = Result<T, String>;
 impl HubClient {
     /// The hub's node service at `addr`, `http://host:port`, and this node's token there.
     pub fn new(addr: HubAddr, token: String) -> Arc<Self> {
-        let at = Some(At { addr, token, name: None, turn: 0 });
-        Arc::new(Self { at: RwLock::new(at), identity: None, channel: Default::default() })
+        let at = Some(At { addr, token, client: None, name: None, turn: 0 });
+        Arc::new(Self { at: RwLock::new(at), identity: None, channel: Default::default(), clients: Default::default() })
     }
 
     /// The hub that this machine's identity names, once there is one: it is read again by [`Self::look`]. `road` is how the
     /// hub is reached by it.
     pub fn of_the_machine(file: PathBuf, road: impl Fn(&Identity) -> HubAddr + Send + Sync + 'static) -> Arc<Self> {
         let identity = Some(Source { file, road: Box::new(road), last: Mutex::new(Ok(None)) });
-        let this = Self { at: Default::default(), identity, channel: Default::default() };
+        let this = Self { at: Default::default(), identity, channel: Default::default(), clients: Default::default() };
         this.look();
         Arc::new(this)
     }
@@ -88,6 +95,7 @@ impl HubClient {
                     addr: (source.road)(&own),
                     name: Some(own.name).filter(|n| !n.is_empty()),
                     token: own.node.unwrap_or_default(),
+                    client: own.client,
                     turn,
                 });
                 true
@@ -124,13 +132,29 @@ impl HubClient {
     }
 
     pub(crate) async fn client(&self) -> Answer<NodeServiceClient<Channel>> {
-        let mut kept = self.channel.lock().await;
+        Ok(NodeServiceClient::new(self.connection(&self.channel).await?).max_decoding_message_size(16 << 20))
+    }
+
+    async fn connection(&self, kept: &Kept) -> Answer<Channel> {
+        let mut kept = kept.lock().await;
         let at = self.at()?;
         if kept.as_ref().is_none_or(|(turn, _)| *turn != at.turn) {
             *kept = Some((at.turn, at.addr.dial().await.map_err(|e| format!("{e:#}"))?));
         }
-        let (_, channel) = kept.clone().expect("just made");
-        Ok(NodeServiceClient::new(channel).max_decoding_message_size(16 << 20))
+        Ok(kept.clone().expect("just made").1)
+    }
+
+    /// The credential of the machine's own client, which its identity has or not; none before there is an identity.
+    pub(crate) fn machines_client(&self) -> Answer<Option<String>> {
+        Ok(self.at()?.client)
+    }
+
+    pub(crate) async fn for_its_clients(&self) -> Answer<Channel> {
+        self.connection(&self.clients).await
+    }
+
+    pub(crate) async fn forget_its_clients(&self) {
+        *self.clients.lock().await = None;
     }
 
     /// Drops the connection, so that the next call makes one.

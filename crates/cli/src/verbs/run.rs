@@ -290,9 +290,12 @@ impl Verb {
                 Ok(code::DONE)
             }
             Self::Whoami(With { to, .. }) => {
+                let by = to.hub.clone();
                 let (hub, out) = at(to).await?;
                 let r = hub.hello().await?;
                 let you = r.you.unwrap_or_default();
+                let (route, _) =
+                    crate::to_the_hub(by.hub, by.token_file, by.direct).map_err(|e| Broken::usage(format!("{e:#}")))?;
                 let form = forms::Whoami {
                     launcher: forms::some(&you.launcher),
                     person: forms::some(&you.person),
@@ -301,9 +304,15 @@ impl Verb {
                     hub: forms::some(&r.version),
                     revision: r.revision,
                     saarthi: env!("CARGO_PKG_VERSION").into(),
+                    way: route.way().into(),
                 };
                 out.say(&form, || {
-                    format!("{}, for {}\nhub {}, saarthi {}", you.launcher, you.person, r.version, form.saarthi)
+                    let way = match form.way.as_str() {
+                        "machine" => "by this machine's node".into(),
+                        "tailnet" => format!("at {}, over its tailnet", route.address),
+                        _ => format!("at {}", route.address),
+                    };
+                    format!("{}, for {}\nhub {} {way}, saarthi {}", you.launcher, you.person, r.version, form.saarthi)
                 });
                 Ok(code::DONE)
             }

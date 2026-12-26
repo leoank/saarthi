@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 /// A hub, whose owner has a client in its token file, and somebody's home on another machine.
 struct Rig {
-    hub: HubProc,
+    hub: Option<HubProc>,
     addr: String,
     home: PathBuf,
     _tmp: tempfile::TempDir,
@@ -26,15 +26,23 @@ impl Rig {
     fn start() -> Self {
         let (_tmp, home) = common::folder();
         std::fs::write(home.join("token"), "t-client\n").unwrap();
-        let (hub, addr) = HubProc::start_as(common::config(&home.join("hub.db")), "127.0.0.1:0", None);
-        Self { hub, addr: format!("http://{addr}"), home, _tmp }
+        let accounts = saarthi_hub::accounts::Accounts::parse("work t-work\n").unwrap();
+        let cfg = saarthi_hub::config::Config { accounts, ..common::config(&home.join("hub.db")) };
+        let (hub, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
+        Self { hub: Some(hub), addr: format!("http://{addr}"), home, _tmp }
     }
 
     /// `saarthi` in that home, with nothing in its environment that names a hub.
     fn saarthi(&self) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_saarthi"));
-        for name in ["XDG_CONFIG_HOME", "SAARTHI_HUB", "SAARTHI_TOKEN_FILE", "SAARTHI_DIRECT", "SAARTHI_IDENTITY_FILE"]
-        {
+        for name in [
+            "XDG_CONFIG_HOME",
+            "SAARTHI_HUB",
+            "SAARTHI_TOKEN_FILE",
+            "SAARTHI_DIRECT",
+            "SAARTHI_IDENTITY_FILE",
+            "SAARTHI_SOCKET",
+        ] {
             c.env_remove(name);
         }
         c.env("HOME", &self.home).current_dir(&self.home).stdin(Stdio::null());
@@ -96,11 +104,18 @@ fn code(link: &str) -> String {
     link.split('&').find_map(|p| p.strip_prefix("code=")).unwrap().to_string()
 }
 
-async fn waiting_node(state: &Path) -> saarthi_node::node::Node {
+/// A node that has the stand-in for claude, for a machine that has joined or will.
+async fn waiting_node(home: &Path, state: &Path) -> saarthi_node::node::Node {
+    std::fs::create_dir_all(state).unwrap();
+    common::write_fake(&state.join("fake"), &home.join("log"), &state.join("claude"));
     use saarthi_node::node::{Node, Options};
     let opts = Options {
         identity: Some(state.join(FILE)),
         user_claude: state.join("nobody's"),
+        claude: state.join("fake").to_string_lossy().into_owned(),
+        shell: "/bin/sh".into(),
+        spawn_roots: vec![home.join("work")],
+        transcript_poll: Duration::from_millis(20),
         ..Options::new("the-host", state.to_path_buf())
     };
     Node::start(opts).await.unwrap()
@@ -109,8 +124,8 @@ async fn waiting_node(state: &Path) -> saarthi_node::node::Node {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_joins_and_its_node_and_command_line_are_in_without_a_restart() {
     let rig = Rig::start();
-    let node = waiting_node(&rig.state()).await;
-    fails(rig.run(&["ls"]), "ctl.toml");
+    let node = waiting_node(&rig.home, &rig.state()).await;
+    fails(rig.run(&["ls"]), "has joined no hub: `saarthi join`");
 
     let link = rig.invite(&["machine", "box"]);
     assert!(link.starts_with("saarthi://join?v=2&") && !link.contains('\n'), "{link}");
@@ -135,6 +150,7 @@ async fn a_machine_joins_and_its_node_and_command_line_are_in_without_a_restart(
     let ls = rig.run(&["ls", "nodes"]);
     assert!(ls.status.success() && said(&ls).contains("box"), "{}", said(&ls));
     fails(rig.run(&["invite", "client"]), "saarthi-hub invite");
+    assert!(said(&out).contains("Its node is linked"), "{}", said(&out));
     let spent = rig.join(&link, &["--yes"]);
     fails(spent, "used, or is over");
     // It does not become another machine by a second link.
@@ -159,7 +175,7 @@ async fn a_machine_joins_and_its_node_and_command_line_are_in_without_a_restart(
     let nodes = rig.owner().nodes().await.unwrap();
     assert_eq!(nodes.len(), 1, "the same machine: {nodes:?}");
     node.stop().await;
-    rig.hub.stop();
+    rig.hub.unwrap().stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -180,7 +196,7 @@ async fn a_command_line_joins_alone_and_what_it_was_configured_with_goes_first()
     let ctl = format!("direct = true\nhub = \"{}\"\ntoken_file = \"{}\"\n", rig.addr, bad.display());
     std::fs::write(rig.home.join(".config/saarthi/ctl.toml"), ctl).unwrap();
     assert!(!rig.run(&["ls"]).status.success());
-    rig.hub.stop();
+    rig.hub.unwrap().stop();
 }
 
 /// The hub had taken the invite, and its answer never came: the same link brings the same machine in.
@@ -216,5 +232,130 @@ async fn a_lost_answer_locks_nobody_out() {
         assert!(rig.run(&["ls"]).status.success());
         std::fs::remove_file(rig.state().join(FILE)).unwrap();
     }
-    rig.hub.stop();
+    rig.hub.unwrap().stop();
+}
+
+/// An app with nothing but `connect()`, as a process of its own: it prints who it is.
+#[tokio::test]
+#[ignore = "run by the test below, as a process of its own"]
+async fn an_app_that_connects() {
+    match saarthi_client::connect().await {
+        Ok(hub) => println!("it is {}", hub.hello().await.unwrap().you.unwrap().launcher),
+        Err(e) => println!("it is nobody: {e:?}"),
+    }
+}
+
+/// With nothing configured `saarthi` goes by the machine's node: as the machine's client, for all but what is an admin's,
+/// and never in place of a token or a socket that was given.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_with_a_node_needs_no_configuration() {
+    let mut rig = Rig::start();
+    let hub = rig.hub.take().unwrap();
+    let node = waiting_node(&rig.home, &rig.state()).await;
+    assert!(rig.join(&rig.invite(&["machine", "box"]), &["--yes"]).status.success());
+    // Another node on the same machine, with a state directory of its own.
+    let attic = rig.home.join("attic");
+    std::fs::create_dir(&attic).unwrap();
+    let new = rig.invite(&["machine", "attic", "--identity"]);
+    write_private(&attic.join(FILE), &new).unwrap();
+    let other = waiting_node(&rig.home, &attic).await;
+    let at_attic = saarthi_node::own_socket::path(&attic);
+
+    let who = |vars: &[(&str, &Path)], args: &[&str]| {
+        let mut c = rig.saarthi();
+        c.envs(vars.iter().copied());
+        let out = c.args(["whoami", "--json"]).args(args).output().unwrap();
+        let v: serde_json::Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", said(&out)));
+        match v["error"]["kind"].as_str() {
+            Some(kind) => format!("fails: {kind}"),
+            None => format!("{} by {}", v["launcher"].as_str().unwrap(), v["way"].as_str().unwrap()),
+        }
+    };
+    assert_eq!(who(&[], &[]), "client:box by machine");
+    let mut tries = 0;
+    while who(&[("SAARTHI_SOCKET", &at_attic)], &[]) != "client:attic by machine" {
+        tries += 1;
+        assert!(tries < 100, "{}", who(&[("SAARTHI_SOCKET", &at_attic)], &[]));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // A session's own socket that is gone, a token that is not good, one that is not there: none is made up for.
+    let (gone, bad, token) = (rig.home.join("gone.sock"), rig.home.join("bad"), rig.home.join("token"));
+    std::fs::write(&bad, "t-nobody\n").unwrap();
+    assert_eq!(who(&[("SAARTHI_SOCKET", &gone)], &[]), "fails: unreached");
+    let direct = ["--direct", "--hub", &rig.addr];
+    assert_eq!(who(&[("SAARTHI_TOKEN_FILE", &bad)], &direct), "fails: unauthenticated");
+    assert_eq!(who(&[("SAARTHI_TOKEN_FILE", &gone)], &direct), "fails: unauthenticated");
+    assert_eq!(who(&[("SAARTHI_TOKEN_FILE", &token)], &direct), "client:test-client by network");
+    // The library is as strict.
+    let app = |vars: &[(&str, &str)]| {
+        let mut c = Command::new(std::env::current_exe().unwrap());
+        for name in ["SAARTHI_HUB", "SAARTHI_TOKEN_FILE", "SAARTHI_SOCKET"] {
+            c.env_remove(name);
+        }
+        c.args(["an_app_that_connects", "--exact", "--ignored", "--nocapture"]).env("HOME", &rig.home);
+        let out = said(&c.envs(vars.iter().copied()).output().unwrap());
+        out.split_once("it is ").unwrap_or_else(|| panic!("{out}")).1.lines().next().unwrap().to_string()
+    };
+    let (token, bad, gone) = (token.to_str().unwrap(), bad.to_str().unwrap(), gone.to_str().unwrap());
+    assert_eq!(app(&[]), "client:box");
+    assert_eq!(app(&[("SAARTHI_TOKEN_FILE", token)]), "client:test-client");
+    assert_eq!(app(&[("SAARTHI_HUB", &rig.addr), ("SAARTHI_TOKEN_FILE", token)]), "client:test-client");
+    for vars in [
+        &[("SAARTHI_TOKEN_FILE", bad)][..],
+        &[("SAARTHI_TOKEN_FILE", gone)],
+        &[("SAARTHI_TOKEN_FILE", "")],
+        &[("SAARTHI_SOCKET", gone)],
+        &[("SAARTHI_SOCKET", "")],
+        &[("SAARTHI_HUB", &rig.addr)],
+        &[("SAARTHI_HUB", ""), ("SAARTHI_TOKEN_FILE", token)],
+    ] {
+        assert!(app(vars).starts_with("nobody"), "{vars:?}: {}", app(vars));
+    }
+    // As on a machine whose `ctl.toml` names its token.
+    let ctl = rig.home.join(".config/saarthi/ctl.toml");
+    std::fs::create_dir_all(ctl.parent().unwrap()).unwrap();
+    std::fs::write(&ctl, format!("direct = true\nhub = \"{}\"\ntoken_file = \"~/token\"\n", rig.addr)).unwrap();
+    assert_eq!(who(&[], &[]), "client:test-client by network");
+    std::fs::write(&ctl, "theme = \"soot\"\n").unwrap();
+    assert_eq!(who(&[], &[]), "client:box by machine");
+
+    // A session from its start to its reply, both ways of the command line, and a stream.
+    let work = rig.home.join("work/app").to_string_lossy().into_owned();
+    let out = rig.run(&["start", "box", &work, "hello", "--account", "work", "--wait"]);
+    assert!(out.status.success() && said(&out).contains("did: hello"), "{}", said(&out));
+    let out = rig.run(&["ctl", "sessions"]);
+    assert!(out.status.success() && said(&out).contains("client:box"), "{}", said(&out));
+    use saarthi_client::{Failure, Hub, Token, over_socket};
+    let socket = saarthi_node::own_socket::path(&rig.state());
+    let own = Hub::over(over_socket(&socket), Token::None);
+    let mut watch = own.watch(saarthi_client::mine());
+    let first = tokio::time::timeout(Duration::from_secs(10), watch.next()).await.expect("a stream");
+    assert!(matches!(first, Some(Ok(_))), "{first:?}");
+
+    // Whoever brings a credential is that one, also with one that is empty.
+    let by = async |token: &str| Hub::over(over_socket(&socket), token).hello().await;
+    assert_eq!(by("t-client").await.unwrap().you.unwrap().launcher, "client:test-client");
+    for bad in ["t-nobody", ""] {
+        assert!(matches!(by(bad).await, Err(Failure::Unauthenticated { .. })), "{bad:?}");
+    }
+    // An admin's credential does no admin work there either, and gets no invite.
+    for hub in [own.clone(), Hub::over(over_socket(&socket), "t-client")] {
+        let no = hub.ask(CredentialsRequest {}, |c, r| async move { c.admin().credentials(r).await }).await;
+        assert!(matches!(&no, Err(Failure::Refused { action, .. }) if action == "Admin.Credentials"), "{no:?}");
+        let ask = saarthi_client::v2::InvitedRequest { code: "si_x".into() };
+        let no = hub.ask(ask, |c, r| async move { c.hub().invited(r).await }).await;
+        assert!(matches!(no, Err(Failure::Refused { .. })), "{no:?}");
+    }
+
+    // The hub away: said at once, by the node.
+    hub.stop();
+    let mut tries = 0;
+    while who(&[], &[]) != "fails: away" {
+        tries += 1;
+        assert!(tries < 100, "{}", who(&[], &[]));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    node.stop().await;
+    other.stop().await;
 }

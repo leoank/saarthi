@@ -23,6 +23,7 @@ pub mod ids;
 pub mod link;
 pub mod node;
 pub mod outbox;
+pub mod own_socket;
 pub mod pending;
 pub mod questions;
 pub mod queue;

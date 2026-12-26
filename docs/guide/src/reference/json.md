@@ -175,12 +175,12 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**whoami**: `whoami`. `revision` is the hub's of its API.
+**whoami**: `whoami`. `revision` is the hub's of its API; `way` is `machine` (this machine's node), `tailnet` or `network`.
 
 ```json
 {
   "launcher": "client:ctl", "person": "me", "node_id": null, "tailnet": null, "hub": "0.31.0", "revision": 2,
-  "saarthi": "0.31.0"
+  "saarthi": "0.31.0", "way": "machine"
 }
 ```
 

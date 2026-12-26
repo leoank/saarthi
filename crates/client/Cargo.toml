@@ -11,9 +11,11 @@ keywords = ["claude", "agents", "grpc"]
 [dependencies]
 saarthi-proto = { path = "../proto" }
 thiserror = "2"
-tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+tokio = { version = "1.53.3", features = ["rt", "sync", "time", "macros", "net"] }
 tokio-stream = "0.1.19"
 tonic = "0.14.6"
+tower = { version = "0.5.3", features = ["util"] }
 uuid = { version = "1.28.0", features = ["v4"] }
 
 [dev-dependencies]

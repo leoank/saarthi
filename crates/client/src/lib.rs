@@ -6,7 +6,7 @@
 //!
 //! #[tokio::main]
 //! async fn main() -> Result<(), saarthi_client::Failure> {
-//!     let hub = connect().await?; // $SAARTHI_HUB, with the token in the file $SAARTHI_TOKEN_FILE
+//!     let hub = connect().await?; // the hub of this machine's node, or $SAARTHI_HUB and $SAARTHI_TOKEN_FILE
 //!     let mut s = hub.start(On::node("ghost001").dir("/srv/x")).prompt("go").label("job", "42").await?;
 //!     println!("{}", s.wait().await?.reply);
 //!     s.send("now open a ticket for each").await?;
@@ -50,6 +50,7 @@
 mod failure;
 mod follow;
 mod hub;
+mod machine;
 mod session;
 mod start;
 mod v1;
@@ -58,6 +59,7 @@ mod watch;
 pub use failure::Failure;
 pub use follow::{Follow, Read};
 pub use hub::{Calls, Hub, Token, Wire, connect, connect_to};
+pub use machine::{machines_socket, over_socket};
 pub use saarthi_proto as proto;
 /// The messages of `saarthi.control.v2`, and its generated clients.
 pub use saarthi_proto::control::v2;

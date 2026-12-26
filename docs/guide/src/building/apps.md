@@ -72,7 +72,9 @@ async fn main() -> Result<(), saarthi_client::Failure> {
 ```
 
 `connect` takes the hub's address from `SAARTHI_HUB` (`http://hub:7700`) and the token from
-the file that `SAARTHI_TOKEN_FILE` names. `connect_to` takes both, `Hub::at` too, for a
+the file that `SAARTHI_TOKEN_FILE` names. Without the address it goes by [this machine's node](../setup/node.md#the-machines-own-socket):
+with a token file as the client that this is, and with neither as the machine's owner, which is good for a tool of your own; a service has a
+client of its own, so that you can see what it does and end it. A token that is no longer good is an error there too. `connect_to` takes both, `Hub::at` too, for a
 program that may start before its hub does, and `Hub::over` a channel made otherwise, such
 as through a tailnet identity. A token from a file is read again when the hub does not know
 it any more, so it can be changed while the app runs.

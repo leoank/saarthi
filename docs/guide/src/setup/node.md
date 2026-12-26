@@ -44,6 +44,26 @@ with the same link: it goes on where it was.
 
 The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody.
 
+### The machine's own socket
+
+The node of a machine that joined answers on a socket, `run/control.sock` in its state directory, and carries what is asked there to the hub as the machine's client. So
+`saarthi ls`, `start`, `tui`, `ctl`, `connect` and the others, and an app's [`connect()`](../building/apps.md#from-rust), need no address, no token and no tailnet of their own
+there. `saarthi whoami` says when it was that way.
+
+- **Whoever is your user on that machine is you at the hub**, for all but admin work. The socket is for your user alone, and that is all that it can tell: a program that you start, an agent
+  too, is as good as you there. **A session that runs on the host is such a program.** It can start and steer your sessions on every machine, open a terminal where a node offers one, and allow its own held
+  call. To hold a session to less, run it [in a sandbox](sandboxes.md): from there neither the socket nor the machine's identity is in reach, whatever the profile grants.
+- **No admin work and no invite goes over it**, whoever's credential comes with the call: no people, credentials, policies, refusals, quotas or label rules to be set. That is done on the hub's page, or by a client of your own
+  with `--hub` and `--token-file`.
+- **What you give goes first**: `--hub`, `--token-file` or `--direct`, and their variables; then the socket that `SAARTHI_SOCKET` names; then a token file in `ctl.toml`; then the
+  machine's socket. When one that is there fails, the next is not tried: a token that is no longer good is an error, and not a reason to be somebody else.
+- **While the hub is away** a call is told so at once.
+- **Two nodes on one machine** have a socket each, in their state directories. `saarthi` goes by the one in `~/.local/state/saarthi`, and by the other with
+  `SAARTHI_SOCKET=<its state directory>/run/control.sock`. A node keeps its own state directory and `~/.local/state/saarthi` from its sandboxes and knows of no other: with a second one elsewhere, name that directory
+  in the `denied` of each profile that is granted what is around it.
+
+A node with `--hub` and `--token-file` has no such socket, as its token is a node's and no client's: `saarthi` there needs [`ctl.toml`](../using/ctl.md), as before.
+
 ### With a token
 
 Tokens go on as before, and a machine that has one needs no invite. On the hub's [admin page](hub.md#people-and-tokens), add a node token for the machine

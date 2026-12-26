@@ -142,6 +142,8 @@ impl World {
         std::fs::write(&file, services).unwrap();
         opts.services = saarthi_node::services::Services::load(&file, &self.home).unwrap();
         opts.reach = Some(daemon());
+        // As a machine that has yet to join, which has its own socket already.
+        opts.identity = Some(self.state.join("identity.toml"));
         opts.machine = Some(Machine {
             home: self.home.clone(),
             claude_dir: self.home.join(".claude"),
