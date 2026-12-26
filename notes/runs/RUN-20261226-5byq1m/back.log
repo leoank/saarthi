@@ -1,0 +1,75 @@
+== the new hub on what was moved
+ok, 0 foreign keys astray
+saarthi-hub 0.30.0 answers after 120 ms
+the sessions that live                          2.7       8.4 ms       3        25 KB
+every session                                  26.3      44.1 ms     317       229 KB
+history, 50                                     5.0       5.8 ms      50        79 KB
+history, 50 from two weeks ago                  4.7       5.0 ms      50        34 KB
+search, a common word                           8.2      10.2 ms      30        80 KB
+search, two words                              13.5      14.9 ms      27        73 KB
+search, a word nobody wrote                     0.5       0.8 ms       0         0 KB
+statistics, 30 days by account                422.3     451.6 ms       3         1 KB
+statistics, 30 days by project                425.0     434.1 ms      10         3 KB
+statistics, all by model                      697.9     706.6 ms       8         3 KB
+statistics, all by node                       692.8     703.6 ms       4         2 KB
+about the longest session                      97.9     100.1 ms       1         0 KB
+the longest session, its last 200 lines        26.6      29.0 ms     253       118 KB
+the longest session, whole                    727.0     745.3 ms   62730     36780 KB
+what waits                                      0.3       0.7 ms       1         0 KB
+the machines                                    1.0       1.1 ms       1         1 KB
+deleted: true
+VmHWM:	  268040 kB
+exit 0
+hub.db
+warnings and errors in its log: 0
+== the way back
+cp v1/hub.db: exit 0, 29.3 s, processor 0 + 2 s, memory 0.01 GB
+sync : exit 0, 66.7 s, processor 0 + 0 s, memory 0.01 GB
+saarthi-hub 0.29.4 answers after 123 ms
+the sessions that live                          3.6      44.0 ms       3        24 KB
+every session                                  43.3      47.8 ms     317       205 KB
+history, 50                                    75.1     120.0 ms      50       321 KB
+history, 50 from two weeks ago                 62.4      69.7 ms      50       172 KB
+search, a common word                          67.9      72.5 ms      30        69 KB
+search, two words                              91.9     111.9 ms      26        64 KB
+search, a word nobody wrote                     0.7       1.8 ms       0         0 KB
+statistics, 30 days by account                370.5     419.4 ms       3         1 KB
+statistics, 30 days by project                354.4     373.5 ms      10         3 KB
+statistics, all by model                      569.4     634.0 ms       8         2 KB
+statistics, all by node                       577.4     631.1 ms       4         2 KB
+about the longest session                     468.8     472.6 ms       1         0 KB
+the longest session, its last 200 lines       327.1     480.1 ms     308       669 KB
+the longest session, whole                   1028.5    1054.0 ms   78230    452348 KB
+what waits                                      0.3       0.7 ms       1         0 KB
+the machines                                    1.1       1.7 ms       1         1 KB
+VmHWM:	  370736 kB
+exit 143
+hub.db
+hub.db-shm
+hub.db-wal
+warnings and errors in its log: 0
+ok
+76a3a32afab5a987
+== the figures of the statistics, both hubs'
+28 and 28 groups, 0 in one alone
+  statistics, 30 days by account: active_ms differs in 3 groups, 2,052,492,640 and 2,059,678,966 together
+  statistics, 30 days by account: turns differs in 3 groups, 3,145 and 3,131 together
+  statistics, 30 days by project: active_ms differs in 7 groups, 1,783,239,112 and 1,788,431,290 together
+  statistics, 30 days by project: turns differs in 5 groups, 2,547 and 2,533 together
+  statistics, all by model: active_ms differs in 7 groups, 3,584,505,968 and 3,595,614,134 together
+  statistics, all by model: turns differs in 5 groups, 5,726 and 5,708 together
+  statistics, all by node: active_ms differs in 3 groups, 3,585,144,299 and 3,596,252,465 together
+  statistics, all by node: turns differs in 2 groups, 5,555 and 5,537 together
+== moved again
+hub-e3099c86 migrate-v1: exit 0, 132.4 s, processor 40 + 19 s, memory 4.47 GB
+not explained: 0   (68 s)
+1 sessions are deleted here too, and not taken from their nodes again
+hub-e3099c86 delete-again: exit 0, 0.0 s, processor 0 + 0 s, memory 0.04 GB
+the session deleted in between: 0 left, of 316
+saarthi-hub 0.30.0 answers after 119 ms
+VmHWM:	   62708 kB
+exit 0
+hub.db
+warnings and errors in its log: 1
+back 0
+done

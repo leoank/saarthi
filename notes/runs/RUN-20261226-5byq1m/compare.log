@@ -1,0 +1,100 @@
+
+== sessions
+          18  forks that read their first lines from another
+         317  sessions, new
+         317  sessions, old
+
+== the old record
+         266  old: daemon context
+           4  old: daemon interrupted
+         199  old: daemon meta
+          14  old: daemon queue
+         379  old: daemon rate_limit
+      49,639  old: daemon usage
+       2,229  old: hook Notification
+         224  old: hook PermissionRequest
+      44,296  old: hook PostToolUse
+      45,222  old: hook PreToolUse
+         310  old: hook SessionEnd
+       3,104  old: hook Stop
+       2,697  old: hook SubagentStop
+       3,893  old: hook UserPromptSubmit
+     301,837  old: transcript lines
+           4  old: turns broken off that the node told of
+
+== the new one
+     359,356  new: events
+         831  new: facts, agents
+       3,104  new: facts, agents listed
+     175,840  new: facts, items
+         227  new: facts, requests
+         227  new: facts, requests closed
+         894  new: facts, states
+       7,796  new: facts, turns
+     106,589  new: facts, usage
+     301,837  new: lines its sessions read
+         366  new: records of kind before
+       9,536  new: records of kind hook
+       3,728  new: turns, done
+          88  new: turns, error
+          79  new: turns, interrupted
+           5  new: turns, session ended
+
+== said, called and answered, each looked for as an item of its line
+          17  looked for: Claude Code's own words
+         122  looked for: an API error's words
+      54,277  looked for: calls
+      54,275  looked for: result
+      16,070  looked for: says
+
+== turns
+       3,104  Stop hooks
+       3,104  old: hook Stop
+       2,697  old: hook SubagentStop
+           1  turns without an end
+
+== differences of the conversations
+         128  a fork's copies that differ from it in the session's id and the directory it was forked into
+          96  a fork's copies that differ from the parent's line in the session's id alone
+           3  an API error's words that its line alone has: it was tried again, or its turn began before the hub knew of the session
+         119  an API error's words, which its turn or its agent has
+   sessions with any: {201: ['lines'], 208: ['lines'], 204: ['lines'], 211: ['lines'], 212: ['lines'], 213: ['lines'], 200: ['lines'], 202: ['lines'], 203: ['lines'], 207: ['lines'], 209: ['lines'], 210: ['lines']}
+
+== prompts
+          10  in the new alone: a command that prompts, or typed with !
+         201  in the new alone: another session's or an agent's, counted apart, as said
+         165  in the old alone: a compaction's summary, as said
+         104  in the old alone: a copy in a fork, which reads its parent's now
+         195  new, an agent's
+           6  new, another session's
+       2,998  new, asked by a person
+       3,257  old
+
+== tokens
+          11  copies marked in the new
+      35,852  messages of before the old hub kept the request's id, which their lines have
+      47,797  messages, new
+      47,797  messages, old
+ 153,605,597  of those, for an hour, which the old did not tell apart and which cost more, 
+           2  sessions whose output alone is another, by its last count
+         314  sessions whose totals are the node's last word
+           1  sessions with more than their node had counted
+         166  sums by account, day and model
+ 311,596,973  tokens written to the cache
+
+== all else, by rows
+           2  accounts
+          16  activity
+      18,482  answer_accounts
+       1,412  calls
+   7,440,487  health
+   2,117,021  health of the last seven days
+          59  launches whose session came, which the new hub forgets then
+           1  launches whose session never came, left behind
+          11  nodes
+         227  requests
+         331  session_accounts
+      18,572  to search: events
+         104  usage_alerts
+
+not explained: 0   (11 s)

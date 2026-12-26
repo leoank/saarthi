@@ -51,7 +51,7 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-*A draft, for the owner to approve.* From [[RUN-20261226-0090xq]] (the live record's copy, on ghost001) and [[RUN-20261226-009psm]] (a node, with stand-in sessions). **Nothing stands in the way of the cut-over in what was tried.**
+*A draft, for the owner to approve.* From [[RUN-20261226-0090xq]] (the live record's copy, on ghost001) and [[RUN-20261226-009psm]] (a node, with stand-in sessions). **Nothing stands in the way of the cut-over in what was tried.** Made once more with the hub of the release ([[RUN-20261226-5byq1m]]), as the first migration had changed: the same in every count.
 
 | | predicted | found |
 |---|---|---|

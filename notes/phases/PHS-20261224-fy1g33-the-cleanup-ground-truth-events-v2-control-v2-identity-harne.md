@@ -254,7 +254,8 @@ The owner decided on 2026-12-25: soon, as 0.30.0, without phase D.
 - [x] X1. The live hub's database, on a copy, through every migration of B to D
   [[EXP-20261225-sg6681]]: the live record of 4.9 GB moves whole in two to three minutes, back
   to the real 0.29.4 and there again. Its secrets were emptied before, so tokens, passkeys and
-  accounts rest on the tests alone.
+  accounts rest on the tests alone. Once more with the release's hub, as `launches` had three
+  columns more since: the same ([[RUN-20261226-5byq1m]], [[ANA-20261226-5bytsq]]).
 - [x] X2. A rehearsal with one scratch node
   In the same experiment: one node beside it, with stand-in sessions that ran on, ended and
   began meanwhile. Nothing lost, nothing twice.
