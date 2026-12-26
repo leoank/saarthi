@@ -11,6 +11,7 @@ use crate::authz::Res;
 use crate::db::NodeRow;
 use crate::live::Offers;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 impl Hub {
     /// A node as clients see it: its record, and what its live link registered.
@@ -37,7 +38,7 @@ impl Hub {
     }
 
     /// Those a client may see.
-    pub(crate) async fn nodes_for(&self, client: &str) -> Result<Vec<NodeRow>, Status> {
+    pub(crate) async fn nodes_for(&self, client: &Who) -> Result<Vec<NodeRow>, Status> {
         let mut nodes = self.db.nodes().await.map_err(internal)?;
         nodes.retain(|n| self.authz.allows(client, "ViewNode", Res::Node(&n.id), json!({})));
         Ok(nodes)
@@ -52,22 +53,22 @@ impl Hub {
         Ok(())
     }
 
-    pub(crate) async fn health(&self, client: &str, node: &str, since_ms: i64) -> Result<Vec<HealthSample>, Status> {
+    pub(crate) async fn health(&self, client: &Who, node: &str, since_ms: i64) -> Result<Vec<HealthSample>, Status> {
         self.authz.check(client, "GetHealth", Res::Node(node), json!({}))?;
         self.db.health_since(node, since_ms).await.map_err(internal)
     }
 
-    pub(crate) async fn keep_awake(&self, client: &str, node: &str, on: bool) -> Result<CommandResult, Status> {
+    pub(crate) async fn keep_awake(&self, client: &Who, node: &str, on: bool) -> Result<CommandResult, Status> {
         self.authz.check(client, "SetKeepAwake", Res::Node(node), json!({}))?;
         self.ask(node, "", Action::SetKeepAwake(SetKeepAwake { on })).await
     }
 
-    pub(crate) async fn shells(&self, client: &str, node: &str) -> Result<CommandResult, Status> {
+    pub(crate) async fn shells(&self, client: &Who, node: &str) -> Result<CommandResult, Status> {
         self.authz.check(client, "ListShells", Res::Node(node), json!({}))?;
         self.ask(node, "", Action::ListShells(ListShells {})).await
     }
 
-    pub(crate) async fn end_shell(&self, client: &str, node: &str, shell: String) -> Result<CommandResult, Status> {
+    pub(crate) async fn end_shell(&self, client: &Who, node: &str, shell: String) -> Result<CommandResult, Status> {
         self.authz.set_shell(node, &shell).map_err(internal)?;
         self.authz.check(client, "KillShell", Res::Shell { node, id: &shell }, json!({}))?;
         self.ask(node, "", Action::KillShell(KillShell { shell_id: shell })).await

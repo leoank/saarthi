@@ -107,7 +107,14 @@ async fn the_bootstrap_file_is_read_again_when_it_changes() {
     authz.set_node("n1", &[]).unwrap();
     authz.set_bootstrap(DEFAULT_POLICIES, &file.display().to_string()).unwrap();
     tokio::spawn(saarthi_hub::authz::watch_file(authz.clone(), file.clone()));
-    let lists = || authz.allows("phone", "ListShells", Res::Node("n1"), serde_json::json!({}));
+    let lists = || {
+        authz.allows(
+            &saarthi_hub::who::Who::client("phone", "owner"),
+            "ListShells",
+            Res::Node("n1"),
+            serde_json::json!({}),
+        )
+    };
     assert!(lists());
     std::fs::write(&file, format!("{DEFAULT_POLICIES}\n{NO_SHELLS}")).unwrap();
     tokio::time::sleep(Duration::from_secs(6)).await;
@@ -116,7 +123,12 @@ async fn the_bootstrap_file_is_read_again_when_it_changes() {
     std::fs::write(&file, "permit (principal, action, resource").unwrap();
     tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(!lists());
-    assert!(authz.allows("phone", "ViewNode", Res::Node("n1"), serde_json::json!({})));
+    assert!(authz.allows(
+        &saarthi_hub::who::Who::client("phone", "owner"),
+        "ViewNode",
+        Res::Node("n1"),
+        serde_json::json!({})
+    ));
 }
 
 #[tokio::test(flavor = "multi_thread")]

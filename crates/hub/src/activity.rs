@@ -1,5 +1,6 @@
 //! Who calls the hub (phase PHS-20261126-f3e51h item 19): a layer on both gRPC services
-//! notes each call a known token makes, by its client or node, with the method, where it
+//! finds it from the credential, for whatever is done for them after it, and notes each
+//! call a known token makes, by its client or node, with the method, where it
 //! came from and whether its answer is still open (a stream). It keeps that in memory and
 //! writes it, with the calls per hour, to the database every minute; the admin page reads it.
 //! It also ends what a token has open when the token is revoked (ADR-0082): a watch, a
@@ -17,6 +18,7 @@ use http_body::{Body, Frame, SizeHint};
 
 use crate::db::Db;
 use crate::tokens::Tokens;
+use crate::who::Who;
 
 const HOUR_MS: i64 = 3_600_000;
 /// How long the calls per hour are kept.
@@ -198,7 +200,17 @@ impl Activity {
     }
 }
 
-/// The layer that notes calls, for `tonic::transport::Server::builder().layer(..)`.
+/// What the paths of the calls that nodes make begin with. Those say themselves what they tell a node that the hub does
+/// not know.
+const NODES: &str = "/saarthi.node.";
+
+/// What a client is told whose credential the hub does not know.
+pub(crate) fn unknown_client() -> tonic::Status {
+    tonic::Status::unauthenticated("unknown client token")
+}
+
+/// The layer before every call, for `tonic::transport::Server::builder().layer(..)`: it finds who calls, once, notes the
+/// call and hands [`Who`] on with it. A client that the hub does not know comes no further.
 #[derive(Clone)]
 pub struct Layer {
     pub activity: Arc<Activity>,
@@ -207,18 +219,17 @@ pub struct Layer {
 }
 
 impl Layer {
-    /// `node:<name>` or `client:<name>` for a call whose token the hub knows, its method,
-    /// and the token's id.
-    fn principal<B>(&self, request: &http::Request<B>) -> Option<(String, String, String)> {
-        let path = request.uri().path();
-        let (service, method) = path.trim_start_matches('/').split_once('/')?;
+    /// Who calls, for a call whose token the hub knows: as it is noted, `node:<name>` or `client:<name>`, the token's
+    /// id and, of a client, for what is done for it.
+    fn caller<B>(&self, request: &http::Request<B>) -> Option<(String, String, Option<Who>)> {
         let auth = request.headers().get("authorization")?.to_str().ok()?;
-        let (kind, holder) = if service.starts_with("saarthi.node.") {
-            ("node", self.nodes.holder(auth)?)
-        } else {
-            ("client", self.clients.holder(auth)?)
-        };
-        Some((format!("{kind}:{}", holder.name), method.to_string(), holder.id))
+        if request.uri().path().starts_with(NODES) {
+            let holder = self.nodes.holder(auth)?;
+            return Some((format!("node:{}", holder.name), holder.id, None));
+        }
+        let holder = self.clients.holder(auth)?;
+        let who = Who::client(&holder.name, &holder.person);
+        Some((who.launcher(), holder.id, Some(who)))
     }
 }
 
@@ -261,10 +272,17 @@ where
         self.inner.poll_ready(cx)
     }
 
-    fn call(&mut self, request: http::Request<B>) -> Self::Future {
-        let Some((principal, method, token)) = self.layer.principal(&request) else {
-            return Box::pin(self.inner.call(request));
+    fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
+        let Some((principal, token, who)) = self.layer.caller(&request) else {
+            return match request.uri().path().starts_with(NODES) {
+                true => Box::pin(self.inner.call(request)),
+                false => Box::pin(std::future::ready(Ok(unknown_client().into_http()))),
+            };
         };
+        if let Some(who) = who {
+            request.extensions_mut().insert(who);
+        }
+        let method = request.uri().path().rsplit('/').next().unwrap_or_default().to_string();
         let from = if let Some(remote) = request.extensions().get::<saarthi_tailnet::Remote>() {
             From::Tailnet(remote.clone())
         } else if let Some(ip) =
@@ -374,15 +392,15 @@ mod tests {
         let call = |path: &str, token: &str| {
             let r =
                 http::Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(()).unwrap();
-            layer.principal(&r)
+            layer.caller(&r)
         };
-        let named = |p: &str, m: &str, token: &str| {
-            Some((p.to_string(), m.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16])))
+        let named = |p: &str, token: &str, who| {
+            Some((p.to_string(), format!("file:{}", &crate::tokens::hash(token)[..16]), who))
         };
-        assert_eq!(call("/saarthi.node.v2.NodeService/Link", "t-node"), named("node:laptop", "Link", "t-node"));
+        assert_eq!(call("/saarthi.node.v2.NodeService/Link", "t-node"), named("node:laptop", "t-node", None));
         assert_eq!(
             call("/saarthi.control.v1.ControlService/Watch", "t-phone"),
-            named("client:phone", "Watch", "t-phone")
+            named("client:phone", "t-phone", Some(Who::client("phone", "owner")))
         );
         // A token of the other kind, or none the hub knows, is nobody's call.
         assert_eq!(call("/saarthi.control.v1.ControlService/Watch", "t-node"), None);

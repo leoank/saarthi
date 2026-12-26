@@ -13,6 +13,7 @@ use super::{LINE_WAIT, Stream_, async_stream, internal};
 use crate::agents::is_waited_for;
 use crate::live::News;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 /// Which of a session's events, and of which conversation.
 #[derive(Default)]
@@ -60,7 +61,7 @@ pub(crate) struct Turned {
 impl Hub {
     pub(crate) async fn events(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         from: Span,
@@ -70,7 +71,7 @@ impl Hub {
         // live part skips what the stored part already sent.
         let mut live = self.live.subscribe_events();
         let lost =
-            self.clone().until_lost(self.live.subscribe(), client.into(), "StreamSession", node.into(), id.into());
+            self.clone().until_lost(self.live.subscribe(), client.clone(), "StreamSession", node.into(), id.into());
         let (db, id) = (self.db.clone(), id.to_string());
         let stream = async_stream(move |tx| async move {
             let (id, agent) = (id.as_str(), from.agent.as_str());
@@ -191,7 +192,7 @@ impl Hub {
     /// request that opens first or is open, when `or_asked`.
     pub(crate) async fn await_end(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         after: Option<After>,
@@ -200,7 +201,7 @@ impl Hub {
     ) -> Result<(After, Waited), Status> {
         self.may_session(client, "AwaitTurn", node, id, json!({})).await?;
         let news = self.live.subscribe();
-        let lost = self.clone().until_lost(news, client.into(), "AwaitTurn", node.into(), id.into());
+        let lost = self.clone().until_lost(news, client.clone(), "AwaitTurn", node.into(), id.into());
         tokio::select! {
             biased;
             refused = lost => Err(refused),

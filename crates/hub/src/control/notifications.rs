@@ -9,6 +9,7 @@ use tonic::Status;
 use super::{Stream_, async_stream, internal};
 use crate::authz::Res;
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// How often an empty notification goes out on a held stream, so a dead link is noticed
 /// and a quiet one stays open through NATs and the phone's radio.
@@ -16,9 +17,9 @@ const NOTIFICATION_BEAT: Duration = Duration::from_secs(45);
 
 impl Hub {
     /// The pushes as an endpoint would get them, for as long as the client holds on (ADR-0075).
-    pub(crate) async fn pushes(&self, client: &str) -> Result<Stream_<String>, Status> {
+    pub(crate) async fn pushes(&self, client: &Who) -> Result<Stream_<String>, Status> {
         self.authz.check(client, "Notifications", Res::Hub, json!({}))?;
-        let mut held = self.notifier.hold(client);
+        let mut held = self.notifier.hold(&client.to_string());
         let (notifier, client) = (self.notifier.clone(), client.to_string());
         tracing::info!(%client, "holds the notifications stream");
         let stream = async_stream(move |tx| async move {
@@ -52,7 +53,7 @@ impl Hub {
     }
 
     /// Adds a UnifiedPush endpoint, or removes it.
-    pub(crate) async fn push_to(&self, client: &str, endpoint: &str, unregister: bool) -> Result<(), Status> {
+    pub(crate) async fn push_to(&self, client: &Who, endpoint: &str, unregister: bool) -> Result<(), Status> {
         self.authz.check(client, "RegisterPush", Res::Hub, json!({}))?;
         let url = reqwest::Url::parse(endpoint).map_err(|_| Status::invalid_argument("the endpoint is not a URL"))?;
         if !matches!(url.scheme(), "http" | "https") {
@@ -61,7 +62,7 @@ impl Hub {
         if unregister {
             self.db.remove_push_endpoint(endpoint).await.map_err(internal)?;
         } else {
-            self.db.add_push_endpoint(client, endpoint, now_ms()).await.map_err(internal)?;
+            self.db.add_push_endpoint(&client.to_string(), endpoint, now_ms()).await.map_err(internal)?;
         }
         tracing::info!(%client, %unregister, "push endpoint");
         Ok(())

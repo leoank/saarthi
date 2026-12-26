@@ -21,6 +21,7 @@ use tonic::Status;
 
 use super::internal;
 use crate::node_service::{Hub, now_ms};
+use crate::who::Who;
 
 /// By what ids a call is carried out.
 #[derive(Clone, Debug)]
@@ -121,7 +122,7 @@ impl Hub {
     /// which is empty for one that is not asked for again. Waits for it for `within`.
     pub(crate) async fn once<T, F>(
         &self,
-        client: &str,
+        client: &Who,
         call: &str,
         request: &str,
         within: Duration,
@@ -149,7 +150,7 @@ impl Hub {
                     None if request.is_empty() => Attempt::new(),
                     // The same as a node makes that is asked itself.
                     None => {
-                        let command = command_id(&format!("client:{client}"), call, request);
+                        let command = command_id(&client.launcher(), call, request);
                         Attempt::by(command, crate::db::new_session_id(), key.clone())
                     }
                 };
@@ -279,7 +280,7 @@ mod tests {
                 ..Default::default()
             })
         };
-        match hub.once("phone", "Start", id, Duration::from_millis(within), act).await? {
+        match hub.once(&Who::client("phone", "owner"), "Start", id, Duration::from_millis(within), act).await? {
             Came::To(s) => Ok(s.note),
             Came::Not(session) => Ok(session),
         }

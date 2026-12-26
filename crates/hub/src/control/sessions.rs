@@ -21,6 +21,7 @@ use crate::db::Held;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms, publish_session};
 use crate::quotas::Spender;
+use crate::who::Who;
 
 /// A new session, as somebody asks for it. Of `account`, none is the node's usual one and an empty name the
 /// machine's own login.
@@ -109,7 +110,7 @@ impl Hub {
     }
 
     /// Starts a session under an id given here, so that a client can open it as soon as this returns.
-    pub(crate) async fn begin(&self, client: &str, by: &Attempt, b: Begin) -> Result<Begun, Status> {
+    pub(crate) async fn begin(&self, client: &Who, by: &Attempt, b: Begin) -> Result<Begun, Status> {
         check_labels(&b.beside.labels)?;
         let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
@@ -122,7 +123,7 @@ impl Hub {
         if !by.again {
             self.has_room(&under.name, &self.spender(client, &b.beside.labels, &b.cwd).await?).await?;
         }
-        let (id, launcher) = (by.session.clone(), format!("client:{client}"));
+        let (id, launcher) = (by.session.clone(), client.launcher());
         let begun = Session {
             harness: b.harness.clone(),
             cwd: b.cwd.clone(),
@@ -180,7 +181,7 @@ impl Hub {
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
-    pub(crate) async fn resume_session(&self, client: &str, by: &Attempt, on: Onward) -> Result<Begun, Status> {
+    pub(crate) async fn resume_session(&self, client: &Who, by: &Attempt, on: Onward) -> Result<Begun, Status> {
         let Onward { node, session: id, prompt, model, account, extras } = on;
         let (node, id) = (node.as_str(), id.as_str());
         // The node may have restarted since the session ran, so the hub says where it ran.
@@ -264,7 +265,7 @@ impl Hub {
 
     pub(crate) async fn send_prompt(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         by: &Attempt,
@@ -298,7 +299,7 @@ impl Hub {
 
     pub(crate) async fn interrupt_session(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         by: &Attempt,
@@ -310,7 +311,7 @@ impl Hub {
 
     pub(crate) async fn unqueue_prompt(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         queued_id: String,
@@ -320,7 +321,7 @@ impl Hub {
         self.ask(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
     }
 
-    pub(crate) async fn kill_session(&self, client: &str, node: &str, id: &str) -> Result<CommandResult, Status> {
+    pub(crate) async fn kill_session(&self, client: &Who, node: &str, id: &str) -> Result<CommandResult, Status> {
         self.may_session(client, "Kill", node, id, json!({})).await?;
         let result = self.ask(node, id, Action::Kill(Kill {})).await?;
         // The node has nothing of it running: it ends here, so it can be resumed.
@@ -359,7 +360,7 @@ impl Hub {
 
     pub(crate) async fn set_session_model(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         model: String,
@@ -371,7 +372,7 @@ impl Hub {
 
     pub(crate) async fn set_session_mode(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         mode: String,
@@ -387,7 +388,7 @@ impl Hub {
     /// its next API request, one that ended from its next resume.
     pub(crate) async fn move_session(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         account: &str,
@@ -427,7 +428,7 @@ impl Hub {
     /// The end of what a background shell wrote.
     pub(crate) async fn read_task(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         task_id: String,
@@ -438,7 +439,7 @@ impl Hub {
 
     pub(crate) async fn end_task(
         &self,
-        client: &str,
+        client: &Who,
         node: &str,
         id: &str,
         task_id: String,
@@ -448,7 +449,7 @@ impl Hub {
     }
 
     /// Deletes one that has ended from the record, for good (ADR-0065).
-    pub(crate) async fn delete(&self, client: &str, node: &str, id: &str) -> Result<CommandResult, Status> {
+    pub(crate) async fn delete(&self, client: &Who, node: &str, id: &str) -> Result<CommandResult, Status> {
         self.may_session(client, "DeleteSession", node, id, json!({})).await?;
         let refused = |error: &str| CommandResult { error: error.into(), ..Default::default() };
         Ok(match self.db.delete_session(node, id, now_ms()).await.map_err(internal)? {
@@ -463,7 +464,7 @@ impl Hub {
     }
 
     /// What the hub holds of a session, and what it was forked from.
-    pub(crate) async fn about(&self, client: &str, node: &str, id: &str) -> Result<v1::SessionAboutResponse, Status> {
+    pub(crate) async fn about(&self, client: &Who, node: &str, id: &str) -> Result<v1::SessionAboutResponse, Status> {
         self.may_session(client, "SessionAbout", node, id, json!({})).await?;
         let (events, bytes, transcript_lines, first_ms, last_ms) = self.db.session_about(id).await.map_err(internal)?;
         let lineage = self.db.lineage(id).await.map_err(internal)?;
@@ -474,7 +475,7 @@ impl Hub {
     /// Everyone watching sees them at once.
     pub(crate) async fn label_sessions(
         &self,
-        client: &str,
+        client: &Who,
         sessions: &[(String, String)],
         set: &HashMap<String, String>,
         remove: &[String],
@@ -503,15 +504,15 @@ impl Hub {
     }
 
     /// The prompt typed and not sent; of the caller's person's new-session form without a session.
-    pub(crate) async fn draft(&self, client: &str, node: &str, id: &str) -> Result<Draft, Status> {
+    pub(crate) async fn draft(&self, client: &Who, node: &str, id: &str) -> Result<Draft, Status> {
         if !id.is_empty() {
             self.may_session(client, "ViewSession", node, id, json!({})).await?;
         }
-        let key = crate::drafts::key(node, id, &self.person(client));
+        let key = crate::drafts::key(node, id, client.person());
         self.db.draft(&key, node, id).await.map_err(internal)
     }
 
-    pub(crate) async fn type_draft(&self, client: &str, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
+    pub(crate) async fn type_draft(&self, client: &Who, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
         if text.len() > crate::drafts::MAX_BYTES {
             return Err(Status::invalid_argument("a draft holds at most 256 KB"));
         }
@@ -522,16 +523,16 @@ impl Hub {
     }
 
     /// Keeps a draft and tells every watcher (item 7).
-    async fn write_draft(&self, client: &str, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
-        let key = crate::drafts::key(node, id, &self.person(client));
+    async fn write_draft(&self, client: &Who, node: &str, id: &str, text: &str) -> Result<Draft, Status> {
+        let key = crate::drafts::key(node, id, client.person());
         let now = now_ms();
-        self.db.set_draft(&key, text, client, now).await.map_err(internal)?;
+        self.db.set_draft(&key, text, &client.to_string(), now).await.map_err(internal)?;
         let draft = Draft {
             node_id: node.into(),
             session_id: id.into(),
             text: text.into(),
             updated_ms: now,
-            by: client.into(),
+            by: client.to_string(),
         };
         self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
         Ok(draft)

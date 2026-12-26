@@ -37,6 +37,7 @@ use crate::authz::Res;
 use crate::db::Filter;
 use crate::live::News;
 use crate::node_service::Hub;
+use crate::who::Who;
 
 pub(crate) use admin::Caller;
 pub(crate) use ask::Asked;
@@ -52,9 +53,9 @@ pub(crate) const LINE_WAIT: Duration = Duration::from_secs(5);
 pub(crate) type Stream_<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
 
 impl Hub {
-    pub(crate) fn client<T>(&self, request: &Request<T>) -> Result<String, Status> {
-        let auth = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
-        self.client_tokens.name_for(auth).ok_or_else(|| Status::unauthenticated("unknown client token"))
+    /// Who calls, as the layer before every call found it ([`crate::activity`]).
+    pub(crate) fn client<T>(&self, request: &Request<T>) -> Result<Who, Status> {
+        request.extensions().get().cloned().ok_or_else(crate::activity::unknown_client)
     }
 
     /// The person a client is a device of, else the client itself.
@@ -120,7 +121,7 @@ impl Hub {
     /// lacks yet joins it from its record first.
     pub(crate) async fn may_session(
         &self,
-        client: &str,
+        client: &Who,
         action: &str,
         node: &str,
         id: &str,
@@ -140,7 +141,7 @@ impl Hub {
     pub(crate) async fn until_lost(
         self,
         mut news: broadcast::Receiver<News>,
-        client: String,
+        client: Who,
         action: &'static str,
         node: String,
         session: String,
@@ -172,7 +173,7 @@ impl Hub {
     }
 
     /// Whether a list shows `client` the session `s`.
-    pub(crate) fn sees(&self, client: &str, s: &saarthi_proto::event::v1::Session) -> bool {
+    pub(crate) fn sees(&self, client: &Who, s: &saarthi_proto::event::v1::Session) -> bool {
         if !self.authz.knows_session(&s.node_id, &s.id) {
             let _ = self.authz.set_session(&s.node_id, s);
         }

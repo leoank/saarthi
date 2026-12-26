@@ -14,10 +14,11 @@ use crate::db::NodeRow;
 use crate::live::Offers;
 use crate::node_service::Hub;
 use crate::tunnel::Opened;
+use crate::who::Who;
 
 impl Hub {
     /// A node as `client` is told of it, with what this one may do there now.
-    pub(super) async fn node_for(&self, client: &str, row: NodeRow) -> Node {
+    pub(super) async fn node_for(&self, client: &Who, row: NodeRow) -> Node {
         let offers = self.live.offers(&row.id).await;
         let connected = offers.is_some();
         let Offers { spawn_roots, profiles, harnesses, services, terminal } = offers.unwrap_or_default();

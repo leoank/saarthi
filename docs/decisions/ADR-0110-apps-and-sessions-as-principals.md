@@ -106,7 +106,7 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 ## Consequences
 - Three questions for a session's call and two for an app's. For an app with long lists this is what to look at first.
 - A session's mode and account are attributes now, so the live set follows each switch.
-- `Authz` takes a chain where it took a client's name, in some fifty places. That is the layer of D7 (5.6 of the plan), which should come first for this alone.
+- `Authz` takes a chain where it took a client's name, in some fifty places. That is the layer of D7 (5.6 of the plan), which should come first for this alone. It is built (`who.rs`), with a chain of one.
 - **Sessions that an app started before it was one** are its person's and stay so. yajna's older lessons are not shown to its new credential.
 - An app that used what its person has (all nodes, a terminal) is refused until its grant says so: yajna and nitya need theirs written at the cut-over.
 - A guard for the sandbox, a habit on the host: said in the guide in these words.

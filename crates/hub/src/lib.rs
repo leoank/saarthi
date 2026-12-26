@@ -28,6 +28,7 @@ pub mod spent;
 pub mod stats;
 pub mod tokens;
 pub mod tunnel;
+pub mod who;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -48,7 +49,7 @@ use tokio_stream::wrappers::TcpListenerStream;
 
 use crate::node_service::{Hub, now_ms};
 
-/// Both services, each call noted by who made it (phase PHS-20261126-f3e51h item 19), with
+/// Both services. Who calls is found before each call, and the call noted (phase PHS-20261126-f3e51h item 19), with
 /// HTTP/2 pings from the hub's side too: a node or phone that vanished is found within half
 /// a minute instead of when the OS gives up on the connection (phase 1.5 item 15).
 fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activity::Layer, tower_layer::Identity>> {
