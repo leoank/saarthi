@@ -88,8 +88,8 @@ fn instead(refused: Status, may: &str) -> Status {
 
 /// The same of a call on a session, itself or one that it started.
 pub(crate) fn nor_that(refused: Status) -> Status {
-    let may = "A session reads itself and those that it started, and steers those alone; how they run stays as it was begun, and \
-               what they ask a person answers";
+    let may = "A session reads itself and those that it started, and steers those alone, and in `plan` gives work only to such as are \
+               in `plan` too; how they run stays as it was begun, and what they ask a person answers";
     instead(refused, may)
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn nor_that(refused: Status) -> Status {
 fn as_it_is(refused: Status, live: usize, deep: usize) -> Status {
     let may = format!(
         "A session starts another, or goes on with one that it started, only as it is itself: on its own machine, in its own \
-         mode, profile and account, so leave those out. No more than 8 of them live at once and none is more than 3 deep, \
+         mode, profile and account, so leave those out; and in `plan` it goes on only with such as are in `plan`. No more than 8 of them live at once and none is more than 3 deep, \
          counted from the first: {live} live now, and this one would be {deep} deep. One that is done makes room when it is \
          ended (`saarthi kill <session>`)"
     );

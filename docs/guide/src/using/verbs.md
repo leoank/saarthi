@@ -154,7 +154,7 @@ Every session that a node starts, and every one under `saarthi run`, has a socke
 $ saarthi start laptop ~/workspace/app "run the slow tests" --wait          # not run here
 ```
 
-- **It sees itself and the sessions that it started**, with all that those started. It steers those: `send`, `interrupt`, `kill`, `resume`, `fork`, `label`. Itself it can only fork and label. Its machine it knows by name, and no other.
+- **It sees itself and the sessions that it started**, with all that those started. It steers those: `send`, `interrupt`, `kill`, `resume`, `fork`, `label`. Itself it can only fork and label. While it is in `plan` it gives work only to those that are in `plan` too. A label that a [quota](../setup/hub.md#quotas) goes by it changes on none. Its machine it knows by name, and no other.
 - **It starts another as it is itself**: on its machine, in its mode, profile, account and with what it is held to. `--mode`, `--profile` and `--account` are left out. It may forbid the other more tools.
 - **At most 8 live at once below the first session, 3 deep.** One that is done goes on living until it is ended (`saarthi kill`).
 - **It answers no request**, neither its own nor of one that it started: those are for you, and come to your phone as any other.
