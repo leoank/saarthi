@@ -272,6 +272,20 @@ Nodes are asked too: a node gets the name of an account, and its sessions reach 
 only under the accounts the policies give it (by default its owner's, which is every
 account), and it fetches the hub's copy of a transcript only for its own sessions.
 
+### What a member sees of the others
+
+Nothing. A member has their own machines, sessions, accounts and devices, and for all else the hub answers as if it were not there: a list leaves it out and no count, page or mark tells that something was left out, a name or an id of
+another's is *not found* as one that nobody has, and no notification is of another's session, account or machine. A test makes every call as a member beside an owner at work, and holds the hub to it (`crates/hub/tests/member.rs`).
+
+What they do learn, as it cannot be otherwise:
+
+- **a name that is taken**: machines and clients have one name each on the whole hub, so *there is a client called phone already* tells that somebody has it, and not who;
+- **who did something to what is theirs**: the client that answered their session's request or began one there; and that an admin invited or revoked, by the person and not the device;
+- **the labels that a rule of the hub's gives their sessions**, by the directory.
+
+A member may add and revoke devices and machines of their own. The tailnet's key goes into an invite by an admin alone. A push of theirs goes to no address on the hub's own machine. What their machine says counts for them alone: a session
+that it says runs under another's account is not counted there.
+
 ### Policies of your own
 
 The policies come from two places, and both apply at once, without a restart:

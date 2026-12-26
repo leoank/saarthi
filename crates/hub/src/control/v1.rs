@@ -207,7 +207,7 @@ impl ControlService for Hub {
         let filter = filter(r.launched_by, r.labels)?;
         let mut updates = self.live.subscribe();
         let authz = self.authz.clone();
-        let tokens = self.client_tokens.clone();
+        let (tokens, db) = (self.client_tokens.clone(), self.db.clone());
         let person_of = move |client: &str| tokens.person_of(client).unwrap_or_else(|| client.to_string());
         let stream = async_stream(move |tx| async move {
             // Only what the client may see (ADR-0081): a node it may view, a session or a
@@ -232,6 +232,12 @@ impl ControlService for Hub {
                     Ok(Update { body: Some(update::Body::Pending(p)) })
                         if !sees(&p.node_id, p.request.as_ref().map(|r| r.session_id.as_str()).unwrap_or_default()) => {
                     }
+                    // Of which session it is says the record.
+                    Ok(Update { body: Some(update::Body::PendingClosed(c)) })
+                        if !match db.request(c.closed.as_ref().map_or("", |c| &c.pending_id)).await {
+                            Ok(Some(r)) => sees(&r.node, &r.session),
+                            _ => false,
+                        } => {}
                     // A session's draft to those who see it; a new-session form's to its person's clients.
                     Ok(Update { body: Some(update::Body::Draft(d)) })
                         if (d.node_id.is_empty() && d.session_id.is_empty() && person_of(&d.by) != client.person())

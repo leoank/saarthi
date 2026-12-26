@@ -189,6 +189,10 @@ impl Hub {
         }
         let key = match (&self.invites.authkey, w.tailnet) {
             (_, false) => None,
+            // It opens the network for longer than the invite and for more than one device: no member's to give away.
+            (_, true) if *who != Who::Socket && !self.authz.allows(who, "ManageTokens", Res::Hub, json!({})) => {
+                return Err(Status::permission_denied("the tailnet's key goes into an invite by an admin alone"));
+            }
             (None, true) => {
                 return Err(Status::failed_precondition(
                     "this hub has no key of its tailnet to hand out: start it with --invite-authkey-file",
@@ -466,7 +470,7 @@ impl Hub {
                 person: r.get("person"),
                 name: r.get("name"),
                 replaces: r.get("replaces"),
-                by: r.get("created_by"),
+                by: people::as_told(self, who, r.get("created_by")),
                 by_credential: r.get("by_token"),
                 created_ms: r.get("created_ms"),
                 expires_ms,
@@ -491,7 +495,8 @@ impl Hub {
             .await
             .map_err(internal)?;
         let person = person.ok_or_else(none)?;
-        self.authz.check(who, "ManageClients", Res::Person(&person), json!({}))?;
+        // Another's is not there for them.
+        self.authz.check(who, "ManageClients", Res::Person(&person), json!({})).map_err(|_| none())?;
         let done = sqlx::query(
             "UPDATE invites SET withdrawn_ms = ?2 WHERE id = ?1 AND used_ms IS NULL AND withdrawn_ms IS NULL",
         )
