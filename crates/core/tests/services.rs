@@ -71,7 +71,7 @@ async fn the_core_reads_a_nodes_notebooks_and_streams_its_answers() {
         pending: pending.clone(),
         wrappers: Wrappers::new(sessions.clone(), pending.clone(), Some(hub.clone())),
         spawner: saarthi_node::spawner::Spawner::new(
-            "claude".into(),
+            "no claude here".into(),
             "/bin/sh".into(),
             &[],
             None,

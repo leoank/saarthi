@@ -24,7 +24,7 @@ fn a_node_with_a_missing_root_and_a_bad_profiles_file_still_serves() {
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let mut node = Kill(
         Command::new(env!("CARGO_BIN_EXE_saarthi-node"))
-            .args(["serve", "--hook-addr", &addr.to_string()])
+            .args(["serve", "--claude", "no claude here", "--pi", "no pi here", "--hook-addr", &addr.to_string()])
             .arg("--claude-dir")
             .arg(home.join(".claude"))
             .arg("--wrapper-socket")
@@ -69,7 +69,7 @@ fn a_terminated_node_stops_and_the_next_sweeps_what_one_left() {
     let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let mut node = Kill(
         Command::new(env!("CARGO_BIN_EXE_saarthi-node"))
-            .args(["serve", "--hook-addr", &addr.to_string()])
+            .args(["serve", "--claude", "no claude here", "--pi", "no pi here", "--hook-addr", &addr.to_string()])
             .arg("--claude-dir")
             .arg(home.join(".claude"))
             .arg("--wrapper-socket")

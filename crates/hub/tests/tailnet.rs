@@ -98,6 +98,7 @@ async fn a_node_the_tailnet_logs_out_joins_again() {
     to.tailnet.hostname = Some("saarthi-test-out".into());
     opts.hub = Some(to);
     opts.user_claude = dir.path().join("no-user-claude");
+    opts.claude = common::NO_CLAUDE.into();
     let _node = saarthi_node::node::Node::start(opts).await.unwrap();
 
     let mut c = ControlServiceClient::connect(format!("http://{addr}")).await.unwrap();
@@ -182,6 +183,7 @@ async fn a_node_started_while_logged_out_says_so_and_takes_a_key() {
         to.tailnet.hostname = Some("saarthi-test-again".into());
         opts.hub = Some(to);
         opts.user_claude = dir.path().join("no-user-claude");
+        opts.claude = common::NO_CLAUDE.into();
         saarthi_node::node::Node::start(opts)
     };
     let linked = async || {

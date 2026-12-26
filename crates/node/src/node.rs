@@ -134,7 +134,7 @@ pub struct Options {
     pub hook_addr: SocketAddr,
     /// The claude binary, resolved by the login shell `shell`.
     pub claude: String,
-    /// The same of Pi, which the machine's node runs sessions of where it is.
+    /// The same of Pi, which the machine's node runs sessions of where it is. None unless it is said.
     pub pi: String,
     pub shell: PathBuf,
     /// Directories clients may spawn sessions under (ADR-0034); none turns spawning off.
@@ -182,7 +182,7 @@ impl Options {
             state_dir,
             hook_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             claude: "claude".into(),
-            pi: "pi".into(),
+            pi: String::new(),
             shell: spawner::login_shell(),
             spawn_roots: Vec::new(),
             profiles: Profiles::default(),
@@ -252,7 +252,7 @@ impl Node {
         outbox.ids().remember_in(state.join("session-ids"));
         let mut sessions =
             Sessions::new(claude_dir.clone(), outbox.clone(), opts.transcript_poll, opts.ignore_cwd.clone());
-        if let Some(m) = &opts.machine {
+        if let Some(m) = opts.machine.as_ref().filter(|_| !opts.pi.is_empty()) {
             let (shell, program, home) = (opts.shell.clone(), opts.pi.clone(), m.home.clone());
             // Where it was, for the next node to know its files by before it has answered.
             let kept = state.join("pi-directory");
@@ -684,7 +684,8 @@ const PI_WAIT: Duration = Duration::from_secs(5 * 60);
 async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String> {
     const ASK: &str = r#"printf '\nsaarthi:%s\n' "$("$0" --version)" "$PI_CODING_AGENT_DIR""#;
     let mut asking = tokio::process::Command::new(shell);
-    asking.args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
+    // As a session of it is started.
+    crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
     asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let said = loop {
         match tokio::time::timeout(PI_WAIT, asking.output()).await {
@@ -843,6 +844,7 @@ mod tests {
     fn options(state: &Path) -> Options {
         let mut o = Options::new("t", state.to_path_buf());
         o.user_claude = state.join("no-user-claude");
+        o.claude = "no claude here".into();
         o
     }
 

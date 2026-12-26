@@ -133,13 +133,17 @@ pub struct NodeProc {
     _shells_dir: tempfile::TempDir,
 }
 
+/// The program of a node that starts no sessions, or none yet: that machine's own `claude` is never a test's, whose login shell
+/// would find it.
+pub const NO_CLAUDE: &str = "no claude here";
+
 pub async fn start_node(hub_addr: &str, token: &str, claude_dir: &std::path::Path, hold: Duration) -> NodeProc {
-    start_spawning_node(hub_addr, token, claude_dir, hold, "claude", &[], Default::default()).await
+    start_spawning_node(hub_addr, token, claude_dir, hold, NO_CLAUDE, &[], Default::default()).await
 }
 
 /// The same, reaching the hub as `hub` says, such as through a tailnet identity of its own.
 pub async fn start_node_at(hub: link::HubAddr, token: &str, claude_dir: &std::path::Path, hold: Duration) -> NodeProc {
-    start_node_full(hub, token, claude_dir, hold, "claude", &[], Default::default(), Default::default()).await
+    start_node_full(hub, token, claude_dir, hold, NO_CLAUDE, &[], Default::default(), Default::default()).await
 }
 
 /// The same, allowed to spawn sessions under `roots` with `claude` as the program.
@@ -163,7 +167,7 @@ pub async fn start_serving_node(
     services: Arc<saarthi_node::services::Services>,
 ) -> NodeProc {
     let hold = Duration::from_secs(30);
-    start_node_full(direct(hub_addr), token, claude_dir, hold, "claude", &[], Default::default(), services).await
+    start_node_full(direct(hub_addr), token, claude_dir, hold, NO_CLAUDE, &[], Default::default(), services).await
 }
 
 fn direct(hub_addr: &str) -> link::HubAddr {
@@ -245,7 +249,7 @@ pub fn parts(
     pending: &Arc<Pending>,
 ) -> link::Parts {
     let (hub, sessions, pending) = (Some(hub.clone()), sessions.clone(), pending.clone());
-    let (claude, sh) = ("claude".into(), "/bin/sh".into());
+    let (claude, sh) = (NO_CLAUDE.into(), "/bin/sh".into());
     link::Parts {
         wrappers: saarthi_node::wrapper::Wrappers::new(sessions.clone(), pending.clone(), hub.clone()),
         spawner: saarthi_node::spawner::Spawner::new(claude, sh, &[], None, Default::default(), sessions.clone(), hub),

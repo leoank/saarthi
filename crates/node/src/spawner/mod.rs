@@ -1261,8 +1261,15 @@ echo closed >> LOG
                 .await
                 .is_err()
         );
-        let off =
-            Spawner::new("claude".into(), "/bin/sh".into(), &[], None, Contained::default(), f.sessions.clone(), None);
+        let off = Spawner::new(
+            "no claude here".into(),
+            "/bin/sh".into(),
+            &[],
+            None,
+            Contained::default(),
+            f.sessions.clone(),
+            None,
+        );
         let err = off
             .spawn("", &id, &f.root.to_string_lossy(), "hi", "", false, "", "", None, &Default::default())
             .await
@@ -1614,7 +1621,8 @@ echo closed >> LOG
         std::fs::write(&shell, "#!/bin/sh\nshift\nexec /bin/sh \"$@\"\n").unwrap();
         std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
         let roots = std::slice::from_ref(&f.root);
-        let spawner = Spawner::new("claude".into(), shell, roots, None, Contained::default(), f.sessions.clone(), None);
+        let spawner =
+            Spawner::new("no claude here".into(), shell, roots, None, Contained::default(), f.sessions.clone(), None);
         let (repo, ran) = (f.root.join("repo"), f.root.join("ran"));
         assert_eq!(spawner.standing(&repo, false).await.changed, None, "no repository");
         let git = |args: &[&str]| {

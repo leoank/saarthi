@@ -247,7 +247,7 @@ mod tests {
         let sessions = Arc::new(crate::sessions::Sessions::new(dir.into(), outbox.clone(), COMMAND_WAIT, vec![]));
         let pending = crate::pending::Pending::new(outbox.clone());
         let spawner = crate::spawner::Spawner::new(
-            "claude".into(),
+            "no claude here".into(),
             "/bin/sh".into(),
             &[],
             None,

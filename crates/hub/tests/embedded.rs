@@ -84,7 +84,7 @@ async fn what_the_hub_was_not_told_outlives_the_node() {
         free.local_addr().unwrap().to_string()
     };
     let state = dir.path().join("state");
-    let start = || node(&state, "test-node", "t-node", &addr, Path::new("claude"), dir.path());
+    let start = || node(&state, "test-node", "t-node", &addr, Path::new(common::NO_CLAUDE), dir.path());
     let first = start().await;
     for (name, more) in [("UserPromptSubmit", ""), ("Stop", r#","last_assistant_message":"done""#)] {
         let hook = format!(r#"{{"hook_event_name":"{name}","session_id":"own","cwd":"/w","prompt_id":"p"{more}}}"#);

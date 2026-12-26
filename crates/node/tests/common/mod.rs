@@ -119,6 +119,8 @@ impl World {
         let may = std::os::unix::fs::PermissionsExt::from_mode(0o755);
         std::fs::set_permissions(home.join("bin/claude"), may).unwrap();
         std::fs::write(home.join("token"), "tok-1").unwrap();
+        // Outside a sandbox it is found by this home's login shell, before the one that the machine has.
+        std::fs::write(home.join(".profile"), format!("PATH=\"{}:$PATH\"\n", home.join("bin").display())).unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
         Self { holder: state.join("shells.sock"), home, state, rt, dir }
     }
@@ -137,6 +139,7 @@ impl World {
     pub fn node(&self, profiles: &str, services: &str) -> Node {
         let mut opts = Options::new("t", self.state.clone());
         opts.spawn_roots = vec![self.home.join("work")];
+        opts.shell = "/bin/sh".into();
         opts.profiles = Profiles::parse(profiles, &self.home).unwrap();
         let file = self.home.join("services.toml");
         std::fs::write(&file, services).unwrap();
