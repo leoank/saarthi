@@ -4,10 +4,11 @@ type: experiment
 schema_version: 1
 title: How long does Claude Code wait for an answer that does not begin
 asks: "how long claude keeps a request open that gets no word back, what it does then, and what the person sees meanwhile"
-found: null               # what came of it, written when it is concluded
+found: "mixed (draft): three minutes and not ten, then once more by itself for ten; after both the turn ends with an error that blames the network; the second request is the first word for word, and claude's title, set anew every second, can carry what it waits for"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
+review: pending
 influenced_by: [EXP-20261225-qemdsq]
 created: 2026-12-26
 author: agent:claude
@@ -42,3 +43,14 @@ Waiting is good enough when a wait of two minutes ends as if nothing had been, a
 Listed from each run's `asks:` and `found:`.
 
 ## Conclusion
+*A draft, for the owner to approve.* From five sessions of Claude Code 2.1.354. **Requests may take turns, if the hub answers within ten minutes and says itself what is waited for.**
+
+- **P1 fails**: the first byte is waited for 182 s and not 600.
+- **P2 holds**: it is sent again within a second, with 599 s this time. Nothing is shown of that at the terminal; headless there is an `api_retry`.
+- **P3 fails in its count**: held for four minutes the turn ends as any other, with two requests and not one. For the hub the first is a caller that hung up.
+- **P4 holds**: only the spinner with its time.
+- **P5 holds**: the same body, byte for byte. So the second can be given the first one's place.
+- **P6 holds**: a title every second while it works.
+- After both are given up the turn ends with *No response from API (waited 3m, then 10m on the retry). If a proxy or gateway on your network holds responses …*, 13 minutes after it began. That would send people to look at their network, so the hub refuses a request that has waited nine and a half minutes, with its own words.
+
+**Not tested**: an answer that has begun and then stands still; other versions of Claude Code; what tmux and each terminal show of a title; claude with its titles switched off.
