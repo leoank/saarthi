@@ -191,7 +191,7 @@ private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier) {
+internal fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier) {
     Row {
         Box(Modifier.width(DiffSigns).alignByBaseline()) { DiffSign(l.kind) }
         Words(found(l.text), Modifier.alignByBaseline(), color = inkOf(l.kind), lines = MANY)

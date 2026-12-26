@@ -178,14 +178,21 @@ fn request_row(s: &State, p: &PendingInfo, now_ms: i64, width: usize) -> Vec<Lin
         true => format!("asks: {}", line.trim_start_matches("Question").trim()),
         false => format!("allow {line}"),
     };
-    row(
+    let drawn = row(
         Span::styled(state_sign(SessionState::NeedsYou), t::asks()),
         title,
         whence(&machine, ago(p.created_ms, now_ms)),
-        vec![Span::styled(asks, t::asks())],
+        vec![Span::styled(asks.clone(), t::asks())],
         sess.map(works_on).unwrap_or_default(),
         width,
-    )
+    );
+    // From here it is allowed only when the row has all of it.
+    let there = drawn[1].spans.iter().map(|s| s.content.as_ref()).collect::<String>().contains(&asks);
+    match saarthi_core::asked::asked_in_a_line(p).is_some() && there {
+        true => s.shown_whole.borrow_mut().insert(p.id.clone()),
+        false => s.shown_whole.borrow_mut().remove(&p.id),
+    };
+    drawn
 }
 
 /// The session under the cursor (phase PHS-20261214-rk9bm8 items 5 and 12): its state and

@@ -43,9 +43,21 @@ it is there again with the reason. What has just come under your finger takes no
 that a second tap does not allow the next request unread. What you have chosen or written for a
 request stays with it while you look elsewhere, when you fold the phone, and when Android ends the app meanwhile.
 
-You are asked about all that the call is made with. A call that is made outside the agent's own sandbox says so in a notification and in `saarthi ls requests`. The app shows a command whole; the terminal UI shows it with the call's other
-inputs, and says how many lines are not there when they do not fit; in a list it says of how many lines a command is
-(`Bash, 3 lines`); and a notification that has not all of it says so first. `saarthi ctl pending` prints everything.
+You are asked about all that the call is made with. A call that is made outside the agent's own sandbox says so before all else, wherever it is shown. **You
+can allow a call only once its end was in view**, in the app and in the terminal UI. *deny* never waits.
+
+- In the app *allow* is dim while there is more, and a line over it says how many lines; a tap on that goes on by a page, and so does scrolling. While you
+  write why not, *allow* steps aside.
+- In the terminal UI the box says how many lines there are, PgDn goes on, and so does
+  Enter. From the list `a` allows a call that its row has all of, and opens the session of any other; the row says what it has not
+  (`Bash, 3 lines`).
+
+A command has its lines numbered, so that one that is only wrapped is not taken for two; an edit shows the lines it takes out and puts in, a
+written file all of it. What the agent says of the call stands under it, as its own words (*Claude: "List what was built"*). A hub of 0.30 does not
+tell what is what: every input is then there by its name.
+
+A notification has *Allow* only when its one line is all of the call, and never for a call without its sandbox; else it has *See all*. One that has not all of it says so first. What does not show by itself, such as an escape or
+a sign that turns the writing round, is written out: `\u{1b}`. `saarthi ctl pending` prints everything.
 
 ## Questions
 

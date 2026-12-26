@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.saarthi_core.Question
+import uniffi.saarthi_core.showsWhole
 
 // What decides which request, session or prompt a touch is for, apart from the screens, so that it is
 // tested without one.
@@ -21,6 +22,11 @@ class Reply(kept: JSONObject = JSONObject()) {
     val words = mutableStateMapOf<String, String>()
     var denying by mutableStateOf(false)
     var why by mutableStateOf("")
+
+    /** The end of the call that is to be allowed was in view, since the app runs: till then it is not allowed. */
+    var seen by mutableStateOf(false)
+    /** It was gone on in: it has the height of the page. */
+    var grown by mutableStateOf(false)
 
     /** Which of several questions is shown; as many as there are: all of them, to be looked over before they go. */
     var at by mutableIntStateOf(0)
@@ -77,6 +83,12 @@ class Reply(kept: JSONObject = JSONObject()) {
         goOn(questions)
     }
 }
+
+/** Whether a notification may offer *Allow*: closed, it has one line for its [title] and one for its [body], and what is cut there is
+ *  not seen. So only when each of them fits, the hub says that the body is [whole], and the call stays in its sandbox. A hub of before
+ *  0.31 says neither. [room]: the letters a line has, fewer when they are [larger]. */
+fun allowedFromNotification(title: String, body: String, whole: Boolean?, sandboxOff: Boolean?, larger: Float = 1f, room: Int = 36, shows: (String) -> Boolean = ::showsWhole): Boolean =
+    whole == true && sandboxOff == false && body.isNotBlank() && listOf(title, body).all { it.length * larger <= room && shows(it) }
 
 /** What each of several questions is called where all are named: by its header, by its number where it has none, and by both where
  *  two have the same. */

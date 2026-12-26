@@ -42,6 +42,8 @@ message Call {
   string about = 3;
   // It is made outside the agent's own sandbox.
   bool sandbox_off = 4;
+  // What it would change or write, whole: a line each, behind "- " or "+ ". `tool.detail` has the same, cut when it is long.
+  optional string change = 5;
 }
 
 message Input {

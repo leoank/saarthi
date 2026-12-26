@@ -774,6 +774,8 @@ the app and the TUI:
 - `agents.rs`: a session's agents, their order in a list and the words for how each stands. An agent's own conversation is
   an `OpenedSession` too, of which the app draws the same rows; where one was started stands by itself between the
   stretches of steps, in the app and in the TUI.
+- `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
+  of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to

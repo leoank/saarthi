@@ -173,7 +173,7 @@ fun SessionScreen(
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            if (!ended) Column(Modifier.within(if (low()) 1f else 0.75f).rises().rim(asks = waiting.isNotEmpty() || open.isNotEmpty())) {
+            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises().rim(asks = waiting.isNotEmpty() || open.isNotEmpty())) {
                 // What waits on the person stands over the line, not in the scroll, in the height that is left.
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())

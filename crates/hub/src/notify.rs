@@ -312,7 +312,7 @@ fn held(call: Call) -> (String, Vec<String>) {
     };
     let more = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}{}", if n == 1 { "" } else { "s" }));
     let cut = more(what.chars().count().saturating_sub(BODY_CHARS), "character");
-    let change = call.changes.then(|| "what is written".to_string());
+    let change = call.change.map(|_| "what is written".to_string());
     (clip(&what), cut.into_iter().chain(more(others.count(), "input")).chain(change).collect())
 }
 
