@@ -153,7 +153,10 @@ plan's.
   tested from inside. Found on the way: the hub lost a session's bounds when a node was killed,
   in 0.30 too.
 - [x] D4. `App` and `Session` principals, grants, `sa_` credentials, `can`
-- [ ] D5. Sessions' own sockets and `SAARTHI_SOCKET`
+- [x] D5. Sessions' own sockets and `SAARTHI_SOCKET`
+  Each session has a socket that the node carries to the hub as that session, on the host, in both
+  sandboxes and under `saarthi run`, Pi's too; `saarthi` and `saarthi mcp` go by it and never by
+  the machine's when it is gone. On the host it is a habit: the machine's socket is in reach.
 - [ ] D6. The embedded node on an app credential; `machine.rs`; a cleared environment (defect 6)
 - [ ] D7. Multi-person, and the owner's name
 - [ ] D8. Modules and guide

@@ -1,0 +1,43 @@
+$ saarthi start --help
+    Start a session on a node, in a directory under one of its spawn roots; prints its id, or with `--wait` its reply
+    
+    Usage: saarthi start [OPTIONS] <NODE> <DIR> [PROMPT]
+    
+    Arguments:
+      <NODE>
+              By its name or its id
+    
+      <DIR>
+              On the node; quote a `~` that is meant there
+    
+      [PROMPT]
+              `-` reads it from stdin. Without one the session waits for it
+    
+    Options:
+          --harness <HARNESS>
+              The agent that it is of, as `saarthi node <node> --json` names those there: `claude-code` when not said, or `pi`
+    
+          --create
+              Make the directory if it is not there
+    
+          --mode <MODE>
+              The permission mode: `manual`, which asks, `acceptEdits`, `plan`, …
+    
+          --
+$ saarthi start --wait mybox /private/tmp/d5.8mc3v84h/work/app "ask to make" 2>&1; echo "exit=$?"
+    This Bash command contains multiple operations. The following part requires approval: echo "exit=$?"
+$ saarthi start --wait mybox /private/tmp/d5.8mc3v84h/work/app "ask to make" 2>&1
+    s_562dc13689c04ca59bca4cd5
+    did: ask to make
+> The session ran on mybox and finished. Its reply was:
+
+```
+did: ask to make
+```
+
+The session id was `s_562dc13689c04ca59bca4cd5`. I ran `saarthi start --wait mybox /private/tmp/d5.8mc3v84h/work/app "ask to make"`, so the prompt was sent literally as "ask to make".
+
+The reply reads like an echo of the prompt rather than a substantive answer, so the agent may not have understood the request. If you meant a different prompt, tell me the wording and I'll run it again.
+== success turns 4
+sessions: {'id': 's_23eaf27651ab44ab8157ebcd', 'node': 'mybox', 'node_id': '7825e0e4ad48434d9016fcaf6f851ca7', 'harness': 'claude-code', 'harness_session': '223c75fc-6dee-4930-8e5d-29f09d40019a', 'cwd': '/private/tmp/d5.8mc3v84h/work/app', 'branch': None, 'remote': None, 'origin': 'spawned', 'state': 'idle', 'started_ms': 1798309082800, 'ended_ms': None, 'title': None, 'first_prompt': 'a long story', 'last_reply': 'did: a long story', 'last_turn': {'end': 'done', 'error': None, 'ended_ms': 1798309082837}, 'account': 'local', 'model': 'claude-opus-5-6', 'effort': None, 'mode': 'manual', 'profile': 'host', 'bounds': None, 'launched_by': 'client:person', 'parent': None, 'labels': {}, 'tasks': [], 'agents': [], 'waits': None, 'suggestion': None, 'can': ['read', 'send', 'kill', 'fork', 'set_model', 'set_mode', 'set_labels', 'ask']}
+/private/tmp/d5.8mc3v84h

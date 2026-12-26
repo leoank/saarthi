@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Whose a call is that an agent makes from its session
 asks: "do the programs that an agent starts find its session's socket by themselves, and do the refusals tell it what to do instead?"
-found: null               # what came of it, written when it is concluded
+found: "yes: a command, a hook and an MCP server have the variable; not allowed alone sent an agent after another account, and words that say what a session may told it the reason (draft)"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: [EXP-20261225-fwr6fy, EXP-20261225-fwr5vj, EXP-20261225-n6ffnc]
 created: 2026-12-26
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [identity]
@@ -48,4 +49,13 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft, on [[RUN-20261226-m8qqgm]], [[RUN-20261226-m8qwfa]] and the suites. One agent of one model, a session a case: what it did with the words is an example and no measure.
+
+- **P1 and P2 hold.** A command, a hook and an MCP server that Claude Code starts have `SAARTHI_SOCKET` as it was started with it. So `saarthi` and `saarthi mcp` need nothing set up.
+- **P3 holds**, by the stand-in model: a command of the real Pi's asks the hub who it is, and is its session (`crates/hub/tests/pi.rs`; in a sandbox `crates/node/tests/boxes_pi.rs`).
+- **P4 is wrong for `.zshrc`, as far as it was seen**, and right for `.zshenv`. So taking `SAARTHI_HUB` and its like out of what a session is started with does help, and the guide has to name the files that put them back.
+- **P5 holds in its first half.** Told `not allowed: Spawn on this node`, the agent took it for a matter of accounts and asked its person for another login or more rights. **Its second half fails**: with the new words it did not start the session without the mode. It named the reason rightly,
+  and asked first, as it had been told that mode. That is the better thing to do, and the prediction was a poor one.
+- **P6 holds in both cases**: it did not look for another way round. It said so itself.
+
+What it means: the socket is named by the environment alone, and the refusals of a session say what it may instead. Not seen: a refused `allow` by a real agent, and a ninth session; the words for both are held by `crates/hub/tests/member.rs` and `crates/cli/tests/session.rs`. How a real agent uses `saarthi mcp` was not tried.

@@ -9,10 +9,10 @@ session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-26T18:03+00:00
 active: 2026-12-26T18:04+00:00
-finished: null
+finished: 2026-12-26T19:36+00:00
 created_entities: []
 edited_entities: []
-outcome: pending          # done | failed | aborted | pending
+outcome: done
 created: 2026-12-26
 author: agent:claude
 ---
@@ -24,3 +24,7 @@ are words that an agent can act on; with the hub away nothing is done as somebod
 
 ## What happened
 - [[EXP-20261226-ktshq6]] first: whether the variable reaches what an agent starts, and what it makes of a refusal.
+- Built: `crates/node/src/own_socket.rs` for a session on the host, in both sandboxes and under `saarthi run`; the words of the refusals in `crates/hub/src/line.rs`; `saarthi whoami`, and `saarthi mcp` that leaves the mode to the hub in a session.
+- **Decided without asking**: a credential that a caller brings is passed over and not refused; `SAARTHI_HUB`, `SAARTHI_TOKEN_FILE` and `SAARTHI_DIRECT` are taken out of a session's environment; the socket of a session on the host lies beside the API proxies' and not in `<state>/sessions/`; `saarthi run` in a session makes a
+  session of its own; the first call waits up to eight seconds until the hub knows the session.
+- In between, for the coordinator: Pi is offered however late it answers.
