@@ -17,9 +17,10 @@ use crate::tailnet::{self, TailnetLogin};
 use super::error::{CoreError, error_chain};
 use super::streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 use super::types::{
-    ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, MetricValue, NodeInfo, NotebookInfo,
-    PendingInfo, Photo, PromptSent, Resumed, SearchHit, SendWhen, SessionAbout, SessionFilter, SessionInfo, ShellInfo,
-    StatsInfo, TaskOutput, account, draft, grouping, history_item, named, node, notebooks, pending, session, stats,
+    ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelValue, MetricValue, NodeInfo,
+    NotebookInfo, PendingInfo, Photo, PromptSent, Resumed, SearchHit, SendWhen, SessionAbout, SessionFilter,
+    SessionInfo, ShellInfo, StatsInfo, TaskOutput, account, draft, grouping, history_item, named, node, notebooks,
+    pending, session, stats,
 };
 
 /// How long a hub that was reached may take to say who it is.
@@ -275,9 +276,9 @@ impl Hub {
     }
 
     /// What a label is set to, the latest used first: of `project`, every project there is.
-    pub async fn label_values(&self, label: String) -> Result<Vec<String>, CoreError> {
+    pub async fn label_values(&self, label: String) -> Result<Vec<LabelValue>, CoreError> {
         let got = self.ask(v2::ValuesRequest { label }, |c, r| async move { c.labels().values(r).await }).await?;
-        Ok(got.values.into_iter().map(|v| v.value).collect())
+        Ok(got.values.into_iter().map(|v| LabelValue { value: v.value, sessions: v.sessions }).collect())
     }
 
     /// Usage and time since `since_ms` (0: all), grouped by `group_by` (`label:project`,
@@ -385,7 +386,7 @@ impl Hub {
     /// Forks a session onto `to_node_id`, the same node or another, in `cwd` there (ADR-0087):
     /// a new session from the hub's copy of its conversation, with its paths moved and its
     /// project memory carried, starting with `prompt` (empty: idle). `claude_token` as for
-    /// `resume`. The new session's id, and the note of what was carried.
+    /// `resume`; `labels` beside its parent's. The new session's id, and the note of what was carried.
     #[allow(clippy::too_many_arguments)]
     pub async fn fork(
         &self,
@@ -396,9 +397,10 @@ impl Hub {
         prompt: String,
         model: String,
         claude_token: Option<String>,
+        labels: HashMap<String, String>,
     ) -> Result<Resumed, CoreError> {
         let mut fork = self.hub.session(session_id).fork().on(On::node(to_node_id).dir(cwd));
-        fork = fork.prompt(prompt).model(model).account(claude_token.map(named).unwrap_or_default());
+        fork = fork.prompt(prompt).model(model).account(claude_token.map(named).unwrap_or_default()).labels(labels);
         if create {
             fork = fork.create();
         }

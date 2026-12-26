@@ -730,9 +730,11 @@ its id in the model. A pane's screen moves with it when the phone is folded and 
 loaded in `SaarthiApp`, on one thread, before the screen and the service call it. The terminal draws
 libghostty-vt's cells on a canvas ([[EXP-20261114-raqjf0]]). A photo sent with a prompt is
 saved on the node, and the session may read it without asking (ADR-0071). History is by the label `project`: the
-names and counts come from the hub's statistics grouped by it, a project's sessions from `history`
-with that label. The hub has no filter for sessions *without* a label, so the app reads pages of all
-and keeps those.
+names and counts come from the hub (`Labels.Values`), a project's sessions from `history` with that label, and
+those of none from `history` *without* it. A start and a fork carry the project as a label of their own. What
+is done once keeps its request id while nobody has said what came of it, so the same asked again is answered as the
+first and not done twice: a prompt for as long as it stands on its line (`Draft.goes`), a start or a resume for ten
+minutes (`Connection.once`).
 
 **The command line.** `saarthi tui` does everything through the core, over one connection. `saarthi ctl` is a
 command per call, for scripts. `saarthi connect` and `saarthi cp` are ssh and scp through the

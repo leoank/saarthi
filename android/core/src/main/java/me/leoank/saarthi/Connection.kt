@@ -339,8 +339,11 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  user's default), under the node's launch [profile] (empty for its own user); [opened]
      *  gets its id once the node has started it. A notebook starts one too, so it is here. */
     /** [claudeToken]: null for the node's default, empty for its own login (ADR-0039). */
-    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
-        withHub(taken) { opened(it.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, emptyMap(), "")) }
+    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
+        withHub(taken) { h ->
+            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels).joinToString("\n")
+            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, id) })
+        }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */
     fun setClaudeTokenExpiry(name: String, expiresMs: Long) = withHub { h ->
@@ -384,6 +387,23 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** A command's outcome shown only when the node said something about it. */
     fun noted(note: String) {
         if (note.isNotEmpty()) say(note)
+    }
+
+    /** By what id and when a start went of which nobody said what came of it. */
+    private val unanswered = HashMap<String, Pair<String, Long>>()
+
+    /** Makes a [call] that starts a session, once: asked for again as it was within ten minutes of one that nobody answered, it
+     *  goes by the same id, and the hub answers with the session that the first began. */
+    suspend fun <T> once(what: String, call: suspend (id: String) -> T): T {
+        val now = System.currentTimeMillis()
+        unanswered.values.removeAll { now - it.second > 600_000 }
+        val id = unanswered.getOrPut(what) { java.util.UUID.randomUUID().toString() to now }.first
+        try {
+            return call(id).also { unanswered.remove(what) }
+        } catch (e: CoreException) {
+            if (e !is CoreException.Unsure) unanswered.remove(what)
+            throw e
+        }
     }
 
     /** A call to the hub, what went wrong said; [taken] tells whether it went through. */

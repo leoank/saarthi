@@ -42,8 +42,7 @@ class Projects(private val conn: Connection) {
     var filter: Any? = null
     val list = LazyListState()
 
-    /** Every project with how many sessions it has over all time, the largest first: from the hub's
-     *  statistics, kept for the next start. */
+    /** Every project with how many sessions it has over all time, the largest first, kept for the next start. */
     var known by mutableStateOf(runCatching { JSONObject(conn.prefs.getString("projects", "{}")!!) }.getOrDefault(JSONObject()).let { o -> o.keys().asSequence().associateWith { o.getInt(it) } })
         private set
     /** How many sessions have none; null while the hub has not said. */
@@ -55,9 +54,9 @@ class Projects(private val conn: Connection) {
     private val past = mutableStateMapOf<String, SessionInfo>()
 
     fun load() = conn.withHubQuietly { h ->
-        val groups = h.stats(0L, "label:$PROJECT", emptyMap()).groups
-        known = groups.filter { it.key.isNotEmpty() }.sortedByDescending { it.sessions }.associate { it.key to it.sessions.toInt() }
-        without = groups.firstOrNull { it.key.isEmpty() }?.sessions?.toInt() ?: 0
+        known = h.labelValues(PROJECT).sortedByDescending { it.sessions }.associate { it.value to it.sessions.toInt() }
+        // Of those that were answered: the hub counts no others that have none.
+        without = h.stats(0L, "label:$PROJECT", emptyMap()).groups.firstOrNull { it.key.isEmpty() }?.sessions?.toInt() ?: 0
         conn.prefs.edit().putString("projects", JSONObject(known).toString()).apply()
         if (past.isEmpty()) saw(h.history("", "", historyPage(), SessionFilter("", emptyMap())).items.map { it.session })
     }
@@ -106,8 +105,7 @@ class Projects(private val conn: Connection) {
 }
 
 /** A project's earlier sessions, a page at a time as the hub gives them by its label, so that a
- *  project is whole whatever else is loaded. With an empty [name], those without one, which no hub
- *  can be asked for yet: every session a page at a time, and of those the ones that have none. What an app
+ *  project is whole whatever else is loaded. With an empty [name], those without one. What an app
  *  began is in none of them: with [app] it is that, by the app's name. */
 class ProjectPast(private val model: AgentsModel, val name: String, private val app: Boolean = false) {
     private val loaded = mutableStateListOf<HistoryItem>()
@@ -128,7 +126,7 @@ class ProjectPast(private val model: AgentsModel, val name: String, private val 
         try {
             val f = model.filter
             val labels = f.labels + if (name.isEmpty() || app) emptyMap() else mapOf(PROJECT to name)
-            val page = h.history(f.nodeId, if (older) next else "", historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels))
+            val page = h.history(f.nodeId, if (older) next else "", historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels, if (name.isEmpty() && !app) listOf(PROJECT) else emptyList()))
             if (!older) loaded.clear()
             loaded.addAll(page.items)
             model.history.addAll(page.items.filter { h -> model.history.none { it.session.nodeId == h.session.nodeId && it.session.id == h.session.id } })

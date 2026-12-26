@@ -316,6 +316,16 @@ pub struct TaskOutput {
 pub struct SessionFilter {
     pub launched_by: String,
     pub labels: HashMap<String, String>,
+    /// Those with none of these labels, by their keys.
+    #[uniffi(default)]
+    pub without: Vec<String>,
+}
+
+/// What a label is set to, on how many sessions.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LabelValue {
+    pub value: String,
+    pub sessions: u32,
 }
 
 /// How much the hub holds of a session: its events, their bytes, its transcript lines, and
@@ -482,7 +492,8 @@ fn unless(own: &str, name: String) -> String {
 impl SessionFilter {
     /// The hub's filter, on one node or (empty) every one.
     pub(super) fn on(self, node: String) -> v2::Filter {
-        v2::Filter { node, launched_by: self.launched_by, labels: self.labels, ..Default::default() }
+        let Self { launched_by, labels, without } = self;
+        v2::Filter { node, launched_by, labels, without, ..Default::default() }
     }
 }
 

@@ -121,7 +121,7 @@ const RECENT: u32 = 200;
 pub(super) fn fetch_projects(hub: &Arc<Hub>, tx: &mpsc::UnboundedSender<Loaded>) {
     let (hub, tx) = (hub.clone(), tx.clone());
     tokio::spawn(async move {
-        let known = hub.label_values(PROJECT.into()).await.unwrap_or_default();
+        let known = hub.label_values(PROJECT.into()).await.unwrap_or_default().into_iter().map(|v| v.value).collect();
         let last = hub.history(String::new(), String::new(), RECENT, Default::default()).await;
         let recent = last.map(|page| page.items.into_iter().map(|h| h.session).collect()).unwrap_or_default();
         let _ = tx.send(Loaded::Projects(Projects { known, recent }));

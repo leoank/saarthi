@@ -26,6 +26,7 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
     let filter = saarthi_core::SessionFilter {
         launched_by: saarthi_core::lists::filter_launcher(hf, state.you.clone()),
         labels: hf.labels.clone(),
+        ..Default::default()
     };
     let node = hf.node_id.clone();
     match action {
@@ -312,7 +313,7 @@ pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc:
                     format!("started {}", short(&started.await?))
                 }
                 Action::Fork { session, to, cwd, prompt, model, token, .. } => {
-                    let r = hub.fork(session, to, cwd, true, prompt, model, token).await?;
+                    let r = hub.fork(session, to, cwd, true, prompt, model, token, HashMap::new()).await?;
                     noted(&format!("forked as {}", short(&r.session_id)), r.note)
                 }
                 _ => String::new(),
