@@ -279,6 +279,13 @@ together with the rest before it is taken, so a policy naming an attribute that 
 exist is refused with the reason. A `forbid` wins over every `permit`, the admin's too.
 Managing policies is itself the action `ManagePolicies`, an admin's.
 
+**One rule is the hub's own** and holds beside whatever your file and the stored policies say: the client of a machine that
+joined by an invite does no admin work (people, credentials, policies, refusals, quotas, everybody's label rules) and
+invites nobody. Any program of that machine's user can use it, an agent too, and could otherwise make itself a
+credential that outlives it. It is refused as `a-machines-client`, which the page shows under the bootstrap set. **A
+client from the token file, or added on the page, is none of these**, also when it is on the same machine: it may what your policies
+give it, as before.
+
 ### An app's requests
 
 By default a held permission request or question from an app's session reaches your
@@ -488,13 +495,14 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas). With the hub stopped, as the user it runs as:
+**From 0.31 back to 0.30** you need no copy. 0.31 only added tables, for [quotas](#quotas) and invites. With the hub stopped, as the user it runs as:
 
 ```console
 $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
 
-Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
+Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Machines and devices that joined by an
+invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. Before you start 0.31 again, take the tables out, and set the quotas anew after it:
 
 ```console
 $ sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'

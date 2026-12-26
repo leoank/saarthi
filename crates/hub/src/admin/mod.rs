@@ -24,6 +24,7 @@ use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use saarthi_proto::control::v2::Invited;
 use saarthi_proto::event::v1::HealthSample;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -33,6 +34,7 @@ use webauthn_rs::prelude::*;
 
 use crate::authz::Res;
 use crate::db::Db;
+use crate::invites::{For, Wanted};
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
 
@@ -424,6 +426,8 @@ async fn remove_passkey(State(a): S, Extension(who): Extension<Who>, UrlPath(id)
         .execute(&a.hub.db.pool)
         .await
         .map_err(ApiError::internal)?;
+    // A passkey is removed as it was lost, too: what was invited on the page with it is over.
+    a.hub.end_invites_of(&Who::Person(owner.clone())).await?;
     tracing::info!(%person, %owner, "passkey removed");
     ok(json!({}))
 }
@@ -636,10 +640,74 @@ async fn set_device(
     ok(json!({}))
 }
 
-async fn revoke_token(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
-    let (kind, _, holder) = crate::people::token_owner(&a.hub.db, &id).await?;
-    may_change_token(&a, &who, kind, &holder)?;
-    crate::people::revoke_token(&a.hub, &id, &who.principal().to_string()).await?;
+/// Revokes a credential, and with `invited` all that it invited; else it says what is left of that, by the ids.
+async fn revoke_token(
+    State(a): S,
+    Extension(who): Extension<Who>,
+    UrlPath(id): UrlPath<String>,
+    Query(with): Query<WithInvited>,
+) -> Answer {
+    a.hub.may_revoke(&who, &id).await?;
+    let left = crate::people::revoke_token(&a.hub, &id, with.invited, &who.recorded()).await?;
+    ok(json!({"left": left}))
+}
+
+#[derive(serde::Deserialize)]
+struct WithInvited {
+    #[serde(default)]
+    invited: bool,
+}
+
+/// An invite of a device or a machine (ADR-0109), as the page asks for it.
+#[derive(serde::Deserialize)]
+struct NewInvite {
+    kind: String,
+    person: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    device: String,
+    #[serde(default)]
+    replace: bool,
+    #[serde(default)]
+    minutes: u32,
+    #[serde(default)]
+    tailnet: bool,
+    #[serde(default)]
+    address: String,
+}
+
+/// Makes one: its link is in the answer this once.
+async fn invite(State(a): S, Extension(who): Extension<Who>, Json(i): Json<NewInvite>) -> Answer {
+    let kind = match i.kind.as_str() {
+        "client" => For::Client,
+        "machine" => For::Machine,
+        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "an invite is a client's or a machine's")),
+    };
+    let NewInvite { person, name, device, replace, tailnet, address, .. } = i;
+    let for_ms = i64::from(i.minutes) * 60_000;
+    let made =
+        a.hub.make_invite(&who, Wanted { kind, person, name, device, replace, for_ms, tailnet, address }).await?;
+    ok(json!({"id": made.id, "link": made.link, "expires_ms": made.expires_ms}))
+}
+
+async fn invites(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    let state = |i: &Invited| i.state().as_str_name().trim_start_matches("STATE_").to_lowercase();
+    let invite = |i: Invited| {
+        json!({
+            "id": i.id, "kind": i.kind, "person": i.person, "name": i.name, "replaces": i.replaces, "by": i.by,
+            "by_credential": i.by_credential, "created_ms": i.created_ms, "expires_ms": i.expires_ms, "state": state(&i),
+            "taken_ms": i.taken_ms, "taken_as": i.taken_as, "taken_from": i.taken_from, "credentials": i.credentials,
+        })
+    };
+    let all: Vec<Value> = a.hub.invites_for(&who).await?.into_iter().map(invite).collect();
+    ok(json!({
+        "now_ms": now_ms(), "invites": all, "address": a.hub.invites.address, "tailnet": a.hub.invites.authkey.is_some(),
+    }))
+}
+
+async fn withdraw(State(a): S, Extension(who): Extension<Who>, UrlPath(id): UrlPath<String>) -> Answer {
+    a.hub.withdraw_invite(&who, &id).await?;
     ok(json!({}))
 }
 
@@ -697,6 +765,7 @@ async fn policies(State(a): S, Extension(who): Extension<Who>) -> Answer {
         .map(|(id, text, updated_ms, updated_by)| json!({"id": id, "text": text, "updated_ms": updated_ms, "updated_by": updated_by}))
         .collect();
     ok(json!({
+        "always": crate::authz::ALWAYS,
         "bootstrap": bootstrap,
         "bootstrap_source": source,
         "stored": stored,
@@ -922,6 +991,8 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/tokens/{id}/device", axum::routing::put(set_device))
         .route("/api/tokens/{id}/revoke", post(revoke_token))
         .route("/api/tokens/{id}/rotate", post(rotate_token))
+        .route("/api/invites", get(invites).post(invite))
+        .route("/api/invites/{id}/withdraw", post(withdraw))
         .route("/api/accounts", post(add_account))
         .route("/api/accounts/{name}/revoke", post(revoke_account))
         .route("/api/policies", get(policies))

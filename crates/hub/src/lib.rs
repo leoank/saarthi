@@ -13,6 +13,7 @@ pub mod db;
 pub mod drafts;
 pub mod finished;
 pub mod fork;
+pub mod invites;
 pub mod keep;
 pub mod labels;
 pub mod live;
@@ -53,11 +54,7 @@ use crate::node_service::{Hub, now_ms};
 /// HTTP/2 pings from the hub's side too: a node or phone that vanished is found within half
 /// a minute instead of when the OS gives up on the connection (phase 1.5 item 15).
 fn router(hub: Hub) -> tonic::transport::server::Router<tower_layer::Stack<activity::Layer, tower_layer::Identity>> {
-    let noted = activity::Layer {
-        activity: hub.activity.clone(),
-        nodes: hub.node_tokens.clone(),
-        clients: hub.client_tokens.clone(),
-    };
+    let noted = activity::Layer(hub.clone());
     tonic::transport::Server::builder()
         .http2_keepalive_interval(Some(std::time::Duration::from_secs(15)))
         .http2_keepalive_timeout(Some(std::time::Duration::from_secs(10)))

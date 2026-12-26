@@ -519,6 +519,17 @@ row opens. Its look is `design/web`'s, shapes
 and fonts built into the hub: the page's content policy takes only files of the hub's own, nothing
 inline.
 
+**Invites** (`invites.rs`, ADR-0109). Whoever may manage a person's clients makes an invite: a link with a code, good once
+and for ten minutes unless longer is asked for. Whoever joins makes their own secrets and sends the hashes (`Hub.Redeem`),
+so the hub never has one. `Hub.Invited` and `Hub.Redeem` are the only calls without a credential: the layer lets them by,
+sixteen at once and ten bad codes a minute from an address, and a code that is not good is answered in the same words
+and time whatever it was. The same hashes again are answered as before, so a lost answer costs nothing. All of it is done
+under the one lock of who may what, in one transaction, and to its end though the caller hangs up. A credential knows its
+invite, and an invite the credential that made it: with that it ends, and what came of it can be revoked along. In place of
+a machine that is there the new credentials wait (`Holder::waits`), and the first call with one ends the old
+(`takes_over`). A machine's client is of the kind `machine`, which `authz/always.cedar` holds to no admin work and no
+invite, beside whatever the policies are. A name that was another person's is given to nobody.
+
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
@@ -563,6 +574,8 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `tokens` | Client and node tokens, as hashes; what kind of thing a client is, when somebody said it |
 | `passkeys` | Passkeys for the admin page |
 | `enrolments` | One-time enrolment links, as hashes |
+| `invites` | Invites of devices and machines, their codes as hashes: for whom, by whom, until when, and what came of each (ADR-0109) |
+| `invited` | Which credentials an invite made, whether a machine's, and whether one waits to take the place of another |
 | `admin_sessions` | Sign-ins to the admin page, as hashes |
 | `policies` | Stored Cedar policies |
 | `refusals` | The last calls the policies refused |

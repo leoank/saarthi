@@ -820,14 +820,14 @@ async fn nobody_takes_the_name_of_what_was_anothers() {
     };
     hub.db.store_session(&node, &s).await.unwrap();
     let (id, _) = add_token(&hub, Kind::Client, "laptop", "owner", "", "", "test").await.unwrap();
-    revoke_token(&hub, &id, "test").await.unwrap();
+    revoke_token(&hub, &id, false, "test").await.unwrap();
     // One whose line is gone from the token file too, and a machine.
     hub.db.record_launch(&node, "s2", "client:old", &none, &Default::default(), &Default::default()).await.unwrap();
     hub.db.store_session(&node, &saarthi_proto::event::v1::Session { id: "s2".into(), ..s }).await.unwrap();
     for (kind, name) in [(Kind::Client, "laptop"), (Kind::Client, "old"), (Kind::Node, "test-node")] {
         if name == "test-node" {
             let file = hub.node_tokens.holders().into_iter().find(|(_, h)| h.name == name).unwrap().1;
-            revoke_token(&hub, &file.id, "test").await.unwrap();
+            revoke_token(&hub, &file.id, false, "test").await.unwrap();
         }
         let taken = add_token(&hub, kind, name, "ana", "", "", "test").await;
         assert_eq!(taken.unwrap_err().code(), tonic::Code::AlreadyExists, "{name}");

@@ -29,6 +29,8 @@ use crate::who::Who;
 pub const SCHEMA: &str = include_str!("saarthi.cedarschema");
 /// The policies the hub starts with.
 pub const DEFAULT_POLICIES: &str = include_str!("default.cedar");
+/// The hub's own, which hold whatever the others are.
+pub const ALWAYS: &str = include_str!("always.cedar");
 /// The one person the hub knows until people are onboarded (ADR-0082).
 pub const OWNER: &str = "owner";
 
@@ -158,7 +160,7 @@ impl Authz {
         let actions = Entities::from_entities(std::iter::empty(), Some(&schema))
             .map_err(|e| anyhow!("the schema's actions: {e}"))?;
         let this = Self {
-            policies: RwLock::new(Arc::new(validated(&schema, policies)?)),
+            policies: RwLock::new(Arc::new(validated(&schema, &format!("{ALWAYS}\n{policies}"))?)),
             sources: std::sync::Mutex::new((policies.to_string(), Vec::new())),
             bootstrap_source: std::sync::Mutex::new("built in".into()),
             schema,
@@ -220,10 +222,11 @@ impl Authz {
         self.upsert(vec![ent("Person", name, json!({"name": name}), &[])])
     }
 
-    /// A device client of a person, who it acts as.
-    pub fn set_client(&self, name: &str, person: &str) -> Result<()> {
+    /// A device client of a person, who it acts as; or a machine's, which any program there can use ([`ALWAYS`]).
+    pub fn set_client(&self, name: &str, person: &str, machine: bool) -> Result<()> {
+        let kind = if machine { "machine" } else { "device" };
         self.owners.write().unwrap().insert(format!("client:{name}"), person.to_string());
-        self.upsert(vec![ent("Client", name, json!({"kind": "device"}), &[("Person", person)])])
+        self.upsert(vec![ent("Client", name, json!({"kind": kind}), &[("Person", person)])])
     }
 
     /// The person a node's token is held by, before it registers.
@@ -383,7 +386,8 @@ impl Authz {
         // Checked as saving would check it, then labelled part by part.
         self.fit(stored)?;
         let mut set = PolicySet::new();
-        for (part, text) in std::iter::once(("bootstrap", bootstrap.as_str()))
+        for (part, text) in [("always", ALWAYS), ("bootstrap", bootstrap.as_str())]
+            .into_iter()
             .chain(stored.iter().map(|(i, t)| (i.as_str(), t.as_str())))
         {
             let parsed = PolicySet::from_str(&by_todays_names(text)).map_err(|e| anyhow!("{part}: {e}"))?;
@@ -473,7 +477,7 @@ impl Authz {
         for (id, text) in stored {
             validated(&self.schema, text).map_err(|e| anyhow!("policy {id}: {e:#}"))?;
         }
-        let mut text = bootstrap.to_string();
+        let mut text = format!("{ALWAYS}\n{bootstrap}");
         for (_, t) in stored {
             text.push('\n');
             text.push_str(t);

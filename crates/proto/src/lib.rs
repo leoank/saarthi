@@ -41,7 +41,8 @@ pub mod control {
     /// What takes v1's place (ADR-0103).
     pub mod v2 {
         /// Goes up by one with what is added to the package. 2: `OpenRequest.tool_name`. 3: `Quotas`, `Failure.spent`,
-        /// `Session.waits`, `at_quota` of a turn's end and an agent, and `Profile.audit`.
+        /// `Session.waits`, `at_quota` of a turn's end and an agent, `Profile.audit`, and invites: `Hub.Invited`,
+        /// `Hub.Redeem`, `Admin.Invites`, `Admin.Withdraw`.
         pub const REVISION: u32 = 3;
 
         include!("generated/saarthi.control.v2.rs");
