@@ -539,6 +539,15 @@ in it, and *allow* and *deny* never do. With less than 640 of height, counted in
 two stand beside each other; under 450 the headline, the niche and what is under the hairline step aside. What was
 answered is at 45% until the hub has closed it, *taken* in its age's place.
 
+**Several questions are asked one at a time.** Over the question stand the names of all, by their headers: a tick before one that is
+answered, a dot before one that is open, and the one that is shown in semibold over a line in `attention`. So one sees where one is by more
+than colour, and the tick's place is there from the start: nothing moves as they are answered. A touch goes to any. They go on in a second line;
+with large letters or the keyboard up they are one line that scrolls. Without a header it is *question 2*, and two with the same have
+their numbers. The headline says *2 of 4*. An answer goes on by itself to the next that is open, sideways in 260 ms, and the first 0.4 s there take no
+touch; where several may be picked *go on to name* does it. A number or words on the prompt's line answer the question that is shown.
+The last page has all of them with their answers, each of which a touch changes, and only there *answer* sends. What scrolls under a button has a hairline
+at its foot while there is more. A single question has none of this.
+
 **The prompt**, निर्देश.
 
 ![The prompt at rest, while typing, while an agent works](img/prompt.webp)
@@ -863,8 +872,8 @@ the owner has seen it.
 
 - **A permission to give**: आज्ञा over the prompt, the niche, *Allow Bash?*, the command whole on
   `surface`, then *1 allow* and *2 deny*, which asks for a reason on a line of its own.
-- **Several questions, or several answers to one**: what is chosen has the crimson leaf at its right,
-  and *answer* under a hairline sends all. The niche is at the first question only.
+- **Several answers to one question**: what is chosen has the crimson leaf at its right,
+  and *answer* under a hairline sends them.
 - **A session's sheet**, behind its title and seal: what the old menu had (about, the machine, find,
   wrap, copy, interrupt, fork, end). When *About* is built it takes most of this.
 - **The number of sessions that wait**, beside *agents* while another tab is in front.

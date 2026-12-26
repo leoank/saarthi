@@ -1,19 +1,34 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,11 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.PendingInfo
@@ -64,7 +85,7 @@ fun PendingCard(
     val tight = bounded && tight()
     val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
     Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
-        if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else shortAge(p.createdMs), count = false, edge = edge)
+        if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else if (p.questions.size > 1) where(model.reply(p.id), p.questions) else shortAge(p.createdMs), count = false, edge = edge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
         if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
         else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { model.allow(p) }, deny = { model.deny(p, it) })
@@ -73,6 +94,9 @@ fun PendingCard(
         }
     }
 }
+
+/** Which of how many. */
+private fun where(reply: Reply, questions: List<Question>): String = if (reply.at < questions.size) "${reply.at + 1} of ${questions.size}" else "all ${questions.size}"
 
 /** A question the transcript shows open while the hub holds none (phase item 26): answered
  *  here for a session under saarthi run, by the node typing into Claude Code's dialog at its
@@ -94,8 +118,8 @@ fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Questio
 /** What is asked, with the sign of what waits when it is the first, in the [niche] or without; over it what
  *  it is about, and whether [several] answers may be chosen. */
 @Composable
-private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
-    Row(Modifier.step(if (first && !tight()) (if (niche) 46.dp else 35.dp) else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
+private fun Asked(text: String, first: Boolean, niche: Boolean, about: String = "", several: Boolean = false, named: Boolean = false) = Lines(foot = if (tight()) 5.dp else 19.dp) {
+    Row(Modifier.step(if (first && !tight()) (if (niche) (if (named) 36.dp else 46.dp) else if (named) 25.dp else 35.dp) else 21.dp).padding(end = Guide.Right - Guide.Bearing), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Column(Modifier.weight(1f)) {
             val over = listOf(about.trim().lowercase(), if (several) "pick several" else "").filter { it.isNotEmpty() }.joinToString(", ")
@@ -180,56 +204,116 @@ private fun ColumnScope.PermissionForm(p: PendingInfo, reply: Reply, bounded: Bo
  *  scrolls. */
 @Composable
 private fun ColumnScope.within(bounded: Boolean): Modifier =
-    if (bounded) Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()) else Modifier
+    if (bounded) Modifier.weight(1f, fill = false).scrolls() else Modifier
+
+/** Scrolls, with a hairline at its foot while there is more under it. */
+@Composable
+private fun Modifier.scrolls(): Modifier {
+    val state = rememberScrollState()
+    val rule = paint.rule
+    return drawWithContent {
+        drawContent()
+        if (state.canScrollForward) drawRect(rule, Offset(Guide.Margin.toPx(), size.height - 1.dp.toPx()), Size(size.width - (Guide.Margin + Guide.Right).toPx(), 1.dp.toPx()))
+    }.verticalScroll(state)
+}
 
 /** Claude marks the option it recommends with this, as Claude Code's dialog shows it. */
 private const val RECOMMENDED = "(Recommended)"
 
-/** The questions with their answers. A single question with a single answer goes with one tap;
- *  otherwise each is chosen and all go with *answer*. [own]: one's own words are a line under
- *  each question. */
+/** The questions with their answers. A single question with a single answer goes with one tap, and one with several by *answer*.
+ *  Several questions are asked one at a time (docs/design, *When Claude asks*): over each stand the names of all, an
+ *  answer goes on to the next, and the last page has all of them with their answers, which go together. [own]: one's own
+ *  words are a line under the answers; else they are written on the prompt's line. */
 @Composable
 private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bounded: Boolean, niche: Boolean, own: Boolean, act: (() -> Unit) -> Unit, submit: (Map<String, List<String>>) -> Unit) {
-    val chosen = reply.chosen
-    val words = reply.words
-    val oneTap = questions.size == 1 && !questions[0].multiSelect
-    fun send() = act { submit(questions.associate { q ->
-        val typed = words[q.question].orEmpty().trim()
-        q.question to if (typed.isNotEmpty()) listOf(typed) else chosen[q.question].orEmpty()
-    }) }
-    Column(within(bounded)) {
-        questions.forEachIndexed { n, q ->
-            Asked(q.question, first = n == 0, niche && n == 0, q.header, q.multiSelect)
-            q.options.forEachIndexed { i, option ->
-                val recommended = option.trimEnd().endsWith(RECOMMENDED)
-                val picked = option in chosen[q.question].orEmpty()
-                Answer(
-                    i + 1,
-                    if (recommended) option.trimEnd().removeSuffix(RECOMMENDED).trimEnd() else option,
-                    q.descriptions.getOrNull(i).orEmpty(),
-                    note = if (recommended) "recommended" else "",
-                    chosen = picked,
-                ) {
-                    if (oneTap) return@Answer act { submit(mapOf(q.question to listOf(option))) }
-                    words[q.question] = ""
-                    val now = chosen[q.question].orEmpty()
-                    chosen[q.question] = when {
-                        picked -> now - option
-                        q.multiSelect -> now + option
-                        else -> listOf(option)
-                    }
-                }
-            }
-            if (own) {
-                val typed = words[q.question].orEmpty()
-                OwnWords(typed, { words[q.question] = it; if (it.isNotBlank()) chosen.remove(q.question) }, "or your own words", send = if (oneTap && typed.isNotBlank()) ::send else null)
+    if (questions.size == 1) {
+        val q = questions[0]
+        val send = { act { submit(reply.answers(questions)) } }
+        Column(within(bounded)) {
+            AnswersOf(q, reply, niche, own, about = q.header, go = if (!q.multiSelect && reply.answered(q)) send else null) { if (q.multiSelect) reply.pick(q, it) else act { submit(mapOf(q.question to listOf(it))) } }
+        }
+        if (q.multiSelect) {
+            Hairline()
+            Ends("answer", if (reply.answered(q)) "${reply.answers(questions).getValue(q.question).size} chosen" else if (enlarged) "" else "choose first", enabled = reply.answered(q), onClick = send)
+        }
+        return
+    }
+    // A tap that was meant for the question before is none for the one that took its place.
+    val settling = remember { Settling(SystemClock::uptimeMillis) }
+    settling.show(listOf("${reply.at}"))
+    val now = { what: () -> Unit -> act { if (settling.ready()) what() } }
+    val names = remember(questions) { namesOf(questions) }
+    Names(questions, names, reply, one = enlarged || bounded && low()) { i -> act { reply.at = i } }
+    AnimatedContent(
+        reply.at,
+        if (bounded) Modifier.weight(1f, fill = false) else Modifier,
+        transitionSpec = {
+            val way = if (targetState > initialState) 1 else -1
+            (fadeIn(tween(130, 130)) + slideInHorizontally(tween(260)) { way * it / 7 }) togetherWith (fadeOut(tween(130)) + slideOutHorizontally(tween(260)) { -way * it / 7 })
+        },
+        label = "question",
+    ) { at ->
+        Column(if (bounded) Modifier.scrolls() else Modifier) {
+            val q = questions.getOrNull(at)
+            if (q != null) AnswersOf(q, reply, niche, own, named = true, go = if (reply.answered(q)) ({ now { reply.goOn(questions) } }) else null) { now { reply.pick(q, it); if (!q.multiSelect) reply.goOn(questions) } }
+            else questions.forEachIndexed { i, each -> Overlooked(names[i], each, reply) { now { reply.at = i } } }
+        }
+    }
+    val q = questions.getOrNull(reply.at)
+    val next = reply.next(questions)
+    if (q == null) questions.count { !reply.answered(it) }.let { open -> Ends("answer", if (open > 0) "$open still open" else "", enabled = open == 0) { now { submit(reply.answers(questions)) } } }
+    else if (q.multiSelect) Ends("go on", if (!reply.answered(q)) "choose first" else if (next < questions.size) "to ${names[next]}" else "to look it over", enabled = reply.answered(q)) { now { reply.goOn(questions) } }
+}
+
+/** All the questions by name, over the one that is shown: a tick for one that is answered, a dot for one that is open, and a line under this one.
+ *  A touch goes to any. They go on in a second line, or where there is little room, in [one] that scrolls. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Names(questions: List<Question>, names: List<String>, reply: Reply, one: Boolean, go: (Int) -> Unit) {
+    val p = paint
+    val each = @Composable {
+        questions.forEachIndexed { i, q ->
+            val here = i == reply.at
+            val done = reply.answered(q)
+            val show = remember { BringIntoViewRequester() }
+            if (one) LaunchedEffect(here) { if (here) show.bringIntoView() }
+            Row(
+                Modifier.height(40.dp * grown).bringIntoViewRequester(show).press("Go to it") { go(i) }.padding(end = if (one) 24.dp else 0.dp).semantics(mergeDescendants = true) { selected = here; stateDescription = if (done) "answered" else "still open" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Words(if (done) "✓" else "·", Modifier.width(14.dp * grown).clearAndSetSemantics {}, color = if (done) p.text else p.textDim, strong = done)
+                Words(names[i], (if (one) Modifier else Modifier.weight(1f, fill = false)).drawBehind { if (here) drawRect(p.attention, Offset(1.dp.toPx(), size.height + 2.dp.toPx()), Size(size.width - 2.dp.toPx(), 1.dp.toPx())) }, color = if (here) p.text else if (done) p.textSoft else p.textDim, strong = here)
             }
         }
     }
-    if (!oneTap) {
-        val answered = questions.all { q -> words[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty() }
-        val count = questions.sumOf { q -> if (words[q.question].orEmpty().isNotBlank()) 1 else chosen[q.question].orEmpty().size }
-        Hairline()
-        Ends("answer", if (answered) "$count chosen" else if (enlarged) "" else "choose first", enabled = answered, onClick = ::send)
+    val beside = Modifier.padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right - Guide.Bearing, top = 4.dp)
+    if (one) Row(Modifier.horizontalScroll(rememberScrollState()).then(beside)) { each() }
+    else FlowRow(beside.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { each() }
+}
+
+/** One of several on the last page: its name and what was answered, which a touch changes. */
+@Composable
+private fun Overlooked(name: String, q: Question, reply: Reply, change: () -> Unit) {
+    val p = paint
+    val done = reply.answered(q)
+    Lines(Modifier.press("Change it", onClick = change), foot = 13.dp) {
+        Line(Modifier.step(23.dp), end = { Glyph("next", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(if (done) name else "$name, still open", color = if (done) p.textDim else p.attention) }
+        Line(Modifier.step(20.dp)) { Words(if (done) reply.answers(listOf(q)).getValue(q.question).joinToString(", ", transform = ::plain) else q.question, strong = done, color = if (done) p.text else p.textSoft, lines = 3) }
+    }
+}
+
+private fun plain(option: String) = option.trimEnd().removeSuffix(RECOMMENDED).trimEnd()
+
+/** A question, its answers by their numbers, and one's own words. [go]: with what is chosen or written. */
+@Composable
+private fun AnswersOf(q: Question, reply: Reply, niche: Boolean, own: Boolean, about: String = "", named: Boolean = false, go: (() -> Unit)? = null, pick: (String) -> Unit) {
+    val typed = reply.words[q.question].orEmpty()
+    Asked(q.question, first = true, niche, about, q.multiSelect, named)
+    q.options.forEachIndexed { i, option ->
+        Answer(i + 1, plain(option), q.descriptions.getOrNull(i).orEmpty(), note = if (plain(option) != option.trimEnd()) "recommended" else "", chosen = option in reply.chosen[q.question].orEmpty()) { pick(option) }
+    }
+    if (own) OwnWords(typed, { reply.words[q.question] = it; if (it.isNotBlank()) reply.chosen.remove(q.question) }, "or your own words", send = if (typed.isNotBlank()) go else null)
+    else if (typed.isNotBlank()) Lines(Modifier.semantics { selected = true }, foot = 19.dp) {
+        Line(Modifier.step(29.dp), sign = { GlyphSign("prompt", paint.text) }, end = { SignMark(Sign.Here, Modifier.beside(), back = true) }) { Words(typed, strong = true, lines = MANY) }
     }
 }

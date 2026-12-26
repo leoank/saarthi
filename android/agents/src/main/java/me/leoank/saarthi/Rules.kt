@@ -1,9 +1,11 @@
 package me.leoank.saarthi
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uniffi.saarthi_core.Question
 
 // What decides which request, session or prompt a touch is for, apart from the screens, so that it is
 // tested without one.
@@ -17,6 +19,51 @@ class Reply {
     val words = mutableStateMapOf<String, String>()
     var denying by mutableStateOf(false)
     var why by mutableStateOf("")
+
+    /** Which of several questions is shown; as many as there are: all of them, to be looked over before they go. */
+    var at by mutableIntStateOf(0)
+
+    fun answered(q: Question): Boolean = words[q.question].orEmpty().isNotBlank() || chosen[q.question].orEmpty().isNotEmpty()
+
+    /** What goes to Claude. */
+    fun answers(questions: List<Question>): Map<String, List<String>> = questions.associate { q ->
+        val own = words[q.question].orEmpty().trim()
+        q.question to if (own.isNotEmpty()) listOf(own) else chosen[q.question].orEmpty()
+    }
+
+    /** To the next that is still open, from here on and round, or to all of them. */
+    fun goOn(questions: List<Question>) { at = next(questions) }
+
+    fun next(questions: List<Question>): Int =
+        (1..questions.size).map { (at + it) % questions.size }.firstOrNull { it != at && !answered(questions[it]) } ?: questions.size
+
+    /** An answer that is chosen, or taken back where there may be several. */
+    fun pick(q: Question, option: String) {
+        words[q.question] = ""
+        val now = chosen[q.question].orEmpty()
+        chosen[q.question] = if (!q.multiSelect) listOf(option) else if (option in now) now - option else now + option
+    }
+
+    /** What was typed for the question that is shown: the number of an answer, several of them where they may be, or one's own words. */
+    fun say(questions: List<Question>, text: String) {
+        val q = questions.getOrNull(at) ?: return
+        val named = text.split(' ', ',').filter { it.isNotBlank() }.map { q.options.getOrNull((it.trimEnd('.').toIntOrNull() ?: 0) - 1) }
+        if (named.isNotEmpty() && null !in named && (q.multiSelect || named.size == 1)) {
+            words[q.question] = ""
+            chosen[q.question] = named.filterNotNull().distinct()
+        } else {
+            chosen.remove(q.question)
+            words[q.question] = text.trim()
+        }
+        goOn(questions)
+    }
+}
+
+/** What each of several questions is called where all are named: by its header, by its number where it has none, and by both where
+ *  two have the same. */
+fun namesOf(questions: List<Question>): List<String> {
+    val headers = questions.map { it.header.trim().lowercase() }
+    return headers.mapIndexed { i, h -> if (h.isEmpty()) "question ${i + 1}" else if (headers.count { it == h } > 1) "$h ${i + 1}" else h }
 }
 
 /** Keeps a touch from what has just come under the finger: when the requests that are shown change, one that
