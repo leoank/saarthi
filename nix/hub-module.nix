@@ -346,6 +346,8 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      # Restarted once the rest of a switch is done, and not stopped before it: it would be away for as long as that takes.
+      stopIfChanged = false;
       serviceConfig = {
         ExecStart = lib.escapeShellArgs (
           [

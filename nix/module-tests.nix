@@ -115,6 +115,8 @@ let
           systemUser = hubBase.users.users.saarthi-hub.isSystemUser;
           rw = s.serviceConfig.ReadWritePaths;
           firewallClosed = !(builtins.elem 7700 hubBase.networking.firewall.allowedTCPPorts);
+          # Away for its own restart, and not for a whole switch.
+          stops = s.stopIfChanged;
           noTailnet = !(lib.hasInfix "--tailnet" e);
           families = s.serviceConfig.RestrictAddressFamilies;
         };
@@ -129,6 +131,7 @@ let
         systemUser = true;
         rw = [ "/var/lib/saarthi-hub" ];
         firewallClosed = true;
+        stops = false;
         noTailnet = true;
         families = [
           "AF_INET"
