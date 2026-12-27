@@ -110,7 +110,7 @@ macro_rules! json {
 impl Verb {
     pub fn json(&self) -> bool {
         json!(self: Start Send Wait Resume Fork Show About Interrupt Kill Rm Set Label Unqueue Tasks Draft Ask Allow Deny
-            Answer Ls Watch Stats Whoami Accounts Models Quotas Labels Rules Node)
+            Answer Ls Watch Stats Whoami Accounts Models Quotas Labels Rules Node Trust)
     }
 
     pub async fn go(self) -> Did {
@@ -233,6 +233,10 @@ impl Verb {
                 let ask = v2::KillRequest { session: args.session };
                 let r = hub.ask(ask, |c, r| async move { c.sessions().kill(r).await }).await?;
                 over(out, if r.was_over { "it had ended" } else { "" })
+            }
+            Self::Trust(With { args, to }) => {
+                let (hub, out) = at(to).await?;
+                super::trust::trust(out, &hub, args).await
             }
             Self::Rm(With { args, to }) => {
                 if !args.yes {

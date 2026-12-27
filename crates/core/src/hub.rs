@@ -11,6 +11,7 @@ use tokio::sync::watch;
 use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{Response, Status};
 
+use crate::folders::{FolderInfo, Trusted};
 use crate::models;
 use crate::quotas::{self, QuotaInfo, RefusedTurn};
 use crate::sharing::WeekInfo;
@@ -537,6 +538,36 @@ impl Hub {
         let change = Some(set_node_request::Change::Account(named(name)));
         let req = v2::SetNodeRequest { node: node_id, change };
         self.ask(req, |c, r| async move { c.nodes().set(r).await }).await.map(|_| ())
+    }
+
+    /// What a directory's settings would have a session run there, and whether they are trusted (ADR-0114).
+    pub async fn look_at_folder(&self, node: String, cwd: String, harness: String) -> Result<FolderInfo, CoreError> {
+        let req = v2::LookAtFolderRequest { node, cwd, harness };
+        Ok(self.ask(req, |c, r| async move { c.nodes().look_at_folder(r).await }).await?.into())
+    }
+
+    /// Trusts it as it was `seen` ([`FolderInfo::seen`]); with nothing seen, no more.
+    pub async fn trust_folder(
+        &self,
+        node: String,
+        cwd: String,
+        harness: String,
+        seen: String,
+    ) -> Result<Trusted, CoreError> {
+        let req = v2::TrustFolderRequest {
+            node: node.clone(),
+            cwd: cwd.clone(),
+            harness: harness.clone(),
+            seen: seen.clone(),
+        };
+        match self.hub.ask(req, |c, r| async move { c.nodes().trust_folder(r).await }).await {
+            Ok(folder) => Ok(Trusted { folder: folder.into(), moved: false }),
+            Err(e) => {
+                // Refused as it is another by now, or for a reason of its own.
+                let now = self.look_at_folder(node, cwd, harness).await.ok().filter(|now| now.seen != seen);
+                now.map(|folder| Trusted { folder, moved: true }).ok_or(e.into())
+            }
+        }
     }
 
     /// Has the hub post notifications to a UnifiedPush endpoint (ADR-0026).

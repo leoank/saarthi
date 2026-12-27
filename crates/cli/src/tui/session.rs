@@ -4,6 +4,7 @@
 //! from the core's view; text is wrapped here, so each row's height is known and the window scrolls by lines, through a
 //! row taller than itself too.
 
+use std::cell::RefCell;
 use std::time::Instant;
 
 use ratatui::Frame;
@@ -13,6 +14,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_order};
 use saarthi_core::draft::Draft;
+use saarthi_core::folders::{folder_word, unfollowed_says};
 use saarthi_core::format::{ago, amount, dollars, elapsed, short_path};
 use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
 use saarthi_core::opened::OpenedSession;
@@ -786,7 +788,7 @@ pub fn reason(what: &str, why: &str, width: usize) -> Vec<Line<'static>> {
 }
 
 /// A choice's number, the key that picks it.
-fn number(k: usize, on: bool) -> Span<'static> {
+pub fn number(k: usize, on: bool) -> Span<'static> {
     Span::styled(format!(" {}  ", k + 1), if on { t::asks() } else { t::soft() })
 }
 
@@ -856,8 +858,14 @@ fn asked_to_allow(p: &PendingInfo, width: usize) -> Vec<Line<'static>> {
 
 /// As much of it as there is `room` for, from where it was read to. Its end has to be in view before it is allowed; till then
 /// the last line says how many are not.
-fn read_to_allow(sc: &Screen, id: &str, lines: Vec<Line<'static>>, width: usize, room: usize) -> Vec<Line<'static>> {
-    let mut read = sc.asked.borrow_mut();
+pub fn read_to_allow(
+    read: &RefCell<Asked>,
+    id: &str,
+    lines: Vec<Line<'static>>,
+    width: usize,
+    room: usize,
+) -> Vec<Line<'static>> {
+    let mut read = read.borrow_mut();
     if read.id != id {
         *read = Asked { id: id.into(), ..Default::default() };
     }
@@ -940,7 +948,8 @@ fn input_box(
         return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let mut lines = read_to_allow(sc, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6 + taken));
+        let mut lines =
+            read_to_allow(&sc.asked, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6 + taken));
         let seen = sc.asked.borrow().seen.is_some();
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
@@ -1094,6 +1103,7 @@ pub fn draw(
     unfiled: bool,
     quota: Option<&QuotaInfo>,
     by: &str,
+    trusted: bool,
     now_ms: i64,
 ) {
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
@@ -1126,6 +1136,16 @@ pub fn draw(
         queued.insert(0, Line::from(head).ink(t::dim()));
     }
     queued.truncate(4);
+    if let Some(u) = session.and_then(|s| s.unfollowed.as_ref()).filter(|_| waiting.is_empty() && own) {
+        queued.push(match trusted {
+            true => Line::from(format!("  {} is trusted from the next start", folder_word(&u.folder))).ink(t::dim()),
+            false => Line::from(format!("  {}: ctrl-s shows them", unfollowed_says(u))).ink(if u.changed {
+                t::asks()
+            } else {
+                t::dim()
+            }),
+        });
+    }
     // Asked in a line, and not while the box asks something.
     if unfiled && waiting.is_empty() && own {
         queued.push(Line::from("  no project yet: ctrl-g files it").ink(t::dim()));
@@ -1474,7 +1494,7 @@ mod tests {
         let sc = Screen::default();
         let long: Vec<String> = (1..=30).map(|n| format!("echo {n}")).collect();
         let p = bash(&long.join("\n"));
-        let draw = |room| text(&read_to_allow(&sc, &p.id, asked_to_allow(&p, 40), 40, room));
+        let draw = |room| text(&read_to_allow(&sc.asked, &p.id, asked_to_allow(&p, 40), 40, room));
         let first = draw(11);
         assert_eq!((first.len(), first[10].as_str()), (11, "21 more lines · pgdn goes on"));
         assert!(sc.asked.borrow().seen.is_none());
@@ -1488,7 +1508,7 @@ mod tests {
         draw(11);
         assert!(sc.asked.borrow().seen.is_some());
         // Another is another.
-        read_to_allow(&sc, "q", asked_to_allow(&p, 40), 40, 11);
+        read_to_allow(&sc.asked, "q", asked_to_allow(&p, 40), 40, 11);
         assert!(sc.asked.borrow().seen.is_none());
     }
 

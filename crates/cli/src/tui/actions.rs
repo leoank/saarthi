@@ -17,7 +17,14 @@ use super::watch::{FromSession, Listen, Open, cache_dir, cost, end_preview};
 
 /// What a tab shows, asked for beside the event loop; it comes back as [`Loaded`].
 pub(super) fn loads(a: &Action) -> bool {
-    matches!(a, Action::HistoryLoad { .. } | Action::StatsLoad | Action::Search { .. })
+    matches!(
+        a,
+        Action::HistoryLoad { .. }
+            | Action::StatsLoad
+            | Action::Search { .. }
+            | Action::LookAtFolder { .. }
+            | Action::TrustFolder { .. }
+    )
 }
 
 pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &mpsc::UnboundedSender<Loaded>) {
@@ -74,6 +81,23 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
             tokio::spawn(async move {
                 let hits = in_time(tokio::time::timeout(CALL, hub.search(query, node, filter)).await);
                 let _ = tx.send(Loaded::Search { asked_gen, hits });
+            });
+        }
+        Action::LookAtFolder { at } => {
+            let tx = loaded.clone();
+            tokio::spawn(async move {
+                let asked = hub.look_at_folder(at.node.clone(), at.cwd.clone(), at.harness.clone());
+                let got = in_time(tokio::time::timeout(CALL, asked).await).map(|f| (f, false));
+                let _ = tx.send(Loaded::Folder { at, got: Box::new(got), gave: None });
+            });
+        }
+        Action::TrustFolder { at, seen } => {
+            let tx = loaded.clone();
+            tokio::spawn(async move {
+                let gave = Some(!seen.is_empty());
+                let asked = hub.trust_folder(at.node.clone(), at.cwd.clone(), at.harness.clone(), seen);
+                let got = in_time(tokio::time::timeout(CALL, asked).await).map(|t| (t.folder, t.moved));
+                let _ = tx.send(Loaded::Folder { at, got: Box::new(got), gave });
             });
         }
         _ => {}

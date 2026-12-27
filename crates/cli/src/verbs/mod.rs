@@ -5,6 +5,7 @@ mod args;
 pub mod forms;
 mod mcp;
 mod run;
+mod trust;
 
 pub use args::Verb;
 use std::io::{ErrorKind, Write};
@@ -200,8 +201,8 @@ mod tests {
         ("Nodes.List", "ls"),
         ("Nodes.Health", "node"),
         ("Nodes.Set", "node"),
-        ("Nodes.LookAtFolder", "none: a phone's, as an agent can type whatever a person can at a terminal"),
-        ("Nodes.TrustFolder", "none: a phone's, as an agent can type whatever a person can at a terminal"),
+        ("Nodes.LookAtFolder", "trust"),
+        ("Nodes.TrustFolder", "trust"),
         ("Nodes.Shells", "node"),
         ("Nodes.KillShell", "none: a shell is ended where it is open"),
         ("Nodes.Terminal", "connect"),

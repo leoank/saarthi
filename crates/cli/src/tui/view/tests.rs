@@ -740,3 +740,143 @@ fn what_only_the_hub_has_is_said_to_be_there_while_it_is_away() {
         assert!(screen.contains(says) && !screen.contains("No Claude accounts"), "{screen}");
     }
 }
+
+fn tally(trust: saarthi_core::FolderTrust, hooks: usize) -> saarthi_core::FolderInfo {
+    use saarthi_core::{FolderProgram, FolderRuns, RunsKind};
+    let set = ".claude/settings.json".to_string();
+    let hook = |n: usize| FolderRuns {
+        kind: RunsKind::Hook,
+        name: "PreToolUse".into(),
+        what: if n == 0 { "bin/check".into() } else { format!("bin/hook{n}") },
+        file: set.clone(),
+        programs: if n == 0 { vec!["bin/check".into()] } else { vec![] },
+        new: false,
+    };
+    saarthi_core::FolderInfo {
+        folder: "/home/ank/work/tally".into(),
+        trust,
+        runs: (0..hooks).map(hook).collect(),
+        seen: format!("word{hooks}"),
+        programs: vec![FolderProgram {
+            path: "bin/check".into(),
+            text: "#!/bin/sh\nexit 0 \u{202e}\n".into(),
+            lines: 2,
+            changed: trust == saarthi_core::FolderTrust::Changed,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+/// A folder is trusted by the word of what was shown, once its end was in view; until then a yes goes on to it. A no never waits.
+#[test]
+fn a_folder_is_trusted_once_all_of_it_was_in_view() {
+    use crate::tui::state::{Action, SETTLES};
+    use saarthi_core::{FolderTrust, Unfollowed};
+    let mut s = sample();
+    let mut node = s.live.nodes["g"].clone();
+    node.may_trust = true;
+    s.apply(Change::Node { node });
+    let u = Unfollowed { folder: "/home/ank/work/tally".into(), changed: false, lacks: vec!["1 hook".into()] };
+    let session = SessionInfo { unfollowed: Some(u), ..s.live.sessions["s1"].clone() };
+    s.apply(Change::Session { session: session.clone() });
+    while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
+        s.key(Key::Down);
+    }
+    let Some(Action::LookAtFolder { at }) = s.key(Key::Char('T')) else { panic!("{:?}", s.mode()) };
+    assert_eq!((&*at.node, &at.cwd), ("g", &session.cwd));
+    assert!(text(&s, 100, 30).contains("One moment."));
+
+    // Forty hooks are more than there is room for.
+    s.folder_arrived(at.clone(), Ok((tally(FolderTrust::Nobody, 40), false)), None);
+    let screen = text(&s, 100, 30);
+    for want in [
+        "They run as",
+        "A hook may also answer",
+        "before each call",
+        "bin/check",
+        "Trust it, once the rest was seen",
+        "more lines",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing\n{screen}");
+    }
+    assert_eq!(screen.matches("before each call").count(), 1, "said once\n{screen}");
+    for _ in 0..12 {
+        assert_eq!(s.key(Key::Char('2')), None);
+        text(&s, 100, 30);
+    }
+    assert!(text(&s, 100, 30).contains("Trust it, from the next start"));
+    std::thread::sleep(SETTLES);
+    assert_eq!(s.key(Key::Char('2')), Some(Action::TrustFolder { at: at.clone(), seen: "word40".into() }));
+
+    // It was another by then: that is shown, nothing of it counts as seen, and nothing was trusted.
+    s.folder_arrived(at.clone(), Ok((tally(FolderTrust::Nobody, 41), true)), Some(true));
+    let screen = text(&s, 100, 30);
+    assert!(screen.contains("It changed while you looked") && screen.contains("once the rest was seen"), "{screen}");
+    assert!(!s.is_trusted("s1"));
+    // Taken, it is over, and what runs says that it goes on as it began.
+    s.folder_arrived(at.clone(), Ok((tally(FolderTrust::Given, 41), false)), Some(true));
+    assert_eq!(s.mode(), &Mode::Normal);
+    assert!(s.is_trusted("s1") && text(&s, 160, 40).contains("trusted, from its next start"));
+
+    // Taking it back asks once more, and a no leaves it.
+    s.key(Key::Char('T'));
+    s.folder_arrived(at.clone(), Ok((tally(FolderTrust::Given, 1), false)), None);
+    text(&s, 100, 30);
+    assert_eq!(s.key(Key::Char('2')), None);
+    assert!(text(&s, 100, 30).contains("once more does it"));
+    assert_eq!(s.key(Key::Char('2')), Some(Action::TrustFolder { at, seen: String::new() }));
+    s.key(Key::Esc);
+    assert_eq!(s.mode(), &Mode::Normal);
+}
+
+#[test]
+fn what_changed_is_first_and_its_program_can_be_read() {
+    use saarthi_core::FolderTrust;
+    let mut s = sample();
+    let mut node = s.live.nodes["g"].clone();
+    (node.may_trust, node.spawn_roots) = (true, vec!["/home/ank/work".into()]);
+    s.apply(Change::Node { node });
+    // From the form of a new session, to which it goes back.
+    let Some(crate::tui::state::Action::LookAtFolder { at }) = s.key(Key::Char('n')) else { panic!("{:?}", s.mode()) };
+    let none = saarthi_core::FolderInfo { trust: FolderTrust::Nobody, ..Default::default() };
+    s.folder_arrived(at.clone(), Ok((none, false)), None);
+    assert!(!text(&s, 100, 40).contains("settings"), "a folder that brings nothing is not spoken of");
+    s.folder_arrived(at.clone(), Ok((tally(FolderTrust::Changed, 3), false)), None);
+    let screen = text(&s, 100, 40);
+    assert!(screen.contains("its settings changed: left out · ctrl-s shows them"), "{screen}");
+    s.key(Key::Ctrl('s'));
+    s.folder_arrived(at, Ok((tally(FolderTrust::Changed, 3), false)), None);
+    let screen = text(&s, 100, 40);
+    for want in [
+        "has changed. Trust it?",
+        "r reads bin/check: changed, 2 lines",
+        "the rest, as it was trusted: 2, o shows them",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing\n{screen}");
+    }
+    assert!(!screen.contains("bin/hook1"));
+    s.key(Key::Char('o'));
+    assert!(text(&s, 100, 40).contains("bin/hook1"));
+    s.key(Key::Char('r'));
+    let screen = text(&s, 100, 40);
+    assert!(screen.contains("1 #!/bin/sh") && screen.contains("2 exit 0 \\u{202e}"), "{screen}");
+    assert!(screen.contains("What it calls in its turn is not shown."), "{screen}");
+    s.key(Key::Esc);
+    s.key(Key::Esc);
+    assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
+}
+
+/// A client that may not trust there is told so, and asks for nothing.
+#[test]
+fn who_may_not_trust_a_folder_is_told() {
+    let mut s = sample();
+    while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
+        s.key(Key::Down);
+    }
+    assert_eq!(s.key(Key::Char('T')), None);
+    let screen = text(&s, 100, 30);
+    assert!(screen.contains("machine's own client never may") && screen.contains("on your phone"), "{screen}");
+    s.key(Key::Esc);
+    assert_eq!(s.mode(), &Mode::Normal);
+}

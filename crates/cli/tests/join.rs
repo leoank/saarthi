@@ -156,6 +156,8 @@ async fn a_machine_joins_and_its_node_and_command_line_are_in_without_a_restart(
     let ls = rig.run(&["ls", "nodes"]);
     assert!(ls.status.success() && said(&ls).contains("box"), "{}", said(&ls));
     fails(rig.run(&["invite", "client"]), "saarthi-hub invite");
+    // Nor does it trust a folder, as an agent there could.
+    fails(rig.run(&["trust", "box", "/tmp"]), "trust it on your phone, or in claude itself");
     assert!(said(&out).contains("Its node is linked"), "{}", said(&out));
     let spent = rig.join(&link, &["--yes"]);
     fails(spent, "used, or is over");

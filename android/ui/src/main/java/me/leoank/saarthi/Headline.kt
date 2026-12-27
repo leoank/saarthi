@@ -67,6 +67,7 @@ enum class Pane(val hindi: String, val english: String) {
     Shells("टर्मिनल", "shells"),
     Agents("दल", "agents"),
     RunsWith("विन्यास", "runs with"),
+    Trust("विश्वास", "trust this folder?"),
     History("इतिहास", "history"),
     Usage("उपयोग", "usage"),
     Notebooks("पुस्तिका", "notebooks"),
@@ -132,17 +133,19 @@ fun Headline(
     edge: Boolean = false,
     /** The room at its right end that something else takes. */
     taken: Dp = 0.dp,
+    /** What it is about has something to be looked at, as a request has always. */
+    asks: Boolean = pane == Pane.NeedsYou || pane == Pane.Asks,
     end: (@Composable () -> Unit)? = null,
 ) {
     val p = paint
-    val color = when (pane) {
-        Pane.NeedsYou, Pane.Asks -> p.attention
-        Pane.Working -> p.run
-        Pane.Failed -> p.bad
+    val color = when {
+        asks -> p.attention
+        pane == Pane.Working -> p.run
+        pane == Pane.Failed -> p.bad
         else -> p.textSoft
     }
     val rule = when {
-        pane == Pane.NeedsYou || pane == Pane.Asks -> p.attentionRule
+        asks -> p.attentionRule
         else -> p.rule
     }
     if (edge) return Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }.padding(end = Guide.Right - Guide.Bearing).hung(27.sp)) {

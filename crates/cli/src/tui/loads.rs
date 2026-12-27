@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use saarthi_core::Hub;
 use saarthi_core::projects::PROJECT;
+use saarthi_core::{FolderInfo, Hub};
 use tokio::sync::mpsc;
 
 use super::CALL;
 use super::actions::{Did, done};
-use super::state::{Action, DraftKey, Projects, State};
+use super::state::{Action, DraftKey, Place, Projects, State};
 
 /// What a load run in the background brought back, for the loop to apply: the history's
 /// pages and searches, and the statistics, so the screen keeps answering keys while the hub
@@ -40,6 +40,12 @@ pub(super) enum Loaded {
     Sheet {
         key: (String, String, String),
         got: Result<(String, bool), String>,
+    },
+    /// What a folder would run, whether that is another than what was to be trusted; and with `gave` that it was trusted, or no more.
+    Folder {
+        at: Place,
+        got: Box<Result<(FolderInfo, bool), String>>,
+        gave: Option<bool>,
     },
     /// What picking a project goes by.
     Projects(Projects),
@@ -93,6 +99,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Accounts(why) => state.no_accounts = why,
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
+        Loaded::Folder { at, got, gave } => state.folder_arrived(at, *got, gave),
         Loaded::Projects(p) => state.projects = p,
         Loaded::Done { action, got } => done(state, action, got),
         Loaded::Kept { key, got } => {

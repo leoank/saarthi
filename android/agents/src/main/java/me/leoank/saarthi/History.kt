@@ -256,4 +256,4 @@ private fun Place(machine: String, place: String) = Row {
 }
 
 /** How far east of UTC the phone's clock is now, for the core's days. */
-private fun offsetSeconds(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds
+internal fun offsetSeconds(): Int = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds

@@ -69,6 +69,10 @@ s_…  project=app
 them. `show` has what was said and done, `--follow` stays for what comes. `about <session>` says how one is and what you may do with it, `watch` prints every change.
 There are also `tasks`, `set`, `draft`, `unqueue`, `node`, `stats`, `accounts`, `models`, `quotas`, `labels` and `rules`, and `rm`, which deletes a session that has ended, for good: it asks, and where there is no terminal it needs `--yes`.
 
+`saarthi trust <node> <dir>` prints what a folder's [own settings](sessions.md#a-folders-own-settings) would have a session run, with `--read` the programs too, and asks whether to trust them: write `trust`, or press enter to leave them out.
+`--end` trusts it no more. Where there is no terminal nothing is asked and nothing trusted; `--json` has a word `seen`, and `--seen <word>` trusts it as it was then, or not at all when it has changed.
+**The machine's own `saarthi` may not**, as an agent there could type it too: it needs a token of yours, or is done on your phone.
+
 ## What waits for you
 
 ```console

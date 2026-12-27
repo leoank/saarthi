@@ -34,6 +34,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("i / x", "interrupt it / end it (asks first)"),
             ("L", "label it: key=value sets one, -key takes it off"),
             ("P", "the project it is of: one there is, or a new one typed"),
+            (
+                "T",
+                "its folder's own settings: what they would run, and to trust them (as ctrl-s in it, and in the form of a new session)",
+            ),
             ("f", "filter: machine, launcher, repository, label; ⏎ on one lists its values, typing narrows them"),
             ("v", "hide or show the preview of the session under the cursor"),
             (

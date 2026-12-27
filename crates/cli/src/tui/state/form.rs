@@ -236,6 +236,7 @@ impl State {
         };
         match key {
             Key::Esc => return (Mode::Normal, None),
+            Key::Ctrl('s') if f.fork.is_none() => return self.trust_of_form(&node, f),
             Key::Tab | Key::Down => f.field = fields[(at + 1) % fields.len()],
             Key::BackTab | Key::Up => f.field = fields[(at + fields.len() - 1) % fields.len()],
             Key::Left | Key::Right => {
@@ -349,6 +350,14 @@ impl State {
                 _ => {}
             },
         }
-        (Mode::New(f), None)
+        // What is still typed is no folder yet.
+        let there = nodes_now(self, f.node).filter(|_| f.fork.is_none() && f.field != Field::Directory);
+        let look = there.and_then(|node| self.look_for(&node, &f));
+        (Mode::New(f), look)
     }
+}
+
+/// The machine that a form names now.
+fn nodes_now(s: &State, at: usize) -> Option<NodeInfo> {
+    s.spawnable().get(at).map(|n| (*n).clone())
 }

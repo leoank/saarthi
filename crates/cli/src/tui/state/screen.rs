@@ -75,14 +75,14 @@ pub const SETTLES: Duration = Duration::from_millis(400);
 
 impl Asked {
     /// Goes on by a page, once what is there was drawn: keys that were typed ahead pass nothing by unseen.
-    fn go_on(&mut self) {
+    pub(super) fn go_on(&mut self) {
         if std::mem::take(&mut self.drawn) {
             self.top += self.page.max(2) - 1;
         }
     }
 
     /// Whether a yes counts now. One that comes too early begins the wait anew, so that a key held down never allows.
-    fn may_allow(&mut self) -> bool {
+    pub(super) fn may_allow(&mut self) -> bool {
         let settled = self.seen.is_some_and(|at| at.elapsed() >= SETTLES);
         if !settled {
             self.seen = Some(Instant::now());
@@ -292,6 +292,7 @@ impl State {
             Key::Ctrl('t') => return self.account_mode(node, session),
             // After a turn that was refused at a quota (ADR-0111).
             Key::Ctrl('r') => return (self.go_on(), None),
+            Key::Ctrl('s') => return self.trust_of(node, &session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
             Key::Ctrl('a') if sc.agents.is_empty() => {
                 self.say("Claude started no agents in it", false);

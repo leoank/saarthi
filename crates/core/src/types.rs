@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::agents::Agent;
 use crate::asked::{self, CallInput};
 use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
+use crate::folders::Unfollowed;
 use crate::harnesses::HarnessInfo;
 use crate::lists;
 use crate::quotas::{RefusedTurn, TurnWait};
@@ -36,6 +37,8 @@ pub struct NodeInfo {
     pub services: Vec<String>,
     /// Whether it offers a shell (ADR-0054).
     pub terminal: bool,
+    /// Whether this person may see what a folder there would run, and trust it (ADR-0114).
+    pub may_trust: bool,
     /// The tailnet its link last came over, by the hub's name for it; empty for plain TCP
     /// (ADR-0048).
     pub tailnet: String,
@@ -267,6 +270,8 @@ pub struct SessionInfo {
     pub launcher_title: String,
     /// Who launched the first of its line: itself launched by this one, or a session that was, and so on.
     pub launched_first: String,
+    /// It goes without its folder's settings, as nobody trusted them; none where it follows all that there is.
+    pub unfollowed: Option<Unfollowed>,
     /// Whose it is: to be said when that is not whoever looks.
     pub person: String,
     /// Its labels (`job` = `1234`, `project` = `saarthi`): a launcher's, a directory rule's or set later (ADR-0088).
@@ -541,6 +546,7 @@ impl SessionFilter {
 
 pub(super) fn node(n: v2::Node) -> NodeInfo {
     let terminal = n.can().any(|a| a == v2::NodeAct::Shell);
+    let may_trust = n.can().any(|a| a == v2::NodeAct::Trust);
     NodeInfo {
         id: n.id,
         name: n.name,
@@ -561,6 +567,7 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
         default_claude_token: unless(LOCAL, n.account),
         services: n.services,
         terminal,
+        may_trust,
         tailnet: n.tailnet,
         app: n.app,
         harnesses: n.harnesses.into_iter().map(Into::into).collect(),
@@ -655,6 +662,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         launched_by: s.launched_by,
         launcher_title: s.launcher_title,
         launched_first: s.launched_first,
+        unfollowed: s.unfollowed.map(Into::into),
         person: s.person,
         labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),
         permission_mode: s.mode,
