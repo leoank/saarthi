@@ -3355,7 +3355,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saarthi"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "anyhow",
  "axum",
@@ -3392,7 +3392,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-client"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "hyper-util",
  "saarthi-proto",
@@ -3406,7 +3406,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-core"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "axum",
  "getrandom 0.4.3",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-harness"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "jiff 0.2.38",
  "saarthi-proto",
@@ -3441,7 +3441,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-hub"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "anyhow",
  "axum",
@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-node"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3530,7 +3530,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-proto"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "prost",
  "serde",
@@ -3545,7 +3545,7 @@ dependencies = [
 
 [[package]]
 name = "saarthi-tailnet"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "anyhow",
  "hyper-util",
@@ -4792,7 +4792,7 @@ dependencies = [
 
 [[package]]
 name = "uniffi-bindgen"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "uniffi",
 ]
@@ -5495,7 +5495,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.31.0"
+version = "0.32.0-dev"
 dependencies = [
  "serde_json",
 ]
