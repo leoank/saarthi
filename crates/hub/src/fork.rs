@@ -578,7 +578,7 @@ impl Hub {
             bounds: Some(held.bounds.clone()),
             extras: beside.extras,
         });
-        let result = self.ask_by(by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await;
+        let result = self.ask_by(client, by, &r.to_node_id, &id, action, CARRY_TIMEOUT).await;
         let before = result.as_ref().ok().and_then(|r| made_before(&id, r));
         // One that may have been made all the same is told of when its node is back.
         if !by.may_be_done() || before.is_some() {

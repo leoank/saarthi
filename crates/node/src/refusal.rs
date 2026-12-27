@@ -2,7 +2,7 @@
 //! of control v2 it is (ADR-0103). A plain text is one that has nothing more to say.
 
 use saarthi_proto::control::v2::failure::Why;
-use saarthi_proto::control::v2::{Away, Failure, State, Unsupported, Unsure, WrongState};
+use saarthi_proto::control::v2::{Away, Failure, Refused, State, Unsupported, Unsure, WrongState};
 use saarthi_proto::event::v2::RequestClosed;
 use saarthi_proto::node::v2::CommandResult;
 use tonic::Code;
@@ -23,6 +23,13 @@ impl Refusal {
     /// What was asked for makes no sense, whatever the session's state.
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(message, Code::InvalidArgument, None)
+    }
+
+    /// Whoever asks may not.
+    pub fn refused(action: &str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        let refused = Refused { action: action.into(), reason: message.clone(), ..Default::default() };
+        Self::new(message, Code::PermissionDenied, Some(Why::Refused(refused)))
     }
 
     /// There is no such session, task, shell or request.

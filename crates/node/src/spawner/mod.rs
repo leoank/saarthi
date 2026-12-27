@@ -265,7 +265,7 @@ impl Spawner {
         }
         let harness = self.sessions.harness_wanted(harness).await?;
         let profile = self.contained.profiles.get(profile).map_err(Refusal::invalid)?.cloned();
-        let dir = self.allowed(cwd, create).map_err(Refusal::invalid)?;
+        let dir = self.allowed(cwd, create, given.within.as_deref())?;
         self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account, given).await
     }
 
@@ -438,6 +438,10 @@ impl Spawner {
             let claude = std::mem::replace(&mut program, text(saarthi));
             let before = ["hold".to_string(), text(&file), "--".into(), claude];
             invocation.args.splice(0..0, before);
+        }
+        // A session that may write there may have put a link in its place since it was looked at.
+        if contained.is_some() && dir.canonicalize().ok().as_deref() != Some(dir) {
+            return Err(Refusal::invalid(format!("{} is not the directory any more that it was", dir.display())));
         }
         let child = way.spawn(&at, &program, &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
@@ -1654,8 +1658,8 @@ echo closed >> LOG
             ..Default::default()
         };
         let new = uuid::Uuid::new_v4().to_string();
-        assert!(spawner.fork(&id, &fork).await.unwrap_err().contains("already here"));
-        spawner.fork(&new, &fork).await.unwrap();
+        assert!(spawner.fork(&id, &fork, None).await.unwrap_err().contains("already here"));
+        spawner.fork(&new, &fork, None).await.unwrap();
         let text = log_has(&log, "another way").await;
         assert!(text.contains(&format!("--resume {new}")) && text.contains("proxy=403"), "{text}");
         let copy = crate::sessions::transcript_path(&own(&new).join("claude"), &cwd, &new);

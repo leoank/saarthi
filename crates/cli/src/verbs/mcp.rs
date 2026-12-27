@@ -310,7 +310,7 @@ impl Server {
                 &["node", "dir"],
                 json!({
                     "node": text("By its name or id"),
-                    "dir": text("On the node, under one of its spawn_roots"),
+                    "dir": text("On the node, under one of its spawn_roots. From a session in a sandbox only that one's own directory, or one below it"),
                     "prompt": text("What it is to do; without one it waits for `send`"),
                     "create": {"type": "boolean", "description": "Make the directory if it is not there"},
                     "mode": text(&mode),

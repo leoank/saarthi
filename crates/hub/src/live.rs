@@ -282,20 +282,8 @@ impl Live {
         action: command::Action,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
-        self.command_by(uuid::Uuid::new_v4().simple().to_string(), false, node_id, session_id, action, timeout).await
-    }
-
-    /// The same by an id of the caller's; `again` when the node may have been asked by it before.
-    pub async fn command_by(
-        &self,
-        id: String,
-        again: bool,
-        node_id: &str,
-        session_id: &str,
-        action: command::Action,
-        timeout: Duration,
-    ) -> Result<CommandResult, Status> {
-        let cmd = Command { id, session_id: session_id.to_string(), action: Some(action), again, ..Default::default() };
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let cmd = Command { id, session_id: session_id.into(), action: Some(action), ..Default::default() };
         self.carry(node_id, cmd, timeout).await
     }
 
@@ -312,7 +300,8 @@ impl Live {
         self.carry(node_id, cmd, COMMAND_TIMEOUT).await
     }
 
-    async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
+    /// The same of a command whose id is the caller's.
+    pub(crate) async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
         let id = cmd.id.clone();
         let (link, tx) = match self.nodes.lock().await.get(node_id) {
             Some(n) => (n.link, n.tx.clone()),
@@ -485,8 +474,9 @@ mod tests {
         let live = Live::new();
         let (tx, mut asked) = mpsc::channel(1);
         live.link("n1", tx, Offers::default()).await;
-        let action = command::Action::Kill(Default::default());
-        let command = live.command_by("c".into(), false, "n1", "s", action, COMMAND_TIMEOUT);
+        let kill = Some(command::Action::Kill(Default::default()));
+        let cmd = Command { id: "c".into(), action: kill, ..Default::default() };
+        let command = live.carry("n1", cmd, COMMAND_TIMEOUT);
         let answers = async {
             asked.recv().await.unwrap().unwrap();
             let said = |note: &str| CommandResult { command_id: "c".into(), note: note.into(), ..Default::default() };

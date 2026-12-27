@@ -416,6 +416,10 @@ pub struct Command {
     /// Who decides, of one that decides a request: the node says it with the request's end.
     #[prost(string, tag = "23")]
     pub by: ::prost::alloc::string::String,
+    /// The session that asks for it, when one does. One in a sandbox starts others in its own directory alone, which its node
+    /// judges, as that knows the disk (ADR-0110).
+    #[prost(string, tag = "24")]
+    pub for_session: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
         tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"

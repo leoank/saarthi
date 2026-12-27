@@ -350,7 +350,7 @@ A session that another started stands below it. To the hub the agent in a sessio
 | go on with one that ended, fork | fork | as a prompt, under the account it has |
 | **answer a request**, change the mode, the model or the account, delete | **no** | **no** |
 
-It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden. At most
+It starts another **as it is itself**: on its machine, in its profile, its mode, under its account, with its bounds, to which it may add a prompt and tools that are forbidden; and from a [sandbox](sandboxes.md) in its own directory or below it. At most
 8 below the same first session live at once, and they stand 3 deep. A request of any of them is yours to answer. What it starts is counted by the
 [quotas](#quotas) for whoever launched the first, and has its labels that a quota goes by. Those it changes on nothing, neither on itself. Whatever its person may not, and its app if it is of one, it may not either.
 

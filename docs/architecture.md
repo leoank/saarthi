@@ -555,7 +555,8 @@ an entity set that follows nodes, sessions, accounts and people.
 - What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
   is *in* all above it, so the policies say `resource in principal`, and a deleted one between them breaks nothing. The line is what quotas and numbers count by.
 - A session starts another as it is itself (`Hub::like_itself`): what it does not say is filled in with its own, and what it says otherwise the policies refuse. How deep
-  that is and how many live is asked of them with each start and resume; those on their way are counted too (`line::Starting`).
+  that is and how many live is asked of them with each start and resume; those on their way are counted too (`line::Starting`). Where, the node judges, which is told who
+  asks (`Command.for_session`): from a sandbox only in the directory that the session was started in, or below (`Spawner::keeps_to`).
 - What a session never may, `Resolve` among it, is no action of a session's in the schema: no policy can give it.
 - Whoever is in no role, as the offboarded are, and an app without a credential may nothing (`authz/always.cedar`): what acts for them may run on.
 - The policies are a bootstrap set, built in (`default.cedar`) or from `--policies` and read

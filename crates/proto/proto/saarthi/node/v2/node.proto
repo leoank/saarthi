@@ -280,6 +280,9 @@ message Command {
   bool again = 22;
   // Who decides, of one that decides a request: the node says it with the request's end.
   string by = 23;
+  // The session that asks for it, when one does. One in a sandbox starts others in its own directory alone, which its node
+  // judges, as that knows the disk (ADR-0110).
+  string for_session = 24;
   oneof action {
     saarthi.event.v1.Resolution resolve = 3;
     Prompt prompt = 4;

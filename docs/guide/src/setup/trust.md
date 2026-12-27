@@ -68,7 +68,7 @@ A [profile](sandboxes.md) says how a session is held. `host` is no sandbox, and 
 - **A machine's own login** lies where Claude Code keeps it, for every program of yours to read. A sandbox does not have it. <!-- boxes.rs -->
 - **Pi's key is in the session**, in a sandbox too, if you give it one.
 - **Codex's key is in the memory of Codex**, and in no file that the session sees. <!-- codex.rs, the same test; that the memory is not read: EXP-20261227-47majk, by hand --> On Linux that wants `kernel.yama.ptrace_scope` at 1 or more.
-- **A session has no credential of saarthi's.** It has a socket that is that session at the hub: it sees and steers itself and what it started. In a sandbox it has no other way there. On the host it can take the machine's, and be you. <!-- crates/cli/tests/session.rs, crates/core/tests/boxed.rs, boxes.rs -->
+- **A session has no credential of saarthi's.** It has a socket that is that session at the hub: it sees and steers itself and what it started. In a sandbox it has no other way there, and starts others in its own directory or below it alone. On the host it can take the machine's, and be you. <!-- crates/cli/tests/session.rs, crates/core/tests/boxed.rs, boxes.rs -->
 - **The machine's identity** is in a file of yours that no sandbox reads. Whoever takes it is that machine, and you but for admin work, until you [revoke it](hub.md#people-and-tokens).
 
 ## The hub, and the people on it

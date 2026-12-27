@@ -121,9 +121,10 @@ impl Spawner {
         let harness = self.sessions.harness_wanted(harness).await?;
         // One that was started in a sandbox here goes on in it, where it was started, whatever it left behind.
         let boxed = self.contained.profiles.all().find_map(|p| Some((p.clone(), p.own(id)?.began()?)));
+        let within = given.within.as_deref();
         let (dir, profile) = match boxed {
-            Some((profile, began)) => (self.allowed(&began.to_string_lossy(), false)?, Some(profile)),
-            None => match self.found(&*harness, id, cwd, ran_in).await? {
+            Some((profile, began)) => (self.allowed(&began.to_string_lossy(), false, within)?, Some(profile)),
+            None => match self.found(&*harness, id, cwd, ran_in, within).await? {
                 Ok(found) => found,
                 Err(fork) => return Ok(fork),
             },
@@ -173,15 +174,16 @@ impl Spawner {
         id: &str,
         cwd: &str,
         ran_in: &str,
+        within: Option<&Path>,
     ) -> Result<Result<(PathBuf, Option<Profile>), Resumed>, Refusal> {
         let here = self.belongs_here(harness, cwd, id).await;
         let own = here.as_ref().and_then(|(path, own)| {
-            let own = self.allowed(own, false).ok()?;
+            let own = self.allowed(own, false, within).ok()?;
             // Where the harness would find it, and no other.
             let name = crate::fork::project(harness.records()?, &own.to_string_lossy());
             path.parent()?.ends_with(name).then_some(own)
         });
-        let dir = own.map_or_else(|| self.allowed(cwd, false), Ok)?;
+        let dir = own.map_or_else(|| self.allowed(cwd, false, within), Ok)?;
         let records = harness.records();
         let has = |config: &Path| records.is_some_and(|r| r.path(config, &dir.to_string_lossy(), id).exists());
         let local = if has(self.sessions.config_of(harness)) {
@@ -217,14 +219,19 @@ impl Spawner {
     /// resumed, under the profile asked for as any start is. Where the source itself ran, its lines
     /// are written as they are but for the session's id: claude keeps its thinking and its prompt cache
     /// only while nothing before them changed.
-    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<Carried, Refusal> {
+    pub async fn fork(
+        self: &Arc<Self>,
+        id: &str,
+        f: &saarthi_proto::node::v2::Fork,
+        within: Option<&Path>,
+    ) -> Result<Carried, Refusal> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
         let harness = self.sessions.harness_wanted(&f.harness).await?;
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         let profile = self.contained.profiles.get(&f.profile)?.cloned();
-        let dir = self.allowed(&f.cwd, f.create)?;
+        let dir = self.allowed(&f.cwd, f.create, within)?;
         if self.transcript_here(&*harness, &f.cwd, id).await.is_some() {
             return Err("a session with that id is already here".into());
         }
