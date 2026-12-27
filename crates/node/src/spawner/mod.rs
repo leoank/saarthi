@@ -265,7 +265,8 @@ impl Spawner {
         }
         let harness = self.sessions.harness_wanted(harness).await?;
         let profile = self.contained.profiles.get(profile).map_err(Refusal::invalid)?.cloned();
-        let dir = self.allowed(cwd, create, given.within.as_deref())?;
+        let dir = self.allowed(cwd, create, given.within.as_deref());
+        let dir = dir.map_err(|e| if e.why.is_none() { Refusal::invalid(e.message) } else { e })?;
         self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account, given).await
     }
 
