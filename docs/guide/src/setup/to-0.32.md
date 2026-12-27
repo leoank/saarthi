@@ -9,6 +9,7 @@ then the machines one by one, then the command line and the app.
 - **A rule by repository needs the machine to be of 0.32**, as its node reads which repository a folder is of. Until then its sessions are filed by folder alone.
 - **Members make rules** for their own sessions. If your hub has a `--policies` file of its own, copy `own-label-rules` into it from `saarthi ctl policies --full`; without it only admins make them.
 - **A session can count for two [quotas](hub.md#quotas)**: a label that a member sets no longer takes it out of one.
+- **An id is one word.** What a machine calls its sessions, requests and shells is taken as an id only when it is letters, digits, `_` and `-`, since people paste ids into a terminal. A hub of 0.31 takes any text, so until yours is on 0.32 look at an id before you paste it when the machine is somebody else's. A session that was taken under such a name is shown to nobody any more.
 
 ## Back to 0.31
 

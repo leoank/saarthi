@@ -12,6 +12,7 @@ use saarthi_proto::event::v2::{
     Agent, AgentState, AtWork, Before, CloseReason, Ended, Event, Fact, From, Item, Reason, Record, RecordKind,
     Request, RequestClosed, Role, Spent, State, Turn, Usage, Windows, fact::Body,
 };
+use saarthi_proto::ids::is_id;
 use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prices::LONG;
 use saarthi_proto::prost::Message;
@@ -1110,7 +1111,7 @@ impl<'a> Batch<'a> {
             .bind(s.n)
             .fetch_optional(&mut *self.c)
             .await?;
-            let parent = known.unwrap_or_else(|| own.clone());
+            let parent = known.or_else(|| Some(own.clone()).filter(|own| is_id(own))).unwrap_or_default();
             if parent == s.parent {
                 p.parent = None;
             } else {
@@ -1134,6 +1135,10 @@ impl<'a> Batch<'a> {
     }
 
     async fn request(&mut self, s: &Open, r: &Request, time_ms: i64) -> Result<bool> {
+        if !is_id(&r.id) {
+            tracing::warn!(node = %self.node_id, "a request whose id is none is left out");
+            return Ok(false);
+        }
         let (asked_by, closes_ms) = self.asker.unwrap_or_default();
         let done = sqlx::query(
             "INSERT INTO requests (id, node_id, session_id, kind, tool, input, created_ms, asked_by, closes_ms)

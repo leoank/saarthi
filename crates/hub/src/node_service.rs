@@ -14,6 +14,7 @@ use saarthi_harness::wire;
 use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode, Update, update};
 use saarthi_proto::event::v1::{PendingClosed, PendingRequest, Session};
 use saarthi_proto::event::v2;
+use saarthi_proto::ids::is_id;
 use saarthi_proto::node::v2 as node;
 use saarthi_proto::node::v2::node_service_server::NodeService;
 use saarthi_proto::node::v2::{
@@ -727,6 +728,10 @@ impl FromIterator<(String, String)> for Renamed {
 /// Gives a session the id the hub has for it; when that is not what its node calls it, what that was
 /// and what to tell the node.
 async fn rename(db: &Db, node_id: &str, s: &mut Session) -> Result<Option<(String, SessionName)>> {
+    if !s.harness_session.is_empty() && !is_id(&s.harness_session) {
+        tracing::warn!(session = ?s.id, "what its harness calls a session is no id, and is left out");
+        s.harness_session.clear();
+    }
     let id = db.session_id(node_id, s).await?;
     if id == s.id {
         return Ok(None);

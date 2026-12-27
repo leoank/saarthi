@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use saarthi_proto::control::v2::{Bounds, Cursor, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
 use saarthi_proto::event::v2::{self, Caps, CloseReason, RequestClosed, RequestKind, Spent, Unfollowed};
+use saarthi_proto::ids::is_id;
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
@@ -253,7 +254,8 @@ impl Db {
             .bind(&s.harness_session)
             .fetch_optional(&self.pool)
             .await?;
-        if let Some(id) = known {
+        // One that a hub before 0.32 took as it was said is shown to nobody: the session is another from here on.
+        if let Some(id) = known.filter(|id| is_id(id)) {
             return Ok(id);
         }
         let taken: bool = sqlx::query_scalar(
@@ -1020,6 +1022,9 @@ use {live_sql, page_sql};
 /// when that is said.
 /// [`Db::may_name`], within a transaction.
 pub(crate) async fn may_name(c: &mut sqlx::SqliteConnection, node_id: &str, id: &str) -> Result<bool> {
+    if !is_id(id) {
+        return Ok(false);
+    }
     let of: Option<String> = sqlx::query_scalar(
         "SELECT node_id FROM sessions WHERE id = ?1 UNION ALL SELECT node_id FROM launches WHERE session_id = ?1
          UNION ALL SELECT node_id FROM deleted_sessions WHERE session_id = ?1 LIMIT 1",
@@ -1103,7 +1108,8 @@ pub(crate) fn session_from(r: &sqlx::sqlite::SqliteRow) -> Session {
         permission_mode: r.get("permission_mode"),
         prompt_suggestion: r.get("prompt_suggestion"),
         background_tasks: decode_tasks(r.get("background_tasks")),
-        harness_session: r.get("harness_session"),
+        // As one before 0.32 may have taken it.
+        harness_session: Some(r.get::<String, _>("harness_session")).filter(|id| is_id(id)).unwrap_or_default(),
         caps: Some(r.get::<&[u8], _>("caps")).filter(|c| !c.is_empty()).and_then(|c| Caps::decode(c).ok()),
         from_records: false,
         agents: Vec::new(),

@@ -541,6 +541,9 @@ anything is read, stored policies and what was refused among them; the columns a
 asks for itself, is a Cedar request against a schema (`saarthi.cedarschema`), a policy set and
 an entity set that follows nodes, sessions, accounts and people.
 
+- What a node calls a session, a request or a shell is an id (`saarthi_proto::ids`: letters, digits, `_` and `-`,
+  no `-` first) or none, since people paste ids into a terminal. The hub gives a session another, leaves a request
+  or a shell out, and shows a session that an older hub took under such a name to nobody.
 - Who calls is found once, by a layer before every call: `activity.rs` from the credential, of a call of either
   control service, and `signed_in` in `admin/` from the page's cookie. Nobody that the hub does not know comes past it. It
   hands on a `Who` (`who.rs`), and `Authz` asks that for everybody whom the call is made for: each has to be allowed

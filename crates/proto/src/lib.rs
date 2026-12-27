@@ -7,6 +7,7 @@ pub use prost;
 
 pub mod asked;
 pub mod failure;
+pub mod ids;
 pub mod prices;
 pub mod relayed;
 pub mod release;

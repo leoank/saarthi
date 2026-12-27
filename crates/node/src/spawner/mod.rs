@@ -1798,6 +1798,19 @@ echo closed >> LOG
         f.spawner.kill(&id).await.unwrap();
     }
 
+    /// What a harness calls its session is a word of the program's line.
+    #[tokio::test]
+    async fn a_session_whose_id_would_be_an_option_is_not_resumed() {
+        let f = fixture();
+        let cwd = f.root.join("repo").to_string_lossy().into_owned();
+        let id = "--dangerously-skip-permissions";
+        let transcript = crate::sessions::transcript_path(f.sessions.claude_dir(), &cwd, id);
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::write(&transcript, "").unwrap();
+        let err = f.spawner.resume("", id, &cwd, "", "", None, "", "", "", &Default::default()).await.unwrap_err();
+        assert!(err.contains("not a UUID"), "{err}");
+    }
+
     /// A session's last hook says that it is over while its process is still there. One that is resumed then does not end
     /// with it.
     #[tokio::test]

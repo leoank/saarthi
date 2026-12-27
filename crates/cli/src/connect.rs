@@ -166,7 +166,8 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
             m = down.message() => match m {
                 Ok(Some(m)) => {
                     if !m.shell_id.is_empty() {
-                        attached = m.shell_id;
+                        // It is said in a line to paste, and it is the machine's word.
+                        attached = Some(m.shell_id).filter(|id| saarthi_proto::ids::is_id(id)).unwrap_or_default();
                     }
                     if !m.output.is_empty() {
                         out.write_all(&m.output).await?;
