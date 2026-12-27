@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """EXP-20261227-5gr038, H7: how deep the installed Claude Code looks for skills, commands and agents, on tap.py's pieces."""
 import json
 
