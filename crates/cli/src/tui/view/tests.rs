@@ -144,6 +144,7 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
     let screen = text(&s, 140, 40);
     for want in [
         "agent        pi",
+        "folder       /home/ank/a-long-folder/",
         "ghost001's own login",
         "model        pi's",
         "before every command and every change",
@@ -867,7 +868,6 @@ fn what_changed_is_first_and_its_program_can_be_read() {
     assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
 }
 
-/// Of a folder that nobody can trust it is said why, and no key trusts it.
 /// Of a file whose path is too long for the row its end is there, and the row does not have all of it.
 #[test]
 fn a_request_for_a_long_path_shows_its_end() {
@@ -886,6 +886,7 @@ fn a_request_for_a_long_path_shows_its_end() {
     assert!(row.contains("…") && row.contains("deep/queue.rs"), "{row}");
 }
 
+/// Of a folder that nobody can trust it is said why, and no key trusts it.
 #[test]
 fn a_folder_that_nobody_can_trust_is_only_left_out() {
     use crate::tui::state::Action;

@@ -59,33 +59,29 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         let (label, value, choice) = of(field);
         let on = field == form.field;
         let quiet = value.starts_with('(') && !on;
-        let mut spans = vec![Span::styled(format!(" {:<12} ", label.to_lowercase()), t::dim())];
-        spans.push(Span::styled(
-            if on && choice { format!("‹ {value} ›") } else { value },
-            if on {
-                t::strong()
-            } else if quiet {
-                t::dim()
-            } else {
-                t::text()
-            },
-        ));
+        let ink = if on {
+            t::strong()
+        } else if quiet {
+            t::dim()
+        } else {
+            t::text()
+        };
+        let label = format!(" {:<12} ", label.to_lowercase());
+        let mut said = vec![(label, t::dim()), (if on && choice { format!("‹ {value} ›") } else { value }, ink)];
         if on && !choice {
-            spans.push(t::cursor());
+            said.push((t::CURSOR.into(), t::place()));
         }
-        lines.push(t::pick(on, Line::from(spans), width as usize - 4));
+        // One that is longer than its line goes on under itself.
+        let of_it = crate::tui::session::wrap(&said, width as usize - 5, 14);
+        lines.extend(of_it.into_iter().map(|l| t::pick(on, l, width as usize - 4)));
     }
     lines.push(Line::from(""));
     if let Some(why) = &form.why {
         lines.extend(crate::tui::session::reason("not started", why, width as usize - 4));
     }
-    lines.push(
-        Line::from(format!(
-            "  under {}",
-            node.spawn_roots.iter().map(|r| short_path(r)).collect::<Vec<_>>().join(" or ")
-        ))
-        .ink(t::dim()),
-    );
+    let roots = node.spawn_roots.iter().map(|r| short_path(r)).collect::<Vec<_>>().join(" or ");
+    let under = [("  under ".into(), t::dim()), (roots, t::dim())];
+    lines.extend(crate::tui::session::wrap(&under, width as usize - 4, 8));
     if let Some((says, changed)) = s.form_folder(node, form).filter(|_| !fork) {
         let ink = if changed { t::asks() } else { t::soft() };
         lines.push(Line::from(vec![
