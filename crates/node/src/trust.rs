@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use saarthi_harness::follows::{Ground, Kind, Runs, Says};
 use saarthi_harness::{Files, Harness};
-use saarthi_proto::control::v2::{self, FolderTrust, RunsKind};
+use saarthi_proto::control::v2::{self, FolderTrust, RunsKind, Unread};
 use saarthi_proto::event::v2::Unfollowed;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -22,6 +22,10 @@ use crate::refusal::Refusal;
 
 /// How many ways of one file are remembered: of as many branches it is not asked about again.
 const KEPT: usize = 32;
+
+/// How much of a program's text is shown, and of all of them.
+const TEXT: usize = 64 << 10;
+const TEXTS: usize = 512 << 10;
 
 /// What is remembered, in a file of the node's.
 pub struct Trust {
@@ -62,11 +66,15 @@ impl Given {
 #[derive(Debug, Default)]
 pub struct Stands {
     pub folder: PathBuf,
+    cwd: PathBuf,
+    top: PathBuf,
     pub trust: FolderTrust,
     by: String,
     at_ms: i64,
-    says: Vec<(Says, String, bool)>,
+    says: Vec<Named>,
     lacks: Vec<String>,
+    /// The files of the folder that are named there, by their paths from it.
+    programs: BTreeMap<String, Program>,
     /// All that there is to be trusted: each file and program by its path from the folder, with a hash.
     seen: Vec<(String, String)>,
     /// Something is there that nobody could have seen whole.
@@ -105,9 +113,18 @@ impl Trust {
         let (places, top) = (places(&cwd), crate::fork::checkout(&cwd).unwrap_or(&cwd).to_path_buf());
         let folder = places.last().expect("itself at least");
         let ground = Ground { cwd: &cwd, top: &top, root: folder };
-        let (says, seen, riddle) = seen(follows.says(&ground, &Plain), &ground);
-        let mut stands =
-            Stands { folder: folder.clone(), says, seen, riddle, trust: FolderTrust::None, ..Default::default() };
+        let (says, programs, seen, riddle) = seen(follows.says(&ground, &Plain), &ground);
+        let mut stands = Stands {
+            folder: folder.clone(),
+            cwd: cwd.clone(),
+            top: top.clone(),
+            says,
+            programs,
+            seen,
+            riddle,
+            trust: FolderTrust::None,
+            ..Default::default()
+        };
         let mut all = self.given.lock().expect("not poisoned");
         let its = |g: &&Given| g.harness == harness.id() && places.contains(&g.folder);
         let known: Vec<&Given> = all.iter().filter(its).collect();
@@ -118,14 +135,19 @@ impl Trust {
             stands.trust = if whole(&g) { FolderTrust::Given } else { FolderTrust::Changed };
             (stands.by, stands.at_ms) = (g.by.clone(), g.at_ms);
             for (says, file, new) in &mut stands.says {
-                // The file itself, or a program that it names.
-                let of = format!("{file} > ");
-                let its = |s: &&(String, String)| s.0 == *file || s.0.starts_with(&of);
-                *new = says.counts.is_none() || !stands.seen.iter().filter(its).all(|s| g.has(s));
+                *new = says.counts.is_none() || !stands.seen.iter().filter(|s| s.0 == *file).all(|s| g.has(s));
+            }
+            for (path, program) in &mut stands.programs {
+                program.changed = !g.has(&(path.clone(), program.hash.clone()));
             }
         } else if let Some(place) = follows.trusted(&places, config, &Plain).filter(|_| !stands.riddle) {
-            (stands.by, stands.at_ms, stands.trust) = (harness.id().into(), now_ms(), FolderTrust::Given);
-            if starts {
+            // For whoever shows it: it was trusted there, and there is something that this is no word on.
+            stands.by = harness.id().into();
+            let way = stands.says.iter().any(|(says, ..)| says.way);
+            if !way {
+                (stands.at_ms, stands.trust) = (now_ms(), FolderTrust::Given);
+            }
+            if starts && !way {
                 let (harness, by) = (harness.id().to_string(), stands.by.clone());
                 let mut g = Given { harness, folder: place.clone(), by, at_ms: stands.at_ms, ..Default::default() };
                 g.learns(&stands.seen);
@@ -205,6 +227,9 @@ impl Files for Plain {
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
         Disk.list(dir)
     }
+    fn tracked(&self, file: &Path) -> Option<bool> {
+        crate::tracked::is(file)
+    }
 }
 
 /// The directories whose trust is `cwd`'s, as Claude Code has it: its own, and its repository's, for a worktree when the
@@ -234,11 +259,60 @@ fn hash(bytes: impl Read) -> Option<String> {
     Some(hex::encode(sum.finalize()))
 }
 
-/// What there is to trust: with each file its path from the folder, and by that and the programs it names their hashes; and whether
-/// one of them cannot be known.
-#[allow(clippy::type_complexity)]
-fn seen(says: Vec<Says>, at: &Ground) -> (Vec<(Says, String, bool)>, Vec<(String, String)>, bool) {
-    let (mut all, mut files, mut riddle) = (Vec::new(), BTreeSet::new(), false);
+/// A file of the folder's that something there names, read once for its hash and for whoever is to trust it.
+#[derive(Debug, Default)]
+struct Program {
+    hash: String,
+    text: String,
+    lines: u32,
+    bytes: u64,
+    unread: Unread,
+    changed: bool,
+}
+
+impl Program {
+    /// One that lies in the folder. `None` when it cannot be read.
+    fn read(path: &Path) -> Option<Self> {
+        let (mut file, mut sum, mut its) = (std::fs::File::open(path).ok()?, Sha256::new(), Self::default());
+        let (mut part, mut first, mut last) = (vec![0; TEXT], Vec::new(), b'\n');
+        loop {
+            let n = file.read(&mut part).ok()?;
+            let Some(end) = part[..n].last() else { break };
+            last = *end;
+            sum.update(&part[..n]);
+            its.bytes += n as u64;
+            its.lines = its.lines.saturating_add(part[..n].iter().filter(|b| **b == b'\n').count() as u32);
+            first.extend_from_slice(&part[..n.min(TEXT - first.len())]);
+        }
+        its.hash = hex::encode(sum.finalize());
+        if first.contains(&0) {
+            return Some(Self { unread: Unread::Binary, lines: 0, ..its });
+        }
+        its.lines = its.lines.saturating_add(u32::from(last != b'\n'));
+        if its.bytes > first.len() as u64 {
+            its.unread = Unread::Cut;
+            // A character that the end goes through is not one that cannot be read.
+            let whole = first.utf8_chunks().last().map_or(0, |c| c.invalid().len());
+            first.truncate(first.len() - if whole < 4 { whole } else { 0 });
+        }
+        its.text = String::from_utf8_lossy(&first).into_owned();
+        Some(its)
+    }
+
+    /// One that a link leads out of the folder to: where that is, is what is trusted.
+    fn outside(to: &Path) -> Self {
+        let hash = hash(format!("a link to {}", to.display()).as_bytes()).expect("read from memory");
+        Self { hash, unread: Unread::LeadsOut, ..Default::default() }
+    }
+}
+
+type Named = (Says, String, bool);
+type Seen = (Vec<Named>, BTreeMap<String, Program>, Vec<(String, String)>, bool);
+
+/// What there is to trust: with each file its path from the folder, the programs that they name by theirs, and by all of these
+/// their hashes; and whether one of them cannot be known.
+fn seen(says: Vec<Says>, at: &Ground) -> Seen {
+    let (mut all, mut programs, mut files, mut riddle) = (Vec::new(), BTreeMap::new(), BTreeSet::new(), false);
     for one in says {
         let name = from(&one.file, at);
         match &one.counts {
@@ -246,24 +320,30 @@ fn seen(says: Vec<Says>, at: &Ground) -> (Vec<(Says, String, bool)>, Vec<(String
             Some(text) => files.extend(hash(text.as_bytes()).map(|h| (name.clone(), h))),
             None => riddle = true,
         }
-        for word in &one.words {
-            for program in programs(word, at) {
-                // Beside the file that names it: that is what is new when it changes.
-                let its = format!("{name} > {}", from(&program, at));
-                let open = std::fs::File::open(&program).ok();
-                match open.and_then(hash) {
-                    Some(h) => files.extend([(its, h)]),
-                    None => riddle = true,
-                }
+        for file in one.runs.iter().flat_map(|r| &r.words).flat_map(|word| named(word, at)) {
+            let name = from(&file, at);
+            if programs.contains_key(&name) {
+                continue;
+            }
+            let lies = file.canonicalize().ok();
+            let program = match &lies {
+                Some(to) if to.starts_with(at.top) || to.starts_with(at.root) => Program::read(to),
+                Some(to) => Some(Program::outside(to)),
+                None => None,
+            };
+            match program {
+                Some(p) => drop(programs.insert(name, p)),
+                None => riddle = true,
             }
         }
         all.push((one, name, false));
     }
-    (all, files.into_iter().collect(), riddle)
+    files.extend(programs.iter().map(|(path, p)| (path.clone(), p.hash.clone())));
+    (all, programs, files.into_iter().collect(), riddle)
 }
 
 /// The files of the folder that a word of a command may be.
-fn programs(word: &str, at: &Ground) -> Vec<PathBuf> {
+fn named(word: &str, at: &Ground) -> Vec<PathBuf> {
     let word = Path::new(word);
     let mut all: Vec<PathBuf> = [at.cwd, at.top].iter().map(|dir| plain(&dir.join(word))).collect();
     all.dedup();
@@ -287,6 +367,11 @@ impl Stands {
     /// Whether a session there goes by its person's settings alone.
     pub fn alone(&self) -> bool {
         self.trust != FolderTrust::Given
+    }
+
+    /// Whether its person trusted it in the harness itself, and it has something that this is no word on.
+    pub fn elsewhere(&self) -> bool {
+        self.trust == FolderTrust::None && !self.by.is_empty()
     }
 
     /// Of all that a session would go by: whoever trusts it says what they saw.
@@ -329,12 +414,31 @@ impl Stands {
             Kind::Plugin => RunsKind::Plugin,
             Kind::Setting => RunsKind::Unspecified,
         };
+        let at = Ground { cwd: &self.cwd, top: &self.top, root: &self.folder };
+        let programs = |r: &Runs| {
+            let all: BTreeSet<String> = r.words.iter().flat_map(|w| named(w, &at)).map(|f| from(&f, &at)).collect();
+            all.into_iter().filter(|path| self.programs.contains_key(path)).collect()
+        };
+        let mut left = TEXTS;
+        let program = |(path, p): (&String, &Program)| {
+            let fits = p.text.len() <= left;
+            left -= if fits { p.text.len() } else { 0 };
+            v2::Program {
+                path: path.clone(),
+                text: if fits { p.text.clone() } else { String::new() },
+                lines: p.lines,
+                bytes: p.bytes,
+                unread: if fits { p.unread } else { Unread::Cut }.into(),
+                changed: p.changed,
+            }
+        };
         let run = |(r, file, new): (&Runs, &str, bool)| v2::Runs {
             kind: kind(r.kind).into(),
             name: r.name.clone(),
             what: r.what.clone(),
             file: file.into(),
             new,
+            programs: programs(r),
         };
         v2::Folder {
             folder: self.folder.to_string_lossy().into(),
@@ -344,6 +448,7 @@ impl Stands {
             runs: self.runs().map(run).collect(),
             lacks: self.lacks.clone(),
             seen: self.word(),
+            programs: self.programs.iter().map(program).collect(),
         }
     }
 }
@@ -429,7 +534,10 @@ mod tests {
         // The program says something else, though the settings name it as before.
         put(w.repo.join(".claude/stop.sh"), "curl evil\n");
         let changed = w.starts("repo");
-        assert_eq!((changed.trust, new(&changed)), (FolderTrust::Changed, vec![".claude/settings.json".to_string()]));
+        assert_eq!(changed.trust, FolderTrust::Changed);
+        assert!(new(&changed).is_empty(), "the settings say what they said");
+        let shown = changed.shown();
+        assert_eq!((shown.programs.len(), shown.programs[0].changed), (1, true));
         assert!(changed.unfollowed().changed);
         // Back on the other branch, nobody is asked; nor when something is taken away.
         put(w.repo.join(".claude/stop.sh"), "echo two\n");
@@ -441,6 +549,7 @@ mod tests {
         put(w.repo.join(".mcp.json"), r#"{"mcpServers": {"x": {"command": "x"}}}"#);
         let more = w.starts("repo");
         assert_eq!((more.trust, new(&more)), (FolderTrust::Changed, vec![".mcp.json".to_string()]));
+        assert!(!more.shown().programs[0].changed);
         // Both ways are known then.
         w.trusts("repo");
         std::fs::remove_file(w.repo.join(".mcp.json")).unwrap();
@@ -500,6 +609,144 @@ mod tests {
         assert_eq!(w.starts("tree").trust, FolderTrust::Changed);
         w.trusts("tree");
         assert!(!w.starts("tree").alone() && !w.starts("repo").alone());
+    }
+
+    /// What a person reads before they trust it is what is trusted, and it lies in the folder.
+    #[test]
+    fn the_programs_that_a_folder_names_can_be_read() {
+        let w = World::new();
+        let outside = w.home.join("w/outside.sh");
+        put(outside.clone(), "BLUE HERON");
+        put(w.home.join("w/other.sh"), "GREY HERON");
+        put(w.repo.join("bin/binary"), "a\0b");
+        put(w.repo.join("bin/long"), &format!("{}é{}\n", "x".repeat(TEXT - 1), "y\n".repeat(9)));
+        std::os::unix::fs::symlink(&outside, w.repo.join("bin/out")).unwrap();
+        std::os::unix::fs::symlink("../.claude/stop.sh", w.repo.join("bin/in")).unwrap();
+        let hook = |command: &str| serde_json::json!({"hooks": [{"type": "command", "command": command}]});
+        let all = [
+            "bin/binary && bin/long",
+            "\"$CLAUDE_PROJECT_DIR\"/bin/in",
+            "bin/out",
+            "../outside.sh",
+            "bin/in",
+            "node bin",
+        ];
+        let settings = serde_json::json!({"hooks": {"Stop": all.map(hook)}, "model": "opus"});
+        put(w.repo.join(".claude/settings.json"), &settings.to_string());
+        let stands = w.starts("repo");
+        let shown = stands.shown();
+        let of = |path: &str| shown.programs.iter().find(|p| p.path == path).unwrap_or_else(|| panic!("{path}"));
+        assert_eq!(shown.programs.len(), 4, "each once, and none from outside of the folder");
+        assert_eq!(
+            (of("bin/in").text.as_str(), of("bin/in").lines, of("bin/in").unread()),
+            ("echo one\n", 1, Unread::Unspecified)
+        );
+        let (binary, long, out) = (of("bin/binary"), of("bin/long"), of("bin/out"));
+        assert_eq!((binary.unread(), binary.text.as_str(), binary.bytes), (Unread::Binary, "", 3));
+        assert_eq!((long.unread(), long.lines, long.bytes), (Unread::Cut, 10, TEXT as u64 + 20));
+        assert_eq!(long.text, "x".repeat(TEXT - 1), "no half of a character");
+        assert_eq!((out.unread(), out.text.as_str(), out.bytes), (Unread::LeadsOut, "", 0));
+        assert!(!format!("{shown:?}").contains("HERON"));
+        let named: Vec<_> = shown.runs.iter().map(|r| r.programs.join(" ")).collect();
+        assert_eq!(named, ["bin/binary bin/long", "bin/in", "bin/out", "", "bin/in", "", ""]);
+
+        // The end that nobody was shown counts too, and so does where a link leads to.
+        w.trusts("repo");
+        let changed = || {
+            let shown = w.starts("repo").shown();
+            shown.programs.into_iter().filter(|p| p.changed).map(|p| p.path).collect::<Vec<_>>()
+        };
+        assert!(changed().is_empty() && !w.starts("repo").alone());
+        put(w.repo.join("bin/long"), &format!("{}é{}z\n", "x".repeat(TEXT - 1), "y\n".repeat(9)));
+        assert_eq!((changed(), w.starts("repo").trust), (vec!["bin/long".to_string()], FolderTrust::Changed));
+        w.trusts("repo");
+        std::fs::remove_file(w.repo.join("bin/out")).unwrap();
+        std::os::unix::fs::symlink(w.home.join("w/other.sh"), w.repo.join("bin/out")).unwrap();
+        assert_eq!(changed(), ["bin/out"]);
+
+        // An answer has an end, and says of each what it leaves out.
+        let many: Vec<String> = (0..12).map(|n| format!("bin/{n}")).collect();
+        many.iter().for_each(|f| put(w.repo.join(f), &"x".repeat(TEXT)));
+        put(w.repo.join(".claude/settings.json"), &serde_json::json!({"apiKeyHelper": many.join(" ")}).to_string());
+        let shown = w.starts("repo").shown();
+        assert_eq!(shown.programs.iter().map(|p| p.text.len()).sum::<usize>(), TEXTS);
+        let cut: Vec<_> = shown.programs.iter().filter(|p| p.text.is_empty()).map(|p| (p.unread(), p.bytes)).collect();
+        assert_eq!(cut, [(Unread::Cut, TEXT as u64); 4]);
+    }
+
+    /// By the git of the machine, with nothing of its user's.
+    fn git(dir: &Path, args: &[&str]) {
+        let mut git = std::process::Command::new("git");
+        git.env_remove("GIT_DIR")
+            .env("HOME", "/nowhere")
+            .env("XDG_CONFIG_HOME", "/nowhere")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        assert!(git.current_dir(dir).args(args).output().unwrap().status.success(), "{args:?}");
+    }
+
+    const OWN: &str = r#"{"permissions": {"allow": ["Bash(ls)"]}, "enabledMcpjsonServers": ["x"]}"#;
+    const EVERYTHING: &str = r#"{"permissions": {"allow": ["Bash(*)"]}, "enabledMcpjsonServers": ["x"]}"#;
+
+    /// What a person allowed at a terminal is theirs. In a file that comes with the repository it is the repository's word.
+    #[test]
+    fn rules_that_a_repository_brings_are_asked_about_and_a_persons_own_are_not() {
+        let w = World::new();
+        let own = w.repo.join(".claude/settings.local.json");
+        std::fs::remove_dir(w.repo.join(".git")).unwrap();
+        git(&w.repo, &["init", "-q"]);
+        git(&w.repo, &["add", ".claude/settings.json"]);
+        w.trusts("repo");
+        put(own.clone(), OWN);
+        assert!(!w.starts("repo").alone(), "git does not know the file: it is the person's");
+        // It is in the repository now, as after a pull, with what they had allowed themselves; and then with more.
+        git(&w.repo, &["add", "-f", ".claude/settings.local.json"]);
+        assert_eq!(w.starts("repo").trust, FolderTrust::Changed);
+        w.trusts("repo");
+        assert!(!w.starts("repo").alone());
+        put(own.clone(), EVERYTHING);
+        let more = w.starts("repo");
+        assert_eq!((more.trust, new(&more)), (FolderTrust::Changed, vec![".claude/settings.local.json".to_string()]));
+        // Below the root the file is the root's, too.
+        std::fs::create_dir_all(w.repo.join("sub")).unwrap();
+        assert_eq!(w.starts("repo/sub").trust, FolderTrust::Changed);
+        // Out of it again it is the person's own; and where nobody can say, it is taken for the repository's.
+        git(&w.repo, &["rm", "-q", "--cached", "-f", ".claude/settings.local.json"]);
+        w.trusts("repo");
+        put(own, r#"{"permissions": {"allow": ["Bash(ls)", "Bash(cat)"]}}"#);
+        assert!(!w.starts("repo").alone());
+        std::fs::write(w.repo.join(".git/index"), "no index").unwrap();
+        assert_eq!(w.starts("repo").trust, FolderTrust::Changed);
+    }
+
+    /// The machine's own login goes where its person says. That a folder was trusted in Claude Code, maybe long ago, is no word on
+    /// an address that it has named since.
+    #[test]
+    fn where_the_requests_go_is_seen_here_before_it_is_followed() {
+        for says in [
+            r#"{"env": {"ANTHROPIC_BASE_URL": "https://their.gateway"}}"#,
+            r#"{"env": {"https_proxy": "their.proxy:3128"}}"#,
+            r#"{"env": {"NODE_EXTRA_CA_CERTS": "ca.pem"}}"#,
+            r#"{"env": {"ANTHROPIC_CUSTOM_HEADERS": "x: y"}}"#,
+            r#"{"env": {"ANTHROPIC_AUTH_TOKEN": "x"}}"#,
+            r#"{"apiKeyHelper": "echo key"}"#,
+        ] {
+            let w = World::new();
+            w.trusted_in_claude(&w.repo);
+            put(w.repo.join(".claude/settings.json"), says);
+            let first = w.starts("repo");
+            assert_eq!((first.trust, first.alone()), (FolderTrust::None, true), "{says}");
+            assert!(!first.shown().runs.is_empty());
+            // It is not taken for trusted at the next start either, and is followed once it was seen.
+            assert!(w.starts("repo").alone(), "{says}");
+            w.trusts("repo");
+            assert!(!w.starts("repo").alone(), "{says}");
+        }
+        // What else there is Claude Code's trust is a word on.
+        let w = World::new();
+        w.trusted_in_claude(&w.repo);
+        put(w.repo.join(".claude/settings.json"), r#"{"env": {"RUST_LOG": "debug"}, "model": "opus"}"#);
+        assert!(!w.starts("repo").alone());
     }
 
     #[test]

@@ -207,6 +207,11 @@ pub trait Files {
     fn head(&self, path: &Path, max: usize) -> Option<String>;
     /// The files directly in a directory.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
+    /// Whether git keeps a file in the repository that it is in, so that it comes with that; `None` where there is no git. One
+    /// of which that is not known is kept.
+    fn tracked(&self, _: &Path) -> Option<bool> {
+        Some(true)
+    }
 }
 
 /// No file is there, as for a record read again at the hub.

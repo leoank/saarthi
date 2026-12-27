@@ -125,12 +125,15 @@ message Folder {
   repeated Runs runs = 5;       // what a session would run or be told by it, were it trusted; empty: nothing
   repeated string lacks = 6;    // beside those, what a session does not have until then: `3 skills`, `CLAUDE.local.md`
   string seen = 7;              // of all that, for `TrustFolder`
+  repeated Program programs = 8; // the files of the folder that `runs` names, as they were read for `seen`, each once
 }
 
 enum FolderTrust {
   FOLDER_TRUST_UNSPECIFIED = 0; // there is nothing to trust: the harness follows no folder
+  // With `by` naming the harness: it was trusted in that, but says where the requests go or with which key, and that has to be
+  // seen here first.
   FOLDER_TRUST_NONE = 1;
-  FOLDER_TRUST_CHANGED = 2;     // it was trusted, before those of `runs` that are new
+  FOLDER_TRUST_CHANGED = 2;     // it was trusted, before what is new of `runs` or changed of `programs`
   FOLDER_TRUST_GIVEN = 3;
 }
 
@@ -140,7 +143,28 @@ message Runs {
   string name = 2;              // when a hook runs, what a server is called, which setting
   string what = 3;              // the command or the address; of variables their names, as a value may be a secret
   string file = 4;              // that says so, from the folder
-  bool new = 5;                 // the file, or a program that it names, is not as it was trusted
+  bool new = 5;                 // the file is not as it was trusted
+  repeated string programs = 6; // the `path` of each of `Folder.programs` that it names
+}
+
+// Not here is what such a program calls or reads in its turn, nor one from outside of the folder.
+message Program {
+  string path = 1;              // from the folder
+  // A stranger's, as it is: control characters and the like are for a client to make visible. At most 64 KiB, and 512 KiB
+  // in an answer.
+  string text = 2;
+  uint32 lines = 3;             // of the whole file, however much of it is here
+  uint64 bytes = 4;
+  Unread unread = 5;
+  bool changed = 6;             // the folder was trusted, and this is new or not as it was then
+}
+
+// Why the text is not all there. What is trusted is the whole file in any case.
+enum Unread {
+  UNREAD_UNSPECIFIED = 0;       // it is
+  UNREAD_CUT = 1;               // only its beginning, or nothing where the answer is full
+  UNREAD_BINARY = 2;
+  UNREAD_LEADS_OUT = 3;         // a link out of the folder: where it leads to is trusted, and what is there is not read
 }
 
 enum RunsKind {

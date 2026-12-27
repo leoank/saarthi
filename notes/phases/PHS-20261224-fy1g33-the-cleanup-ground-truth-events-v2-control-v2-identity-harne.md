@@ -169,8 +169,7 @@ plan's.
   the machine's is in `machine.rs`, behind `daemon`.
 - [x] D7. Multi-person, and the owner's name
   In the hub, the node and the command line: accounts are shared ([[ADR-0113]]), the owner has a name, and it was played
-  through as two people. The page, the app and the terminal have the screens that the owner chose. aarch64 Linux is
-  not checked since the sparks could not be reached; the other systems are.
+  through as two people. The page, the app and the terminal have the screens that the owner chose.
 - [x] D8. Modules and guide
   The guide read whole against the programs, and it begins with invites. The NixOS example was read and not run.
 

@@ -42,9 +42,10 @@ pub struct Says {
     /// The part of it that a trust is of, empty for none. `None` for one that cannot be read whole, which nobody can have
     /// trusted.
     pub counts: Option<String>,
+    /// The repository says where the harness's requests go, or what they carry of a login. That its person trusted the folder in
+    /// the harness itself is no word on that: it may have come since.
+    pub way: bool,
     pub runs: Vec<Runs>,
-    /// The words of its commands: those that are files of the folder's are trusted with it.
-    pub words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -54,6 +55,8 @@ pub struct Runs {
     pub name: String,
     /// The command or the address; of variables their names.
     pub what: String,
+    /// The words of its command: those that are files of the folder's are trusted with it.
+    pub words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]

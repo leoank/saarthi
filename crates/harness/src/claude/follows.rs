@@ -17,6 +17,25 @@ const MANY: usize = 20_000;
 
 const LOCAL: &str = ".claude/settings.local.json";
 
+/// The variables by which the requests of a session go elsewhere than they would, or are read on the way, or carry another
+/// login or something beside it.
+const WAY: [&str; 14] = [
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_UNIX_SOCKET",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
 impl Follows for Claude {
     fn says(&self, at: &Ground, files: &dyn Files) -> Vec<Says> {
         let mut all = Vec::new();
@@ -25,10 +44,13 @@ impl Follows for Claude {
                 return;
             }
             let Some(text) = files.head(&file, MOST) else { return };
-            let told = of(&text);
+            // The person's own, as long as git does not keep it.
+            let own = file.ends_with(LOCAL).then(|| files.tracked(&file)).flatten();
+            let told = if own == Some(true) { shared(&text) } else { of(&text) };
+            let way = told.way && own != Some(false);
             let counts = (text.len() < MOST).then_some(told.counts);
             if counts.as_deref() != Some("") || !told.runs.is_empty() {
-                all.push(Says { file, counts, runs: told.runs, words: told.words });
+                all.push(Says { file, counts, way, runs: told.runs });
             }
         };
         read(at.cwd.join(".claude/settings.json"), shared);
@@ -132,17 +154,20 @@ fn texts(dir: &Path, files: &dyn Files) -> Option<Vec<PathBuf>> {
 #[derive(Default)]
 struct Told {
     counts: String,
+    /// [`Says::way`].
+    way: bool,
     runs: Vec<Runs>,
-    words: Vec<String>,
 }
 
 impl Told {
     fn runs(&mut self, kind: Kind, name: impl Into<String>, what: impl Into<String>) {
-        self.runs.push(Runs { kind, name: name.into(), what: what.into() });
+        self.runs.push(Runs { kind, name: name.into(), what: what.into(), words: Vec::new() });
     }
 
-    fn commands(&mut self, text: &str) {
-        self.words.extend(words(text));
+    /// The same of one that is a command, or has one in it.
+    fn starts(&mut self, kind: Kind, name: impl Into<String>, what: impl Into<String>, command: &str) {
+        self.runs(kind, name, what);
+        self.runs.last_mut().expect("just put there").words = words(command);
     }
 }
 
@@ -173,6 +198,10 @@ fn address(url: &str) -> String {
 fn variables(all: &Value) -> String {
     let one = |(name, value): (&String, &Value)| match value.as_str() {
         Some(v) if v.contains("://") => format!("{name}={}", address(v)),
+        // One without its scheme, or the file of a certificate.
+        Some(v) if name.to_uppercase().ends_with("_PROXY") || name.starts_with("NODE_") => {
+            format!("{name}={}", v.rsplit('@').next().unwrap_or_default())
+        }
         _ => name.clone(),
     };
     all.as_object().into_iter().flatten().map(one).collect::<Vec<_>>().join(", ")
@@ -185,8 +214,11 @@ fn parsed(text: &str) -> Option<Map<String, Value>> {
 
 /// Such a file, which is trusted as it is.
 fn riddle(text: &str) -> Told {
-    let runs = vec![Runs { kind: Kind::Setting, name: "a file that is not JSON".into(), what: String::new() }];
-    Told { counts: text.into(), runs, words: Vec::new() }
+    Told {
+        counts: text.into(),
+        way: true,
+        runs: vec![Runs { name: "a file that is not JSON".into(), ..Default::default() }],
+    }
 }
 
 fn shared(text: &str) -> Told {
@@ -194,7 +226,7 @@ fn shared(text: &str) -> Told {
 }
 
 /// The person's own file for the project, in which Claude Code writes down what they allowed at a terminal for good, tools and
-/// servers. That is shown, but is no news of the repository's.
+/// servers. That is shown, but is no news of the repository's: where git keeps the file it is one like any other ([`shared`]).
 fn local(text: &str) -> Told {
     let Some(all) = parsed(text) else { return riddle(text) };
     let mut news = all.clone();
@@ -216,7 +248,10 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
     for (key, value) in &all {
         match key.as_str() {
             "hooks" => hooks(value, &mut told),
-            "env" => told.runs(Kind::Variables, "", variables(value)),
+            "env" => {
+                told.way |= WAY.iter().any(|name| value.get(name).is_some());
+                told.runs(Kind::Variables, "", variables(value));
+            }
             "permissions" => {
                 for (key, value) in value.as_object().into_iter().flatten() {
                     let list = value.as_array().map(|a| a.iter().map(self::text).collect::<Vec<_>>().join(", "));
@@ -230,12 +265,12 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
             }
             // `apiKeyHelper` and its like, by what they are: a command.
             _ if ["Helper", "Refresh", "Export"].iter().any(|end| key.ends_with(end)) => {
-                told.commands(&self::text(value));
-                told.runs(Kind::Helper, key, self::text(value));
+                told.way |= key == "apiKeyHelper";
+                told.starts(Kind::Helper, key, self::text(value), &self::text(value));
             }
             _ if value["command"].is_string() => {
-                told.commands(&self::text(&value["command"]));
-                told.runs(Kind::Helper, key, self::text(&value["command"]));
+                let command = self::text(&value["command"]);
+                told.starts(Kind::Helper, key, &command, &command);
             }
             _ => told.runs(Kind::Setting, key, ""),
         }
@@ -251,15 +286,11 @@ fn hooks(all: &Value, told: &mut Told) {
                 _ => event.clone(),
             };
             for hook in entry["hooks"].as_array().into_iter().flatten() {
-                let what = match (hook["command"].as_str(), hook["url"].as_str()) {
-                    (Some(command), _) => {
-                        told.commands(command);
-                        command.to_string()
-                    }
-                    (_, Some(url)) => address(url),
-                    _ => text(&hook["type"]),
-                };
-                told.runs(Kind::Hook, name.clone(), what);
+                match (hook["command"].as_str(), hook["url"].as_str()) {
+                    (Some(command), _) => told.starts(Kind::Hook, &name, command, command),
+                    (_, Some(url)) => told.runs(Kind::Hook, &name, address(url)),
+                    _ => told.runs(Kind::Hook, &name, text(&hook["type"])),
+                }
             }
         }
     }
@@ -275,15 +306,14 @@ fn servers(text: &str) -> Told {
             (_, Some(url)) => address(url),
             _ => String::new(),
         };
-        told.commands(&what);
+        let command = what.clone();
         let with = variables(&server["env"]);
         if !with.is_empty() {
             what = format!("{what} (with {with})");
         }
-        told.runs(Kind::Server, name, what);
+        told.starts(Kind::Server, name, what, &command);
         if let Some(helper) = server["headersHelper"].as_str() {
-            told.commands(helper);
-            told.runs(Kind::Helper, format!("headersHelper of {name}"), helper);
+            told.starts(Kind::Helper, format!("headersHelper of {name}"), helper, helper);
         }
     }
     told
@@ -304,15 +334,15 @@ fn brings(text: &str) -> Told {
         (["command", "url"].contains(&key) && !value.trim().is_empty()).then(|| value.trim().to_string())
     };
     let what: Vec<String> = front.lines().filter_map(value).collect();
-    what.iter().for_each(|w| told.commands(w));
-    told.runs(if hooks { Kind::Hook } else { Kind::Server }, "in its front matter", what.join("; "));
+    let what = what.join("; ");
+    told.starts(if hooks { Kind::Hook } else { Kind::Server }, "in its front matter", &what, &what);
     told
 }
 
 fn plugin(text: &str) -> Told {
     let name = object(text).get("name").map(self::text).unwrap_or_default();
-    let runs = vec![Runs { kind: Kind::Plugin, name, what: String::new() }];
-    Told { counts: text.to_string(), runs, words: Vec::new() }
+    let runs = vec![Runs { kind: Kind::Plugin, name, ..Default::default() }];
+    Told { counts: text.to_string(), runs, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -332,6 +362,9 @@ mod tests {
             let below = self.0.keys().filter_map(|f| f.strip_prefix(dir).ok()?.components().next());
             let all: std::collections::BTreeSet<_> = below.map(|first| dir.join(first)).collect();
             all.into_iter().collect()
+        }
+        fn tracked(&self, _: &Path) -> Option<bool> {
+            Some(false)
         }
     }
 
@@ -406,7 +439,8 @@ mod tests {
         has(Kind::Server, "in its front matter", "", "/r/sub/.claude/agents/a/b/c/d/e/f/g/h.md");
         assert_eq!(all.len(), 15, "{all:#?}");
         assert!(!format!("{all:?}").contains("s3cret"), "{all:?}");
-        let words: Vec<String> = Claude.says(&ground, &files).into_iter().flat_map(|s| s.words).collect();
+        let words: Vec<String> =
+            Claude.says(&ground, &files).into_iter().flat_map(|s| s.runs).flat_map(|r| r.words).collect();
         for program in ["./.claude/check.sh", "bin/key", "bin/line", "srv.js", "bin/head", "bin/stop"] {
             assert!(words.iter().any(|w| w == program), "{program} in {words:?}");
         }

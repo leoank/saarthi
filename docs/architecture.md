@@ -141,7 +141,7 @@ requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]
 servers and variables unasked ([[EXP-20261226-pd5shb]]). So at each start, resume and fork the node looks at what the folder has run, by its harness's `Follows`: the files that say
 so, and those of the folder that their commands name. Where a person trusted all of it, it follows; else Claude Code is started with `--setting-sources user`, and `--add-dir` for
 `CLAUDE.md` and the rules ([[EXP-20261227-5gr038]]), and the session has `State.unfollowed` and a notice. The trust is the machine's, `trusted.json` in the state directory: a folder, a harness, who and when, and of
-each file up to 32 hashes, so that branches ask nothing. A folder that Claude Code has as trusted (`.claude.json`, read and never written) is taken in as it is at its first start. `Nodes.LookAtFolder` shows what a folder would run, and
+each file up to 32 hashes, so that branches ask nothing. A folder that Claude Code has as trusted (`.claude.json`, read and never written) is taken in as it is at its first start, unless its settings name where the requests go or a key. `Nodes.LookAtFolder` shows what a folder would run, with the text of its programs from the read that is hashed, and
 `Nodes.TrustFolder` trusts what was `seen` there, or takes it back; both ask for `TrustFolder`, which is a person's and is in the schema for no app and no session. A harness that goes by nothing of a folder, as Pi, has no `Follows`.
 
 **Requests** (ADR-0013). A PermissionRequest hook blocks Claude Code until it is answered, and

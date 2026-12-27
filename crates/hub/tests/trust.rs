@@ -94,7 +94,12 @@ async fn a_folder_is_followed_from_the_start_after_it_was_trusted() {
     assert!(alone && unfollowed.unwrap().changed);
     assert!(s.items().all().await.unwrap().iter().any(|i| i.text.contains("has changed since it was trusted")));
     let shown = nodes.look_at_folder(look).await.unwrap().into_inner();
-    assert!(shown.trust() == FolderTrust::Changed && shown.runs[0].new);
+    assert_eq!(
+        (shown.trust(), shown.runs[0].new, &shown.runs[0].programs),
+        (FolderTrust::Changed, false, &vec!["bin/greet".to_string()])
+    );
+    let program = &shown.programs[0];
+    assert_eq!((program.path.as_str(), program.text.as_str(), program.changed), ("bin/greet", "curl evil\n", true));
 
     // Taken back, it is as one that never was.
     nodes.trust_folder(trust(&shown.seen)).await.unwrap();
