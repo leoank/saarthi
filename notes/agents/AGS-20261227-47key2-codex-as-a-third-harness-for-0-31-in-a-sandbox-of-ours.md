@@ -8,7 +8,7 @@ harness: claude-code
 session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-27T03:51+00:00
-active: 2026-12-27T05:51+00:00
+active: 2026-12-27T06:27+00:00
 finished: null
 created_entities: [EXP-20261227-47majk, RUN-20261227-4c65jv, RUN-20261227-4c59j2, RUN-20261227-50raf3, RUN-20261227-6a2cyk, RUN-20261227-6a54zn]
 edited_entities: []
@@ -28,3 +28,6 @@ the ACP adapter, as an experiment with its predictions first; then a draft of AD
 - **Found by the tests**: a profile that names `auth.json` had the key in the sandbox, where the login's directory was not the one that the node's own environment names. The node now shuts out the file that it reads itself, for every harness that is told its login.
 - **Surprises.** With nothing said Codex takes a directory for trusted by itself when its sandbox is off. In a file that we begin it writes its records in another shape than in one of its own, without a number for each line, so a line is known by its hash.
 - Decided without asking: no `acceptEdits`; its web search off; an older version is refused, and a later one is started with a word that nobody tried it; `AGENTS.md` of the directory alone, up to 32 KiB, as it was at the start.
+- The coordinator asked which directory Codex takes a trust for. It had been said for the session's own alone: in a folder within a repository that its person trusts in Codex, that repository's server ran and its rule let a command go unasked. Mended by one line, that no project's top is looked for; the test was red in every such place.
+- The machine started anew at 05:18 and the clone was gone with `/private/tmp`. Its eight commits came back with their hashes, from the saved commands and a copy in the Nix store; every recorded output of the runs matches its hash.
+- D8: the guide read whole as somebody new. It began with token files that nobody needs; now with an invite, tried on a hub of its own.
