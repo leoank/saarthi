@@ -201,6 +201,12 @@ when you have no hooks of your own. Restart sessions that were already running s
 load the hooks; until then the daemon still finds them through the session registry and
 their transcripts, but cannot hold their dialogs.
 
+**Only your own programs may post there**, since 0.31. The daemon asks the system whose the other end of each connection is, and answers
+another user of the machine, root among them, or a web page in your browser, with *403* and a line in its log. The hooks have no part in it, so a block of before goes on
+working. A Claude Code that you run as another user, or in a container with a user of its own, is not heard any more.
+On Linux a hook may be lost whose program is gone before the daemon has looked, as one that was killed: seldom since Linux 6.17, now and then before; the log says *lost a hook*. Claude Code waits for its answer. A
+session that ended so is seen to be over within two seconds, by its process.
+
 If the daemon is not running, the hook calls fail and Claude Code carries on without
 them: a failed HTTP hook does not block a session.
 
@@ -228,12 +234,13 @@ The paths below are those of `nix profile install`. For the files of a release w
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/saarthi-node.err.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/saarthi/saarthi-node.err.log</string>
 </dict>
 </plist>
 ```
 
 ```console
+$ mkdir -p -m 700 ~/Library/Logs/saarthi     # launchd starts nothing without it; not /tmp, where every user reads the log
 $ launchctl load ~/Library/LaunchAgents/me.leoank.saarthi-node.plist
 ```
 
@@ -314,6 +321,9 @@ word that no profile has, the other system's `backend`, `allow` without a list) 
 for [Pi](#pi) when it is not on the login shell's `PATH`, and `codex` that for [Codex](#codex). Every option is
 in [`nix/node-module.nix`](https://github.com/leoank/saarthi/blob/main/nix/node-module.nix).
 
+**To 0.31 on a Mac**: the logs move from `/tmp`, where every user reads them, to `~/Library/Logs/saarthi` (`logDir`). The shell holder's service changes with that, so
+home-manager starts it again and **the shells that are open end, this once**. The old files stay until you delete them: `rm /tmp/saarthi-node.*.log /tmp/saarthi-shells.*.log`.
+
 ## 5. The wrapper
 
 For sessions you want to interrupt or kill from the phone, start Claude Code with
@@ -382,7 +392,7 @@ login shell's profile. A variable that you set in the service for your sessions,
 ### Pi
 
 Where the login shell finds [Pi](https://github.com/earendil-works/pi) 1.11 or a later one, or `--pi` names it, sessions of it can be started too: `saarthi start laptop ~/workspace/app "…" --harness pi --own-login`, and an
-app of yours names the `harness`. The phone's and the terminal's form for a new session start Claude Code alone, and show every session. The node looks for Pi as it starts, and offers it once `pi --version` has answered, which may take a while on a machine that is starting itself. One that you installed or updated since is found by the next start that asks for `--harness pi`, and offered from then on. Its log says when there is none, and why.
+app of yours names the `harness`. In the phone's and the terminal's form for a new session it is the line *agent*, which is there on a machine that has more than Claude. The node looks for Pi as it starts, and offers it once `pi --version` has answered, which may take a while on a machine that is starting itself. One that you installed or updated since is found by the next start that asks for `--harness pi`, and offered from then on. Its log says when there is none, and why.
 
 - **It runs on this machine's own login or key**, those that `pi` has in a terminal here. The hub's accounts are none of its yet, so pick the machine's own login (`local`) when the node has another default; a start under one of the hub's says so.
 - **saarthi holds its calls**, as Pi asks nobody by itself. In `manual`, the mode when none is picked, it reads in its directory and asks you for everything else: every command, every change, every path that leads out of the directory, and every tool of a server. In `acceptEdits` it also writes there without asking, but not to a place with a name that begins with a dot (`.git`, `.envrc`), as something runs what is there by itself. `bypassPermissions` asks nothing. The mode is that of the
@@ -447,4 +457,4 @@ $ saarthi ctl service laptop yajna /api/info
 
 The node appears in the app and in `saarthi ls nodes` as connected. Start a session and it
 appears under the node within a couple of seconds. On macOS the daemon logs to the file
-named in the plist, with the module to `~/Library/Logs/saarthi-node.err.log` (`logDir`); on Linux, `journalctl --user -u saarthi-node`.
+named in the plist, with the module to `~/Library/Logs/saarthi/saarthi-node.err.log` (`logDir`); on Linux, `journalctl --user -u saarthi-node`.

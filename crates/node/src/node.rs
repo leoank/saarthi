@@ -465,7 +465,7 @@ impl Node {
             app = app.merge(crate::questions::router(questions, pending));
         }
         tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = crate::caller::serve(listener, app).await;
         }));
         #[cfg(feature = "daemon")]
         if let Some(m) = opts.machine {

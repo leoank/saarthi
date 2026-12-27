@@ -67,6 +67,8 @@ pub enum Action {
         mode: String,
         token: Option<String>,
         project: String,
+        /// The agent, by its harness's name; empty for the machine's first.
+        harness: String,
     },
     /// Open a session full screen, and close it.
     Open {

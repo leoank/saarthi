@@ -1028,6 +1028,16 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
     let mut accounts: HashMap<String, Value> = a.hub.accounts_of(&who).await?.into_iter().map(account).collect();
     for (name, account) in &mut accounts {
         account["may_set_quotas"] = a.hub.sets_quotas(&who, name).into();
+        account["may_share"] = a.hub.authz.allows(&who, "ShareAccount", Res::Account(name), json!({})).into();
+        // Of another's, to use as well: nothing of it is this person's to change, nor whose else it is to know.
+        account["shared"] = (!a.hub.authz.knows_all(&who, name)).into();
+        account["under"] = json!({});
+    }
+    // How many sessions run for whom, to whoever hears with whom it is shared.
+    for (name, person, n) in a.hub.under_accounts().await? {
+        if let Some(account) = accounts.get_mut(&name).filter(|x| x["shared"] == false) {
+            account["under"][person] = n.into();
+        }
     }
     let quotas: Vec<Value> = a.hub.quotas_for(&who).await?.iter().map(|(s, yours)| quota(s, *yours)).collect();
     let project = |p: used_by::Project| json!({"name": p.name, "used": p.used});
@@ -1036,6 +1046,7 @@ async fn now(State(a): S, Extension(who): Extension<Who>) -> Answer {
             "account": w.account, "week": w.period() == quota::Period::SevenDays, "used": w.used,
             "projects": w.projects.into_iter().map(project).collect::<Vec<_>>(), "elsewhere": w.elsewhere,
             "unknown": w.unknown, "others": w.others,
+            "people": w.people.into_iter().map(|p| json!({"name": p.name, "used": p.used})).collect::<Vec<_>>(),
         })
     };
     let windows: Vec<Value> = a.hub.windows_for(&who).await?.into_iter().map(window).collect();

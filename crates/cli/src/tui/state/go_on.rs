@@ -58,21 +58,24 @@ impl State {
         let sc = self.screen.as_ref().filter(|sc| sc.agent.is_none());
         let of = sc.and_then(|sc| self.live.sessions.get(&sc.session).map(|s| (sc.prompt.clone(), s)));
         let Some((prompt, s, turn)) = of.and_then(|(p, s)| Some((p, s, refused(s)?.clone()))) else {
-            self.say("its last turn was not refused at a quota", false);
+            self.say("its last turn was not refused by the hub", false);
             return Mode::Normal;
         };
         let all = &self.live.quotas;
         let quota = all.iter().find(|q| q.id == turn.quota && q.can_set).cloned();
+        // Refused the account itself, there is no sending it again as things are but where it is there again.
+        let gone = turn.quota.is_empty() && !self.live.accounts.iter().any(|a| a.name == turn.account);
         let other = other_account(&self.live.accounts, all, &s.claude_token, &s.labels, &s.launched_by);
         let mut ways = Vec::new();
         if prompt.is_some() {
             ways.extend(quota.as_ref().map(|_| Way::RaiseAndSend));
-            ways.push(Way::Send);
+            ways.extend((!gone).then_some(Way::Send));
             ways.extend(other.map(|a| Way::Under(a.name.clone(), account_left(&a))));
         }
         ways.extend(quota.as_ref().map(|_| Way::Raise));
         if ways.is_empty() {
-            self.say("an admin can raise the quota", false);
+            let why = if gone { "there is no other account to go on with" } else { "an admin can raise the quota" };
+            self.say(why, false);
             return Mode::Normal;
         }
         let raises = quota.as_ref().map(quota_raises).unwrap_or_default();

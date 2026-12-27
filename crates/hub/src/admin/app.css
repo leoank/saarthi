@@ -1750,31 +1750,53 @@ summary {
   justify-self: end;
   margin: -4px 0;
 }
-#dlg-quota {
+.quota .whom .badge {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin-right: 10px;
+  vertical-align: -5px;
+}
+#dlg-quota,
+#dlg-share {
   width: min(620px, 94vw);
 }
-#dlg-quota .line {
+#dlg-share .line {
+  grid-template-columns: 22px 8ch 1fr;
+}
+#dlg-quota .line,
+#dlg-share .line {
   display: grid;
-  grid-template-columns: 22px 1fr 1.3fr;
   gap: 0 8px;
   align-items: center;
   min-height: 44px;
   color: var(--theme-text-soft);
 }
-#dlg-quota .line.on {
+#dlg-quota .line {
+  grid-template-columns: 22px 1fr 1.3fr;
+}
+#dlg-quota .line.on,
+#dlg-share .line.on {
   color: var(--theme-text);
 }
-#dlg-quota .line [type="radio"] {
+#dlg-quota .line [type="radio"],
+#dlg-share .line [type="radio"] {
   margin: 0 0 0 3px;
 }
-#dlg-quota .line .full {
+#dlg-quota .line .full,
+#dlg-share .line .full {
   grid-column: 2 / -1;
 }
-#dlg-quota .how-much {
+#dlg-quota .how-much,
+#dlg-share .how-much {
   display: grid;
   grid-template-columns: 10ch 1fr;
   gap: 12px;
 }
+#share-says p {
+  margin: 0 0 12px;
+}
+#share-says,
 #quota-says {
   padding-top: 16px;
   border-top: 1px solid var(--theme-rule);
@@ -1938,6 +1960,13 @@ dialog .hint {
 @media (max-width: 759px) {
   :root {
     --edge: 20px;
+  }
+  /* three of them on one line */
+  .actions {
+    gap: 8px;
+  }
+  .actions > .btn {
+    padding-inline: 12px;
   }
   header.top {
     padding: 32px 0 8px;
@@ -2124,9 +2153,11 @@ dialog .hint {
     flex-wrap: wrap;
     gap: 0 24px;
   }
-  #dlg-quota .line {
+  #dlg-quota .line,
+  #dlg-share .line {
     grid-template-columns: 22px 1fr;
   }
+  #dlg-share .line > :nth-child(3),
   #dlg-quota .line > :nth-child(3) {
     grid-column: 2;
   }

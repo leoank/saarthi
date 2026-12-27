@@ -86,7 +86,7 @@ unless { principal in Saarthi::Person::"maya" };"""
             + [token(10 + i, "node", n["name"], n["person"], ago(d=50 + i), n["app"], file=i < 1) for i, n in enumerate(nodes)]
             + [token(20, "client", "old-phone", "maya", ago(d=200), revoked=ago(d=40)), token(21, "node", "magpie", "maya", ago(d=300), revoked=ago(d=9))],
             accounts=[
-                dict(name="work", person="maya", created_ms=ago(d=33), revoked_ms=None, bootstrap=False),
+                dict(name="work", person="maya", created_ms=ago(d=33), revoked_ms=None, bootstrap=False, shared_with=["ines", "tomas"]),
                 dict(name="personal", person="maya", created_ms=0, revoked_ms=None, bootstrap=True),
                 dict(name="trial", person="tomas", created_ms=ago(d=70), revoked_ms=ago(d=31), revoked_by="", bootstrap=False),
             ],
@@ -192,20 +192,22 @@ def numbers(now, ago, up):
     used["client"]["review-bot"] = use(81, dict(project=one(quill=1), node=one(reports=1), account=one(work=1), model=models), 13)
     used["client"]["tomas-phone"] = use(154, dict(project=one(parcel=0.8, ledger=0.2), node=one(heron=1), account=one(work=1), model=models), 14)
     refused = {f'Saarthi::Client::"{n}"': dict(count=c, last_ms=at) for n, c, at in (("review-bot", 1, ago(m=38)), ("tomas-phone", 1, ago(h=7)), ("ines-tui", 2, ago(d=2)))}
-    accounts["work"]["may_set_quotas"] = accounts["personal"]["may_set_quotas"] = True
+    for account, under in (("work", dict(maya=1, ines=2)), ("personal", dict(maya=1))):
+        accounts[account] |= dict(may_set_quotas=True, may_share=True, shared=False, under=under)
     anew, month = now + 98 * 3_600_000, now + 131 * 3_600_000
     quota = lambda id, most, used, warns=False, period="seven_day", **whom: dict(
-        id=id, account="work", **(dict(label="", value=None, client="") | whom), period=period, most=most, zone="UTC", warns=warns, used=used,
+        id=id, account="work", **(dict(label="", value=None, client="", person="") | whom), period=period, most=most, zone="UTC", warns=warns, used=used,
         until_ms=anew if period == "seven_day" else month,
     )  # fmt: skip
     of = lambda name: dict(label="project", value=name)
     quotas = [
         quota("q_1", 20, 16.4, **of("parcel")), quota("q_2", 30, 9.1, **of("quill")), quota("q_3", 6, 6.2, **of("aviary")),
-        quota("q_4", 2, 2.6, True, **of(None)), quota("q_5", 2e6, 8.1e5, period="month", client="review-bot"),
+        quota("q_6", 20, 9.1, person="ines"), quota("q_4", 2, 2.6, True, **of(None)), quota("q_5", 2e6, 8.1e5, period="month", client="review-bot"),
     ]  # fmt: skip
     share = lambda name, used: dict(name=name, used=used)
     week = dict(account="work", week=True, used=38, elsewhere=2.7, unknown=1, others=0)
     week["projects"] = [share("parcel", 16.4), share("quill", 9.1), share("aviary", 6.2), share(None, 2.6)]
+    week["people"] = [share("maya", 20.9), share("ines", 9.1), share("tomas", 4.3)]
     made = {
         "/api/now": dict(now_ms=now, accounts=accounts, running=running, quotas=quotas, windows=[week], unread=dict(work=3)),
         "/api/projects": dict(projects=[p for p in projects if p]),

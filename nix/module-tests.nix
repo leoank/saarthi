@@ -243,6 +243,7 @@ let
           type = lib.types.str;
           default = "/home/u";
         };
+        home.activation = anything;
         home.profileDirectory = lib.mkOption {
           type = lib.types.str;
           default = "/home/u/.nix-profile";
@@ -343,6 +344,9 @@ let
               on = a.enable;
               cmd = line base == cmd base.bin;
               keep = a.config.KeepAlive;
+              # Not where every user reads them, and made for this one alone.
+              log = a.config.StandardErrorPath;
+              made = lib.hasInfix "mkdir -p -m 700 /home/u/Library/Logs/saarthi" base.config.home.activation.saarthiLogs.data;
               linux = base.config.systemd.user.services ? saarthi-node;
             }
           else
@@ -360,7 +364,16 @@ let
           cmd = true;
           keep = true;
         }
-        // (if isDarwin then { linux = false; } else { darwin = false; });
+        // (
+          if isDarwin then
+            {
+              linux = false;
+              log = "/home/u/Library/Logs/saarthi/saarthi-node.err.log";
+              made = true;
+            }
+          else
+            { darwin = false; }
+        );
       };
       "test-node-${tag}-flags" = {
         expr = {
@@ -396,12 +409,6 @@ let
   ) {
     darwin = "aarch64-darwin";
     linux = "x86_64-linux";
-  };
-
-  # Where every user of a Mac may read, the names of one's projects do not lie.
-  nodeLogs.test-node-darwin-logs = {
-    expr = (node "aarch64-darwin" { }).config.launchd.agents.saarthi-node.config.StandardErrorPath;
-    expected = "/home/u/Library/Logs/saarthi-node.err.log";
   };
 
   # Who the machine is: by a token, by one secret, or by `saarthi join` (ADR-0109).
@@ -596,7 +603,7 @@ let
       };
     };
 
-  failures = lib.runTests (hubTests // nodeTests // nodeLogs // nodeShells // nodeIdentity // nodeBoxes // nodeProfiles // nodeHooks);
+  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeIdentity // nodeBoxes // nodeProfiles // nodeHooks);
 in
 if failures == [ ] then
   pkgs.runCommand "saarthi-modules" { inherit written; } ''

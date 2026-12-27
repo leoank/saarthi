@@ -343,6 +343,9 @@ took and in which mode, which go on the call's item.
 What there is to read, and what each cost to learn. The hooks, the lines, the registry, the stream
 and the moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
+- **Who may post** (`caller.rs`, ADR-0115). A program of the node's own user, by what the system
+  says of the other end when a connection is taken, and nothing with a browser's `Origin`. For `/hook` and `/mcp` alike; a
+  sandboxed session has a socket of its own instead.
 - **Hooks** (`hooks.rs`). Ten events posted to `127.0.0.1:7777/hook`: SessionStart,
   UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure,
   SubagentStop, SessionEnd. All are recorded, and all but PermissionRequest answered `{}` at
@@ -500,9 +503,11 @@ elsewhere, what no session that the hub knows has used, and, for a caller who do
 The windows of such an account are told as the relay counted them wherever they are told (`accounts_now`), and not as the last reading that a node handed on.
 
 **A shared account** (ADR-0113). At each request the relay asks the policies whether the machine may use the account and whether the person whom its session is for may, before it waits at a
-quota and after (`Whose::may_spend`). If not, the turn ends with the 402 of a used up quota and words of its own. A session that is not known is the machine's owner's.
+quota and after (`Whose::may_spend`). If not, the turn ends with the 402 of a used up quota and words of its own, and its `at_quota` names the account and no quota.
+The app and the terminal UI then offer another account to go on with, and not to send the same again. Clients of 0.30 know no `at_quota`: they show the words. A session that is not known is the machine's owner's.
 A quota of a person counts by `Authz::person_for`, a request without a session as `node:<name>`. Whoever is neither the owner of an account nor reads everything
-(`Authz::knows_all`) is told of the quotas that hold them (`quotas_for`), of a window what was theirs and one number for the rest (`windows_for`), and of the alerts of those, and of a window that is used up.
+(`Authz::knows_all`) is told of the quotas that hold them (`quotas_for`), of a window what was theirs and one number for the rest (`windows_for`), and of the alerts of those, and of a window that is used up. Its owner and an admin are told whose the window was too (`UsedBy.people`). That it is shared, and that it is no more, is said to that one person (`for_shared`,
+`say_shared_no_more`): a push with a `to` is nobody else's to hear. The second is said only to whom a session is live under it, also as the account is revoked or its owner leaves.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with
@@ -847,6 +852,10 @@ the app and the TUI:
 - `quotas.rs`: the quotas as people read them, which of them a session is nearest to the end of, and to what one can be raised. They come with the accounts
   (`HubState::load_quotas`), as no change tells of them. `Hub::send_again` moves what stands in the way of a refused turn, the quota or the account, and only then sends its prompt,
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
+- `sharing.rs`: an account that is shared: whose it is and with whom, one's own part of another's, full at one's limit, and one number for what others used. `Change::Quotas` brings the weeks that it
+  goes by (`WeekInfo`), and `QuotaInfo.mine` says which quota is one's own; it is said as *you*.
+- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`). The forms
+  offer whatever is listed; one that the core has never heard of goes by its name. A machine with Claude alone has no such line.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
   `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
   answered, so the same link opened again, by an app that was killed too, joins once. Opening a link only asks what it is, over

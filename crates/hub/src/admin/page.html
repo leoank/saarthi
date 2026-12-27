@@ -295,6 +295,7 @@
     <fieldset class="field"><legend>whom it counts</legend>
       <label class="line"><input type="radio" name="whom" value="project"><span>a project</span><select name="project" aria-label="which project"></select></label>
       <label class="line"><input type="radio" name="whom" value="without"><span class="full">sessions without a project</span></label>
+      <label class="line"><input type="radio" name="whom" value="person"><span>a person</span><select name="person" aria-label="which person"></select></label>
       <label class="line"><input type="radio" name="whom" value="client"><span>what a client starts</span><select name="client" aria-label="which client"></select></label>
       <label class="line"><input type="radio" name="whom" value="label"><span>another label</span><input name="label" autocomplete="off" placeholder="team=red, or team for none" aria-label="which label"></label>
     </fieldset>
@@ -305,6 +306,20 @@
     </fieldset>
     <p id="quota-says" aria-live="polite"></p>
     <div class="actions-row"><button type="button" id="quota-remove" class="btn prompt end">remove</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="quota-does">set it</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-share">
+  <form>
+    <div class="head"><h2 id="share-title">share it</h2></div>
+    <input type="hidden" name="id"><input type="hidden" name="account"><input type="hidden" name="is">
+    <label class="field" id="share-whom"><span>with whom</span><span id="share-people"></span></label>
+    <fieldset class="field"><legend>how much of it</legend>
+      <label class="line"><input type="radio" name="much" value="most" checked><span>at most</span><span class="how-much"><input name="most" type="number" min="0.1" step="any" aria-label="how much"><select name="period" aria-label="of what"></select></span></label>
+      <label class="line"><input type="radio" name="much" value="all"><span class="full">all of it</span></label>
+    </fieldset>
+    <div id="share-says" aria-live="polite"></div>
+    <div class="actions-row"><button type="button" id="share-ends" class="btn prompt end">share no more</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="share-does">share it</button></div>
   </form>
 </dialog>
 

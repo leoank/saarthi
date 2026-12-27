@@ -325,6 +325,7 @@ async fn an_account_says_which_projects_its_week_went_to() {
         elsewhere: 0.0,
         unknown: 1.0,
         others: 0.0,
+        people: vec![used_by::Person { name: "owner".into(), used: 18.0 }],
     };
     let got = windows(&rig).await;
     // The time before the quota was set is as the transcripts and the readings have it: nothing of ours was there.
@@ -699,6 +700,33 @@ async fn a_terminal_is_told_that_its_session_waits_and_that_it_does_no_more() {
     rig.hub.take().unwrap().stop();
 }
 
+/// A turn that was refused as the account is gone, or is shared no more, says so too, and at no quota.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_was_refused_an_account_says_so() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a")]).await;
+    let owner = saarthi_client::Hub::at(&format!("http://{}", rig.addr), "t-client").unwrap();
+    let r = RevokeAccountRequest { name: "work".into() };
+    owner.ask(r, |c, r| async move { c.admin().revoke_account(r).await }).await.unwrap();
+    let (status, _, body) = relayed(&rig.addr, "work", "s_a", 1, 0).await;
+    let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 402, "{error}");
+    let error = format!("API Error: 402 {}", error["error"]["message"].as_str().unwrap());
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
+    let ended = Ended { reason: Reason::Error.into(), error, ..Default::default() };
+    let turn = Body::Turn(Turn { id: "t".into(), ended: Some(ended) });
+    db.said(&node, "s_a", 5, vec![Fact { body: Some(turn) }]).await.unwrap();
+    db.close().await;
+    rig.begin();
+    let mut c = SessionsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    let s = c.get(req(GetRequest { session: "s_a".into() })).await.unwrap().into_inner().session.unwrap();
+    let at = AtQuota { quota: String::new(), account: "work".into(), until_ms: 0 };
+    assert_eq!(s.last_turn.unwrap().at_quota, Some(at));
+    rig.hub.take().unwrap().stop();
+}
+
 /// An account of the owner's that ana may use as well (ADR-0113): on her machine and on the owner's, up to a quota of her own,
 /// and from the moment that it is shared no more by nobody for her, whatever she is at.
 #[tokio::test(flavor = "multi_thread")]
@@ -775,8 +803,41 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
     let secret = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: Some("secret".into()) });
     rig.set_as("", secret, 1e6).await;
     let of_ana = rig.set_as("", quota::Whom::Person("ana".into()), 1e6).await;
-    let without = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
-    rig.set_as("", without, 1e6).await;
+    let without = || quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
+    rig.set_as("", without(), 1e6).await;
+    // One that only warns refuses her nothing: it is the owner's to know of, unless it is her own.
+    let warns = async |whom: quota::Whom, most: f64| {
+        let quota = Quota {
+            account: "work".into(),
+            whom: Some(whom),
+            period: quota::Period::Month.into(),
+            most,
+            only_warns: true,
+            ..Default::default()
+        };
+        let set = SetQuotaRequest { quota: Some(quota) };
+        owner.ask(set, |c, r| async move { c.quotas().set(r).await }).await.unwrap().id
+    };
+    let only_warns = warns(without(), 100.0).await;
+    let her_own = warns(quota::Whom::Person("ana".into()), 9e9).await;
+    let seen = |all: &[Quota]| (all.iter().any(|q| q.id == only_warns), all.iter().any(|q| q.id == her_own));
+    assert_eq!(seen(&quotas(&owner).await), (true, true));
+    assert_eq!(seen(&quotas(&ana).await), (false, true));
+    let r = RemoveQuotaRequest { id: her_own.clone() };
+    owner.ask(r, |c, r| async move { c.quotas().remove(r).await }).await.unwrap();
+    // Nor does a notification tell her: what is said to each is kept till the end.
+    let hears = async |by: &saarthi_client::Hub| {
+        let mut from = by.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await.unwrap().into_inner();
+        let all = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let keep = all.clone();
+        tokio::spawn(async move {
+            while let Ok(Some(said)) = from.message().await {
+                keep.lock().unwrap().push_str(&said.push_json);
+            }
+        });
+        all
+    };
+    let (owner_heard, ana_heard) = (hears(&owner).await, hears(&ana).await);
     let before = rig.used(&of_ana.id).await;
     hers("s_hers", 100).await;
     there(200).await;
@@ -794,7 +855,14 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
         (before + 1504.0, before + 1504.0, false, "")
     );
     assert!(seen[1].used - seen[1].yours >= 10_001.0 - 1000.0, "{seen:?}");
-    assert_eq!(quotas(&owner).await.len(), 3);
+    assert_eq!(quotas(&owner).await.len(), 4);
+    for _ in 0..100 {
+        if owner_heard.lock().unwrap().contains(&only_warns) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(owner_heard.lock().unwrap().contains("sessions without a project: a quota is used up"));
 
     // Up to its end and no further, and nobody else with her.
     let most = before + 1504.0 + 1001.0;
@@ -803,6 +871,9 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
     refused(hers("s_hers", 1).await, "ana has used their");
     refused(hers("", 1).await, "ana has used their");
     assert_eq!(relayed(&addr, "work", "s_owner", 1, 0).await.0, 200);
+
+    let said = ana_heard.lock().unwrap().clone();
+    assert!(said.contains(&of_ana.id) && !said.contains(&only_warns), "{said}");
 
     // It ends while an answer is written, and another waits for its turn behind it: that one is written to its end, and
     // nothing after it.
@@ -841,9 +912,14 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
         let all = by.ask(ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await.unwrap().windows;
         let w = all.into_iter().next().unwrap();
         let of = w.projects.into_iter().map(|p| (p.name, p.used)).collect::<Vec<_>>();
-        (w.used, of, [w.elsewhere, w.unknown, w.others])
+        (w.used, of, [w.elsewhere, w.unknown, w.others], w.people)
     };
-    let ((all, of, [elsewhere, unknown, _]), (hers_all, hers_of, hers_not)) = (week(&owner).await, week(&ana).await);
+    let ((all, of, [elsewhere, unknown, _], whose), (hers_all, hers_of, hers_not, of_whom)) =
+        (week(&owner).await, week(&ana).await);
+    // Whose account it is hears how much of it each has used, and she nothing of that.
+    let whose: std::collections::HashMap<_, _> = whose.into_iter().map(|p| (p.name, p.used)).collect();
+    assert_eq!((whose.len(), of_whom), (2, vec![]));
+    assert!((whose["ana"] - hers_of[0].1).abs() < 1e-6 && whose["owner"] > 20.0, "{whose:?} {of:?}");
     assert_eq!((all, hers_all, of.len(), hers_of.len()), (34.0, 34.0, 2, 1));
     assert_eq!((of[0].0.as_deref(), &of[1]), (Some("secret"), &hers_of[0]));
     assert!(of[0].1 > 20.0 && hers_of[0].1 > 3.0 && unknown > 1.0, "{of:?} {unknown}");

@@ -7,6 +7,7 @@ use ratatui::widgets::{Paragraph, Wrap};
 use saarthi_core::NodeInfo;
 use saarthi_core::format::{ago, short_path, until};
 use saarthi_core::quotas::{QuotaInfo, QuotaPeriod, QuotaState, quota_numbers, quota_state, quota_who};
+use saarthi_core::sharing::account_sharing;
 use std::collections::HashMap;
 use unicode_width::UnicodeWidthStr;
 
@@ -203,6 +204,16 @@ fn quotas<'a>(all: impl Iterator<Item = &'a QuotaInfo>, now_ms: i64) -> Vec<Line
     out
 }
 
+/// Whose an account is and with whom it is shared, after its name.
+fn both(whose: &str, with: &str) -> String {
+    match (whose.is_empty(), with.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => format!("  {with}"),
+        (false, true) => format!("  {whose}"),
+        (false, false) => format!("  {whose}, {with}"),
+    }
+}
+
 /// The Claude accounts with their usage, expiry and default model; `e` and `m` change them.
 pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let width = area.width as usize;
@@ -214,11 +225,12 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     }
     let row = s.account_row.min(s.live.accounts.len().saturating_sub(1));
     for (i, a) in s.live.accounts.iter().enumerate() {
+        let shared = account_sharing(a, &s.live.accounts, &s.live.quotas, &s.live.weeks);
         let days = (a.expires_ms - now_ms) / 86_400_000;
         let left = format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" });
         let mut head = vec![
             Span::styled(format!(" {}", a.name), t::strong()),
-            Span::styled(if a.person.is_empty() { String::new() } else { format!("  {}'s", a.person) }, t::soft()),
+            Span::styled(both(&shared.whose, &shared.with), t::soft()),
             Span::styled(left, if days < 30 { t::bad() } else { t::dim() }),
         ];
         if !a.default_model.is_empty() {
@@ -242,11 +254,40 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                 }
                 lines.push(Line::from(l));
             }
-            lines.push(Line::from(format!("  usage as of {}", ago(a.usage_ms, now_ms))).ink(t::dim()));
-        } else {
-            lines.push(Line::from("  no usage seen yet").ink(t::dim()));
         }
-        lines.extend(quotas(s.live.quotas.iter().filter(|q| q.account == a.name), now_ms));
+        if let Some(part) = &shared.part {
+            // One's own part, full at one's limit; what others have is a line under it.
+            let mut l = vec![Span::styled("  yours    ", t::soft())];
+            let full = (part.full * 24.0).round() as usize;
+            let ink = match part.state {
+                QuotaState::Quiet => t::works(),
+                QuotaState::Nearly | QuotaState::SpentWarns => t::asks(),
+                QuotaState::Spent => t::bad(),
+            };
+            l.push(Span::styled("━".repeat(full), ink));
+            l.push(Span::styled("─".repeat(24 - full), t::rule()));
+            l.push(Span::styled(format!("  {}", part.numbers), t::text()));
+            if let Some(ms) = Some(part.quota.until_ms - now_ms).filter(|ms| *ms > 0) {
+                l.push(Span::styled(format!("   anew in {}", until(ms)), t::dim()));
+            }
+            lines.push(Line::from(l));
+        }
+        if !shared.rest.is_empty() {
+            lines.push(Line::from(format!("  {}", shared.rest)).ink(t::soft()));
+        }
+        let seen = match a.usage_ms {
+            0 => "  no usage seen yet".into(),
+            ms => format!("  usage as of {}", ago(ms, now_ms)),
+        };
+        lines.push(Line::from(seen).ink(t::dim()));
+        lines.extend(shared.people.iter().map(|p| Line::from(format!("  {p}")).ink(t::soft())));
+        // Those that the lines over it have already are not told twice.
+        let told = |q: &&QuotaInfo| {
+            q.account == a.name
+                && shared.part.as_ref().is_none_or(|p| p.quota.id != q.id)
+                && !(a.shared_with.contains(&q.person))
+        };
+        lines.extend(quotas(s.live.quotas.iter().filter(told), now_ms));
         lines.push(Line::from(""));
     }
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);

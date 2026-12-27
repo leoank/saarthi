@@ -28,9 +28,10 @@ import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.joinLink
 import uniffi.saarthi_core.quotaAmount
-import uniffi.saarthi_core.quotaWho
+import uniffi.saarthi_core.quotaSubject
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.WeekInfo
 import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
 
@@ -85,6 +86,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     val claudeTokens = mutableStateListOf<ClaudeTokenInfo>()
     /** The quotas on them that this phone may see (ADR-0111). */
     val quotas = mutableStateListOf<QuotaInfo>()
+    /** Whose the week was, of the accounts that have a quota (ADR-0113). */
+    val weeks = mutableStateListOf<WeekInfo>()
     /** Each account's models as the hub lists them from the Models API (ADR-0093), by
      *  account; empty until loaded, and then the pickers offer the aliases only. */
     val models = mutableStateMapOf<String, List<ModelInfo>>()
@@ -329,7 +332,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** Raises a quota; [done] tells whether it went through. */
     fun raiseQuota(q: QuotaInfo, most: Double, done: (Boolean) -> Unit) = withHub({ through -> loadQuotas(); done(through) }) { h ->
         h.raiseQuota(q.id, most)
-        say("${quotaWho(q)} may use ${quotaAmount(q, most)} of ${q.account}")
+        say("${quotaSubject(q)} may use ${quotaAmount(q, most)} of ${q.account}")
     }
 
     /** Called when the app comes to the front: everything is asked for anew at once, instead of waiting for the next
@@ -358,7 +361,10 @@ class Connection(val app: Application, val scope: CoroutineScope) {
                 pending.removeAll { it.sessionId == change.sessionId }
             }
             is Change.Accounts -> claudeTokens.replaceAll(change.accounts)
-            is Change.Quotas -> quotas.replaceAll(change.quotas)
+            is Change.Quotas -> {
+                quotas.replaceAll(change.quotas)
+                weeks.replaceAll(change.weeks)
+            }
             is Change.Models -> models[change.account] = change.models
             is Change.Ready -> linked()
             is Change.Away -> lost(change.why)
@@ -382,10 +388,10 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  user's default), under the node's launch [profile] (empty for its own user); [opened]
      *  gets its id once the node has started it. A notebook starts one too, so it is here. */
     /** [claudeToken]: null for the node's default, empty for its own login (ADR-0039). */
-    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
+    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), harness: String = "", taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
         withHub(taken) { h ->
-            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels).joinToString("\n")
-            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, id) })
+            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels, harness).joinToString("\n")
+            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id) })
         }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */

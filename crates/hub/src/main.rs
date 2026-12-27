@@ -227,8 +227,8 @@ struct Serve {
     /// a person or finishes a turn. Without it nothing is pushed.
     #[arg(long)]
     ntfy: Option<String>,
-    /// A notification kind not to send: `permission`, `question`, `turn`, `ended`, `usage`
-    /// or `token` (a Claude token about to expire). Repeatable (ADR-0029, ADR-0032).
+    /// A notification kind not to send: `permission`, `question`, `turn`, `ended`, `usage`,
+    /// `sharing` or `token` (a Claude token about to expire). Repeatable (ADR-0029, ADR-0032).
     #[arg(long = "no-notify")]
     no_notify: Vec<String>,
     /// Drop the transcripts of sessions that ended more than this many days ago, keeping

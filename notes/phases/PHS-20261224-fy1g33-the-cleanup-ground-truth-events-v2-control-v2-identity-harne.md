@@ -191,7 +191,7 @@ plan's.
   [[EXP-20261225-fbbhdp]], Codex and Gemini CLI without a login: one driver can serve both; what
   each lacks is in its table.
 - [ ] E7. `harness/acp`
-- [ ] E8. A harness picker on *New session*
+- [x] E8. A harness picker on *New session*
 
 ### F: confinement
 - [x] F1. EXP-F1, the holder socket and a hook's environment

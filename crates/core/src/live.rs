@@ -14,6 +14,7 @@ use crate::error::CoreError;
 use crate::hub::Hub;
 use crate::models::ModelInfo;
 use crate::quotas::QuotaInfo;
+use crate::sharing::WeekInfo;
 use crate::types::{ClaudeTokenInfo, DraftInfo, NodeInfo, PendingInfo, SessionInfo, draft, node, pending, session};
 
 // The bindings take no box, and one is sent at a time.
@@ -50,9 +51,10 @@ pub enum Change {
     Accounts {
         accounts: Vec<ClaudeTokenInfo>,
     },
-    /// The quotas on them, all that this client may see.
+    /// The quotas on them, all that this client may see, and whose the week was of those that have any.
     Quotas {
         quotas: Vec<QuotaInfo>,
+        weeks: Vec<WeekInfo>,
     },
     /// What an account can use.
     Models {
@@ -151,8 +153,8 @@ impl HubState {
 
     /// The quotas as they stand now.
     pub async fn load_quotas(&self) -> Result<(), CoreError> {
-        let quotas = self.hub.quotas().await?;
-        self.listener.on_change(Change::Quotas { quotas });
+        let (quotas, weeks) = self.hub.quotas_and_weeks().await?;
+        self.listener.on_change(Change::Quotas { quotas, weeks });
         Ok(())
     }
 
@@ -234,6 +236,7 @@ pub struct Live {
     pub pending: Vec<PendingInfo>,
     pub accounts: Vec<ClaudeTokenInfo>,
     pub quotas: Vec<QuotaInfo>,
+    pub weeks: Vec<WeekInfo>,
     /// By account; empty until they come.
     pub models: BTreeMap<String, Vec<ModelInfo>>,
     /// Whether the link holds.
@@ -259,7 +262,7 @@ impl Live {
             }
             Change::PendingClosed { pending_id } => self.pending.retain(|p| p.id != pending_id),
             Change::Accounts { accounts } => self.accounts = accounts,
-            Change::Quotas { quotas } => self.quotas = quotas,
+            Change::Quotas { quotas, weeks } => (self.quotas, self.weeks) = (quotas, weeks),
             Change::Models { account, models } => drop(self.models.insert(account, models)),
             Change::Ready => self.linked = true,
             Change::Away { .. } | Change::Over { .. } => self.linked = false,

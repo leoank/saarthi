@@ -10,6 +10,7 @@ The hub sends a notification when:
   own interrupt, are no failures;
 - a session has **ended** (exited or was killed);
 - one of your Claude rate limits is running out early (**usage**), or a [quota](hub.md#quotas) is nearly used up;
+- somebody **shares** an account with you, or no more while a session of yours is under it;
 - the **token** of an account of the hub's expires within a month.
 
 They come to the app by a link that it holds to the hub, or through a push server, and to an ntfy topic if you give one.
@@ -54,7 +55,7 @@ Turn off a kind on the hub with `--no-notify`, once per kind:
 $ saarthi-hub … --no-notify turn --no-notify ended
 ```
 
-The kinds are `permission`, `question`, `turn` (finished and failed), `ended`, `usage` and `token`. The setting applies
+The kinds are `permission`, `question`, `turn` (finished and failed), `ended`, `usage`, `sharing` (an account that is [shared with you](hub.md#sharing-an-account), or no more) and `token`. The setting applies
 to every way of delivery.
 
 Which sessions you hear of is up to the hub's policies: a notification about a session

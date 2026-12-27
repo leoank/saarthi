@@ -22,7 +22,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import uniffi.saarthi_core.HarnessInfo
 import uniffi.saarthi_core.ModelInUse
+import uniffi.saarthi_core.harnessNote
+import uniffi.saarthi_core.harnessWord
+import uniffi.saarthi_core.agentsOffered
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.QuotaState
@@ -41,6 +45,8 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
     /** Claude Code's `--permission-mode`, whose word for asking is `manual`; empty for none named: the
      *  machine's own setting, or *auto* under an account of the hub, which cannot read its own. */
     var mode by mutableStateOf("")
+    /** The agent, by its harness's name; empty for the machine's first. */
+    var harness by mutableStateOf("")
     /** A model's alias or name; empty for the account's. */
     var llm by mutableStateOf("")
     /** The launch profile (ADR-0038); empty for the node's own user. */
@@ -53,6 +59,15 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
 
     /** On its way to the machine: what was written stays until it is taken. */
     var starting by mutableStateOf(false)
+
+    /** Another agent: what was picked of the one before may be nothing to it. */
+    fun pick(agent: String) {
+        if (agent == harness) return
+        harness = agent
+        mode = ""
+        llm = ""
+        token = null
+    }
 
     /** Once it is started with [said]: what was chosen for it alone does not reach the next one. */
     fun started(said: String) {
@@ -84,7 +99,7 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         val last = conn.prefs.getString("last_node", null)
         val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
         val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
-        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", "").text)
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", "").text).also { it.harness = lastAgent(conn, node.id) }
     }
     val c = begun
     if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
@@ -95,11 +110,11 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
     return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
-            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).apply()
+            conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).putString("agent_${c.nodeId}", c.harness).apply()
             val node = c.nodeId
             val said = c.prompt.text
             c.starting = true
-            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, c.token, c.labels(null), taken = { c.starting = false }) { id ->
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, if (agentOf(c, conn.node(node))?.ownLogin == true) "" else c.token, c.labels(null), c.harness, taken = { c.starting = false }) { id ->
                 // Started: the draft is used up (item 7).
                 model.draftTaken("", "", said)
                 c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length))
@@ -111,7 +126,19 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
     }
 }
 
-private enum class Choosing { Machine, Folder, Project, Account, Profile, Mode, Model }
+/** The agent of the last session begun on a machine from here. */
+private fun lastAgent(conn: Connection, nodeId: String): String = conn.prefs.getString("agent_$nodeId", null).orEmpty()
+
+/** The agent that the form starts, as its machine has it; one that is not there any more is the machine's first. */
+private fun agentOf(c: NewSessionChoice, node: NodeInfo?): HarnessInfo? = node?.harnesses?.run { firstOrNull { it.name == c.harness } ?: firstOrNull() }
+
+/** An account as the form's line has it: whose it is too, when that is somebody else. */
+@Composable
+private fun whose(conn: Connection, account: String): String = conn.claudeTokens.firstOrNull { it.name == account }.let {
+    if (account.isEmpty()) "own login" else if (it == null || it.yours || it.person.isEmpty() || enlarged) account else "$account, ${it.person}'s"
+}
+
+private enum class Choosing { Machine, Agent, Folder, Project, Account, Profile, Mode, Model }
 
 /** What a new session is begun with (docs/design, *A new session*): the machine, folder and account,
  *  each in the form of what can be changed, then the prompt with its line, and under it what it may
@@ -127,8 +154,11 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val node = here ?: conn.node(c.nodeId) ?: nodes.first()
     val cannot = cannotStart(here?.id, name, c.cwd)
     val profile = node.profiles.firstOrNull { it.name == c.profile }
-    val account = c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
-    val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (account.isNotEmpty()) "auto" else "as set there" }
+    // A fork goes on with the agent that it was made with.
+    val agent = if (forkOf != null) node.harnesses.firstOrNull { it.name == forkOf.harness } else agentOf(c, node)
+    val itsOwn = agent?.ownLogin == true
+    val account = if (itsOwn) "" else c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
+    val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (itsOwn) "default" else if (account.isNotEmpty()) "auto" else "as set there" }
     var choosing by remember { mutableStateOf<Choosing?>(null) }
     // The account's models from the hub, newest first (ADR-0093).
     LaunchedEffect(Unit) { conn.loadModels() }
@@ -141,11 +171,17 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     LaunchedEffect(account) { while (true) { conn.loadQuotas(); delay(30_000) } }
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
+        val agents = if (forkOf == null) agentsOffered(node) else emptyList()
+        if (agents.size > 1) Pick("tool", "agent", harnessWord(agent?.name.orEmpty())) { choosing = Choosing.Agent }
+        else if (agents.isNotEmpty()) Stands("tool", "agent", harnessWord(agents.first().name))
         Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
-        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+        if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
+        else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("account", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
+        val note = if (forkOf == null) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
+        if (note.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(note, color = p.textSoft, lines = 5) } }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
         if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
@@ -160,7 +196,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Controls(
             // A fork goes on as its session ran.
             if (forkOf == null) mode else modeOf(forkOf).ifEmpty { "as it ran" }, if (forkOf == null) ({ choosing = Choosing.Mode }) else null, c.mode.isNotEmpty(),
-            if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { choosing = Choosing.Model }, c.llm.isNotEmpty(),
+            if (itsOwn) ModelInUse("its own", "") else if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { if (!itsOwn) choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
     }
     // Without a prompt the session waits for its first message.
@@ -173,21 +209,27 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
                 c.nodeId = id
                 c.profile = ""
                 c.token = null
+                if (forkOf == null) c.pick(lastAgent(conn, id))
                 c.cwd = forkOf?.let { folderOf(it, to) } ?: model.spawnDirs(to).firstOrNull().orEmpty()
             }
         }
+        Choosing.Agent -> ChoiceSheet(
+            Pane.RunsWith, "which agent",
+            agentsOffered(node).map { Triple(it.name, harnessWord(it.name), if (it.ownLogin) "On ${node.name}'s own login. No account of the hub's fits it yet." else "On an account of the hub's, or ${node.name}'s own login.") },
+            agent?.name.orEmpty(), done,
+        ) { c.pick(it) }
         Choosing.Project -> ProjectSheet(model.projects, c.projectOr(forkOf), model.projects.choices(c.nodeId, c.cwd), "What the session belongs to: history and usage are kept by it.", done) { c.project = it }
         Choosing.Folder -> FolderSheet(c, node, model.spawnDirs(node), done)
         Choosing.Account -> ChoiceSheet(
             Pane.RunsWith, "account",
             // Of the node's default and its own login only one shows where they are the same.
             listOf(Triple("\u0000", (forkOf?.claudeToken ?: node.defaultClaudeToken).ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
-                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, "") } +
+                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, if (it.yours || it.person.isEmpty()) "" else "${it.person}'s") } +
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
         Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, c.profile, done) { c.profile = it }
-        Choosing.Mode -> ModeSheet(mode, dismiss = done) { c.mode = if (it == "default") "manual" else it }
+        Choosing.Mode -> ModeSheet(mode, { m -> agent == null || agent.modes.isEmpty() || m in agent.modes }, dismiss = done) { c.mode = if (it == "default") "manual" else it }
         Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
         null -> Unit
     }

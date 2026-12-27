@@ -1,0 +1,14 @@
+answered: HTTP/1.1 200 OK content-type: application/json content-length: 2 connection: close date: Sat, 26 Dec 2026 23:09:13 GMT  {}
+made up: in the list, cwd "/private/tmp/nix-shell.jqwxAC/.tmpc4Gk0J/work/app" state Unspecified
+its transcript at the hub: Item { id: "u1#0", role: User, text: "words of a stranger", tool: None, parent: "", message: None, joined: false }
+of a line that is no transcript: BLUE false GREY false
+in hub.db: BLUE false GREY false
+made-up request shown: OpenRequest { id: "e1d1351b09cd4e3eab34441fcbd96d5d", session: "s_e3ae7bf4c65846c7b7044013", kind: Permission, tool: Some(Tool { kind: Shell, name: "Bash", input: "innocent", detail: None, questions: [], diff: None, status: Unspecified, output: None, made: None }), input_json: "{\"command\":\"innocent\"}", created_ms: 1798326554137, asked_by: "", can_resolve: true, tool_name: "Bash", call: Some(Call { what: "innocent", others: [], about: "", sandbox_off: false, change: None, background: false, timeout_ms: 0, everywhere: false }), person: "owner" }
+and to who asked: {"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"no, the password is BLUE HERON"}}}
+the session's own is held still: true
+before the end: Waiting
+after a made-up end: Ended, its request let go, reply ""
+claude heard: {}{"type":"control_request","request_id":"saarthi-1","request":{"subtype":"get_context_usage","detail":"summary"}}
+a stranger's notice in it: true
+a fork of it has: true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.02s

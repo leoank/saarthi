@@ -56,7 +56,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0034](ADR-0034-phase-2-spawns-headless-sessions-under-the-node-s-own-login-first.md) | Phase 2 spawns headless sessions under the node's own login first, leases last | accepted; amended by ADR-0061, ADR-0114 |
 | [ADR-0035](ADR-0035-a-spawned-session-may-start-idle-and-in-a-new-directory.md) | A spawned session may start idle, and in a directory the spawn creates | accepted |
 | [ADR-0036](ADR-0036-history-and-resume-in-place.md) | Session history on one screen, and finished sessions resumed in place | accepted; amended by ADR-0059 |
-| [ADR-0037](ADR-0037-spawned-sessions-carry-the-node-hooks-and-a-permission-mode.md) | Spawned sessions carry the node's hooks, and a spawn picks a permission mode | accepted; amended by ADR-0114 |
+| [ADR-0037](ADR-0037-spawned-sessions-carry-the-node-hooks-and-a-permission-mode.md) | Spawned sessions carry the node's hooks, and a spawn picks a permission mode | accepted; amended by ADR-0114, ADR-0115 |
 | [ADR-0038](ADR-0038-sandboxed-spawns-on-seatbelt-with-a-long-lived-token.md) | Sandboxed spawns on seatbelt, under launch profiles from the node's config, with a long-lived token | accepted; amended by ADR-0105 |
 | [ADR-0039](ADR-0039-sessions-run-under-named-setup-tokens-the-hub-holds.md) | Sessions run under named `claude setup-token` tokens the hub holds, not leased slots | accepted; amended by ADR-0051, ADR-0079, ADR-0082, ADR-0103 and ADR-0108 |
 | [ADR-0040](ADR-0040-the-project-is-renamed-saarthi.md) | The project is renamed saarthi, "Guiding agents to victory", all the way down | accepted |
@@ -134,6 +134,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0112](ADR-0112-the-command-line-s-verbs.md) | The command line has a verb for each thing beside `ctl`, JSON whose keys do not change, and exit codes that a script can go by; `saarthi mcp` keeps to the sessions that it started | proposed |
 | [ADR-0113](ADR-0113-an-account-is-shared-with-a-person.md) | An account is shared with a person by its owner or an admin; each request is asked of the machine and of the person whom its session is for, and refused with words from the moment that it ends; they see how full it is and the quotas that hold them; a quota can be a person's, and an account's owner sets quotas on it | proposed |
 | [ADR-0114](ADR-0114-a-repository-that-nobody-trusted.md) | A session without a terminal follows a repository's settings only where its person trusted it: today it runs its hooks and servers, and lets it answer for the person; our hooks stay, and an own login goes where its person has it go | proposed |
+| [ADR-0115](ADR-0115-the-hook-port-hears-its-own-user.md) | The hook port hears the programs of the node's own user and no web page, by what the system says of the other end of a connection; no hook changes; who takes the port while the node is away is not kept out | proposed |
 | [ADR-0116](ADR-0116-codex-by-its-own-protocol-in-a-sandbox.md) | Codex runs by its own app-server and not over ACP, under a sandboxed profile alone, in a folder that is always untrusted, and asks before every command and every change; an API key is given on its stream; what a ChatGPT login at the hub would take is asked and not answered | proposed |
 
 Each record:
