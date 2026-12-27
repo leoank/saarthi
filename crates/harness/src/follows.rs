@@ -42,6 +42,9 @@ pub struct Says {
     /// The part of it that a trust is of, empty for none. `None` for one that cannot be read whole, which nobody can have
     /// trusted.
     pub counts: Option<String>,
+    /// The repository says where the harness's requests go, or what they carry of a login. That its person trusted the folder in
+    /// the harness itself is no word on that: it may have come since.
+    pub way: bool,
     pub runs: Vec<Runs>,
 }
 

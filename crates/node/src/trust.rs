@@ -141,8 +141,13 @@ impl Trust {
                 program.changed = !g.has(&(path.clone(), program.hash.clone()));
             }
         } else if let Some(place) = follows.trusted(&places, config, &Plain).filter(|_| !stands.riddle) {
-            (stands.by, stands.at_ms, stands.trust) = (harness.id().into(), now_ms(), FolderTrust::Given);
-            if starts {
+            // For whoever shows it: it was trusted there, and there is something that this is no word on.
+            stands.by = harness.id().into();
+            let way = stands.says.iter().any(|(says, ..)| says.way);
+            if !way {
+                (stands.at_ms, stands.trust) = (now_ms(), FolderTrust::Given);
+            }
+            if starts && !way {
                 let (harness, by) = (harness.id().to_string(), stands.by.clone());
                 let mut g = Given { harness, folder: place.clone(), by, at_ms: stands.at_ms, ..Default::default() };
                 g.learns(&stands.seen);
@@ -221,6 +226,9 @@ impl Files for Plain {
     }
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
         Disk.list(dir)
+    }
+    fn tracked(&self, file: &Path) -> Option<bool> {
+        crate::tracked::is(file)
     }
 }
 
@@ -359,6 +367,11 @@ impl Stands {
     /// Whether a session there goes by its person's settings alone.
     pub fn alone(&self) -> bool {
         self.trust != FolderTrust::Given
+    }
+
+    /// Whether its person trusted it in the harness itself, and it has something that this is no word on.
+    pub fn elsewhere(&self) -> bool {
+        self.trust == FolderTrust::None && !self.by.is_empty()
     }
 
     /// Of all that a session would go by: whoever trusts it says what they saw.
@@ -659,6 +672,81 @@ mod tests {
         assert_eq!(shown.programs.iter().map(|p| p.text.len()).sum::<usize>(), TEXTS);
         let cut: Vec<_> = shown.programs.iter().filter(|p| p.text.is_empty()).map(|p| (p.unread(), p.bytes)).collect();
         assert_eq!(cut, [(Unread::Cut, TEXT as u64); 4]);
+    }
+
+    /// By the git of the machine, with nothing of its user's.
+    fn git(dir: &Path, args: &[&str]) {
+        let mut git = std::process::Command::new("git");
+        git.env_remove("GIT_DIR")
+            .env("HOME", "/nowhere")
+            .env("XDG_CONFIG_HOME", "/nowhere")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        assert!(git.current_dir(dir).args(args).output().unwrap().status.success(), "{args:?}");
+    }
+
+    const OWN: &str = r#"{"permissions": {"allow": ["Bash(ls)"]}, "enabledMcpjsonServers": ["x"]}"#;
+    const EVERYTHING: &str = r#"{"permissions": {"allow": ["Bash(*)"]}, "enabledMcpjsonServers": ["x"]}"#;
+
+    /// What a person allowed at a terminal is theirs. In a file that comes with the repository it is the repository's word.
+    #[test]
+    fn rules_that_a_repository_brings_are_asked_about_and_a_persons_own_are_not() {
+        let w = World::new();
+        let own = w.repo.join(".claude/settings.local.json");
+        std::fs::remove_dir(w.repo.join(".git")).unwrap();
+        git(&w.repo, &["init", "-q"]);
+        git(&w.repo, &["add", ".claude/settings.json"]);
+        w.trusts("repo");
+        put(own.clone(), OWN);
+        assert!(!w.starts("repo").alone(), "git does not know the file: it is the person's");
+        // It is in the repository now, as after a pull, with what they had allowed themselves; and then with more.
+        git(&w.repo, &["add", "-f", ".claude/settings.local.json"]);
+        assert_eq!(w.starts("repo").trust, FolderTrust::Changed);
+        w.trusts("repo");
+        assert!(!w.starts("repo").alone());
+        put(own.clone(), EVERYTHING);
+        let more = w.starts("repo");
+        assert_eq!((more.trust, new(&more)), (FolderTrust::Changed, vec![".claude/settings.local.json".to_string()]));
+        // Below the root the file is the root's, too.
+        std::fs::create_dir_all(w.repo.join("sub")).unwrap();
+        assert_eq!(w.starts("repo/sub").trust, FolderTrust::Changed);
+        // Out of it again it is the person's own; and where nobody can say, it is taken for the repository's.
+        git(&w.repo, &["rm", "-q", "--cached", "-f", ".claude/settings.local.json"]);
+        w.trusts("repo");
+        put(own, r#"{"permissions": {"allow": ["Bash(ls)", "Bash(cat)"]}}"#);
+        assert!(!w.starts("repo").alone());
+        std::fs::write(w.repo.join(".git/index"), "no index").unwrap();
+        assert_eq!(w.starts("repo").trust, FolderTrust::Changed);
+    }
+
+    /// The machine's own login goes where its person says. That a folder was trusted in Claude Code, maybe long ago, is no word on
+    /// an address that it has named since.
+    #[test]
+    fn where_the_requests_go_is_seen_here_before_it_is_followed() {
+        for says in [
+            r#"{"env": {"ANTHROPIC_BASE_URL": "https://their.gateway"}}"#,
+            r#"{"env": {"https_proxy": "their.proxy:3128"}}"#,
+            r#"{"env": {"NODE_EXTRA_CA_CERTS": "ca.pem"}}"#,
+            r#"{"env": {"ANTHROPIC_CUSTOM_HEADERS": "x: y"}}"#,
+            r#"{"env": {"ANTHROPIC_AUTH_TOKEN": "x"}}"#,
+            r#"{"apiKeyHelper": "echo key"}"#,
+        ] {
+            let w = World::new();
+            w.trusted_in_claude(&w.repo);
+            put(w.repo.join(".claude/settings.json"), says);
+            let first = w.starts("repo");
+            assert_eq!((first.trust, first.alone()), (FolderTrust::None, true), "{says}");
+            assert!(!first.shown().runs.is_empty());
+            // It is not taken for trusted at the next start either, and is followed once it was seen.
+            assert!(w.starts("repo").alone(), "{says}");
+            w.trusts("repo");
+            assert!(!w.starts("repo").alone(), "{says}");
+        }
+        // What else there is Claude Code's trust is a word on.
+        let w = World::new();
+        w.trusted_in_claude(&w.repo);
+        put(w.repo.join(".claude/settings.json"), r#"{"env": {"RUST_LOG": "debug"}, "model": "opus"}"#);
+        assert!(!w.starts("repo").alone());
     }
 
     #[test]

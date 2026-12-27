@@ -51,6 +51,7 @@ pub mod sockets;
 pub mod spawner;
 pub mod tasks;
 pub mod terminal;
+mod tracked;
 pub mod transcript;
 mod trust;
 pub mod tunnel;

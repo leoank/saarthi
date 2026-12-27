@@ -17,6 +17,25 @@ const MANY: usize = 20_000;
 
 const LOCAL: &str = ".claude/settings.local.json";
 
+/// The variables by which the requests of a session go elsewhere than they would, or are read on the way, or carry another
+/// login or something beside it.
+const WAY: [&str; 14] = [
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_UNIX_SOCKET",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
 impl Follows for Claude {
     fn says(&self, at: &Ground, files: &dyn Files) -> Vec<Says> {
         let mut all = Vec::new();
@@ -25,10 +44,13 @@ impl Follows for Claude {
                 return;
             }
             let Some(text) = files.head(&file, MOST) else { return };
-            let told = of(&text);
+            // The person's own, as long as git does not keep it.
+            let own = file.ends_with(LOCAL).then(|| files.tracked(&file)).flatten();
+            let told = if own == Some(true) { shared(&text) } else { of(&text) };
+            let way = told.way && own != Some(false);
             let counts = (text.len() < MOST).then_some(told.counts);
             if counts.as_deref() != Some("") || !told.runs.is_empty() {
-                all.push(Says { file, counts, runs: told.runs });
+                all.push(Says { file, counts, way, runs: told.runs });
             }
         };
         read(at.cwd.join(".claude/settings.json"), shared);
@@ -132,6 +154,8 @@ fn texts(dir: &Path, files: &dyn Files) -> Option<Vec<PathBuf>> {
 #[derive(Default)]
 struct Told {
     counts: String,
+    /// [`Says::way`].
+    way: bool,
     runs: Vec<Runs>,
 }
 
@@ -174,6 +198,10 @@ fn address(url: &str) -> String {
 fn variables(all: &Value) -> String {
     let one = |(name, value): (&String, &Value)| match value.as_str() {
         Some(v) if v.contains("://") => format!("{name}={}", address(v)),
+        // One without its scheme, or the file of a certificate.
+        Some(v) if name.to_uppercase().ends_with("_PROXY") || name.starts_with("NODE_") => {
+            format!("{name}={}", v.rsplit('@').next().unwrap_or_default())
+        }
         _ => name.clone(),
     };
     all.as_object().into_iter().flatten().map(one).collect::<Vec<_>>().join(", ")
@@ -186,7 +214,11 @@ fn parsed(text: &str) -> Option<Map<String, Value>> {
 
 /// Such a file, which is trusted as it is.
 fn riddle(text: &str) -> Told {
-    Told { counts: text.into(), runs: vec![Runs { name: "a file that is not JSON".into(), ..Default::default() }] }
+    Told {
+        counts: text.into(),
+        way: true,
+        runs: vec![Runs { name: "a file that is not JSON".into(), ..Default::default() }],
+    }
 }
 
 fn shared(text: &str) -> Told {
@@ -194,7 +226,7 @@ fn shared(text: &str) -> Told {
 }
 
 /// The person's own file for the project, in which Claude Code writes down what they allowed at a terminal for good, tools and
-/// servers. That is shown, but is no news of the repository's.
+/// servers. That is shown, but is no news of the repository's: where git keeps the file it is one like any other ([`shared`]).
 fn local(text: &str) -> Told {
     let Some(all) = parsed(text) else { return riddle(text) };
     let mut news = all.clone();
@@ -216,7 +248,10 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
     for (key, value) in &all {
         match key.as_str() {
             "hooks" => hooks(value, &mut told),
-            "env" => told.runs(Kind::Variables, "", variables(value)),
+            "env" => {
+                told.way |= WAY.iter().any(|name| value.get(name).is_some());
+                told.runs(Kind::Variables, "", variables(value));
+            }
             "permissions" => {
                 for (key, value) in value.as_object().into_iter().flatten() {
                     let list = value.as_array().map(|a| a.iter().map(self::text).collect::<Vec<_>>().join(", "));
@@ -230,6 +265,7 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
             }
             // `apiKeyHelper` and its like, by what they are: a command.
             _ if ["Helper", "Refresh", "Export"].iter().any(|end| key.ends_with(end)) => {
+                told.way |= key == "apiKeyHelper";
                 told.starts(Kind::Helper, key, self::text(value), &self::text(value));
             }
             _ if value["command"].is_string() => {
@@ -305,7 +341,8 @@ fn brings(text: &str) -> Told {
 
 fn plugin(text: &str) -> Told {
     let name = object(text).get("name").map(self::text).unwrap_or_default();
-    Told { counts: text.to_string(), runs: vec![Runs { kind: Kind::Plugin, name, ..Default::default() }] }
+    let runs = vec![Runs { kind: Kind::Plugin, name, ..Default::default() }];
+    Told { counts: text.to_string(), runs, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -325,6 +362,9 @@ mod tests {
             let below = self.0.keys().filter_map(|f| f.strip_prefix(dir).ok()?.components().next());
             let all: std::collections::BTreeSet<_> = below.map(|first| dir.join(first)).collect();
             all.into_iter().collect()
+        }
+        fn tracked(&self, _: &Path) -> Option<bool> {
+            Some(false)
         }
     }
 

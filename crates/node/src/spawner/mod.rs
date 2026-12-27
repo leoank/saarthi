@@ -28,7 +28,7 @@ use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
-use saarthi_proto::event::v2::{self as said, Fact, Item, Role, Unfollowed, fact};
+use saarthi_proto::event::v2::{self as said, Fact, Item, Role, fact};
 use saarthi_proto::node::v2::Account;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -502,7 +502,7 @@ impl Spawner {
             .await;
 
         if let Some(folder) = &folder {
-            self.sessions.outbox().said(id, not_followed(&folder.unfollowed(), resume)).await;
+            self.sessions.outbox().said(id, not_followed(folder, resume)).await;
         }
         // The person's own word stands, and a refusal that nobody hears of would be a riddle.
         if held::are_off(&person) {
@@ -999,13 +999,20 @@ fn notice(text: String) -> Fact {
 
 /// That a session goes by its person's settings alone, or no more, for whoever shows it; and in words, of one that is new or
 /// that did follow its folder before that changed.
-fn not_followed(folder: &Unfollowed, resumed: bool) -> Vec<Fact> {
+fn not_followed(stands: &Stands, resumed: bool) -> Vec<Fact> {
+    let folder = stands.unfollowed();
     let state = said::State { unfollowed: Some(folder.clone()), ..Default::default() };
     let mut facts = vec![Fact { body: Some(fact::Body::State(state)) }];
     if folder.folder.is_empty() || (resumed && !folder.changed) {
         return facts;
     }
-    let why = if folder.changed { "has changed since it was trusted" } else { "is not trusted" };
+    let why = match () {
+        () if folder.changed => "has changed since it was trusted",
+        () if stands.elsewhere() => {
+            "is trusted in the harness itself, but its settings say where the requests go or with which key, which nobody has seen here"
+        }
+        () => "is not trusted",
+    };
     let text = format!(
         "{} {why}, so this session goes by your own settings alone, without what is there: {}. Once you have looked at what it \
          would run and trust it, the next start follows it.",

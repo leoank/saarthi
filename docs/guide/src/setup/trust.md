@@ -35,10 +35,11 @@ For a repository of somebody else's: do not trust it, or use a sandbox.
 ### Trusting a folder
 
 - **A folder that you trust in Claude Code is trusted here too.** Start `claude` in it once and say yes. For a repository that is its root, and counts for all below it and for its worktrees. That you trust a folder above it does not count.
+  **Except where its settings say where Claude's requests go, or with which key** (an address, a proxy, a certificate, headers, an `apiKeyHelper`): that may have come after you trusted it, so it waits until you have seen it here.
 - **Or from a client of yours**, after it has shown you what the repository would run: each hook, server and helper with its command, the variables by their names, and **the text of the repository's own programs that they name**, the first 64 KiB of each. What such a program calls in its turn is not shown, nor a program from outside of the folder, as `npx something`. <!-- The calls are there; the app's screen for it is to come. -->
 - **It holds from the next start.** What runs goes on as it was started: end it and resume it.
 - **You are asked again when what it runs has changed**: the settings, the servers, hooks that a skill or an agent brings, or a file of the repository that one of them names as its program. Until you have looked, sessions go without all of it. Going back to what you trusted before asks nothing, on another branch for example.
-  What such a program calls in its turn is not looked at, nor what `npm run` finds. What Claude Code writes down for you when you say *don't ask again* is no change.
+  What such a program calls in its turn is not looked at, nor what `npm run` finds. What Claude Code writes down for you in `.claude/settings.local.json` when you say *don't ask again* is no change, **as long as git does not have that file**: one that comes with the repository counts like any other. In a folder without git it is taken for yours.
 - **Only you trust folders of your machine, and an admin of the hub.** No app may, whatever you granted it, no session, no `saarthi` that joined with the machine, and nobody with whom you share the machine. On the host this is a guard rail: a session there is you, and can write the file in which it is remembered (`trusted.json`, in the node's state directory).
 - **While the hub is away** the node goes by what it remembers. A folder that has changed waits then.
 

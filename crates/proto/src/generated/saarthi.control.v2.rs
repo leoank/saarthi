@@ -7731,6 +7731,8 @@ impl NodeAct {
 pub enum FolderTrust {
     /// there is nothing to trust: the harness follows no folder
     Unspecified = 0,
+    /// With `by` naming the harness: it was trusted in that, but says where the requests go or with which key, and that has to be
+    /// seen here first.
     None = 1,
     /// it was trusted, before what is new of `runs` or changed of `programs`
     Changed = 2,
