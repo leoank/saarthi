@@ -192,7 +192,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
         else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
-        if (profiles.isNotEmpty()) Pick("account", "runs as", profile?.name ?: if (unboxed.isEmpty()) "the machine's user" else "pick a sandbox") { choosing = Choosing.Profile }
+        if (profiles.isNotEmpty()) Pick("key", "runs as", profile?.name ?: if (unboxed.isEmpty()) "the machine's user" else "pick a sandbox") { choosing = Choosing.Profile }
         val note = if (forkOf == null && unboxed.isEmpty()) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
         if (unboxed.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(unboxed, color = p.attention, lines = 4) } }
         if (note.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(note, color = p.textSoft, lines = 5) } }

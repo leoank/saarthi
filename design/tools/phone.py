@@ -642,6 +642,6 @@ def icon_sheet(p, hi=True):
         cell(n, X[i], b + 20, l)
     b = 592
     s.text(40, b, ("where it is, and what it may use", "text-dim"))
-    for i, (n, l) in enumerate((("machine", "machine"), ("tool", "agent"), ("folder", "folder"), ("project", "project"), ("quota", "quota"))):
+    for i, (n, l) in enumerate((("machine", "machine"), ("tool", "agent"), ("folder", "folder"), ("project", "project"), ("quota", "quota"), ("key", "runs as"))):
         cell(n, X[i], b + 20, l)
     return s
