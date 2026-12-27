@@ -74,9 +74,22 @@ Draft, on [[RUN-20261226-sdr5dx]], macOS, Claude Code 2.1.354, and for Linux on 
 
 5. **Looked up with the request, whoever goes at once is lost**, all of them and not half (H9): of 200 that post and exit, 0 were heard on macOS and on Linux 6.18 (1 beside a load), and before there was a look 199 or 200 on macOS, but 4 on Linux, and none beside a load. Half of the reason was not in the prediction: the server drops a request that it has not answered when the connection ends, also one that it has not begun with.
    Looked up when the connection is taken, and with its end told a second late, it is 200 of 200, six times on macOS, three of them beside a load of two threads a core, and on Linux 6.18 with and without a load (H10 wrong, for the better, by the kernel's memory and that second). Before that second was there: 199, 200, 200, and 175 to 187 beside a load.
-   On Linux 6.12 it is 58 of 200, and 0 beside a load (H11).
+   On Linux 6.12 it is 58 of 200, and 0 beside a load (H11). **That was luck on 6.18 too**, as the next point has it.
    Claude Code is not such a program: by its page on hooks it waits for the answer of a `SessionEnd` for 1.5 seconds, and exits then.
 
 These last were counted as the code was written, by `who_goes_at_once_is_heard` in `caller.rs` and `goes` in `nix/boxes.nix`, which keep to it; the older ways and the older kernel by copies that are not kept.
+
+6. **A program that stays for its answer was never refused** (H12, H15): `storm.py`, 32 at once beside 64 busy loops on four cores, by itself and beside 6000 connections of others, twice 3000 on 6.18 and on 6.12, with the list and with the question alike, and twice 3000 on macOS beside 40 loops.
+   **Those that go are lost by the 40 ms** and not by a list that changes (H13, H14, by `moves.py`): on 6.18 list and question name the user for 35 ms after the program went and say 0 from 60 ms on, in state FIN_WAIT_2; on 6.12 they say 0 from the first moment. The node, which had let other threads look, was too late for nearly all of them.
+
+   | heard of 3000 that went, beside 0 / 6000 others | 6.18 | 6.12 |
+   |---|---|---|
+   | looked up by another thread, by the list | 18 / 0 | 1 / 0 |
+   | looked up by the thread that accepts, by the question | 1035 / 1800 | 1991 / 2333 |
+   | the same, and what a hook says is taken in apart from its request | **3000 / 3000** | 2042 / 2401, and the log has each of the others as lost |
+
+   **The second row was nobody's prediction**: none of those that were missing was refused, and nothing said that they were. Their requests were dropped, as the second that the end is kept back was over before it was their turn at the sessions. The first row and the 6.12 of the second were counted three seconds after the storm, when some may still have been under way; the rest when the node had nothing open.
+   On macOS the thread that accepts made others wait until they gave up, 41 to 67 of 3000, as its list takes longer. There it is looked up beside the accepting, and all of 6000 were heard.
+   Two storms before these are not counted: their loops had not run, as the unit found no `seq`.
 
 What it means is ADR-0115.
