@@ -84,7 +84,7 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
   model it names now beside it), or any model the session's account can use, newest first,
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
   it is released, with no update to saarthi. It stands under the prompt, at the right;
-- **runs as**, when the node has launch profiles: *this node's user*, or a profile such
+- **runs as**, when the node has launch profiles: *the machine's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
   under a profile shows its name beside it. A profile whose sandbox has less than the whole network says
   so: *no network*, or *a list of hosts*;
@@ -144,7 +144,7 @@ Tap a session to open it. The conversation reads loosely like the terminal:
 - a turn that was interrupted or killed, and one the API refused, with its words, in pink at the turn's
   end;
 - a turn refused at a [quota](../setup/hub.md#quotas), with how it can go on under it: raise the quota and send the prompt again, send
-  it again, or go on with another account;
+  it again, or go on under another account;
 - notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
 - a compaction as the line *Conversation compacted* and, folded under it, the summary
   Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not

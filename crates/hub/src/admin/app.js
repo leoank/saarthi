@@ -1270,7 +1270,7 @@ function invited(view, kind) {
 
 // ---- Claude accounts ----
 
-// How a window stands: what is used of it, when it begins anew, and where it will be then if it goes on as it has. Before a
+// How a window stands: what is used of it, when it starts anew, and where it will be then if it goes on as it has. Before a
 // tenth of it is over nothing is said of that.
 function windowOf(w, name, hours) {
   const pct = w && w[`${name}_pct`], resets = w && w[`${name}_resets_s`] * 1000, now = Date.now();
@@ -1324,7 +1324,7 @@ function claude() {
         fact("heard", s.windows ? ago(s.windows.time_ms, now) : "never"),
         fact("running now", String(runs("account", c.name) || "nothing")),
         fact("usual on", (s.usual_on || []).join(", ") || "no machine"),
-        fact("begins with", s.model || "the harness's own model"),
+        fact("starts on", s.model || "Claude's own choice"),
         fact("token expires", expires),
         fact("added", c.bootstrap ? said("from the file", "", "from the accounts file") : ago(c.created_ms, now))),
       ...quotasOf(c.name, s.may_set_quotas),
@@ -1509,7 +1509,7 @@ function shareSays() {
   for (const l of d.querySelectorAll(".line")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
   const good = whole || (q.most > 0 && (!ofWindow(q) || q.most <= 100));
   const n = ofWindow(q) ? `${+q.most.toFixed(1)}% of the ${PERIODS[q.period][2]}` : `${amount(q.most)} ${PERIODS[q.period][2]}`;
-  const may = !good ? "Say how much." : whole ? `${who} may use all of it, and what you run under it stops with it.` : `At ${n} ${q.person || "they"} get${q.person ? "s" : ""} no more answers until that begins anew, or you raise it.`;
+  const may = !good ? "Say how much." : whole ? `${who} may use all of it, and what you run under it stops with it.` : `At ${n} ${q.person || "they"} get${q.person ? "s" : ""} no more answers until that starts anew, or you raise it.`;
   const now = sharedWith(q.account).find((p) => p.person === q.person);
   if ($("share-does").disabled) return $("share-says").replaceChildren(el("p", {}, `Everybody on this hub has ${q.account} already.`));
   $("share-says").replaceChildren(...(is
@@ -1565,7 +1565,7 @@ function quotaSays() {
   const [, , of] = PERIODS[q.period], n = (x) => (ofWindow(q) ? `${+x.toFixed(1)}%` : amount(x));
   const good = q.most > 0 && (!ofWindow(q) || q.most <= 100) && (q.person || q.client || q.label);
   $("quota-says").textContent = !good ? "Say whom it counts, and how much." :
-    `${q.person === me.person ? "You" : who} may use ${n(q.most)} ${ofWindow(q) ? `of ${q.account}'s` : "of its"} ${of}. At ${n(q.most * 0.8)} you are told. ${q.warns ? "Used up, you are told again, and it goes on." : "Used up, nothing more of it is answered until that begins anew, or you raise it."}${q.person ? ` It counts all that is for ${q.person === me.person ? "you" : q.person}: by phone and terminal, by an app, and by what their agents start, on every machine.` : ""}`;
+    `${q.person === me.person ? "You" : who} may use ${n(q.most)} ${ofWindow(q) ? `of ${q.account}'s` : "of its"} ${of}. At ${n(q.most * 0.8)} you are told. ${q.warns ? "Used up, you are told again, and it goes on." : "Used up, nothing more of it is answered until that starts anew, or you raise it."}${q.person ? ` It counts all that is for ${q.person === me.person ? "you" : q.person}: by phone and terminal, by an app, and by what their agents start, on every machine.` : ""}`;
 }
 
 // Over the accounts: the window that is nearest its end, and what all of them did.

@@ -207,8 +207,8 @@ pub fn folder_word(folder: &str) -> String {
 pub fn unfollowed_says(u: &Unfollowed) -> String {
     let name = folder_word(&u.folder);
     match u.changed {
-        true => format!("{name}’s settings changed: left out"),
-        false => format!("{name}’s own settings are left out"),
+        true => format!("{name}'s settings changed: left out"),
+        false => format!("{name}'s own settings are left out"),
     }
 }
 
@@ -691,7 +691,7 @@ mod tests {
         assert_eq!(folder_says(&tally(FolderTrust::Nothing)), "");
         assert_eq!(folder_says(&tally(FolderTrust::Changed)), "its settings changed: left out");
         let u = Unfollowed { folder: "/home/ines/work/tally/".into(), ..Default::default() };
-        assert_eq!(unfollowed_says(&u), "tally’s own settings are left out");
+        assert_eq!(unfollowed_says(&u), "tally's own settings are left out");
         assert_eq!(event("PreToolUse"), "before each call");
         assert_eq!(event("Elsewhen (x)"), "Elsewhen (x)");
     }

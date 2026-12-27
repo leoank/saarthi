@@ -114,7 +114,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("ctrl-t", "the hub's account it runs under, from its next request"),
             (
                 "ctrl-r",
-                "after a turn refused at a quota: raise it, ←→ to how much, and send the prompt again, or go on with another account",
+                "after a turn refused at a quota: raise it, ←→ to how much, and send the prompt again, or go on under another account",
             ),
             ("ctrl-f", "fork it onto a machine, this or another"),
             ("ctrl-g", "the project it is of"),

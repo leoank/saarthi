@@ -543,7 +543,12 @@ impl Hub {
     /// What a directory's settings would have a session run there, and whether they are trusted (ADR-0114).
     pub async fn look_at_folder(&self, node: String, cwd: String, harness: String) -> Result<FolderInfo, CoreError> {
         let req = v2::LookAtFolderRequest { node, cwd, harness };
-        Ok(self.ask(req, |c, r| async move { c.nodes().look_at_folder(r).await }).await?.into())
+        match self.hub.ask(req, |c, r| async move { c.nodes().look_at_folder(r).await }).await {
+            Ok(f) => Ok(f.into()),
+            // Whom it is not for, which the hub's words do not say.
+            Err(Failure::Refused { .. }) => Err(CoreError::Hub { reason: crate::folders::MAY_NOT_TRUST.into() }),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Trusts it as it was `seen` ([`FolderInfo::seen`]); with nothing seen, no more.

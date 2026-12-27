@@ -242,7 +242,7 @@ as nothing is counted there. Somebody who sees the account and sets no quotas on
   `saarthi run`, the window's title says it. Claude itself shows only that it is still working. After nine and a half
   minutes the request is refused, and you send the prompt again.
 - In the app and the terminal UI a session shows its quota from four fifths on. After a refusal it has the ways on under it (Ctrl-R in the
-  terminal UI): **raise it and send the prompt again**, in one touch and once; send it again as things are; or go on with another of the
+  terminal UI): **raise it and send the prompt again**, in one touch and once; send it again as things are; or go on under another of the
   hub's accounts. When raising fails nothing is sent. Raising is offered only to those who may.
   The form of a new session in the app says what is left for it under the account.
 - A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may

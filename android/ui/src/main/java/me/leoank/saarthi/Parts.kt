@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -183,12 +185,11 @@ fun PageTop(used: Float?, account: String, openAccounts: () -> Unit) {
             Modifier.step(34.dp),
             broad = true,
             sign = { Dial(used ?: 0f, 40.dp) },
-            end = used?.let {
-                {
-                    Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$account: ${(it * 100).roundToInt()}% of five hours used" }) {
-                        Words("5h ", color = p.textDim)
-                        Words("${(it * 100).roundToInt()}%")
-                    }
+            // Without it the wordmark alone would say where the line stands, and what is under it stood lower.
+            end = {
+                if (used == null) Words("") else Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$account: ${(used * 100).roundToInt()}% of five hours used" }) {
+                    Words("5h ", color = p.textDim)
+                    Words("${(used * 100).roundToInt()}%")
                 }
             },
         ) { Wordmark(Modifier.padding(start = Guide.Bearing)) }
@@ -293,6 +294,8 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = paint
     val s = shapes()
     val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
+    // A long one ends below the clock.
+    val most = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(this)).toDp() }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // One that grows while it comes up would stop where the smaller one ended, its buttons below the screen.
     var tall by remember { mutableIntStateOf(0) }
@@ -311,6 +314,7 @@ fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .heightIn(max = most)
                 .onSizeChanged { tall = it.height }
                 .drawWithCache {
                     val n = leaves(size.width.toDp())
@@ -456,7 +460,7 @@ fun Fact(name: String, value: String) = Lines(foot = 11.dp) { Line(Modifier.step
 fun Told(name: String, value: String, bad: Boolean = false, change: (() -> Unit)? = null) {
     if (value.isBlank()) return
     Row((if (change != null) Modifier.press("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
-        Words(name, Modifier.width(96.dp * grown), color = paint.textDim)
+        Words(name, Modifier.width(96.dp * grown), color = paint.textDim, lines = 2)
         Words(value, Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
     }
 }

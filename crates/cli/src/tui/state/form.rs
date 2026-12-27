@@ -202,9 +202,9 @@ impl State {
 
     pub fn account_choices(&self, node: &NodeInfo) -> Vec<(String, Option<String>)> {
         let default = if node.default_claude_token.is_empty() {
-            "node default (own login)".to_string()
+            "the machine's (own login)".to_string()
         } else {
-            format!("node default ({})", node.default_claude_token)
+            format!("the machine's ({})", node.default_claude_token)
         };
         let mut out = vec![(default, None)];
         out.extend(self.live.accounts.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
@@ -222,7 +222,7 @@ impl State {
     pub(super) fn new_form(&mut self, mut f: NewForm, key: Key) -> (Mode, Option<Action>) {
         let nodes = self.spawnable();
         if nodes.is_empty() {
-            self.say("the node went away", true);
+            self.say("the machine went away", true);
             return (Mode::Normal, None);
         }
         let node = nodes[f.node.min(nodes.len() - 1)].clone();
@@ -284,7 +284,7 @@ impl State {
             }
             Key::Enter => {
                 if f.cwd.trim().is_empty() {
-                    self.say("a directory is needed", true);
+                    self.say("a folder is needed", true);
                     return (Mode::New(f), None);
                 }
                 let (profile, why) = self.form_profile(&node, &f);

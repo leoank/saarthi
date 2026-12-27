@@ -305,7 +305,7 @@ at once.
 | | `m` | the model its sessions start on |
 | Agents, an open session, a new one | `T`, Ctrl-S | what the folder's own settings would run, and to trust them |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
-| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
+| | `n` | start a session: machine, folder (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |

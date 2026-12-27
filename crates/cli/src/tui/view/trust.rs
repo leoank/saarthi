@@ -3,7 +3,7 @@
 use ratatui::Frame;
 use ratatui::text::{Line, Span};
 use saarthi_core::FolderLineKind as Kind;
-use saarthi_core::folders::{folder_gives, folder_lines, program_ends, program_lines};
+use saarthi_core::folders::{folder_can_be_trusted, folder_gives, folder_lines, program_ends, program_lines};
 use saarthi_core::format::short_path;
 use saarthi_core::{AskedKind, FolderInfo, FolderTrust};
 
@@ -54,7 +54,9 @@ pub(super) fn trust_overlay(f: &mut Frame, s: &State, now_ms: i64) {
         let height = shown.len() as u16 + 1;
         return popup(f, s, None, &format!("{} in {}", p.path, short_path(&folder.folder)), shown, outer, height);
     }
+    let can = folder_can_be_trusted(folder);
     let title = match folder.trust {
+        _ if !can => format!("{} on {machine}", short_path(&folder.folder)),
         FolderTrust::Given => format!("{} on {machine}, trusted", short_path(&folder.folder)),
         FolderTrust::Changed => format!("{} on {machine} has changed. Trust it?", short_path(&folder.folder)),
         _ => format!("trust {} on {machine}?", short_path(&folder.folder)),
@@ -70,7 +72,7 @@ pub(super) fn trust_overlay(f: &mut Frame, s: &State, now_ms: i64) {
         _ if seen => ("Leave it out", "Trust it, from the next start", true),
         _ => ("Leave it out", "Trust it, once the rest was seen", false),
     };
-    for (k, (text, may)) in [(no, true), (yes, may)].into_iter().enumerate() {
+    for (k, (text, may)) in [(no, true), (yes, may)].into_iter().take(if can { 2 } else { 1 }).enumerate() {
         let on = v.choice == k;
         let ink = if !may {
             t::dim()
