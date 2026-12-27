@@ -593,6 +593,16 @@ impl Db {
         let setter = crate::labels::Setter::launcher(launched_by);
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         anyhow::ensure!(may_name(&mut tx, node_id, id).await?, "the session is another machine's");
+        // Of one that is deleted nothing is taken any more: its labels are what its use is counted by.
+        let deleted: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM deleted_sessions WHERE node_id = ?1 AND session_id = ?2)")
+                .bind(node_id)
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if deleted {
+            return Ok(Told::Not);
+        }
         // One that was started by way of the hub has all of it from there.
         let there: Option<String> =
             sqlx::query_scalar("SELECT launched_by FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")

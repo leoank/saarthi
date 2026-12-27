@@ -61,6 +61,8 @@ pub struct Child<'a> {
     pub upto: u64,
     /// Beside its parent's, and in place of those of the same key.
     pub labels: &'a HashMap<String, String>,
+    /// The one of its parent's that it does not get.
+    pub without: Option<&'a str>,
     /// Whether who forks decides on labels for everybody.
     pub decides: bool,
     pub held: &'a Held,
@@ -147,7 +149,7 @@ impl Db {
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
         let by = Setter::launcher(child.by);
-        Self::inherit_labels(&mut tx, child.id, &parent.id, child.labels, &by, child.decides).await?;
+        Self::inherit_labels(&mut tx, child, &parent.id, &by).await?;
         let chain = self.chain_of(&mut tx, child.id).await?.expect("just written");
         add_up(&mut tx, n, &chain).await?;
         if let Some(reply) = last_reply(&mut tx, &chain).await? {
@@ -550,6 +552,7 @@ impl Hub {
             by: &launcher,
             upto: point.upto,
             labels: &beside.labels,
+            without: instead.is_none().then_some(OF_AN_AGENT),
             decides: self.db.decides(client.person()),
             held: &held,
             begun: &begun,
