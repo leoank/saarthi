@@ -1,6 +1,6 @@
 # ADR-0113: An account is shared with a person, who spends it and sees how full it is, and a quota can be a person's
 
-Status: proposed
+Status: proposed; amended by ADR-0117
 Date: 2026-12-26
 Amends: ADR-0081, ADR-0110, ADR-0111
 
