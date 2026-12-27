@@ -273,7 +273,11 @@ async fn main() -> Result<()> {
         }
         Command::Connect(args) => {
             let c = connect::Connect { host: args.host, command: args.command, attach: args.attach, list: args.list };
-            let code = connect::connect(hub_client(args.hub).await?, c).await?;
+            // Said and over here: what reads the keys waits for one, and a return from `main` for that.
+            let code = connect::connect(hub_client(args.hub).await?, c).await.unwrap_or_else(|e| {
+                eprintln!("Error: {e:?}");
+                1
+            });
             std::process::exit(code)
         }
         Command::Cp(args) => {
