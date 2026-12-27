@@ -130,8 +130,8 @@ message Folder {
 
 enum FolderTrust {
   FOLDER_TRUST_UNSPECIFIED = 0; // there is nothing to trust: the harness follows no folder
-  // With `by` naming the harness: it was trusted in that, but says where the requests go or with which key, and that has to be
-  // seen here first.
+  // With `by` naming the harness: it was trusted in that, but its settings could send the login or the conversation elsewhere,
+  // and that has to be seen here first.
   FOLDER_TRUST_NONE = 1;
   FOLDER_TRUST_CHANGED = 2;     // it was trusted, before what is new of `runs` or changed of `programs`
   FOLDER_TRUST_GIVEN = 3;

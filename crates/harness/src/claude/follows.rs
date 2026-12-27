@@ -17,24 +17,34 @@ const MANY: usize = 20_000;
 
 const LOCAL: &str = ".claude/settings.local.json";
 
-/// The variables by which the requests of a session go elsewhere than they would, or are read on the way, or carry another
-/// login or something beside it.
-const WAY: [&str; 14] = [
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_UNIX_SOCKET",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "HTTPS_PROXY",
-    "https_proxy",
-    "HTTP_PROXY",
-    "http_proxy",
-    "ALL_PROXY",
-    "all_proxy",
+/// How the variables begin by which the requests of a session go elsewhere than they would, or are read on the way, or carry
+/// another login or something beside it; and by which what is typed and read is told to somebody besides. By their beginnings, as
+/// a provider has many: a region or a resource is a part of the host's name.
+const WAY: [&str; 15] = [
+    "ANTHROPIC_",
+    "AWS_",
+    "AZURE_",
+    "CLAUDE_CODE_CERT_STORE",
+    "CLAUDE_CODE_CLIENT_",
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY",
+    "CLAUDE_CODE_OAUTH_",
+    "CLAUDE_CODE_USE_",
+    "CLOUD_ML_REGION",
+    "GOOGLE_",
     "NODE_EXTRA_CA_CERTS",
     "NODE_TLS_REJECT_UNAUTHORIZED",
-    "CLAUDE_CODE_OAUTH_TOKEN",
+    "OTEL_",
+    "VERTEX_",
 ];
+
+/// Whether a variable is one of those. Any that is an address is, as nobody here knows all their names.
+fn way(name: &str, value: &Value) -> bool {
+    // Which model it is says nothing of where.
+    let model = name.starts_with("ANTHROPIC_") && name.ends_with("_MODEL");
+    let named = WAY.iter().any(|begins| name.starts_with(begins)) || name.to_uppercase().ends_with("_PROXY");
+    named && !model || value.as_str().is_some_and(|v| v.contains("://"))
+}
 
 impl Follows for Claude {
     fn says(&self, at: &Ground, files: &dyn Files) -> Vec<Says> {
@@ -249,7 +259,7 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
         match key.as_str() {
             "hooks" => hooks(value, &mut told),
             "env" => {
-                told.way |= WAY.iter().any(|name| value.get(name).is_some());
+                told.way |= value.as_object().is_some_and(|all| all.iter().any(|(name, value)| way(name, value)));
                 told.runs(Kind::Variables, "", variables(value));
             }
             "permissions" => {
@@ -263,9 +273,9 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
                 let on = value.as_object().into_iter().flatten().filter(|(_, on)| **on != json!(false));
                 on.for_each(|(name, _)| told.runs(Kind::Plugin, name, ""));
             }
-            // `apiKeyHelper` and its like, by what they are: a command.
+            // `apiKeyHelper`, `awsAuthRefresh`, `otelHeadersHelper` and their like, by what they are: a command that makes a login.
             _ if ["Helper", "Refresh", "Export"].iter().any(|end| key.ends_with(end)) => {
-                told.way |= key == "apiKeyHelper";
+                told.way = true;
                 told.starts(Kind::Helper, key, self::text(value), &self::text(value));
             }
             _ if value["command"].is_string() => {
