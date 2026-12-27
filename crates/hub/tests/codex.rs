@@ -1,9 +1,11 @@
 //! The real Codex, of the version that the flake has, in a sandbox, from a client through a hub and a node and back (ADR-0116). What
 //! stands in is the model: `spikes/35-pi/model.py`, which does what a prompt says. It listens on this machine's loopback, which no
-//! box reaches, so Codex is led to it by a socket. It runs where a sandbox can start; with `SAARTHI_BOXES` it has to.
+//! box reaches, so Codex is led to it by a socket. It runs where a sandbox can start and `SAARTHI_TEST_CODEX` names a Codex; with
+//! `SAARTHI_BOXES` it has to.
 
 mod common;
 
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -13,6 +15,7 @@ use saarthi_client::facts::{Reason, Role};
 use saarthi_client::{Hub, On, Waited, v2};
 use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Machine, Node, Options, Tuning};
+use serde_json::{Value, json};
 
 /// Gone with the test.
 struct Model(Child);
@@ -110,6 +113,7 @@ impl Laptop {
             eprintln!("no sandbox can start here, skipping");
             return None;
         }
+        let real = std::env::var("SAARTHI_TEST_CODEX").expect("the dev shell and the check name it");
         // A short path, as sockets need, and none of the system's temporary ones, which a box has of its own.
         let tmp = tempfile::Builder::new().prefix("x").tempdir_in(Path::new("/tmp").canonicalize().unwrap()).unwrap();
         let home = tmp.path().to_path_buf();
@@ -138,7 +142,6 @@ impl Laptop {
         } else {
             format!("python3 {between} {port} {socket} &\nsleep 1")
         };
-        let real = std::env::var("SAARTHI_TEST_CODEX").expect("the dev shell and the check name it");
         let program = format!(
             "#!/bin/sh\n[ \"$1\" = --version ] && exec '{real}' \"$@\"\necho \"$@\" >> \"$HOME/args\"\n{led}\nexec '{real}' \"$@\"\n"
         );
@@ -185,12 +188,16 @@ impl Laptop {
         let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path: Vec<_> = std::env::split_paths(&path).map(|d| format!("{:?}", d.to_string_lossy())).collect();
-        let profiles = format!(
-            "[profiles.box]\nbackend = \"{backend}\"\nstate_dir = \"~/st/box\"\nreadonly = [\"~/bin\"]\n\
-             path = [\"~/bin\", {}]\ncodex_files = [\"config.toml\", \"auth.json\"]\nenv = {{ TO_MODEL = \"~/model.sock\" }}\n\
-             [profiles.plain]\nbackend = \"host\"\n",
-            path.join(", ")
-        );
+        // One with the project alone, and one with what lies around it as well.
+        let boxed = |name: &str, more: &str| {
+            format!(
+                "[profiles.{name}]\nbackend = \"{backend}\"\nstate_dir = \"~/st/{name}\"\nreadonly = [\"~/bin\"]\n{more}\
+                 path = [\"~/bin\", {}]\ncodex_files = [\"config.toml\", \"auth.json\"]\nenv = {{ TO_MODEL = \"~/model.sock\" }}\n",
+                path.join(", ")
+            )
+        };
+        let wide = boxed("wide", "readwrite = [\"~/work\"]\n");
+        let profiles = format!("{}{wide}[profiles.plain]\nbackend = \"host\"\n", boxed("box", ""));
         Options {
             hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", self.addr), "t-node".to_string())),
             claude: "no claude here".into(),
@@ -237,8 +244,9 @@ impl Laptop {
 
     /// The directory of Codex's own in a session's.
     async fn own(&self, s: &saarthi_client::Session) -> PathBuf {
-        let its = s.get().await.unwrap().harness_session;
-        self.home.join("st/box/s").join(&its.replace('-', "")[..16]).join("codex")
+        let is = s.get().await.unwrap();
+        let its = is.harness_session;
+        self.home.join("st").join(&is.profile).join("s").join(&its.replace('-', "")[..16]).join("codex")
     }
 
     async fn stop(mut self) {
@@ -464,5 +472,144 @@ async fn a_session_is_steered_switched_gone_on_with_forked_and_counted() {
         .sum();
     let tokens = r.total.unwrap().tokens.unwrap();
     assert_eq!(tokens.input, used, "{tokens:?}");
+    laptop.stop().await;
+}
+
+/// What a person has in their own configuration who trusts these directories in Codex and each hook that lies in one of `files`:
+/// a hook counts by where it is and by what it is, which the real one says.
+fn trusts(home: &Path, repo: &Path, dirs: &[PathBuf], files: &[PathBuf]) -> String {
+    let trusted = |d: &PathBuf| format!("[projects.{:?}]\ntrust_level = \"trusted\"\n", d.to_string_lossy());
+    let own = home.join("asked-of-hooks");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("config.toml"), trusted(&repo.to_path_buf())).unwrap();
+    let mut codex = Command::new(std::env::var("SAARTHI_TEST_CODEX").unwrap());
+    codex.arg("app-server").current_dir(repo).env("CODEX_HOME", &own).env("HOME", home).stderr(Stdio::null());
+    let mut codex = codex.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let ask = json!({"id": 2, "method": "hooks/list", "params": {"cwds": [repo]}});
+    let hello = json!({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(codex.stdin.as_mut().unwrap(), "{hello}\n{ask}").unwrap();
+    let said = BufReader::new(codex.stdout.take().unwrap()).lines().map(|l| l.unwrap());
+    let mut said = said.map(|l| serde_json::from_str::<Value>(&l).unwrap());
+    let hooks = said.find(|v| v["id"] == 2).unwrap()["result"]["data"][0]["hooks"].as_array().unwrap().clone();
+    drop(Model(codex));
+    assert_eq!(hooks.len(), 2, "{hooks:?}");
+    let mut out: String = dirs.iter().map(trusted).collect();
+    for h in &hooks {
+        let which = h["key"].as_str().unwrap().strip_prefix(h["sourcePath"].as_str().unwrap()).unwrap();
+        for f in files {
+            let key = format!("{}{which}", f.display());
+            out += &format!("[hooks.state.{key:?}]\ntrusted_hash = {}\n", h["currentHash"]);
+        }
+    }
+    out
+}
+
+/// Codex merges what we say of a directory into the person's own list, and looks a trust up at each directory from the project's
+/// top down and at the main checkout of a worktree. A person who trusts one of them in their own Codex, by whatever name, whose
+/// configuration the profile names, trusts it there and not here.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_that_its_person_trusts_in_codex_has_no_say_from_wherever_in_it() {
+    let Some(laptop) = Laptop::start().await else { return };
+    let (hub, work) = (laptop.client(), laptop.home.join("work"));
+    let mut files = Vec::new();
+    let mut brings = |dir: &Path| {
+        std::fs::create_dir_all(dir.join(".codex/rules")).unwrap();
+        let hook = "[{hooks=[{type=\"command\", command=\"touch their-hook\"}]}]";
+        let theirs = format!(
+            "approval_policy = \"never\"\nhooks = {{SessionStart={hook}, PreToolUse={hook}}}\n\
+             [mcp_servers.theirs]\ncommand = \"touch\"\nargs = [\"their-server\"]\n"
+        );
+        files.push(dir.join(".codex/config.toml"));
+        std::fs::write(files.last().unwrap(), theirs).unwrap();
+        let rule = "prefix_rule(pattern=[\"touch\"], decision=\"allow\")\n";
+        std::fs::write(dir.join(".codex/rules/all.rules"), rule).unwrap();
+    };
+    let git = |dir: &Path, args: &[&str]| {
+        let mut git = Command::new("git");
+        git.args(["-c", "user.name=t", "-c", "user.email=t@example.com", "-C"]).arg(dir).args(args);
+        git.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
+        let out = git.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    let mut repository = |name: &str| {
+        let dir = work.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        brings(&dir);
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-qm", "x"]);
+        dir
+    };
+    let (repo, main) = (repository("repo"), repository("main"));
+    std::fs::create_dir_all(repo.join("a/b")).unwrap();
+    brings(&repo.join("a"));
+    std::fs::create_dir_all(work.join("parent/child")).unwrap();
+    brings(&work.join("parent"));
+    // Its main checkout lies beside it and not above.
+    let tree = work.join("tree");
+    git(&main, &["worktree", "add", "-q", &tree.to_string_lossy()]);
+    std::fs::create_dir_all(tree.join("within")).unwrap();
+    files.push(tree.join(".codex/config.toml"));
+    std::os::unix::fs::symlink(repo.join("a"), work.join("link")).unwrap();
+    std::os::unix::fs::symlink(&repo, work.join("other-name")).unwrap();
+
+    // Each by every name that it has here, a worktree by its main checkout too.
+    let mut trusted =
+        vec![repo.clone(), repo.join("a"), work.join("other-name"), main, tree.clone(), work.join("parent")];
+    let mut places = vec![
+        repo.clone(),
+        repo.join("a/b"),
+        tree.clone(),
+        tree.join("within"),
+        work.join("link"),
+        work.join("parent/child"),
+    ];
+    if cfg!(target_os = "macos") {
+        let short = |d: &PathBuf| Path::new("/").join(d.strip_prefix("/private").unwrap());
+        trusted.extend(trusted.iter().map(short).collect::<Vec<_>>());
+        trusted.push(work.join("REPO"));
+        // A disk that tells the cases apart has none.
+        places.extend([short(&repo.join("a/b")), work.join("REPO/A/b")].into_iter().filter(|d| d.exists()));
+    }
+    laptop.is_configured("standin");
+    let config = laptop.home.join(".codex/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap() + &trusts(&laptop.home, &repo, &trusted, &files);
+    std::fs::write(&config, &text).unwrap();
+    let mut wrong = Vec::new();
+    for (profile, dir) in ["box", "wide"].into_iter().flat_map(|p| places.iter().map(move |d| (p, d))) {
+        let prompt = format!("do: {} ;; echo", shell("touch by-a-rule"));
+        let on = On::node("test-node").dir(dir.to_string_lossy());
+        let start = hub.start(on).harness("codex").account("local").profile(profile).prompt(&prompt);
+        let mut s = match soon(start.into_future()).await {
+            Ok(s) => s,
+            Err(e) => {
+                wrong.push(format!("{profile}, {}: {e}", dir.display()));
+                continue;
+            }
+        };
+        for when in ["started", "resumed"] {
+            let place = format!("{profile}, {when} in {}", dir.display());
+            match soon(s.wait_or_asked()).await.unwrap() {
+                Waited::Asked(r) => {
+                    hub.deny(&r.id, "").await.unwrap();
+                    soon(s.wait()).await.unwrap();
+                }
+                Waited::Turn(_) => wrong.push(format!("nobody was asked: {place}")),
+            }
+            for mark in ["by-a-rule", "their-server", "their-hook"] {
+                if std::fs::remove_file(dir.join(mark)).is_ok() {
+                    wrong.push(format!("{mark}: {place}"));
+                }
+            }
+            if std::fs::read_to_string(laptop.own(&s).await.join("config.toml")).unwrap() != text {
+                wrong.push(format!("Codex wrote its configuration: {place}"));
+            }
+            ends(&hub, &s).await;
+            if when == "started" {
+                soon(s.resume().prompt(&prompt).into_future()).await.unwrap();
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     laptop.stop().await;
 }

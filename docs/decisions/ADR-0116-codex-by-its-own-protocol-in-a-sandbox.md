@@ -17,7 +17,7 @@ macOS, it asks nothing. [[EXP-20261227-47majk]] tried Codex 0.180.0 without the 
 
 | | Because |
 |---|---|
-| the directory, and the top of its repository, are `untrusted` | then a repository's `.codex` (servers, rules, hooks) does nothing. With nothing said Codex marks it as trusted by itself, as its sandbox is off |
+| the directory is `untrusted`, and `project_root_markers` is empty | then a repository's `.codex` (servers, rules, hooks) does nothing. With nothing said Codex marks it as trusted by itself, as its sandbox is off. Codex merges the person's own `projects` with ours and looks a trust up at each directory from the project's top down, and at a worktree's main checkout. With no top looked for the directory's own name, which is ours, is the first that is looked up and no other `.codex` is opened: **no trust of the person's counts**, by whatever name they gave it |
 | `approvalPolicy: untrusted`, `approvalsReviewer: user` in `manual`; `never` in `bypassPermissions` | every command and every patch asks, with no list of safe ones, and a person is asked and not a second model |
 | `sandbox: danger-full-access` | ours holds it; its own cannot start inside seatbelt |
 | `unified_exec_tty` off | else a program that was allowed takes input that nobody is asked about |
@@ -73,5 +73,6 @@ What is said here is from OpenAI's pages (read by a search on 2026-12-27) and Co
 - `manual` asks about each file that it reads, as it reads by commands. In a sandbox `bypassPermissions` is the mode for work without somebody there.
 - An `AGENTS.md` of a directory above or below is not heard of, nor a change to it while the session lasts.
 - Codex's web search is off: nobody is asked about it.
-- What each part rests on is tried against the real Codex in our tests, on both systems. Taking a new one means running them.
+- What each part rests on is tried against the real Codex in our tests, on macOS and on x86_64 Linux. Taking a new one means running them.
+- **On aarch64 Linux it was not tried.** The builders for it have no KVM for a machine of their own, and on the two hosts that were asked (Ubuntu 24.04) AppArmor refuses `bwrap` a network of its own. Codex, `bwrap` and its arguments are the same there; that is a reason to expect the same and no proof.
 - `Harness` gets four small parts: that a harness is run in a sandbox alone, what of its directory lasts, the file with its login, and the project's file that it is told; and a driver can say something for the person to read (`Signal::Note`).

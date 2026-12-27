@@ -8,9 +8,9 @@ harness: claude-code
 session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-27T03:51+00:00
-active: 2026-12-27T04:47+00:00
+active: 2026-12-27T05:51+00:00
 finished: null
-created_entities: [EXP-20261227-47majk, RUN-20261227-4c65jv, RUN-20261227-4c59j2, RUN-20261227-50raf3]
+created_entities: [EXP-20261227-47majk, RUN-20261227-4c65jv, RUN-20261227-4c59j2, RUN-20261227-50raf3, RUN-20261227-6a2cyk, RUN-20261227-6a54zn]
 edited_entities: []
 outcome: pending          # done | failed | aborted | pending
 created: 2026-12-27

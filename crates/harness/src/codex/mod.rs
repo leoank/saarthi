@@ -119,6 +119,9 @@ impl Harness for Codex {
         let mut say = vec![
             // Said, and not left out: with nothing said it takes a directory for trusted by itself, when its sandbox is off.
             format!("projects={{{}={{trust_level=\"untrusted\"}}}}", text(l.cwd)),
+            // The person's own `projects` are there beside ours. With no top of a project looked for, this directory's name is the
+            // first and only one that is looked up, and the `.codex` of one above it, which the box may not let it read, is not opened.
+            "project_root_markers=[]".into(),
             "cli_auth_credentials_store=\"ephemeral\"".into(),
             "web_search=\"disabled\"".into(),
             "check_for_update_on_startup=false".into(),
@@ -206,6 +209,7 @@ mod tests {
         let said: Vec<_> = i.args.iter().filter(|a| *a != "-c").collect();
         assert_eq!(said[1], r#"projects={"/w/a \"b\""={trust_level="untrusted"}}"#);
         assert!(said.iter().any(|a| *a == "cli_auth_credentials_store=\"ephemeral\""));
+        assert!(said.iter().any(|a| *a == "project_root_markers=[]"));
         assert!(said.iter().any(|a| *a == "features.unified_exec_tty=false"));
         let (file, header) = i.begins.unwrap();
         assert_eq!(file, Path::new("/c/sessions/x/u-1.jsonl"));

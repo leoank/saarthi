@@ -127,7 +127,7 @@ A session of [Codex](node.md#codex) runs under a sandboxed profile and nowhere e
 
 - **Its API key is not in the sandbox's files.** saarthi reads it from your `~/.codex/auth.json` and hands it to Codex as it starts. A command of the session does not find it, and no profile can give it that file. On Linux a machine with `kernel.yama.ptrace_scope` at 0 lets one program of yours read the memory of another, and there a command that you allow
   could read the key; the session says so. Set it to 1.
-- Name what it is to have of your `~/.codex` in `codex_files`: `codex_files = ["config.toml"]`, for a provider of your own or servers. How it asks is not for that file to say. A server of yours that calls a tool read-only is not asked about.
+- Name what it is to have of your `~/.codex` in `codex_files`: `codex_files = ["config.toml"]`, for a provider of your own or servers. How it asks is not for that file to say, nor which folders you trust: here none is. A server of yours that calls a tool read-only is not asked about.
 - Its own directory in the sandbox is cleared at each start but for the conversation.
 - With `network = "allowlist"` put `api.openai.com:443` on the list. With `"none"` it reaches no model.
 - `codex` has to be on the profile's `path`.

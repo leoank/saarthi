@@ -115,9 +115,17 @@ One a system.
 | P10 | Holds, the unsure part too: it goes on with a file of one line that we wrote, with our id, so a session has the id that saarthi gave it. |
 | P11 | Holds for a key. For the tokens of a ChatGPT login the first half holds; but the protocol marks that way *"[UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE"*, which was seen only after the run was written. |
 | P12 | Holds where `kernel.yama.ptrace_scope` is 1. **Where it is 0 it fails**: a command that was allowed found the key in Codex's memory ([[RUN-20261227-50raf3]]). In macOS's sandbox no debugger starts. |
+| P13 | Holds: where nobody trusts, the directory's word alone is enough ([[RUN-20261227-6a2cyk]], [[RUN-20261227-6a54zn]]). |
+| P14 | **Holds in a folder within a repository, by `/tmp` and in a folder of a worktree**: the server runs, the rule lets a command go unasked, a hook whose hash is trusted runs. Fails for the better where the directory is itself the worktree's top: its own name is looked up before the main checkout's. |
+| P15, P16 | Hold. |
+| P17 | Holds. A hook that the person trusted by its hash runs in the control, and in none of the places that hold. |
+| P18 | **Holds in every place, on both systems**, whatever the person trusts and by whatever name. |
+| P19 | Holds. Without it Codex does not start in seatbelt in a folder of a repository that has a `.codex` at its top. |
+| P20 | Holds: our `projects` is merged into the person's. |
 
 ### What follows
 1. The protocol is `codex app-server`, and ACP is not built.
 2. The promise, on both systems: *it runs in a sandbox of ours; in `manual` it asks you before every command and every change; when nobody answers, nothing runs*. More than *asks by its own rules*, but these are Codex's rules all the same: a version may change them, and the tests against the real one have to say so.
 3. `manual` asks about each `cat`. That is safe and slow; `bypassPermissions` in the sandbox asks nothing. What lies between, reading unasked, would be judged by Codex's own guess at a command (*best-effort*, by its schema) or by ours, and is not offered.
-4. An API key goes in on the stream and is in no file, no environment and no argument; where `ptrace_scope` is 0 a command can still read it from memory, and the session has to say so. A ChatGPT login is left out, by the owner's word of 2026-12-27: "I use chatgpt login. we can wait untill hub can hold openai accounts." What that takes is asked in ADR-0116.
+4. `untrusted` for the directory is not enough by itself: no top of a project may be looked for either, or the person's own trust in the repository around it counts.
+5. An API key goes in on the stream and is in no file, no environment and no argument; where `ptrace_scope` is 0 a command can still read it from memory, and the session has to say so. A ChatGPT login is left out, by the owner's word of 2026-12-27: "I use chatgpt login. we can wait untill hub can hold openai accounts." What that takes is asked in ADR-0116.

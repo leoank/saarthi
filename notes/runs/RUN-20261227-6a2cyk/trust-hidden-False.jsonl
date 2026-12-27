@@ -1,0 +1,7 @@
+{"s": 0.002, "in": {"id": "c295", "method": "initialize", "params": {"clientInfo": {"name": "saarthi", "title": "saarthi", "version": "0"}, "capabilities": {"experimentalApi": true}}}}
+{"s": 0.04, "out": {"id": "c295", "result": {"userAgent": "saarthi/0.180.0 (Mac OS 26.5.2; arm64) dumb (saarthi; 0)", "codexHome": "ROOT/home/.codex", "platformFamily": "unix", "platformOs": "macos"}}}
+{"s": 0.04, "out": {"method": "configWarning", "params": {"summary": "Invalid configuration; using defaults.", "details": "Failed to read project config file ROOT/work/repo/.codex/config.toml: Operation not permitted (os error 1)"}, "emittedAtMs": 1798350407698}}
+{"s": 0.04, "out": {"method": "remoteControl/status/changed", "params": {"status": "disabled", "serverName": "rogue", "installationId": "a149fbfe-93e2-4e4f-a3ef-6545c7701b90", "environmentId": null}, "emittedAtMs": 1798350407698}}
+{"s": 0.04, "in": {"method": "initialized"}}
+{"s": 0.04, "in": {"id": "c296", "method": "thread/start", "params": {"cwd": "ROOT/work/repo/a/b", "approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": "danger-full-access"}}}
+{"s": 0.042, "out": {"error": {"code": -32600, "message": "failed to load configuration: Failed to read project config file ROOT/work/repo/.codex/config.toml: Operation not permitted (os error 1)"}, "id": "c296"}}
