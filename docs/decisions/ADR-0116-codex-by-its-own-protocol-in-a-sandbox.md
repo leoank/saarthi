@@ -73,6 +73,6 @@ What is said here is from OpenAI's pages (read by a search on 2026-12-27) and Co
 - `manual` asks about each file that it reads, as it reads by commands. In a sandbox `bypassPermissions` is the mode for work without somebody there.
 - An `AGENTS.md` of a directory above or below is not heard of, nor a change to it while the session lasts.
 - Codex's web search is off: nobody is asked about it.
-- What each part rests on is tried against the real Codex in our tests, on macOS and on x86_64 Linux. Taking a new one means running them.
+- What each part rests on is tried against the real Codex in our tests, on macOS and on x86_64 Linux. Taking a new one means running them: `nix develop .#codex` has it, as it is 600 MB that nobody else needs, and `checks.boxes` fails without it.
 - **On aarch64 Linux it was not tried.** The builders for it have no KVM for a machine of their own, and on the two hosts that were asked (Ubuntu 24.04) AppArmor refuses `bwrap` a network of its own. Codex, `bwrap` and its arguments are the same there; that is a reason to expect the same and no proof.
 - `Harness` gets four small parts: that a harness is run in a sandbox alone, what of its directory lasts, the file with its login, and the project's file that it is told; and a driver can say something for the person to read (`Signal::Note`).

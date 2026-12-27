@@ -43,6 +43,7 @@ below.
 | Changed | Must be green |
 |---|---|
 | Rust | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` |
+| `harness/codex`, or the Codex in `spikes/35-pi/tools.nix` | `nix develop .#codex -c cargo test -p saarthi-hub --test codex`, where a sandbox can start |
 | `design/tokens.json` | `cargo xtask tokens`, then `cargo test -p xtask`; commit the generated files with it |
 | the design, its drawings or its tools | `nix run .#design -- check` |
 | `docs/` | `nix build .#docs` (every link of the guide resolves) |

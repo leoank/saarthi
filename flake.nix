@@ -333,7 +333,6 @@
             LIBGHOSTTY_VT = "${libghostty-vt}";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             SAARTHI_TEST_PI = lib.getExe pi;
-            SAARTHI_TEST_CODEX = "${codex}/bin/codex";
           };
 
           # How the design is drawn and checked (docs/design/README.md): `nix run .#design -- check`,
@@ -364,6 +363,9 @@
           # The Android app and the client core for Android: the SDK with an arm64 emulator
           # image, the NDK, cargo-ndk, Gradle and a JDK. Several GB, so it is a shell of its
           # own and the default shell and the checks stay light.
+          # The same with the Codex that its tests start (`crates/hub/tests/codex.rs`): 600 MB that nobody else needs.
+          devShells.codex = config.devShells.default.overrideAttrs { SAARTHI_TEST_CODEX = "${codex}/bin/codex"; };
+
           devShells.android = pkgs.mkShell {
             packages = [
               rustAndroid

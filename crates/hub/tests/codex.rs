@@ -113,7 +113,11 @@ impl Laptop {
             eprintln!("no sandbox can start here, skipping");
             return None;
         }
-        let real = std::env::var("SAARTHI_TEST_CODEX").expect("the dev shell and the check name it");
+        let Ok(real) = std::env::var("SAARTHI_TEST_CODEX") else {
+            assert!(std::env::var_os("SAARTHI_BOXES").is_none(), "SAARTHI_TEST_CODEX names no Codex");
+            eprintln!("skipped: no SAARTHI_TEST_CODEX, which `nix develop .#codex` has");
+            return None;
+        };
         // A short path, as sockets need, and none of the system's temporary ones, which a box has of its own.
         let tmp = tempfile::Builder::new().prefix("x").tempdir_in(Path::new("/tmp").canonicalize().unwrap()).unwrap();
         let home = tmp.path().to_path_buf();
