@@ -45,14 +45,7 @@ pub fn start(file: &Path, command: &[String]) -> io::Error {
 fn places(cwd: &Path) -> Vec<PathBuf> {
     let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
     let root = crate::fork::memory_root(&cwd);
-    let trees = || std::fs::read_dir(root.join(".git/worktrees")).into_iter().flatten().flatten();
-    let known = || {
-        trees().filter_map(|t| std::fs::read_to_string(t.path().join("gitdir")).ok()).any(|git| {
-            let tree = Path::new(git.trim()).parent().and_then(|t| t.canonicalize().ok());
-            tree.is_some_and(|t| cwd.starts_with(t))
-        })
-    };
-    let counts = cwd.starts_with(&root) || known();
+    let counts = cwd.starts_with(&root) || crate::fork::lists(&root.join(".git/worktrees"), &cwd);
     std::iter::once(cwd.clone()).chain(counts.then(|| root.clone())).collect()
 }
 

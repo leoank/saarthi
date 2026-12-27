@@ -352,7 +352,7 @@ impl Spawner {
             checkout: text(crate::fork::checkout(dir).unwrap_or(Path::new(""))),
             home: std::env::var("HOME").unwrap_or_default(),
             config: text(&config),
-            project: text(&crate::fork::memory_root(dir)),
+            project: text(&crate::fork::memory_of(dir, own.is_some())),
         };
         let path = harness.records().ok_or("its harness keeps no records")?.path(&config, &to.cwd, id);
         if let Some(own) = own {
@@ -454,12 +454,15 @@ impl Spawner {
     pub async fn for_a_fork(&self, id: &str, cwd: &str, no_memory: bool) -> ForFork {
         let harness = self.sessions.harness_of(id).await;
         let here = self.belongs_here(&*harness, cwd, id).await;
-        let own = here.as_ref().map_or(cwd, |(_, own)| own);
         // The one it ran in. A sandboxed session's project is another than the host's of the same name.
         let profile = here.as_ref().and_then(|(path, _)| {
             self.contained.profiles.all().find(|p| p.dirs_of(&*harness).iter().any(|d| path.starts_with(d)))
         });
         let sandboxed = profile.is_some();
+        // Where it was started, as the node wrote it down: what a sandboxed session's transcript says of that it may have
+        // written itself.
+        let began = profile.and_then(|p| p.own(id)?.began());
+        let own = began.unwrap_or_else(|| here.as_ref().map_or(cwd, |(_, own)| own).into());
         // A sandboxed session's memory is its profile's.
         let config = here
             .as_ref()
@@ -471,9 +474,9 @@ impl Spawner {
             tokio::spawn(async move { sessions.read_late(&path, &profiles).await });
         }
         ForFork {
-            memory: if no_memory { Vec::new() } else { self.read_memory(own, config.as_deref()) },
+            memory: if no_memory { Vec::new() } else { self.read_memory(&own, config.as_deref(), sandboxed) },
             last_line: here.as_ref().and_then(last).unwrap_or_default(),
-            standing: self.standing(Path::new(own), sandboxed).await,
+            standing: self.standing(&own, sandboxed).await,
         }
     }
 
@@ -517,14 +520,14 @@ impl Spawner {
             branch: of("branch="),
             commit: of("commit="),
             changed: of("changed=").parse().ok(),
-            project: crate::fork::memory_root(dir).to_string_lossy().into_owned(),
+            project: crate::fork::memory_of(dir, sandboxed).to_string_lossy().into_owned(),
         }
     }
 
     /// The project memory of the directory `cwd`, from the config directory `ran_in` of a session there, or,
     /// that not known, this node's own, else a sandboxed profile's that has one (ADR-0087).
-    fn read_memory(&self, cwd: &str, ran_in: Option<&Path>) -> Vec<MemoryFile> {
-        let (harness, root) = (self.sessions.harness(), crate::fork::memory_root(Path::new(cwd)));
+    fn read_memory(&self, cwd: &Path, ran_in: Option<&Path>, boxed: bool) -> Vec<MemoryFile> {
+        let (harness, root) = (self.sessions.harness(), crate::fork::memory_of(cwd, boxed));
         let Some(records) = harness.records() else { return Vec::new() };
         let own = self.sessions.claude_dir();
         let shared = self.contained.profiles.all().filter_map(Profile::shared);
