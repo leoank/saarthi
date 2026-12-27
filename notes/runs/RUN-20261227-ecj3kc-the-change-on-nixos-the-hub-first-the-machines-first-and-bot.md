@@ -6,7 +6,7 @@ kind: compute               # bench | compute | assembly | calibration
 project: PRJ-0001
 experiment: EXP-20261227-cyfak7
 asks: The change by both releases' modules on two virtual machines, the hub first, the machines first and both in one switch, and back and there again
-found: Nothing is lost or twice in 21 switches, every request that was held is allowed afterwards; the hub is away for 0.5 s, 2 to 3 s where it is stopped by hand for the guide's line
+found: Nothing is lost or twice in 19 switches, every request that was held is allowed afterwards; the hub is away for 0.5 s, 2 to 3 s where it is stopped by hand for the guide's line
 protocols: []
 status: done              # planned | in_progress | done | aborted
 created: 2026-12-27
@@ -26,7 +26,7 @@ outputs:
 ---
 
 ## Notes
-Each part on a builder, two at a time on `spirit` and `oppy`, five to seven minutes each once the programs are built. `*.txt` has what the steps say.
+Each part on a builder, two at a time on `spirit` and `oppy`, five to ten minutes each once the programs are built. `*.txt` has what the steps say.
 
 Tries before this one were made with the same parts as they were written, and found what was mended (the experiment's *Conclusion*): in the first the hub was away for 2.2 to 3.1 s, as a switch stopped it before all else, and the nodes' directories and a new record could be read by whoever could enter the directory above.
 Three of the test's own faults were mended too: how it rejoined a shell, a wait that failed without a line to read, and that a hub of 0.30.3 has a notice and no field for a folder that is not trusted.
