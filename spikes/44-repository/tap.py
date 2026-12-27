@@ -10,7 +10,7 @@ root = pathlib.Path(tempfile.mkdtemp(prefix="hold.")).resolve()
 TOKEN, STORED = "a-token-that-is-none", "a-stored-token-that-is-none"
 came = {}  # by the name of a place: all that was sent there
 asked = []
-answer = {"behavior": "allow"}  # the person's
+answer = {"behavior": "allow"}  # the person's, or what makes it of what is asked
 
 
 class Hooks(http.server.BaseHTTPRequestHandler):
@@ -22,7 +22,7 @@ class Hooks(http.server.BaseHTTPRequestHandler):
         asked.append(h["hook_event_name"])
         out = {}
         if h["hook_event_name"] == "PermissionRequest":
-            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": answer}}
+            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": answer(h) if callable(answer) else answer}}
         data = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("content-type", "application/json")

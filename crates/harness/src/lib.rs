@@ -207,6 +207,12 @@ pub trait Files {
     fn head(&self, path: &Path, max: usize) -> Option<String>;
     /// The files directly in a directory.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
+    /// All files, at any depth and through links, of the directories called `whole` in `dir`, and the files called `one` there;
+    /// with `below` also of those in the directories below, of which names alone are read. `None` when there are more than can be
+    /// looked through, or this cannot be told.
+    fn found(&self, _dir: &Path, _whole: &str, _one: &str, _below: bool) -> Option<Vec<PathBuf>> {
+        None
+    }
     /// Whether git keeps a file in the repository that it is in, so that it comes with that; `None` where there is no git. One
     /// of which that is not known is kept.
     fn tracked(&self, _: &Path) -> Option<bool> {

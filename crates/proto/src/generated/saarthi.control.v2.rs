@@ -7813,6 +7813,9 @@ pub enum RunsKind {
     /// tools that run without asking
     Rules = 5,
     Plugin = 6,
+    /// A file that may run something: nobody knows here what it does, and it is itself the one of `programs`. With a `name`, that is
+    /// what is to be said of the `programs`; where there are none it is why nobody can trust the folder.
+    File = 7,
 }
 impl RunsKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -7828,6 +7831,7 @@ impl RunsKind {
             Self::Variables => "RUNS_KIND_VARIABLES",
             Self::Rules => "RUNS_KIND_RULES",
             Self::Plugin => "RUNS_KIND_PLUGIN",
+            Self::File => "RUNS_KIND_FILE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7840,6 +7844,7 @@ impl RunsKind {
             "RUNS_KIND_VARIABLES" => Some(Self::Variables),
             "RUNS_KIND_RULES" => Some(Self::Rules),
             "RUNS_KIND_PLUGIN" => Some(Self::Plugin),
+            "RUNS_KIND_FILE" => Some(Self::File),
             _ => None,
         }
     }
