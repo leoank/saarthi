@@ -773,7 +773,12 @@ async fn token_usage(hub: &Hub, node_id: &str, id: &str, windows: &v2::Windows, 
     let Some(session) = hub.db.session(node_id, id).await? else {
         return Ok(());
     };
-    if session.account.is_empty() {
+    // Of an account that is shared with a machine's person the hub has them by what it relays ([`crate::claude_api`]), and
+    // needs no word of that machine's.
+    let whose = |key: &str| hub.authz.owner_of(key);
+    if session.account.is_empty()
+        || whose(&format!("account:{}", session.account)) != whose(&format!("nodeid:{node_id}"))
+    {
         return Ok(());
     }
     let Some(w) = crate::accounts::windows(windows, time_ms) else {
@@ -793,4 +798,38 @@ async fn send(tx: &mpsc::Sender<Result<HubMessage, Status>>, body: hub_message::
 
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounts::Accounts;
+    use crate::config::Config;
+
+    /// The hub reads an account's windows off each answer that it relays. A machine of somebody's with whom the account is
+    /// shared would else tell its owner that it is used up.
+    #[tokio::test]
+    async fn how_much_of_an_account_is_used_only_its_owners_machines_say() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = || Tokens::parse("").unwrap();
+        let accounts = Accounts::parse("work t-work\n").unwrap();
+        let cfg = Config { accounts, ..Config::new(dir.path().join("hub.db"), none(), none()) };
+        let hub = Hub::build(cfg).await.unwrap();
+        crate::people::onboard(&hub, "ana", "member", "x").await.unwrap();
+        let said = async |node: &str, person: &str, used: f64| {
+            let (id, _) = hub.db.register_node(node, "0", 1).await.unwrap();
+            hub.authz.own_node(node, person);
+            hub.authz.name_node(&id, node);
+            let session = format!("s_{node}");
+            let s = Session { id: session.clone(), harness: "h".into(), account: "work".into(), ..Default::default() };
+            hub.db.store_session(&id, &s).await.unwrap();
+            let window = v2::Window { name: "five_hour".into(), used_pct: Some(used), ..Default::default() };
+            let windows = v2::Windows { windows: vec![window] };
+            token_usage(&hub, &id, &session, &windows, now_ms()).await.unwrap();
+            let all = hub.db.accounts(&["work".into()]).await.unwrap();
+            all[0].windows.as_ref().and_then(|w| w.five_hour_pct)
+        };
+        assert_eq!(said("anabox", "ana", 100.0).await, None);
+        assert_eq!(said("mac", crate::authz::OWNER, 40.0).await, Some(40.0));
+    }
 }

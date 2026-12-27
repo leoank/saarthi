@@ -173,6 +173,7 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 | `TunnelUp.id` | the node that was asked to dial it (ADR-0057) |
 | `saarthi-session`, beside a machine's credential | a session that lives, on the machine whose credential it is (4) |
 | `Session.account`, `AccountRequest` | an account that the node may use (ADR-0113) |
+| `State.windows`: how much of an account is used | believed of the account's owner's machines; of any other's the hub has it by what it relays (ADR-0051) |
 | shells, services, memory, uploads | named within one node, by which they are asked for; a file of a fork's memory is a plain name to the node that takes it (ADR-0087) |
 
 Between nodes a session still moves as it did: a fork has an id of its own and is written down for its node first; a copied state directory gets ids of its own; one deleted stays deleted. A transcript that somebody copied by hand to another machine and forks there no longer shows which session it came from, though both be the same person's.
