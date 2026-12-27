@@ -471,6 +471,19 @@ Shown were three ways to meet that, the page that all three lead to, what is the
 - **The owner**, on 2026-12-27, to whether *Allow* in a notification should ask to unlock a locked phone: *"Yes, unlock first"*.
 - So whoever holds the phone locked can deny, which only stops something, and cannot allow. Android has that for a button since 12. Before, *Allow* is not in a notification.
 
+## Projects on the hub's page
+
+One round, drawn and answered on 2026-12-27: [ART-20261227-r6rfc6](../../notes/artifacts/ART-20261227-r6rfc6-projects-on-the-hub-s-page-drawn.md). What a session was for is its label `project`, and the hub now knows who set it and by which rule (ADR-0117). Shown were two answers on the page
+as it is built, with today's beside them, a member's view, the form for a rule, day and a phone.
+
+- **The owner**, to four questions: *"go with your picks for the projects page"*.
+- **A project has a page of its own**, and is no row that opens: its sessions need a filter and a way to move several at once. It is the first page of the hub that lies behind another, so its address opens it, and *back* leads to the list.
+- **What is of no project is always in view**, by the folder or the repository that it began in, each a rule away. Our doubt stays written down: whoever does not want to file has it before their eyes.
+- **A session that counts for two quotas** is said under the quota and under the session.
+- **परियोजना**, as the app has it in *new project*; काम, work, was the plainer word.
+- **What a rule would do stands over its button** before it is done, and the button says how many: *file 6 sessions*.
+- **Changed as it was built:** a title leads into the app on a phone, for a session that runs, and gives the line for a terminal elsewhere, where a link would open nothing; an admin's rule for a member says *by* whom; projects of before 30 days are behind one line.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -520,6 +533,8 @@ Shown were three ways to meet that, the page that all three lead to, what is the
 | Sessions that a session started each at its own state, with "from …" | something else started | The owner, against our pick: the family stands together, and only what needs them leaves it |
 | A question over the prompt, in the first session of a folder that nobody trusted | trusting a folder | It takes a third of the page, looks like a request that holds the session up, and holds nothing up |
 | The folder's settings as a choice in the new session's form | trusting a folder | A session that an app or another session starts has no form, so the line on the session is needed all the same |
+| A project as a row that opens | projects on the hub | Forty sessions need the page |
+| A seal or a colour for a project | projects on the hub | Its name says it; an account has no colour either |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),

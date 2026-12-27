@@ -131,9 +131,12 @@ plan's.
   The app speaks control v2 through the core, updated in place over 0.30.0 on the emulator with
   its pairing and drafts; dusk 11 is for the owner to try. Control v1 stays in the hub until the
   owner says otherwise, as the installed 0.30.0 app and command lines use it.
-- [ ] C8. Projects on the admin page, where labels came from, rules; its ADR
-  Done but for the page: ADR-0117, who set each label, rules by a folder from `~` or a repository, for one's own sessions or
-  everybody's, in the hub and `saarthi rule`. The page is drawn in two answers, for the owner to choose.
+- [x] C8. Projects on the admin page, where labels came from, rules; its ADR
+  ADR-0117: who set each label, rules by a folder from `~` or a repository, for one's own sessions or everybody's, in the
+  hub, `saarthi rule` and the page, where a project has a page of its own, as the owner chose. The core takes a session's
+  repository from the hub, and guesses by the folder's name only where nobody says it.
+- [ ] C8b. Who set a label, in the TUI and in the app
+  The hub, the command line and the page say it. Not in 0.32 yet.
 - [x] C9. Agents within a session: who said what from `origin`, the agents as facts, their conversations, in the TUI and the app
 - [x] C10. Quotas for a project, a label or a client on an account: two experiments, an ADR, the relay, the page, the app
   Built whole, for a person too (ADR-0113): the account's page as the owner chose it (A), the

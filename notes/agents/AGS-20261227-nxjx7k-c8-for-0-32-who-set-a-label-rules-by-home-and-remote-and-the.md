@@ -10,7 +10,7 @@ host: rogue
 started: 2026-12-27T19:57+00:00
 active: 2026-12-27T21:06+00:00
 finished: 2026-12-27T21:06+00:00
-created_entities: [EXP-20261227-nxk3yk, RUN-20261227-nyng7s]
+created_entities: [EXP-20261227-nxk3yk, RUN-20261227-nyng7s, ART-20261227-r6rfc6]
 edited_entities: [PHS-20261224-fy1g33]
 outcome: done          # done | failed | aborted | pending
 created: 2026-12-27
@@ -37,3 +37,14 @@ C8 for 0.32: an ADR first, then the hub (migration 0009, protos by adding, tests
 - Surprise: with the tests' temporary folder inside this checkout nine of them fail, as their sessions are then in a repository that
   nobody trusts. They pass in nix's own build, outside of it.
 - The drawing is one file outside git, for the owner to look at; it is no round of `docs/design/history.md` until they have.
+- The owner saw the drawing on 2026-12-27: "go with your picks for the projects page". So a page for each project; what is of none
+  always in view; a session that counts for two quotas said at both; परियोजना.
+- An independent review of the first ten commits had seven findings and three smaller ones. All were right, and are mended with a
+  test each. The worst: a folder on a dead mount froze every report of a node, and three ways out of a quota (a session filled with
+  sixteen labels, an admin's rule for a member that counted as the member's own, a word of the node said twice). It also held that a
+  `.git/config` written by hand does lead out of a project's quota, against what ADR-0117 said; that cannot be held from the hub,
+  and the ADR and the guide say it now: a quota on the person is the wall.
+- The page was tried in a real browser at a hub of its own, signed in by passkeys as an admin and as a member, with projects called
+  `<img src=x onerror=…>`, `../..`, `__proto__`, three spaces and a name that turns its letters round.
+- The way back was tried with the released 0.31.0 on one record: the line of the guide is enough, and forward again nothing is
+  taken out.
