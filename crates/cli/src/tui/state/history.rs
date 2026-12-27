@@ -241,8 +241,10 @@ impl State {
                     (saarthi_core::lists::YOU.to_string(), "you".to_string()),
                     ("node:".into(), "by hand".into()),
                     ("client:".into(), "clients".into()),
+                    ("session:".into(), "a session".into()),
                 ]);
-                let by = uniq(infos.iter().map(|s| s.launched_by.clone()).collect());
+                let of = infos.iter().map(|s| s.launched_by.clone()).filter(|l| !l.starts_with("session:"));
+                let by = uniq(of.collect());
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
             }
             2 => values.extend(

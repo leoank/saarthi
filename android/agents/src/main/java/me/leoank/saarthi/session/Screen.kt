@@ -68,6 +68,8 @@ fun SessionScreen(
     wide: Boolean = false,
     /** Opens a session on any node: one this session was forked into (ADR-0087). */
     openForked: (nodeId: String, sessionId: String) -> Unit = { _, _ -> },
+    /** Opens the one that started this session, or one that it started; back leads here again. */
+    openKin: (SessionInfo) -> Unit = {},
 ) {
     // Opened by whoever came here (ADR-0076); it streams while this screen shows it.
     val v = model.opened(nodeId, sessionId) ?: return
@@ -78,6 +80,8 @@ fun SessionScreen(
     val live = model.conn.session(nodeId, sessionId)
     val s = live ?: v.session
     val ended = live == null
+    // Those of them that run.
+    val started = model.conn.sessions.filter { it.launchedBy == "session:$sessionId" }.sortedBy { it.startedMs }
     val node = model.conn.node(nodeId)?.name ?: "node"
     var menu by remember { mutableStateOf(false) }
     var confirmKill by remember { mutableStateOf(false) }
@@ -87,6 +91,7 @@ fun SessionScreen(
     var pickModel by remember { mutableStateOf(false) }
     var pickMode by remember { mutableStateOf(false) }
     var askProject by remember { mutableStateOf(false) }
+    var showStarted by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
     // Search in this session: the words, null while not searching; which match is shown.
@@ -165,6 +170,8 @@ fun SessionScreen(
                 project = if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
                 // What changes how one goes on is said without being asked for.
                 full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota, lost = model.conn.lost(s),
+                by = model.conn.whoBegan(s), starter = model.conn.starterOf(s)?.let { { openKin(it) } },
+                started = started.size, startedAsk = started.count { model.pendingFor(it).isNotEmpty() }, showStarted = { showStarted = true },
             )
             Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
@@ -182,7 +189,7 @@ fun SessionScreen(
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())
                 if (asking != null) PendingCard(
-                    model, asking, null, settling, Modifier.weight(1f, fill = false), bounded = true, prompt = asked != null, edge = true,
+                    model, asking, null, settling, Modifier.weight(1f, fill = false), bounded = true, prompt = asked != null, edge = true, from = s.launchedBy.startsWith("session:"),
                     others = (waiting.size - 1).takeIf { it > 0 }?.let { n -> n to { turned = waiting[(waiting.indexOf(asking) + 1) % waiting.size].id } },
                 )
                 if (waiting.isEmpty() && open.isNotEmpty()) OpenQuestionCard(model, s, open, Modifier.weight(1f, fill = false))
@@ -308,6 +315,8 @@ fun SessionScreen(
         AboutSheet(model, v, s, node, ended, dismiss = { showUsage = false }) { clipboard.setText(AnnotatedString(s.id)) }
     }
 
+    if (showStarted) StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
+
     if (showShells) {
         ShellsSheet(model, s, dismiss = { showShells = false })
     }
@@ -393,13 +402,19 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null,
+    by: String = "", starter: (() -> Unit)? = null, started: Int = 0, startedAsk: Int = 0, showStarted: () -> Unit = {}) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
             if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+            if (by.isNotEmpty() && !tight) Line(if (starter == null) Modifier.step(24.dp) else Modifier.step(24.dp).press("Open the session that started it", onClick = starter), sign = starter?.let { { GlyphSign("next", p.textSoft) } }) { Words(by, color = p.textSoft) }
+            if (started > 0 && !tight) Line(
+                Modifier.step(24.dp).press("Show those it started", onClick = showStarted), sign = { GlyphSign("next", p.textSoft) },
+                end = { Words(if (startedAsk == 0) "live" else if (startedAsk == 1) "1 needs you" else "$startedAsk need you", color = if (startedAsk == 0) p.textDim else p.attention) },
+            ) { Words("started $started other" + if (started == 1) "" else "s", color = p.textSoft) }
             if (quota != null && !tight) QuotaHead(quota)
             if (lost != null && !tight) Line(Modifier.step(24.dp)) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
             if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }

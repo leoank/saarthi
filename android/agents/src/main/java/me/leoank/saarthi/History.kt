@@ -73,7 +73,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         val key = s.nodeId to s.id
         val picks = choosing && projects.of(s).isEmpty()
         PastRow(
-            s, title, conn.node(s.nodeId)?.name ?: "a gone machine", cost, continued,
+            s, title, conn.whoBegan(s), conn.node(s.nodeId)?.name ?: "a gone machine", cost, continued,
             sign = when {
                 picks && key in chosen || here?.id == s.id -> Sign.Here
                 picks -> null
@@ -173,7 +173,7 @@ private const val OF_APP = "\u0000"
 
 /** A session of the past: its title and how long it ran, and where; a live one has its sign. */
 @Composable
-private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double, continued: Boolean, sign: Sign?, hold: (() -> Unit)?, open: () -> Unit) {
+private fun PastRow(s: SessionInfo, title: String, by: String, machine: String, cost: Double, continued: Boolean, sign: Sign?, hold: (() -> Unit)?, open: () -> Unit) {
     val p = paint
     val ran = s.endedMs?.let { lasted(it - s.startedMs) } ?: "live"
     if (continued) {
@@ -184,6 +184,7 @@ private fun PastRow(s: SessionInfo, title: String, machine: String, cost: Double
     }
     Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 11.dp, hang = true) {
         Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, strong = true, lines = if (LocalNarrow.current) 2 else 1) }
+        if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim) }
         Line(Modifier.step(24.dp), end = if (cost > 0.0) ({ Words(dollars(cost), color = p.textDim) }) else null) { Place(machine, s.where()) }
     }
 }
@@ -228,7 +229,7 @@ fun search(model: AgentsModel, openSession: (SessionInfo, String) -> Unit): Deed
                 }
             }
             if (query.isNotEmpty()) items(model.searchHits, key = { "s" + it.session.nodeId + it.session.id }) { hit ->
-                CompositionLocalProvider(LocalFind provides query) { FoundRow(hit, conn.node(hit.session.nodeId)?.name ?: "a gone machine") { r.close(); openSession(hit.session, query) } }
+                CompositionLocalProvider(LocalFind provides query) { FoundRow(hit, conn.whoBegan(hit.session), conn.node(hit.session.nodeId)?.name ?: "a gone machine") { r.close(); openSession(hit.session, query) } }
             }
         }
     }
@@ -236,12 +237,13 @@ fun search(model: AgentsModel, openSession: (SessionInfo, String) -> Unit): Deed
 
 /** A session a search found: its title, what was said around the words, and where. */
 @Composable
-private fun FoundRow(hit: SearchHit, machine: String, open: () -> Unit) {
+private fun FoundRow(hit: SearchHit, by: String, machine: String, open: () -> Unit) {
     val s = hit.session
     val p = paint
     Lines(Modifier.press("Open it there", onClick = open), foot = 11.dp, hang = true) {
         Line(Modifier.step(21.dp)) { Words(s.title(), strong = true, lines = 2) }
         if (hit.snippet.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(found(hit.snippet), color = p.textSoft, lines = 3) }
+        if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim) }
         Line(Modifier.step(24.dp)) { Place(machine, "${s.where()}, ${dayLabel(s.startedMs, System.currentTimeMillis(), offsetSeconds()).lowercase()}") }
     }
 }

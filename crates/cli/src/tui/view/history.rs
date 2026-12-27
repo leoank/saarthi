@@ -76,7 +76,10 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
             }
             let mut info = vec![where_, ago(sess.started_ms, now_ms)];
             let by = saarthi_core::lists::launcher_label(&sess.launched_by, "");
-            if !by.is_empty() && !sess.launched_by.starts_with("node:") {
+            let begun = saarthi_core::lists::begun_by(&sess.launched_by, &super::starter_title(s, sess));
+            if !begun.is_empty() {
+                info.push(begun);
+            } else if !by.is_empty() && !sess.launched_by.starts_with("node:") {
                 info.push(format!("by {by}"));
             }
             if !extra.is_empty() {

@@ -58,7 +58,12 @@ pub fn filter_matches(filter: &SessionsFilter, session: &SessionInfo, you: Strin
     if with_repo && !filter.repo.is_empty() && session_repo(&session.cwd, &session.git_branch) != filter.repo {
         return false;
     }
-    if !filter.launcher.is_empty() && !launched_by(&session.launched_by, &filter_launcher(filter, you)) {
+    // What a session of one's own started is of one's own doing too: it may be what asks.
+    let by = filter_launcher(filter, you);
+    if !filter.launcher.is_empty()
+        && !launched_by(&session.launched_by, &by)
+        && !launched_by(&session.launched_first, &by)
+    {
         return false;
     }
     filter.labels.iter().all(|(k, v)| session.labels.get(k) == Some(v))
@@ -114,6 +119,7 @@ pub fn filter_phrases(filter: &SessionsFilter, node_name: String, you: String, w
         YOU => out.push("by you".into()),
         "node:" => out.push("by hand".into()),
         "client:" => out.push("by clients".into()),
+        "session:" => out.push("by a session".into()),
         l => out.push(format!("by {}", launcher_label(l, &you))),
     }
     let mut labels: Vec<_> = filter.labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -139,9 +145,114 @@ pub fn launcher_label(launcher: &str, you: &str) -> String {
         "you".into()
     } else if let Some(machine) = launcher.strip_prefix("node:") {
         format!("at {machine}")
+    } else if launcher.starts_with("session:") {
+        "another session".into()
+    } else if let Some(app) = launcher.strip_prefix("app:") {
+        // Its id ends in digits that tell two of one name apart, for a policy.
+        app.rsplit_once('.').map_or(app, |(name, _)| name).into()
     } else {
         launcher.split_once(':').map_or(launcher, |(_, name)| name).to_string()
     }
+}
+
+/// By whom a session was begun, where that is no person: `from Prepare release 2.4`, `by notes`; empty for any other.
+/// `title` is what the one that started it is called.
+#[uniffi::export]
+pub fn begun_by(launcher: &str, title: &str) -> String {
+    match launcher.split_once(':') {
+        Some(("session", _)) if !title.is_empty() => format!("from {title}"),
+        Some(("session", _)) => "by another session".into(),
+        Some(("app", _)) => format!("by {}", launcher_label(launcher, "")),
+        _ => String::new(),
+    }
+}
+
+/// What the place of a live session in the list goes by.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct Kin {
+    pub id: String,
+    pub title: String,
+    pub launched_by: String,
+    pub launcher_title: String,
+    pub started_ms: i64,
+    pub working: bool,
+    /// The filter keeps it.
+    pub shown: bool,
+    /// Since when its oldest request waits; 0 without one.
+    pub asks_ms: i64,
+}
+
+/// A session in its place.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Placed {
+    pub id: String,
+    /// How far under the one that began its family.
+    pub depth: u32,
+    /// Who began it, where the row over it does not say so.
+    pub by: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct Arranged {
+    pub needs: Vec<Placed>,
+    pub working: Vec<Placed>,
+    pub ready: Vec<Placed>,
+}
+
+/// The live sessions in the order that every client lists them, of `all` that run. What needs a person is first, whoever began
+/// it, the one that waits longest on top. The rest stands by family: what a session started under it, in the order that it was
+/// started, each at the nearest of those over it that is in the list. A family is at work while one of it is, so that nothing at
+/// work is under *ready*; the latest begun is first.
+#[uniffi::export]
+pub fn arrange(all: Vec<Kin>) -> Arranged {
+    let known: HashMap<&str, &Kin> = all.iter().map(|k| (k.id.as_str(), k)).collect();
+    let starter = |k: &Kin| k.launched_by.strip_prefix("session:").map(str::to_string);
+    // As it is called now, or as the hub said when that one is not among those that run.
+    let by = |k: &Kin| {
+        let now = starter(k).and_then(|id| known.get(id.as_str()).map(|s| s.title.as_str()));
+        begun_by(&k.launched_by, now.filter(|t| !t.is_empty()).unwrap_or(&k.launcher_title))
+    };
+    let mut out = Arranged::default();
+    let mut asking: Vec<&Kin> = all.iter().filter(|k| k.shown && k.asks_ms > 0).collect();
+    asking.sort_by(|a, b| a.asks_ms.cmp(&b.asks_ms).then_with(|| a.id.cmp(&b.id)));
+    out.needs = asking.into_iter().map(|k| Placed { id: k.id.clone(), depth: 0, by: by(k) }).collect();
+
+    let stands = |k: &&Kin| k.shown && k.asks_ms == 0;
+    let mut under: HashMap<&str, Vec<&Kin>> = HashMap::new();
+    let mut first: Vec<&Kin> = Vec::new();
+    for k in all.iter().filter(stands) {
+        // Over one that asks, or that the filter leaves out, to the next.
+        let mut above = starter(k);
+        let mut over = None;
+        for _ in 0..all.len() {
+            // Older than what it started, whatever a hub says, so that there is no circle.
+            let older = |s: &&&Kin| (s.started_ms, &s.id) < (k.started_ms, &k.id);
+            let Some(s) = above.as_deref().and_then(|id| known.get(id)).filter(older) else { break };
+            if stands(s) {
+                over = Some(s.id.as_str());
+                break;
+            }
+            above = starter(s);
+        }
+        match over {
+            Some(id) => under.entry(id).or_default().push(k),
+            None => first.push(k),
+        }
+    }
+    under.values_mut().for_each(|u| u.sort_by(|a, b| (a.started_ms, &a.id).cmp(&(b.started_ms, &b.id))));
+    first.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then_with(|| a.id.cmp(&b.id)));
+    for k in first {
+        let (mut family, mut works, mut next) = (Vec::new(), false, vec![(k, 0, None)]);
+        while let Some((k, depth, over)) = next.pop() {
+            works |= k.working;
+            let said = if over.is_some() && starter(k).as_deref() == over { String::new() } else { by(k) };
+            family.push(Placed { id: k.id.clone(), depth, by: said });
+            let its = under.remove(k.id.as_str()).unwrap_or_default();
+            next.extend(its.into_iter().rev().map(|u| (u, depth + 1, Some(k.id.as_str()))));
+        }
+        if works { &mut out.working } else { &mut out.ready }.extend(family);
+    }
+    out
 }
 
 /// Whether a session is at work: Claude on a turn, or shells it started still running in the
@@ -382,6 +493,89 @@ mod tests {
             filter_phrases(&f, "ghost".into(), String::new(), true),
             ["ghost", "saarthi", "by clients", "job=13"]
         );
+    }
+
+    fn kin(id: &str, by: &str, started_ms: i64) -> Kin {
+        Kin {
+            id: id.into(),
+            title: format!("the {id}"),
+            launched_by: by.into(),
+            started_ms,
+            shown: true,
+            ..Default::default()
+        }
+    }
+
+    fn said(all: &[Kin]) -> [Vec<String>; 3] {
+        let a = arrange(all.to_vec());
+        let one = |p: &Placed| format!("{}{} {}", "  ".repeat(p.depth as usize), p.id, p.by).trim_end().to_string();
+        [a.needs, a.working, a.ready].map(|s| s.iter().map(one).collect())
+    }
+
+    /// What a session started stands under it, three deep; one that asks leaves its place and says whom it is from.
+    #[test]
+    fn a_family_stands_together_and_what_needs_a_person_is_first() {
+        let mut all = vec![
+            kin("release", "client:phone", 1),
+            kin("notes", "session:release", 5),
+            kin("linux", "session:release", 3),
+            kin("deeper", "session:linux", 6),
+            kin("deepest", "session:deeper", 7),
+            kin("other", "client:phone", 9),
+        ];
+        let family = ["release", "  linux", "    deeper", "      deepest", "  notes"];
+        assert_eq!(said(&all), [vec![], vec![], [&["other"], &family[..]].concat()].map(|v: Vec<&str>| v));
+        // One of them at work brings its family to what works, and only that.
+        all[4].working = true;
+        assert_eq!(said(&all), [vec![], family.to_vec(), vec!["other"]]);
+        // One in the middle asks: what it started stays with the family, and says whom it is from.
+        all[2].asks_ms = 50;
+        assert_eq!(said(&all)[0], ["linux from the release"]);
+        assert_eq!(said(&all)[1], ["release", "  notes", "  deeper from the linux", "    deepest"]);
+        // Two that ask: the one that waits longer is on top, whatever family it is of.
+        all[5].asks_ms = 40;
+        assert_eq!(said(&all)[0], ["other", "linux from the release"]);
+        // The first of a family asks: the others stand by themselves, the latest first.
+        all[2].asks_ms = 0;
+        all[0].asks_ms = 60;
+        let now = said(&all);
+        assert_eq!(now[1], ["linux from the release", "  deeper", "    deepest"]);
+        assert_eq!(now[2], ["notes from the release"]);
+    }
+
+    #[test]
+    fn one_whose_starter_is_not_in_the_list_stands_by_itself_and_says_what_is_known() {
+        let gone = Kin { launcher_title: "Prepare release 2.4".into(), ..kin("notes", "session:over", 2) };
+        let unseen = kin("linux", "session:nobodys", 3);
+        let app = kin("report", "app:notes.3f9c21ab", 1);
+        assert_eq!(
+            said(&[gone, unseen, app])[2],
+            ["linux by another session", "notes from Prepare release 2.4", "report by notes"]
+        );
+        // The filter leaves the one in the middle out, or all but the last.
+        let mut all = vec![kin("a", "client:phone", 1), kin("b", "session:a", 2), kin("c", "session:b", 3)];
+        all[1].shown = false;
+        assert_eq!(said(&all)[2], ["a", "  c from the b"]);
+        all[0].shown = false;
+        assert_eq!(said(&all)[2], ["c from the b"]);
+        // No circle, whatever a hub says.
+        let round = [kin("x", "session:y", 1), kin("y", "session:x", 2), kin("z", "session:z", 3)];
+        assert_eq!(said(&round).concat().len(), 3, "and nobody is lost");
+        assert_eq!(launcher_label("app:notes.3f9c21ab", ""), "notes");
+    }
+
+    /// By this phone: what its sessions started too, or a request of theirs would be out of sight.
+    #[test]
+    fn a_filter_by_who_launched_keeps_what_those_started() {
+        let by = |launched_by: &str, first: &str| SessionInfo {
+            launched_by: launched_by.into(),
+            launched_first: first.into(),
+            ..Default::default()
+        };
+        let you = SessionsFilter { launcher: YOU.into(), ..Default::default() };
+        let keeps = |s: &SessionInfo| filter_matches(&you, s, "client:phone".into(), true);
+        assert!(keeps(&by("client:phone", "client:phone")) && keeps(&by("session:s_1", "client:phone")));
+        assert!(!keeps(&by("session:s_1", "client:desk")) && !keeps(&by("session:s_1", "")));
     }
 
     #[test]

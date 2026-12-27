@@ -883,6 +883,9 @@ fn read_to_allow(sc: &Screen, id: &str, lines: Vec<Line<'static>>, width: usize,
     out
 }
 
+/// Of a request in a session that another one started.
+const ONLY_YOU: &str = "The session that started it cannot answer this. Only you can.";
+
 /// The pane at the bottom: the prompt being typed, or a request of the session's waiting for an answer.
 /// It has `room` lines at most.
 #[allow(clippy::too_many_arguments)]
@@ -894,10 +897,19 @@ fn input_box(
     suggestion: &str,
     ended: bool,
     here: bool,
+    from: bool,
     (width, room): (usize, usize),
 ) -> Vec<Line<'static>> {
     let inner = width.saturating_sub(4);
-    let asked = |lines: Vec<Line<'static>>| pane(t::ASKS, Span::raw(""), t::asks_rule(), lines, true, width);
+    // Whoever watches the one that started it would wait there in vain.
+    let whose: Vec<Line> = match from && !waiting.is_empty() && room > 14 {
+        true => wrap_in(&[(ONLY_YOU.into(), t::soft())], inner, Span::raw(""), Span::raw("")),
+        false => Vec::new(),
+    };
+    let whose = if whose.is_empty() { whose } else { [whose, vec![Line::from("")]].concat() };
+    let taken = whose.len();
+    let of = |lines: Vec<Line<'static>>| [whose.clone(), lines].concat();
+    let asked = |lines: Vec<Line<'static>>| pane(t::ASKS, Span::raw(""), t::asks_rule(), of(lines), true, width);
     // As it is asked, before the first key.
     let untouched = |qs: &[Question]| {
         let picks = vec![Default::default(); qs.len()];
@@ -928,7 +940,7 @@ fn input_box(
         return asked(lines);
     }
     if let Some(p) = waiting.first() {
-        let mut lines = read_to_allow(sc, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6));
+        let mut lines = read_to_allow(sc, &p.id, asked_to_allow(p, inner), inner, room.saturating_sub(6 + taken));
         let seen = sc.asked.borrow().seen.is_some();
         lines.push(Line::from(""));
         for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
@@ -939,7 +951,7 @@ fn input_box(
             };
             lines.push(t::pick(on, Line::from(vec![number(k, on), Span::styled(text, ink)]), inner));
         }
-        return pane(t::NEEDS_YOU, Span::raw(""), t::asks_rule(), lines, true, width);
+        return pane(t::NEEDS_YOU, Span::raw(""), t::asks_rule(), of(lines), true, width);
     }
     let lead = Span::styled(format!("{} ", t::PROMPT), t::place());
     let mut typed = if draft.text.is_empty() {
@@ -1081,6 +1093,7 @@ pub fn draw(
     waiting: &[&PendingInfo],
     unfiled: bool,
     quota: Option<&QuotaInfo>,
+    by: &str,
     now_ms: i64,
 ) {
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
@@ -1091,7 +1104,8 @@ pub fn draw(
     let room = (area.height as usize).saturating_sub(6).max(3);
     let mut bottom = if own {
         let size = (area.width as usize, room);
-        input_box(sc, draft, waiting, mode, suggestion, session.is_none(), caps.dialogs, size)
+        let from = session.is_some_and(|s| s.launched_by.starts_with("session:"));
+        input_box(sc, draft, waiting, mode, suggestion, session.is_none(), caps.dialogs, from, size)
     } else {
         agent_foot(agent, area.width as usize, now_ms)
     };
@@ -1168,6 +1182,10 @@ pub fn draw(
             left.push(Span::styled(place, t::strong()));
         } else {
             left.push(Span::styled(s.title.clone(), t::strong()));
+            // Before the folder, which may be long.
+            if !by.is_empty() {
+                left.push(Span::styled(format!("  {by}"), t::soft()));
+            }
             left.push(Span::styled(format!("  {place}"), t::dim()));
         }
     } else {

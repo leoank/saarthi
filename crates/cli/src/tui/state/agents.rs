@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Instant;
 
+use saarthi_core::lists::{Arranged, Kin, Placed};
 use saarthi_core::{NodeInfo, PendingInfo, SessionInfo};
 
 use super::{
@@ -44,17 +45,31 @@ impl State {
             rows.push(Row::Section("waiting for you", waiting.len()));
             rows.extend(waiting.iter().map(|p| Row::Waiting(p.node_id.clone(), p.id.clone())));
         }
-        let mut live: Vec<&SessionInfo> =
-            self.live.sessions.values().filter(|s| self.shown(&s.node_id, Some(s))).collect();
-        live.sort_by(|a, b| b.started_ms.cmp(&a.started_ms).then(a.id.cmp(&b.id)));
-        for (label, working) in [("working", true), ("ready", false)] {
-            let these: Vec<&&SessionInfo> = live.iter().filter(|s| at_work(s) == working).collect();
+        let arranged = self.arranged();
+        for (label, these) in [("working", arranged.working), ("ready", arranged.ready)] {
             if !these.is_empty() {
                 rows.push(Row::Section(label, these.len()));
-                rows.extend(these.iter().map(|s| Row::Session(s.node_id.clone(), s.id.clone())));
+                let row = |p: Placed| self.live.sessions.get(&p.id).map(|s| Row::Session(s.node_id.clone(), p.id));
+                rows.extend(these.into_iter().filter_map(row));
             }
         }
         rows
+    }
+
+    /// The live sessions in the order that every client has them in.
+    pub fn arranged(&self) -> Arranged {
+        let asks = |id: &str| self.waiting().iter().filter(|p| p.session_id == id).map(|p| p.created_ms.max(1)).min();
+        let kin = |s: &SessionInfo| Kin {
+            id: s.id.clone(),
+            title: crate::tui::view::card_title(s),
+            launched_by: s.launched_by.clone(),
+            launcher_title: s.launcher_title.clone(),
+            started_ms: s.started_ms,
+            working: at_work(s),
+            shown: self.shown(&s.node_id, Some(s)),
+            asks_ms: asks(&s.id).unwrap_or(0),
+        };
+        saarthi_core::lists::arrange(self.live.sessions.values().map(kin).collect())
     }
 
     /// Whether the filter keeps a session, or a request whose session this client does not
@@ -82,9 +97,13 @@ impl State {
                     (saarthi_core::lists::YOU.to_string(), "you".to_string()),
                     ("node:".into(), "by hand".into()),
                     ("client:".into(), "clients".into()),
+                    ("session:".into(), "a session".into()),
                 ]);
-                let mut by: Vec<String> =
-                    infos.iter().map(|s| s.launched_by.clone()).filter(|l| !l.is_empty()).collect();
+                let mut by: Vec<String> = infos
+                    .iter()
+                    .map(|s| s.launched_by.clone())
+                    .filter(|l| !l.is_empty() && !l.starts_with("session:"))
+                    .collect();
                 by.sort();
                 by.dedup();
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
@@ -254,7 +273,11 @@ impl State {
                 let from = self.selected_session();
                 (self.ask_project(from.into_iter().collect()), None)
             }
-            _ => (Mode::Normal, None),
+            // Its session has no row but this one.
+            _ => match self.selected_session().filter(|(_, s)| self.live.sessions.contains_key(s)) {
+                Some((node, session)) => self.session_key(node, session, key),
+                None => (Mode::Normal, None),
+            },
         }
     }
 

@@ -262,6 +262,11 @@ pub struct SessionInfo {
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
+    /// What the session is called that started it, as the hub last said; empty where none did, or that one is deleted or not to
+    /// be seen.
+    pub launcher_title: String,
+    /// Who launched the first of its line: itself launched by this one, or a session that was, and so on.
+    pub launched_first: String,
     /// Whose it is: to be said when that is not whoever looks.
     pub person: String,
     /// Its labels (`job` = `1234`, `project` = `saarthi`): a launcher's, a directory rule's or set later (ADR-0088).
@@ -648,6 +653,8 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         harness_session: s.harness_session,
         harness: s.harness,
         launched_by: s.launched_by,
+        launcher_title: s.launcher_title,
+        launched_first: s.launched_first,
         person: s.person,
         labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),
         permission_mode: s.mode,
