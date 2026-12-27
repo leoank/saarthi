@@ -48,3 +48,8 @@ C8 for 0.32: an ADR first, then the hub (migration 0009, protos by adding, tests
   `<img src=x onerror=…>`, `../..`, `__proto__`, three spaces and a name that turns its letters round.
 - The way back was tried with the released 0.31.0 on one record: the line of the guide is enough, and forward again nothing is
   taken out.
+- The reviewer went round the mendings and found four more, mended in a commit of their own before main: a fork of a session whose
+  label is from before 0.32 lost it for the quotas, as its rows alone were copied; a label between a node's two steps; eight folders
+  that never answer took every place; and honest names in Devanagari were refused.
+- Surprise: a test of the command line read a line of a log that was half written, on a machine under load. It waits for the line's
+  end now.
