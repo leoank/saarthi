@@ -252,7 +252,9 @@ struct Plain {
 
 impl Plain {
     fn new(own: PathBuf, home: PathBuf, top: PathBuf) -> Self {
-        Self { own, home, top, budget: Budget::new(), been: RefCell::default(), tracked: Tracked::default() }
+        let budget = Budget::new();
+        let tracked = Tracked::new(budget.until);
+        Self { own, home, top, budget, been: RefCell::default(), tracked }
     }
 
     fn looked<'a>(&'a self, whole: &'a str, one: &'a str) -> Looked<'a> {
@@ -288,7 +290,10 @@ impl Files for Plain {
         Some(found)
     }
     fn tracked(&self, file: &Path) -> Option<bool> {
-        self.tracked.is(file)
+        let is = self.tracked.is(file);
+        // Whether there was time for that.
+        self.budget.tries(1);
+        is
     }
 }
 
@@ -1123,6 +1128,22 @@ mod tests {
                     std::os::unix::fs::symlink(to, from.join(format!("l{m}"))).unwrap();
                 }
             }
+        });
+        // Names of other signs are asked of the disk, and not once for each file (T57).
+        looks("logs and names of other signs", &|w| {
+            std::fs::remove_dir(w.repo.join(".git")).unwrap();
+            git(&w.repo, &["init", "-q"]);
+            (0..5000).for_each(|n| put(w.repo.join(format!("नाम/{n}é")), "x"));
+            git(&w.repo, &["add", "."]);
+            (0..400).for_each(|n| put(w.repo.join(format!(".claude/{n}.log")), "x"));
+        });
+        looks("directories by name and a big index", &|w| {
+            std::fs::remove_dir(w.repo.join(".git")).unwrap();
+            git(&w.repo, &["init", "-q"]);
+            (0..10_000).for_each(|n| put(w.repo.join(format!("w{}/{n}", n % 1000)), "x"));
+            git(&w.repo, &["add", "."]);
+            let all: Vec<String> = (0..1000).map(|n| format!("w{n}")).collect();
+            put(w.repo.join(".claude/settings.json"), &serde_json::json!({ "x": all }).to_string());
         });
         looks("settings that name directories", &|w| {
             (0..200).for_each(|n| put(w.repo.join(format!("w{n}/x")), "x"));

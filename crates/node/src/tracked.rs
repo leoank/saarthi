@@ -1,27 +1,36 @@
 //! Whether git has a file in its index (ADR-0114): read from that file itself, as git, asked in a repository, runs what the
 //! repository's settings name.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 /// The most that is read of an index, some millions of files.
 const MOST: u64 = 256 << 20;
 
 /// The indexes that were read, each once, by the root of its checkout; `None` of one that is not understood.
-#[derive(Default)]
-pub struct Tracked(RefCell<HashMap<PathBuf, Option<Rc<Index>>>>);
+pub struct Tracked {
+    all: RefCell<HashMap<PathBuf, Option<Rc<Index>>>>,
+    /// After it nothing more is read or asked, and what is not known by then is kept.
+    until: Instant,
+}
 
 struct Index {
-    names: Vec<String>,
-    /// The same as a disk compares them that takes `A` for `a`.
-    known: HashSet<String>,
+    /// Each name, first as a disk compares them that takes `A` for `a`.
+    names: BTreeSet<(String, String)>,
+    /// What the disk has by those of other signs than ASCII, which it may take for others; asked once, when it is wanted.
+    odd: OnceCell<Option<HashSet<(u64, u64)>>>,
 }
 
 impl Tracked {
+    pub fn new(until: Instant) -> Self {
+        Self { all: RefCell::default(), until }
+    }
+
     /// Whether `file` is one that git keeps; `None` where there is no git. What cannot be told is one that it does.
     pub fn is(&self, file: &Path) -> Option<bool> {
         // By its name, and by where links on the way lead to: either may be what is kept.
@@ -37,9 +46,9 @@ impl Tracked {
         let index = self.index(top).filter(|i| !i.names.is_empty())?;
         // Of other signs a disk may have another form than git, and then it is asked itself.
         let at = dir.strip_prefix(top).ok()?.to_str().filter(|at| at.is_ascii())?.to_uppercase();
-        let below =
-            |name: &&String| at.is_empty() || name.to_uppercase().strip_prefix(&at).is_some_and(|n| n.starts_with('/'));
-        Some(index.names.iter().filter(below).map(|name| top.join(name)).collect())
+        let at = if at.is_empty() { at } else { at + "/" };
+        let from = index.names.range((at.clone(), String::new())..);
+        Some(from.take_while(|(as_one, _)| as_one.starts_with(&at)).map(|(_, name)| top.join(name)).collect())
     }
 
     fn by_its_checkout(&self, file: &Path) -> Option<bool> {
@@ -49,24 +58,37 @@ impl Tracked {
             let path = file.strip_prefix(top).ok()?.to_str()?;
             // Itself, or what it goes through: a link, a submodule or a directory that is folded up.
             let parts = path.match_indices('/').map(|(i, _)| &path[..i]).chain([path]);
-            if parts.into_iter().any(|p| index.known.contains(&p.to_uppercase())) {
+            let known = |p: &str| {
+                let p = p.to_uppercase();
+                index.names.range((p.clone(), String::new())..).next().is_some_and(|(as_one, _)| *as_one == p)
+            };
+            if parts.into_iter().any(known) {
                 return Some(true);
             }
             // A name of other signs than these the disk may take for this one, so it is asked: whatever is the same there is.
             let id = |f: &Path| f.metadata().ok().map(|m| (m.dev(), m.ino()));
-            let its: Vec<_> = file.ancestors().take_while(|dir| *dir != top).filter_map(id).collect();
-            let mut odd = index.names.iter().filter(|name| !name.is_ascii());
-            Some(odd.any(|name| id(&top.join(name)).is_some_and(|id| its.contains(&id))))
+            let ask = || {
+                let mut all = HashSet::new();
+                for (_, name) in index.names.iter().filter(|(_, name)| !name.is_ascii()) {
+                    if Instant::now() > self.until {
+                        return None;
+                    }
+                    all.extend(id(&top.join(name)));
+                }
+                Some(all)
+            };
+            let odd = index.odd.get_or_init(ask).as_ref()?;
+            Some(file.ancestors().take_while(|dir| *dir != top).filter_map(id).any(|id| odd.contains(&id)))
         };
         Some(has().unwrap_or(true))
     }
 
     fn index(&self, top: &Path) -> Option<Rc<Index>> {
-        self.0.borrow_mut().entry(top.to_path_buf()).or_insert_with(|| read(top).map(Rc::new)).clone()
+        self.all.borrow_mut().entry(top.to_path_buf()).or_insert_with(|| read(top, self.until).map(Rc::new)).clone()
     }
 }
 
-fn read(top: &Path) -> Option<Index> {
+fn read(top: &Path, until: Instant) -> Option<Index> {
     let git = top.join(".git");
     let dir = match std::fs::read_to_string(&git) {
         Ok(link) => top.join(link.strip_prefix("gitdir:")?.trim()),
@@ -80,15 +102,15 @@ fn read(top: &Path) -> Option<Index> {
             let mut all = Vec::new();
             index.take(MOST).read_to_end(&mut all).ok()?;
             // With the hashes of the usual length, or of the other that a repository can have.
-            names(&all, 20).or_else(|| names(&all, 32))?
+            names(&all, 20, until).or_else(|| names(&all, 32, until))?
         }
     };
-    let known = names.iter().map(|name| name.to_uppercase()).collect();
-    Some(Index { names, known })
+    let names = names.into_iter().map(|name| (name.to_uppercase(), name)).collect();
+    Some(Index { names, odd: OnceCell::new() })
 }
 
 /// The names in an index; `None` of one that is not understood from its first byte to its last.
-fn names(index: &[u8], hash: usize) -> Option<Vec<String>> {
+fn names(index: &[u8], hash: usize, until: Instant) -> Option<Vec<String>> {
     let number = |at: usize| Some(u32::from_be_bytes(index.get(at..at + 4)?.try_into().ok()?));
     let end = index.len().checked_sub(hash)?;
     let version = number(4)?;
@@ -98,6 +120,9 @@ fn names(index: &[u8], hash: usize) -> Option<Vec<String>> {
     let (mut at, mut found, mut name, mut most) = (12, Vec::new(), Vec::new(), MOST as usize);
     for _ in 0..number(8)? {
         let start = at;
+        if Instant::now() > until {
+            return None;
+        }
         let flags = at + 40 + hash;
         let longer = version > 2 && index.get(flags)? & 0x40 != 0;
         at = flags + if longer { 4 } else { 2 };
@@ -142,7 +167,7 @@ mod tests {
     use super::*;
 
     fn is(file: &Path) -> Option<bool> {
-        Tracked::default().is(file)
+        Tracked::new(Instant::now() + std::time::Duration::from_secs(10)).is(file)
     }
 
     fn git(dir: &Path, args: &[&str]) {
