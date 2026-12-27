@@ -43,8 +43,6 @@ pub struct Says {
     /// trusted.
     pub counts: Option<String>,
     pub runs: Vec<Runs>,
-    /// The words of its commands: those that are files of the folder's are trusted with it.
-    pub words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -54,6 +52,8 @@ pub struct Runs {
     pub name: String,
     /// The command or the address; of variables their names.
     pub what: String,
+    /// The words of its command: those that are files of the folder's are trusted with it.
+    pub words: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]

@@ -7441,6 +7441,9 @@ pub struct Folder {
     /// of all that, for `TrustFolder`
     #[prost(string, tag = "7")]
     pub seen: ::prost::alloc::string::String,
+    /// the files of the folder that `runs` names, as they were read for `seen`, each once
+    #[prost(message, repeated, tag = "8")]
+    pub programs: ::prost::alloc::vec::Vec<Program>,
 }
 /// One thing that a folder has a session run, or go by.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -7456,9 +7459,33 @@ pub struct Runs {
     /// that says so, from the folder
     #[prost(string, tag = "4")]
     pub file: ::prost::alloc::string::String,
-    /// the file, or a program that it names, is not as it was trusted
+    /// the file is not as it was trusted
     #[prost(bool, tag = "5")]
     pub new: bool,
+    /// the `path` of each of `Folder.programs` that it names
+    #[prost(string, repeated, tag = "6")]
+    pub programs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Not here is what such a program calls or reads in its turn, nor one from outside of the folder.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Program {
+    /// from the folder
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// A stranger's, as it is: control characters and the like are for a client to make visible. At most 64 KiB, and 512 KiB
+    /// in an answer.
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// of the whole file, however much of it is here
+    #[prost(uint32, tag = "3")]
+    pub lines: u32,
+    #[prost(uint64, tag = "4")]
+    pub bytes: u64,
+    #[prost(enumeration = "Unread", tag = "5")]
+    pub unread: i32,
+    /// the folder was trusted, and this is new or not as it was then
+    #[prost(bool, tag = "6")]
+    pub changed: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ShellsRequest {
@@ -7705,7 +7732,7 @@ pub enum FolderTrust {
     /// there is nothing to trust: the harness follows no folder
     Unspecified = 0,
     None = 1,
-    /// it was trusted, before those of `runs` that are new
+    /// it was trusted, before what is new of `runs` or changed of `programs`
     Changed = 2,
     Given = 3,
 }
@@ -7729,6 +7756,42 @@ impl FolderTrust {
             "FOLDER_TRUST_NONE" => Some(Self::None),
             "FOLDER_TRUST_CHANGED" => Some(Self::Changed),
             "FOLDER_TRUST_GIVEN" => Some(Self::Given),
+            _ => None,
+        }
+    }
+}
+/// Why the text is not all there. What is trusted is the whole file in any case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Unread {
+    /// it is
+    Unspecified = 0,
+    /// only its beginning, or nothing where the answer is full
+    Cut = 1,
+    Binary = 2,
+    /// a link out of the folder: where it leads to is trusted, and what is there is not read
+    LeadsOut = 3,
+}
+impl Unread {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "UNREAD_UNSPECIFIED",
+            Self::Cut => "UNREAD_CUT",
+            Self::Binary => "UNREAD_BINARY",
+            Self::LeadsOut => "UNREAD_LEADS_OUT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "UNREAD_UNSPECIFIED" => Some(Self::Unspecified),
+            "UNREAD_CUT" => Some(Self::Cut),
+            "UNREAD_BINARY" => Some(Self::Binary),
+            "UNREAD_LEADS_OUT" => Some(Self::LeadsOut),
             _ => None,
         }
     }
