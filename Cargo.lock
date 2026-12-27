@@ -3541,6 +3541,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "unicode-general-category",
 ]
 
 [[package]]

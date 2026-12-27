@@ -29,8 +29,8 @@ Control v2 has the words for most of this since 0.30 (`Label.set` and `by`; `Rul
 | `remote` | in a checkout of this repository, or of one below this name | `github.com/some/app`; `github.com/some` is all of theirs |
 
 - **Where it began counts**, and no `cd` after that.
-- **A repository's name** is the host and the path of its address, without the user, a password, the port and `.git`: `git@github.com:some/app.git` and `https://github.com/some/app` are one. It is the address of `origin`, or of the only remote that there is. **The node makes the name and sends that alone**, and an address that is not clearly one has no name, as what somebody mistyped may be a password; the hub asks the same of what a node sends, and its length. An alias that somebody's ssh or git knows is its own host, and a rule can name it as it is.
-- The node reads git's files and runs nothing of the repository's. Nothing waits for them: a disk that does not answer has the session without a repository until it does.
+- **A repository's name** is the host and the path of its address, without the user, a password, the port and `.git`: `git@github.com:some/app.git` and `https://github.com/some/app` are one. It is the address of `origin`, or of the only remote that there is. **The node makes the name and sends that alone**, and an address that is not clearly one has no name, as what somebody mistyped may be a password; the hub asks the same of what a node sends, and its length. A name may be of any script, with its marks, and holds nothing that cannot be seen. **Two that look alike are two**, `github.com` with a Cyrillic letter in it as well: a rule goes by the letters. And a secret that somebody wrote in the place of the host or of a folder looks as a host and a folder do, and is told. An alias that somebody's ssh or git knows is its own host, and a rule can name it as it is.
+- The node reads git's files and runs nothing of the repository's. Nothing waits for them: a disk that does not answer has the session without a repository until it does, and after five seconds keeps no other waiting.
 
 **4. What wins**, for each key by itself:
 1. what a person or an app set;

@@ -147,7 +147,7 @@ impl Db {
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
         let by = Setter::launcher(child.by);
-        Self::inherit_labels(&mut tx, child.id, &parent.id, &by).await?;
+        Self::inherit_labels(&mut tx, child.id, &parent.id, child.labels, &by, child.decides).await?;
         let chain = self.chain_of(&mut tx, child.id).await?.expect("just written");
         add_up(&mut tx, n, &chain).await?;
         if let Some(reply) = last_reply(&mut tx, &chain).await? {
@@ -158,7 +158,7 @@ impl Db {
                 .await?;
         }
         tx.commit().await?;
-        self.note_setter(child.id, child.labels, &by, child.decides).await
+        Ok(())
     }
 
     /// How a session was forked, when the hub made it.

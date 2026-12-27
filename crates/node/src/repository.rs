@@ -4,16 +4,23 @@
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use saarthi_proto::event::v2::Checkout;
 use saarthi_proto::repository;
+use tokio::sync::Semaphore;
 
 /// More than any configuration of git's.
 const MOST: u64 = 1 << 20;
 
-/// How many directories are looked at at once. One on a disk that does not answer has its thread until that does, and nobody
-/// can take it back, so there are no more of them than this; whoever comes after waits, and holds none.
-static LOOKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+/// How many directories are looked at at once.
+static LOOKS: Semaphore = Semaphore::const_new(8);
+/// One on a disk that does not answer gives its place back after so long, for those that do. Its thread it has until the disk
+/// answers, and nobody can take that back,
+const ANSWERS_IN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+/// so there are no more of them than this; whoever comes after waits, and holds none.
+const MOST_THREADS: usize = 64;
+static THREADS: Semaphore = Semaphore::const_new(MOST_THREADS);
 
 /// [`checkout`], on a thread of its own: the runtime's would be waited for as the node ends.
 pub async fn read(dir: PathBuf) -> Option<Checkout> {
@@ -21,16 +28,23 @@ pub async fn read(dir: PathBuf) -> Option<Checkout> {
 }
 
 async fn look<T: Send + 'static>(at: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    let thread = THREADS.acquire().await.ok()?;
     let place = LOOKS.acquire().await.ok()?;
-    let (done, read) = tokio::sync::oneshot::channel();
+    let (done, mut read) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("repository".into())
         .spawn(move || {
-            let _place = place;
+            let _thread = thread;
             let _ = done.send(at());
         })
         .ok()?;
-    read.await.ok()?
+    match tokio::time::timeout(ANSWERS_IN, &mut read).await {
+        Ok(read) => read.ok()?,
+        Err(_) => {
+            drop(place);
+            read.await.ok()?
+        }
+    }
 }
 
 /// The checkout that `dir` is in, by the path that it was named with.
@@ -103,23 +117,32 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_disk_that_does_not_answer_has_so_many_threads_and_no_more() {
+    async fn a_disk_that_does_not_answer_keeps_no_other_waiting_and_has_so_many_threads_and_no_more() {
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
         static RUN: AtomicUsize = AtomicUsize::new(0);
         let (go, answers) = std::sync::mpsc::channel::<()>();
         let answers = std::sync::Arc::new(std::sync::Mutex::new(answers));
-        let looks: Vec<_> = (0..40)
-            .map(|n| {
-                let answers = answers.clone();
-                tokio::spawn(look(move || {
-                    RUN.fetch_add(1, SeqCst);
-                    let _ = answers.lock().unwrap().recv();
-                    Some(n)
-                }))
-            })
-            .collect();
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        assert!((1..=8).contains(&RUN.load(SeqCst)), "{}", RUN.load(SeqCst));
+        let hangs = |n: usize| {
+            let answers = answers.clone();
+            tokio::spawn(look(move || {
+                RUN.fetch_add(1, SeqCst);
+                let _ = answers.lock().unwrap().recv();
+                Some(n)
+            }))
+        };
+        let mut looks: Vec<_> = (0..8).map(hangs).collect();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let good = tokio::time::timeout(ANSWERS_IN * 5, look(|| Some(1))).await;
+        assert_eq!(good.expect("eight that hang do not hold it up"), Some(1));
+        looks.extend((8..100).map(hangs));
+        let most = async {
+            while RUN.load(SeqCst) < MOST_THREADS {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(ANSWERS_IN * 20, most).await.expect("each gives its place to the next");
+        tokio::time::sleep(ANSWERS_IN * 2).await;
+        assert_eq!(RUN.load(SeqCst), MOST_THREADS);
         drop(go); // and then it does
         for (n, look) in looks.into_iter().enumerate() {
             assert_eq!(look.await.unwrap(), Some(n));

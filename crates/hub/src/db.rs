@@ -578,26 +578,27 @@ impl Db {
     }
 
     /// The same of a session that its node started without the hub: before the node reports it as at a start, and once
-    /// after, beside the labels that its directory gave it.
+    /// after, beside the labels that its directory gave it. With who launched it goes whether that is one who decides on labels.
     pub(crate) async fn begun_there(
         &self,
         node_id: &str,
         id: &str,
-        launched_by: &str,
+        (launched_by, decides): (&str, bool),
         labels: &HashMap<String, String>,
         held: &Held,
         begun: &Session,
     ) -> Result<Told> {
+        let setter = crate::labels::Setter::launcher(launched_by);
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         anyhow::ensure!(may_name(&mut tx, node_id, id).await?, "the session is another machine's");
         // One that was started by way of the hub has all of it from there.
-        let there: Option<(String, String)> =
-            sqlx::query_as("SELECT launched_by, labels FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
+        let there: Option<String> =
+            sqlx::query_scalar("SELECT launched_by FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
                 .bind(node_id)
                 .bind(id)
                 .fetch_optional(&mut *tx)
                 .await?;
-        let Some((by, given)) = there else {
+        let Some(by) = there else {
             let known: Option<String> =
                 sqlx::query_scalar("SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2")
                     .bind(node_id)
@@ -608,25 +609,22 @@ impl Db {
             if known.is_some_and(|by| by != launched_by) {
                 return Ok(Told::Not);
             }
+            self.note_setter(id, labels, &setter, decides).await?;
             self.record_launch(node_id, id, launched_by, labels, held, begun).await?;
             return Ok(Told::Before);
         };
         if by != format!("node:{}", launched_by.split_once(':').map_or("", |(_, name)| name)) {
             return Ok(Told::Not);
         }
-        let mut all: HashMap<String, String> = serde_json::from_str(&given).unwrap_or_default();
-        all.extend(labels.clone());
-        sqlx::query(
-            "UPDATE sessions SET launched_by = ?3, labels = ?4, bounds = ?5, lent = ?6 WHERE node_id = ?1 AND id = ?2",
-        )
-        .bind(node_id)
-        .bind(id)
-        .bind(launched_by)
-        .bind(serde_json::to_string(&all)?)
-        .bind(held.bounds.encode_to_vec())
-        .bind(serde_json::to_string(&held.lent)?)
-        .execute(&mut *tx)
-        .await?;
+        Self::add_labels(&mut tx, id, labels, &setter, decides).await?;
+        sqlx::query("UPDATE sessions SET launched_by = ?3, bounds = ?4, lent = ?5 WHERE node_id = ?1 AND id = ?2")
+            .bind(node_id)
+            .bind(id)
+            .bind(launched_by)
+            .bind(held.bounds.encode_to_vec())
+            .bind(serde_json::to_string(&held.lent)?)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(Told::After)
     }
