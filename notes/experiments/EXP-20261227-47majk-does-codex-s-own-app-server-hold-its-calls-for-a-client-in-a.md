@@ -69,6 +69,13 @@ Six places, each with a `.codex` that has a server, a rule that allows `touch`, 
 
 `spikes/46-codex/trust.py`, in seatbelt here and in bubblewrap in the virtual machine.
 
+*Added after the first tries and before what follows was run.* P13 held, P14 and P15 as far as they went: in the worktree's own top the directory's word was enough, as it is looked up before the main checkout's. The harness's own test then found something else: **in a folder within a repository Codex did not start at all**, as it reads the
+`.codex` at the top before it asks whether that is trusted, and seatbelt shows a session that it is there and not what is in it. And by the source our `projects` is merged into the person's, key by key, so each entry of theirs that we do not name lives on.
+
+- P18. With `project_root_markers = []` and `untrusted` for the directory alone no other directory is looked at: it holds in all the places, whatever the person trusts, in whatever spelling. Of the person's `projects` none counts, as the first name that is looked up is the directory's own, which is ours.
+- P19. With that a session starts in a folder of a repository whose top it may not read.
+- P20. Without it the entry of the person's that we do not name is in force, beside ours (`config/read`).
+
 ## Success criteria
 A yes or a no to each of a to e, for each system, with what was seen; and the table of the deeds against Claude Code and Pi, on which ADR-0116 says what is promised.
 
