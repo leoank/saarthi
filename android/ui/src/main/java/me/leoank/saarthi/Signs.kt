@@ -64,7 +64,7 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
  *  eight seconds, and not at all when the system asks for no motion. */
 @Composable
 fun Wheel(size: Dp, color: Color = paint.text, modifier: Modifier = Modifier, turning: Boolean = false) {
-    val shape = shapes().wheel.getValue(if (size < 20.dp) 16 else if (size < 36.dp) 24 else 48)
+    val shape = shapes().wheel.getValue(if (size < 24.dp) 16 else 48)
     val turn = if (turning) turn() else null
     Canvas(modifier.size(size).graphicsLayer { rotationZ = turn?.value ?: 0f }) {
         units(center, this.size.width / 100f) { shape(shape, color) }

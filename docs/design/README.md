@@ -250,10 +250,20 @@ In the terminal the same line is the pane's box rule: see [The terminal](#the-te
 
 **The wheel** is Konark's: eight broad spokes and eight thin ones. A broad spoke leaves the hub
 narrow, swells to its widest a third of the way out, runs in a long curve to a slim neck and flares
-at the rim. There are five drawings, each for a range of sizes: under 20 px, under 36, under 110,
-under 420, and larger. Each smaller one leaves out a **whole element** (the beads, then the scrolls,
-then the medallions, then the thin spokes) and never shows a wrong count. Use the drawing for the
+at the rim. **It is the mark**, the same one everywhere. There are four drawings, each for a range of sizes: under 24 px, under 110,
+under 420, and larger. Each smaller one leaves out a **whole element** (the beads, then the carving, then the thin spokes, which
+would be a third of a pixel). The two small ones have one rim, 8 and 7.5 in 50. Use the drawing for the
 size; do not scale one.
+
+| Where | How large |
+|---|---|
+| the launcher | two thirds of its circle, in `text` on `ground`; the same shape alone where Android colours icons |
+| a notification | 20 in 24, white |
+| a browser's tab | the whole 16, dark or light with the system |
+| the head of the hub's page and of the guide | 40, beside सारथी; in the app's head it is the dial |
+| the app's *about*, the README | 48, and 72 |
+| the terminal's head | `⢎⡱`, a ring of dots in two cells; `⊕` where the terminal has no braille. `⊕` in the list still says *works* |
+| the app's start | the wheel in braille, 22 cells wide |
 
 **The dial.** The wheel's rim, filled clockwise from the top. It says one thing only: **how much of
 the account's five-hour window is used**. It stands at the head of the phone's pages, in *Model and

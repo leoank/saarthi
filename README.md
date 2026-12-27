@@ -1,3 +1,5 @@
+<img src="design/web/mark.svg" width="72" height="72" alt="">
+
 # saarthi
 
 *Guiding agents to victory.*

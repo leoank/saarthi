@@ -140,7 +140,7 @@ def run():
     }
     plan, high = vihara(Roles(), 264)
     made["monastery"] = {"box": (0, 0, 264, round(high, 2)), "layers": layers(plan)}
-    app = made | {"wheel": {size: made["wheel"][size] for size in (16, 24, 48)}}
+    app = made | {"wheel": {size: made["wheel"][size] for size in (16, 48)}}
     APP.parent.mkdir(parents=True, exist_ok=True)
     APP.write_text(json.dumps(app, separators=(",", ":")) + "\n")
     print(APP, f"{APP.stat().st_size // 1024} KB")

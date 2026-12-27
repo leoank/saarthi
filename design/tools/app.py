@@ -54,8 +54,8 @@ def logo():
 def run():
     p = theme.DUSK
     files = {
-        "drawable/ic_launcher_foreground.xml": vector(108, 48, 26, p["text"]),
-        "drawable/ic_notification.xml": vector(24, 16, 11, "#FFFFFF"),
+        "drawable/ic_launcher_foreground.xml": vector(108, 48, 24, p["text"]),
+        "drawable/ic_notification.xml": vector(24, 16, 10, "#FFFFFF"),
         "values/ic_launcher.xml": f'<?xml version="1.0" encoding="utf-8"?>\n{NOTE}\n<resources>\n    <color name="ic_launcher">{p["ground"]}</color>\n</resources>\n',
         "raw/logo.txt": logo(),
     }

@@ -151,6 +151,10 @@ private fun General(model: HubModel, tryDemo: () -> Unit, goal: String?, reached
         Line(Modifier.step(20.dp)) { Words("Android cuts the link while the phone sleeps.", color = p.textDim, lines = 2) }
     }
     Section(Pane.About)
+    Row(Modifier.fillMaxWidth().padding(start = Guide.Margin, top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Wheel(48.dp)
+        Wordmark(Modifier.padding(start = 14.dp))
+    }
     val pkg = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
     Fact("app", pkg.versionName.orEmpty())
     Fact("core", remember { runCatching { coreVersion() }.getOrDefault("not loaded") })
