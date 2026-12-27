@@ -261,8 +261,8 @@ pub fn folder_gives(f: &FolderInfo, machine: &str, sandbox: &str, now_ms: i64, o
                 say("You trust this folder in Claude Code. ", false);
                 say("One of its settings files cannot be read", true);
             } else {
-                say("You trust this folder in Claude Code. Its settings say ", false);
-                say("where Claude’s requests go, or with which key", true);
+                say("You trust this folder in Claude Code. Its settings ", false);
+                say("could send your login or the conversation elsewhere", true);
             }
             say(", so all of them are left out until you have seen them. ", false);
         }
@@ -624,10 +624,9 @@ mod tests {
         );
         // Trusted in Claude Code, where nobody was shown where it leads.
         let there = FolderInfo { by: "claude-code".into(), ..tally(FolderTrust::Nobody) };
-        assert!(
-            words(&there, "")
-                .starts_with("You trust this folder in Claude Code. Its settings say WHERE CLAUDE’S REQUESTS GO")
-        );
+        assert!(words(&there, "").starts_with(
+            "You trust this folder in Claude Code. Its settings COULD SEND YOUR LOGIN OR THE CONVERSATION ELSEWHERE"
+        ));
         // One that runs nothing is not said to.
         let rules = FolderInfo { runs: vec![run(RunsKind::Rules, "allow", "Bash(rm:*)", SET)], ..nobody };
         assert_eq!(
