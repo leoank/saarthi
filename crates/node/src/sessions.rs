@@ -370,11 +370,15 @@ impl Sessions {
         });
         let Some(session) = session else { return };
         self.outbox.session(session).await;
-        let Some(dir) = began else { return };
-        let checkout = tokio::task::spawn_blocking(move || crate::repository::checkout(&dir)).await;
-        if let Ok(Some(checkout)) = checkout {
-            let state = v2::State { checkout: Some(checkout), ..Default::default() };
-            self.outbox.said(id, vec![wire::fact(v2::fact::Body::State(state))]).await;
+        // Nothing waits for the directory, which may be on a disk that does not answer.
+        if let Some(dir) = began {
+            let (outbox, id) = (self.outbox.clone(), id.to_string());
+            tokio::spawn(async move {
+                if let Some(checkout) = crate::repository::read(dir).await {
+                    let state = v2::State { checkout: Some(checkout), ..Default::default() };
+                    outbox.said(&id, vec![wire::fact(v2::fact::Body::State(state))]).await;
+                }
+            });
         }
     }
 
@@ -1252,6 +1256,31 @@ mod tests {
             }
         }
         out
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_does_not_answer_holds_up_no_report() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let (outbox, mut rx) = Outbox::new(100);
+        let sessions = Sessions::new(dir.path().to_path_buf(), outbox, Duration::from_secs(60), Vec::new());
+        let nothing = crate::repository::testing::nothing_answers().await;
+        let started =
+            |id: &str| serde_json::json!({"hook_event_name": "SessionStart", "session_id": id, "cwd": dir.path()});
+        let both = async {
+            sessions.apply_hook(&started("a")).await;
+            sessions.apply_hook(&started("b")).await;
+        };
+        tokio::time::timeout(Duration::from_secs(5), both).await.expect("neither waits for the folder");
+        let ids: HashSet<String> = drain_sessions(&mut rx).into_iter().map(|s| s.id).collect();
+        assert_eq!(ids.len(), 2);
+        // Once it answers, the hub is told of it.
+        drop(nothing);
+        let mut tops = 0;
+        while tops < 2 {
+            let said = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("told").unwrap();
+            tops += usize::from(format!("{said:?}").contains("checkout: Some"));
+        }
     }
 
     #[tokio::test]

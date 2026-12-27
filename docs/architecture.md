@@ -639,7 +639,7 @@ spawn or later (ADR-0088).
 **Labels and rules** (`labels.rs`, ADR-0117). `sessions.labels` is what stands, and every query reads that. `label_sources` has for each who set it, in two layers: what those have who may set a rule for everybody
 (`Authz::decides`), and over it what the session's own person, their apps and their rules changed who may not. A quota counts a session that either puts under it (`Spenders::counts`), but on an account of that person's own. A rule
 goes by a directory, `~` for the home that the node says of itself (`Register.home`), or by a repository, which the node reads out of git's files once a session
-(`crates/node/src/repository.rs`, `State.checkout`; the name is made by `saarthi_proto::repository`, without what may be a credential). A session is filed by where it began (`session_places`). As a rule is set or goes, each session that it gave
+(`crates/node/src/repository.rs`, `State.checkout`; the name is made by `saarthi_proto::repository`, without what may be a credential, and asked of again at the hub). At most eight folders are looked at at once, each on a thread that nothing waits for, as a dead mount never gives one back. A session is filed by where it began (`session_places`). As a rule is set or goes, each session that it gave
 something or would is filed anew in one transaction, which is also the dry run, taken back. A row in `label_sources` that does not say what `sessions.labels` does was overtaken, by a hub of 0.31 on the way back, and is left out.
 
 ## 7. The hub's data

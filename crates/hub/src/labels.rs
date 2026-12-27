@@ -42,7 +42,21 @@ pub struct Rule {
     pub labels: BTreeMap<String, String>,
     pub set_by: String,
     pub set_ms: i64,
+    /// Set by somebody who may set one for everybody: nothing for its person to change, and nothing that they leave a quota by.
+    pub decided: bool,
 }
+
+/// A rule that somebody would change or take away who may not, as [`Rule::decided`] says.
+#[derive(Debug)]
+pub struct AnAdmins;
+
+impl std::fmt::Display for AnAdmins {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("an admin set this rule for you: it is theirs to change")
+    }
+}
+
+impl std::error::Error for AnAdmins {}
 
 /// Where a session began.
 #[derive(Debug, Clone, Default)]
@@ -159,6 +173,7 @@ impl Layers {
     }
 
     /// What `rules` give a session of `person`'s that began there, in place of what rules gave it before, while it has room.
+    /// What those who decide give it has for the quotas also without: else whoever fills it up would be out of them.
     pub(crate) fn filed(&mut self, rules: &[Rule], place: &Place, person: &str, decides: impl Fn(&str) -> bool) {
         for layer in [&mut self.decided, &mut self.own] {
             layer.retain(|_, s| s.set.kind != Kind::Rule);
@@ -172,20 +187,29 @@ impl Layers {
         matching.sort_by_key(|(closely, _)| *closely);
         let mut given: BTreeMap<(bool, &String), (&String, &Rule)> = BTreeMap::new();
         for (_, r) in matching {
-            let decides = r.person.is_empty() || decides(&r.person);
+            let decides = r.decided || decides(&r.person);
             given.extend(r.labels.iter().map(|(k, v)| ((!decides, k), (v, r))));
         }
         for ((own, key), (value, r)) in given {
-            if self.of(!own).contains_key(key) || (self.get(key).is_none() && self.labels().len() >= MAX_LABELS) {
+            let full = self.get(key).is_none() && self.labels().len() >= MAX_LABELS;
+            if self.of(!own).contains_key(key) || (own && full) {
                 continue;
             }
             let set = Setter { kind: Kind::Rule, by: r.id.clone(), person: r.person.clone() };
+            if full && !self.own.contains_key(key) {
+                self.own.insert(key.clone(), Set { value: None, set: set.clone() });
+            }
             self.of(!own).insert(key.clone(), Set { value: Some(value.clone()), set });
         }
     }
 }
 
 impl Rule {
+    /// As a hub of 0.31 and control v1 know them: everybody's, on every machine, by a whole directory.
+    pub(crate) fn is_simple(&self) -> bool {
+        self.person.is_empty() && self.node.is_empty() && self.cwd.starts_with('/')
+    }
+
     /// How closely it names a place, if it does.
     fn fits(&self, at: &Place) -> Option<(u8, usize, bool)> {
         let here = !self.node.is_empty();
@@ -277,6 +301,9 @@ impl Db {
     pub async fn set_rule(&self, rule: &Rule, only_say: bool) -> Result<Filed> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let was = write_rule(&mut tx, &rule.person, &rule.id, Some(rule)).await?;
+        if was.as_ref().is_some_and(|was| was.decided) && !rule.decided {
+            anyhow::bail!(AnAdmins);
+        }
         let filed = self.file_again(&mut tx, was.iter().chain([rule]).cloned().collect()).await?;
         match only_say {
             true => tx.rollback().await?,
@@ -285,13 +312,30 @@ impl Db {
         Ok(filed)
     }
 
-    /// Takes a rule back, and with it the labels that it gave; none when there is no such rule.
-    pub async fn delete_rule(&self, person: &str, id: &str) -> Result<Option<Filed>> {
+    /// Takes a rule back, and with it the labels that it gave; none when there is no such rule. `decides`: whoever asks for it
+    /// may set one for everybody.
+    pub async fn delete_rule(&self, person: &str, id: &str, decides: bool) -> Result<Option<Filed>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let Some(was) = write_rule(&mut tx, person, id, None).await? else { return Ok(None) };
+        if was.decided && !decides {
+            anyhow::bail!(AnAdmins);
+        }
         let filed = self.file_again(&mut tx, vec![was]).await?;
         tx.commit().await?;
         Ok(Some(filed))
+    }
+
+    /// Has the rules that a hub of 0.31 cannot hold label what one wrote down in between, which knew nothing of them.
+    /// The sessions with other labels by it.
+    pub(crate) async fn file_what_was_missed(&self) -> Result<Vec<String>> {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let rules = rules(&mut tx).await?.into_iter().filter(|r| !r.is_simple()).collect::<Vec<_>>();
+        if rules.is_empty() {
+            return Ok(Vec::new());
+        }
+        let filed = self.file_again(&mut tx, rules).await?;
+        tx.commit().await?;
+        Ok(filed.sessions)
     }
 
     /// Has the rules, as they are now, label each session that `changed` ones gave a label or would give one.
@@ -537,6 +581,7 @@ async fn rules(c: &mut SqliteConnection) -> Result<Vec<Rule>> {
             labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
             set_by: r.get("set_by"),
             set_ms: r.get("set_ms"),
+            decided: r.get("decided"),
         })
         .collect())
 }
@@ -553,7 +598,7 @@ async fn write_rule(c: &mut SqliteConnection, person: &str, id: &str, rule: Opti
         return Ok(was);
     };
     let labels = serde_json::to_string(&r.labels)?;
-    if person.is_empty() && r.node.is_empty() && r.cwd.starts_with('/') {
+    if r.is_simple() {
         sqlx::query("INSERT INTO label_rules (id, cwd_prefix, labels, set_by, set_ms) VALUES (?1, ?2, ?3, ?4, ?5)")
             .bind(id)
             .bind(&r.cwd)
@@ -564,8 +609,8 @@ async fn write_rule(c: &mut SqliteConnection, person: &str, id: &str, rule: Opti
             .await?;
     }
     sqlx::query(
-        "INSERT OR REPLACE INTO rules (person, id, cwd, remote, node_id, labels, set_by, set_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT OR REPLACE INTO rules (person, id, cwd, remote, node_id, labels, set_by, set_ms, decided)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )
     .bind(person)
     .bind(id)
@@ -575,6 +620,7 @@ async fn write_rule(c: &mut SqliteConnection, person: &str, id: &str, rule: Opti
     .bind(&labels)
     .bind(&r.set_by)
     .bind(r.set_ms)
+    .bind(r.decided)
     .execute(c)
     .await?;
     Ok(was)
@@ -724,6 +770,7 @@ mod tests {
             labels: labels.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             set_by: "ctl".into(),
             set_ms: 1,
+            decided: person.is_empty(),
             ..Default::default()
         }
     }
@@ -857,14 +904,14 @@ mod tests {
             (of(&db, "b").await, of(&db, "a").await),
             (vec!["project=sub sub".into()], vec!["project=app2 app".to_string()])
         );
-        let back = db.delete_rule("", "sub").await.unwrap().unwrap();
+        let back = db.delete_rule("", "sub", true).await.unwrap().unwrap();
         assert_eq!((back.filed, back.cleared, of(&db, "b").await), (1, 0, vec!["project=app2 app".into()]));
         // It goes elsewhere.
         let moved = db.set_rule(&rule("app", "", "/w/apple", &[("project", "app2")]), false).await.unwrap();
         assert_eq!((moved.filed, moved.cleared), (1, 3));
         assert_eq!((of(&db, "other").await.len(), of(&db, "a").await.len()), (1, 0));
-        assert_eq!(db.delete_rule("", "app").await.unwrap().unwrap().cleared, 1);
-        assert!(db.delete_rule("", "app").await.unwrap().is_none());
+        assert_eq!(db.delete_rule("", "app", true).await.unwrap().unwrap().cleared, 1);
+        assert!(db.delete_rule("", "app", true).await.unwrap().is_none());
         assert_eq!(of(&db, "hand").await, ["project=mine client:phone"]);
     }
 
@@ -943,11 +990,64 @@ mod tests {
         assert_eq!((hers.filed, of(&db, "s").await), (1, vec!["project=hers anaapp".to_string()]));
         assert_eq!(held().await["project"], app);
         // Everybody's of the same id is another.
-        assert_eq!(db.delete_rule("ana", "app").await.unwrap().unwrap().filed, 1);
+        assert_eq!(db.delete_rule("ana", "app", true).await.unwrap().unwrap().filed, 1);
         assert_eq!(
             (of(&db, "s").await, db.rules().await.unwrap().len()),
             (vec!["project=app client:phone".to_string()], 1)
         );
+    }
+
+    /// Whoever is counted by a quota is out of it by none of these: a session that they fill up, a rule that an admin made for
+    /// them, and what their node says twice.
+    #[tokio::test]
+    async fn what_those_who_decide_say_is_held_whatever_a_member_does_beside_it() {
+        let (_dir, db, node) = record().await;
+        db.set_rule(&rule("all", "", "/w", &[("project", "a")]), false).await.unwrap();
+        let (ana, none) = (by("client:ana-phone"), Default::default());
+        let held = async |id: &str| db.held_labels().await.unwrap().remove(id).unwrap_or_default().remove("project");
+        let a = Some(Some("a".to_string()));
+        for n in [15, 16] {
+            let id = format!("full{n}");
+            let labels: HashMap<String, String> = (0..n).map(|i| (format!("k{i}"), "x".into())).collect();
+            db.record_launch(&node, &id, "client:ana-phone", &labels, &none, &Session::default()).await.unwrap();
+            db.note_setter(&id, &labels, &ana, false).await.unwrap();
+            comes(&db, &node, &id, "/w").await;
+            let k = db.sessions_of(std::slice::from_ref(&id)).await.unwrap().remove(0);
+            assert_eq!((k.session.labels.len(), k.session.labels.contains_key("project")), (16, n == 15));
+            assert_eq!(held(&id).await, a.clone().filter(|_| n == 16), "with {n} of their own");
+        }
+        // It comes to stand there once there is room, and the rules are looked at.
+        db.set_labels(&["full16"], &map(&[]), &["k0".into()], &ana, false).await.unwrap();
+        assert_eq!(held("full16").await, a);
+        assert!(db.label_by_rules("full16").await.unwrap());
+        assert_eq!((held("full16").await, of(&db, "full16").await.pop().unwrap()), (None, "project=a all".into()));
+
+        // An admin's rule for her: she can neither change it nor take it away, and calls her session what she likes.
+        assert!(db.delete_rule("", "all", true).await.unwrap().is_some());
+        comes(&db, &node, "s", "/w").await;
+        db.record_launch(&node, "s", "client:ana-phone", &map(&[]), &none, &Session::default()).await.unwrap();
+        let admins = Rule { decided: true, ..rule("hers", "ana", "/w", &[("project", "a")]) };
+        db.set_rule(&admins, false).await.unwrap();
+        assert_eq!(of(&db, "s").await, ["project=a anahers"]);
+        for refused in [
+            db.delete_rule("ana", "hers", false).await.map(drop),
+            db.set_rule(&rule("hers", "ana", "/elsewhere", &[("x", "y")]), false).await.map(drop),
+        ] {
+            assert!(refused.unwrap_err().is::<AnAdmins>());
+        }
+        assert_eq!(db.rules().await.unwrap(), [admins]);
+        db.set_labels(&["s"], &map(&[("project", "b")]), &[], &ana, false).await.unwrap();
+        assert_eq!((held("s").await, of(&db, "s").await), (a.clone(), vec!["project=b client:ana-phone".to_string()]));
+        db.set_rule(&rule("own", "ana", "/w", &[("project", "c")]), false).await.unwrap();
+        assert_eq!(held("s").await, a);
+
+        // The hub knows how it began: another word on that is none.
+        let odd = map(&[("project", "zzz")]);
+        let told = db.begun_there(&node, "s", "client:ana-phone", &odd, &none, &Session::default()).await.unwrap();
+        assert_eq!(told, crate::db::Told::Not);
+        db.record_launch(&node, "coming", "client:phone", &map(&[]), &none, &Session::default()).await.unwrap();
+        let told = db.begun_there(&node, "coming", "client:ana-phone", &odd, &none, &Session::default()).await.unwrap();
+        assert_eq!(told, crate::db::Told::Not, "nor of one that was started by way of it and has not come");
     }
 
     /// A rule is put over the sessions there are while others come and some are labelled by hand: each has what both say,
@@ -1023,7 +1123,7 @@ mod tests {
         assert_eq!(of(&db, "c").await, ["project=work w"]);
         assert_eq!(of(&db, "d").await, ["project=app "]);
         // And gone with it.
-        assert_eq!(db.delete_rule("", "app").await.unwrap().unwrap().filed, 1);
+        assert_eq!(db.delete_rule("", "app", true).await.unwrap().unwrap().filed, 1);
         assert_eq!(
             (of(&db, "a").await, of(&db, "d").await),
             (vec!["project=work w".into(), "team=x w".into()], vec!["project=app ".to_string()])
@@ -1041,7 +1141,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(of(&db, "a").await, ["project=theirs "]);
-        // It took one of the rules away and changed another, and this one is here again.
+        // It took one of the rules away and changed another, and this one is here again; and one began there meanwhile.
+        db.set_rule(&rule("new", "", "/w/apple", &[("team", "y"), ("job", "9")]), false).await.unwrap();
+        assert_eq!(of(&db, "d").await, ["job=9 new", "project=app ", "team=y new"]);
         let there =
             "DELETE FROM label_rules WHERE id = 'new'; UPDATE label_rules SET cwd_prefix = '/w/app' WHERE id = 'w'";
         sqlx::raw_sql(there).execute(&db.pool).await.unwrap();
@@ -1050,7 +1152,20 @@ mod tests {
         let is = |id: &str, person: &str, cwd: &str| (id.to_string(), person.to_string(), cwd.to_string());
         assert_eq!(now, [is("w", "", "/w/app"), is("home", "", "~/w"), is("hers", "ana", "/w")]);
         assert_eq!(of(&db, "c").await, ["project=work w"], "as it was given");
-        assert_eq!(db.delete_rule("", "w").await.unwrap().unwrap().cleared, 2, "b and c");
+        assert_eq!(
+            of(&db, "d").await,
+            ["job=9 ", "project=app ", "team=y "],
+            "what a rule gave that is gone is nobody's rule any more"
+        );
+        sqlx::query("INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status, started_ms, labels, launched_by, harness_session)
+             VALUES (?1, 'late', 'h', '/home/ank/w/x', '', '', 0, '', '', 1, '{}', 'client:phone', 'late')")
+            .bind(&node)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(db.file_what_was_missed().await.unwrap(), ["late"]);
+        assert_eq!(of(&db, "late").await, ["team=z home"], "by a rule that 0.31 knew nothing of");
+        assert_eq!(db.delete_rule("", "w", true).await.unwrap().unwrap().cleared, 2, "b and c");
         assert_eq!(of(&db, "a").await, ["project=theirs "]);
     }
 }

@@ -29,8 +29,8 @@ Control v2 has the words for most of this since 0.30 (`Label.set` and `by`; `Rul
 | `remote` | in a checkout of this repository, or of one below this name | `github.com/some/app`; `github.com/some` is all of theirs |
 
 - **Where it began counts**, and no `cd` after that.
-- **A repository's name** is the host and the path of its address, without the user, a password, the port and `.git`: `git@github.com:some/app.git` and `https://github.com/some/app` are one. It is the address of `origin`, or of the only remote that there is. **The node makes the name and sends that alone.** An alias that somebody's ssh or git knows is its own host, and a rule can name it as it is.
-- The node reads git's files and runs nothing of the repository's.
+- **A repository's name** is the host and the path of its address, without the user, a password, the port and `.git`: `git@github.com:some/app.git` and `https://github.com/some/app` are one. It is the address of `origin`, or of the only remote that there is. **The node makes the name and sends that alone**, and an address that is not clearly one has no name, as what somebody mistyped may be a password; the hub asks the same of what a node sends, and its length. An alias that somebody's ssh or git knows is its own host, and a rule can name it as it is.
+- The node reads git's files and runs nothing of the repository's. Nothing waits for them: a disk that does not answer has the session without a repository until it does.
 
 **4. What wins**, for each key by itself:
 1. what a person or an app set;
@@ -40,14 +40,17 @@ Control v2 has the words for most of this since 0.30 (`Label.set` and `by`; `Rul
 
 **5. A rule is somebody's.** It labels its person's sessions, on every machine. A member makes rules for their own (`ManageOwnLabelRules`, a right of its own that the built-in policies give to everybody in a role). For everybody, or for another person, an admin makes them (`ManageLabelRules`, as before). An app and a session have neither right: what they label they label by hand. Two people may use one id.
 
+A rule that an admin made for somebody is the admin's word and not that person's: it counts as decided (6), and its person can neither change it nor take it away. They see it among their own, as it labels their sessions, with whose it is, by the person and not the device.
+
 **6. No label takes a session out of a quota, but by somebody who may make rules for everybody.** A session is counted by two readings of its labels:
 - as they stand: what is shown, filtered and added up;
-- **as those who decide have them**: what an admin set or an admin's rule gives, without what the session's person, their apps and their own rules changed since.
+- **as those who decide have them**: what an admin set or an admin's rule gives, without what the session's person, their apps and their own rules changed since. Who set a rule says whose word it is, and not whom it is for. It is so also where a session has its sixteen labels and no room to show it.
 
 A quota counts a session that *either* reading puts under it. So a member labels and files as they like, and nothing is refused to them; they can bring a session under a quota, and never out of one. One of the quota *without a project* stays in that too, whatever they call its project.
 - Not so for the quotas of an account of their own: there the labels as they stand are all that counts, since they may set the quota itself.
 - An app is taken for its person. So an app of an admin's files as its admin would.
 - A session (ADR-0110) still changes no label that a quota goes by, on itself or below it.
+- **This holds for labels and for no more.** Where a session works is its machine's word, and whoever runs the machine can have it say another directory, or write another address into a `.git/config`: then no rule for a project finds it. That cannot be held from here. **A quota on the person is the wall**, and one on a project is for people who mean well.
 - Nobody's quota is another for the change: what is on a record today counts as set by whoever decides.
 
 **7. Shares go by a person** and by no label (ADR-0113), so no label gives anybody an account. A policy of somebody's own can go by a label, as it is a session's tag. That is so since ADR-0088 and stays so: it is the label as it stands. A policy that is to give a member something should name the person, or a label that they may not set.
@@ -62,7 +65,7 @@ A quota counts a session that *either* reading puts under it. So a member labels
 
 **9. What is there counts so.** A label held today that a rule of today still gives, with the same value, is that rule's; every other is a person's, whose is not known. The rules of today are everybody's.
 
-**10. On the record**, four new tables and nothing changed (0009): `rules`, `label_sources`, `session_places`, `node_homes`. The labels as they stand stay where they are, so every query and a hub of 0.31 reads them. A rule that 0.31 can hold, a whole directory for everybody, is written into its table as well, so the way back keeps what was set. What a hub of 0.31 changed meanwhile is a person's by the time 0.32 is back.
+**10. On the record**, four new tables and nothing changed (0009): `rules`, `label_sources`, `session_places`, `node_homes`. The labels as they stand stay where they are, so every query and a hub of 0.31 reads them. A rule that 0.31 can hold, a whole directory for everybody, is written into its table as well, so the way back keeps what was set. What a hub of 0.31 changed meanwhile is a person's by the time 0.32 is back, and so is what a rule gave that was deleted there; what began there is filed by the rules that 0.31 does not know as the hub starts.
 
 **11. Old and new side by side.** A node of 0.31 says no home and no repository: `~` is then what the path itself shows (`/home/<name>`, `/Users/<name>`, `/root`), and a rule by repository does not reach its sessions. Control v1 lists and sets whole directories for everybody, and is told of no other rule. A client of 0.31 on v2 shows what it is given, as the fields are not new.
 
@@ -82,6 +85,6 @@ A quota counts a session that *either* reading puts under it. So a member labels
 - What a member's session used can stand under two projects' quotas at once. The page has to say so where a quota is shown.
 - Setting a rule reads every session's labels once: a few thousand in some milliseconds, and it is seldom.
 - A folder whose remote is changed later stays filed by the one that it had when the session began.
-- Whoever writes a `.git/config` by hand says of which repository their folder is. That files their own sessions, and by 6 brings them out of no quota.
+- Whoever writes a `.git/config` by hand says of which repository their folder is. That files their own sessions, and it can bring them out of the quota of a project (6).
 - Who has a policy file of their own (`--policies`) from before 0.32 lacks `own-label-rules`: there members make no rules until it is added.
 - `docs/cleanup-plan.md` 4.1 has the page. This record is what it stands on, and it is drawn before it is built.

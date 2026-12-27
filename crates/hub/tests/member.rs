@@ -1395,7 +1395,8 @@ async fn a_member_files_their_own_sessions_and_sees_no_rule_of_others() {
     assert_eq!(set(&h.ana, all).await.unwrap().filed, 0);
     assert!(!h.owner.session(&h.theirs).get().await.unwrap().labels.contains_key("project"));
     let refused = |r: Result<SetRuleResponse, Status>| r.unwrap_err().code();
-    assert_eq!(refused(set(&h.ana, everybodys).await), tonic::Code::PermissionDenied);
+    assert_eq!(refused(set(&h.ana, everybodys.clone()).await), tonic::Code::PermissionDenied);
+    let everybodys_too = everybodys;
     for person in ["owner", "bittern", "nobodys"] {
         let of = Rule { person: person.into(), ..hers.clone() };
         assert_eq!(refused(set(&h.ana, of).await), tonic::Code::PermissionDenied, "{person}");
@@ -1408,6 +1409,16 @@ async fn a_member_files_their_own_sessions_and_sees_no_rule_of_others() {
     h.asks(&h.owner, async |c| c.sessions().set_labels(label("his")).await).await.unwrap();
     assert_eq!(shows(&h.owner, "project").await, ("his".into(), Setter::Person, "client:heron".into()));
     assert_eq!(shows(&h.ana, "project").await, ("his".into(), Setter::Person, "person:owner".into()));
+
+    // One that an admin makes for her labels her sessions and is not hers to change: she sees it, and by whom it is.
+    let for_her = Rule { id: "admins".into(), person: "ana".into(), everyone: false, ..everybodys_too };
+    set(&h.owner, for_her.clone()).await.unwrap();
+    let seen = h.asks(&h.ana, async |c| c.labels().rules(RulesRequest {}).await).await.unwrap().rules;
+    let of = |id: &str| seen.iter().find(|r| r.id == id).unwrap().set_by.clone();
+    assert_eq!((of("admins"), of("wide")), ("owner".into(), "anas-phone".into()));
+    let gone = h.asks(&h.ana, async |c| c.labels().delete_rule(DeleteRuleRequest { id: "admins".into() }).await).await;
+    assert_eq!(gone.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(refused(set(&h.ana, Rule { person: String::new(), ..for_her }).await), tonic::Code::PermissionDenied);
 
     // As she goes her rules do.
     let r = OffboardRequest { name: "ana".into() };

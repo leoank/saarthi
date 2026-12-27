@@ -158,7 +158,7 @@ impl Hub {
     async fn rule_list(&self, client: &Who, applied: u32) -> Result<Response<ListLabelRulesResponse>, Status> {
         // The others it has no words for.
         let rules = self.rules(client).await?.into_iter();
-        let rules = rules.filter(|r| r.person.is_empty() && r.node.is_empty() && !r.cwd.is_empty());
+        let rules = rules.filter(Rule::is_simple);
         let rule = |r: Rule| LabelRule {
             id: r.id,
             cwd_prefix: r.cwd,
@@ -525,6 +525,11 @@ impl ControlService for Hub {
         let r = request.into_inner();
         let labels = r.labels.into_iter().collect();
         let rule = Rule { id: r.id, cwd: r.cwd_prefix, labels, ..Default::default() };
+        if !rule.is_simple() {
+            return Err(Status::invalid_argument(
+                "the directory of a rule is a whole path; `saarthi rule` takes one from ~",
+            ));
+        }
         let filed = self.set_rule(&client, rule, false).await?;
         self.rule_list(&client, filed.filed).await
     }
@@ -535,7 +540,11 @@ impl ControlService for Hub {
     ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.remove_rule(&client, &r.id).await?;
+        // Another of this id it was not told of.
+        if !self.rules(&client).await?.iter().any(|rule| rule.id == r.id && rule.is_simple()) {
+            return Err(Status::not_found(format!("no label rule {}", r.id)));
+        }
+        self.take_rule(&client, "", &r.id).await?;
         self.rule_list(&client, 0).await
     }
 

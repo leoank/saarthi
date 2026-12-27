@@ -7,10 +7,17 @@ use tonic::Status;
 
 use super::{check_labels, internal};
 use crate::authz::Res;
-use crate::labels::{Filed, Kind, Rule, Setter, plain};
+use crate::labels::{AnAdmins, Filed, Kind, Rule, Setter, plain};
 use crate::node_service::{Hub, now_ms, publish_session};
 use crate::stats::{GroupBy, Scope};
 use crate::who::Who;
+
+fn not_theirs(e: anyhow::Error) -> Status {
+    match e.downcast_ref::<AnAdmins>() {
+        Some(e) => Status::permission_denied(e.to_string()),
+        None => internal(e),
+    }
+}
 
 impl Hub {
     /// The rules that a client may see: whoever reads everything all of them, and anybody else their person's.
@@ -21,6 +28,12 @@ impl Hub {
         }
         let mut rules = self.db.rules().await.map_err(internal)?;
         rules.retain(|r| all || r.person == client.person());
+        // Of one that an admin set for them they are told by whom, and not with which device.
+        for r in rules.iter_mut().filter(|r| !all && r.decided) {
+            if !self.authz.is_person(&r.set_by) {
+                r.set_by = self.person_of(&r.set_by).unwrap_or_else(|| "an admin".into());
+            }
+        }
         Ok(rules)
     }
 
@@ -28,6 +41,10 @@ impl Hub {
     fn may_rule(&self, client: &Who, person: &str) -> Result<(), Status> {
         let own = person == client.person() && !person.is_empty();
         self.authz.check(client, if own { "ManageOwnLabelRules" } else { "ManageLabelRules" }, Res::Hub, json!({}))
+    }
+
+    fn decides_rules(&self, client: &Who) -> bool {
+        self.authz.allows(client, "ManageLabelRules", Res::Hub, json!({}))
     }
 
     /// Sets a rule, or only says what it would come to.
@@ -55,7 +72,8 @@ impl Hub {
             return invalid("a rule for all there is would file everything: name a directory");
         }
         (rule.set_by, rule.set_ms) = (client.to_string(), now_ms());
-        let filed = self.db.set_rule(&rule, only_say).await.map_err(internal)?;
+        rule.decided = self.decides_rules(client);
+        let filed = self.db.set_rule(&rule, only_say).await.map_err(not_theirs)?;
         if !only_say {
             self.labelled(&filed.sessions).await?;
         }
@@ -69,8 +87,15 @@ impl Hub {
         let Some(rule) = its(client.person()).or(its("")).or(all.iter().find(|r| r.id == id)) else {
             return Err(Status::not_found(format!("no label rule {id}")));
         };
-        self.may_rule(client, &rule.person)?;
-        let filed = self.db.delete_rule(&rule.person, id).await.map_err(internal)?.unwrap_or_default();
+        let person = rule.person.clone();
+        self.take_rule(client, &person, id).await
+    }
+
+    /// Takes back the rule of this person and id.
+    pub(crate) async fn take_rule(&self, client: &Who, person: &str, id: &str) -> Result<Filed, Status> {
+        self.may_rule(client, person)?;
+        let gone = self.db.delete_rule(person, id, self.decides_rules(client)).await;
+        let filed = gone.map_err(not_theirs)?.unwrap_or_default();
         self.labelled(&filed.sessions).await?;
         Ok(filed)
     }

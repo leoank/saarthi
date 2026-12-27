@@ -247,7 +247,7 @@ as nothing is counted there. Somebody who sees the account and sets no quotas on
   The form of a new session in the app says what is left for it under the account.
 - A session counts for the labels that it has now, for each quota that is of them. **Nobody gets out of a quota by a label of their own**: when a member labels a session otherwise than you or a rule of yours did, by hand, by an app
   or by a [rule of their own](../using/statistics.md#rules), it counts for both, and is refused when either is used up. So the sums of the projects can be more than the account's. An admin's label moves it, and so does
-  a member's on an account that is theirs, as they set the quotas there. [An agent](#what-an-agent-may-that-starts-others) changes no such label at all. What a deleted session used stays used.
+  a member's on an account that is theirs, as they set the quotas there. [An agent](#what-an-agent-may-that-starts-others) changes no such label at all. **This holds for labels, and not for where somebody works**: a machine of their own says in which folder and which repository a session is, and can say another. To hold somebody to a limit whatever they do, give the *person* a quota. What a deleted session used stays used.
 - The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an
   account counts from what the transcripts have told of the last 32 days. When there are answers that the hub cannot read,
   they go through, and `saarthi ctl quotas` says how many they are.
