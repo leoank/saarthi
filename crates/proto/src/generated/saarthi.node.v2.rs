@@ -418,7 +418,7 @@ pub struct Command {
     pub by: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25"
     )]
     pub action: ::core::option::Option<command::Action>,
 }
@@ -464,7 +464,31 @@ pub mod command {
         Fork(super::Fork),
         #[prost(message, tag = "21")]
         AnswerQuestion(super::AnswerQuestion),
+        #[prost(message, tag = "24")]
+        LookAtFolder(super::LookAtFolder),
+        #[prost(message, tag = "25")]
+        TrustFolder(super::TrustFolder),
     }
+}
+/// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookAtFolder {
+    #[prost(string, tag = "1")]
+    pub cwd: ::prost::alloc::string::String,
+    /// empty: the node's first
+    #[prost(string, tag = "2")]
+    pub harness: ::prost::alloc::string::String,
+}
+/// Trusts what was `seen` there, or with nothing seen takes trust back. `Command.by` is who does. The answer is as for
+/// `LookAtFolder`.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrustFolder {
+    #[prost(string, tag = "1")]
+    pub cwd: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub harness: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub seen: ::prost::alloc::string::String,
 }
 /// Answers a session's open AskUserQuestion (phase PHS-20261214-rk9bm8 item 27): through the
 /// node's hold on its hook while it has one, else, for a session under `saarthi run`, by typing
@@ -820,6 +844,9 @@ pub struct CommandResult {
     /// machine itself, it is that one's and not the command's.
     #[prost(string, tag = "19")]
     pub session_id: ::prost::alloc::string::String,
+    /// LookAtFolder and TrustFolder only
+    #[prost(message, optional, tag = "20")]
+    pub folder: ::core::option::Option<super::super::control::v2::Folder>,
 }
 /// Generated client implementations.
 pub mod node_service_client {

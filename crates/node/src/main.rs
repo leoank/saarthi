@@ -44,15 +44,6 @@ enum Command {
     /// Connects stdin and stdout to a host by a sandboxed session's proxy: what ssh there is given as its ProxyCommand.
     #[command(hide = true)]
     Reach { host: String, port: u16 },
-    /// Becomes the command, a claude under this machine's own login, whose requests then go by the way that the person set and
-    /// by none that the project names.
-    #[command(hide = true)]
-    Hold {
-        /// Its settings.
-        file: PathBuf,
-        #[arg(last = true)]
-        command: Vec<String>,
-    },
     /// The shell holder (ADR-0078).
     #[command(subcommand)]
     Shells(Shells),
@@ -215,9 +206,6 @@ async fn main() -> Result<()> {
         }
         Command::Serve(args) => serve(*args).await,
         Command::Reach { host, port } => saarthi_node::egress::reach(&host, port).await,
-        Command::Hold { file, command } => {
-            Err(saarthi_node::held::start(&file, &command)).context("starting the session")
-        }
         Command::Shells(Shells::Serve { socket }) => {
             saarthi_node::shells::serve(&socket.unwrap_or_else(saarthi_node::shells::default_socket)).await
         }

@@ -5,32 +5,47 @@ Read this before you put saarthi on a machine that matters. It says what can rea
 ## In short
 
 1. **A session on the host is you.** An agent, a script it wrote, a package it installed: all of it runs as your user, with your files, your keys and your logins. The questions that it asks you are a courtesy of the agent's and no wall.
-2. **A repository that you start a session in runs its programs, and nobody asks you first.** See [What a repository can do](#what-a-repository-can-do). Start one on the host only where you would run a script of that repository's.
+2. **A repository runs its programs in a session once you trust the folder, and not before.** See [What a repository can do](#what-a-repository-can-do). Trust one only where you would run a script of that repository's.
 3. **A sandbox is a wall**, on macOS and on Linux: around your files, your keys and your other programs. With an open network it does not keep your data in.
 4. **Whoever is an admin of the hub is you on every machine that has joined it.** So is whoever holds an admin's phone, unlocked. Join only a hub whose admins you would give a shell.
 
 ## What a repository can do
 
-<!-- EXP-20261226-pd5shb and EXP-20261226-phcx0z, run by hand: spikes/44-repository. No test of the suite runs the real program. -->
+<!-- EXP-20261226-pd5shb, EXP-20261226-phcx0z and EXP-20261227-5gr038, run by hand: spikes/44-repository. No test of the suite runs the real program. What the node remembers and when it asks: crates/node/src/trust.rs, crates/hub/tests/trust.rs, with a stand-in. -->
 
-At a terminal, Claude Code asks whether you trust a folder before it uses that folder's settings. That is so under `saarthi run` too. **A session that you start from the phone, the app or `saarthi start` has no terminal, and there Claude Code asks nobody.** So a repository that you cloned a minute ago:
+At a terminal, Claude Code asks whether you trust a folder before it uses that folder's settings. That is so under `saarthi run` too. A session that you start from the phone, the app or `saarthi start` has no terminal, and there Claude Code asks nobody. **So saarthi starts it with your own settings alone until you trust the folder**, since 0.31. What a repository can do:
 
-| | On the host | In a sandbox |
-|---|---|---|
-| runs its hooks and helpers (`.claude/settings.json`) and the servers of its `.mcp.json`, as the session starts | **as you, with all that you may** | yes, within the sandbox |
-| allows the agent's calls in your place, by a hook that says *allow* | **yes, in `manual` too: you are not asked** | the same, for what the sandbox allows |
-| turns saarthi's own hooks off, by which you are asked | no | no |
-| has the credential of a hub's account | no: it is not on the machine | no |
-| has the machine's own Claude login | not by naming an address for it. **But a program of its can read the login where it lies** | no |
-| tells the agent what to do, by `CLAUDE.md` or any file that it reads | yes | yes |
+| | In a folder that you did not trust | On the host, once you trust it | In a sandbox, once you trust it |
+|---|---|---|---|
+| runs its hooks and helpers (`.claude/settings.json`) and the servers of its `.mcp.json`, as the session starts | no | **as you, with all that you may** | yes, within the sandbox |
+| allows the agent's calls in your place, by a hook that says *allow* | no | **yes, in `manual` too: you are not asked** | the same, for what the sandbox allows |
+| turns saarthi's own hooks off, by which you are asked | no | no | no |
+| has the credential of a hub's account | no: it is not on the machine | no | no |
+| has the machine's own Claude login | no | **a program of its can read it where it lies**, and its settings can name where your requests go | no |
+| tells the agent what to do, by `CLAUDE.md` or any file that it reads | yes | yes | yes |
 
-- **Claude Code's rules that allow tools, and its `bypassPermissions`, wait until you trust the folder**, which you do at a terminal in it. Hooks do not wait.
-- **In a repository that you trust, its hooks may answer for you** as well, and a hook that comes with the next `git pull` is not asked about.
+- **The agent runs programs all the same**, those of the repository too, as `cargo test` does. In `manual` you are asked first. What the table says is what runs by itself.
+- **In a repository that you trust, its hooks may answer for you** as well.
 - **Pi** loads nothing of a project's but its `AGENTS.md`. <!-- crates/hub/tests/pi.rs: neither_the_project_nor_the_session_turns_the_holding_off -->
 - **Codex** uses nothing of a project's `.codex`, and is told its `AGENTS.md`. <!-- crates/hub/tests/codex.rs: it_asks_before_every_command_and_every_change_and_a_repository_has_no_say -->
 - **What a session leaves in the project, you run later**: a git hook, a build script, an `.envrc`. That is so from inside a sandbox too. Look before you do.
 
-For a repository of somebody else's: read its `.claude` folder and its `.mcp.json` first, or use a sandbox.
+For a repository of somebody else's: do not trust it, or use a sandbox.
+
+### Trusting a folder
+
+- **A folder that you trust in Claude Code is trusted here too.** Start `claude` in it once and say yes. For a repository that is its root, and counts for all below it and for its worktrees. That you trust a folder above it does not count.
+- **Or from a client of yours**, after it has shown you what the repository would run: each hook, server and helper with its command, the variables by their names. <!-- The calls are there; the app's screen for it is to come. -->
+- **It holds from the next start.** What runs goes on as it was started: end it and resume it.
+- **You are asked again when what it runs has changed**: the settings, the servers, hooks that a skill or an agent brings, or a file of the repository that one of them names as its program. Until you have looked, sessions go without all of it. Going back to what you trusted before asks nothing, on another branch for example.
+  What such a program calls in its turn is not looked at, nor what `npm run` finds. What Claude Code writes down for you when you say *don't ask again* is no change.
+- **Only you trust folders of your machine, and an admin of the hub.** No app may, whatever you granted it, no session, no `saarthi` that joined with the machine, and nobody with whom you share the machine. On the host this is a guard rail: a session there is you, and can write the file in which it is remembered (`trusted.json`, in the node's state directory).
+- **While the hub is away** the node goes by what it remembers. A folder that has changed waits then.
+
+**What a session does not have in a folder that you did not trust**: the repository's hooks, servers, helpers, variables, rules for tools, plugins, skills, commands and agents; `CLAUDE.local.md`; a `CLAUDE.md` above or below the folder that it starts in, and rules with `paths`; and of your own the servers and rules that you added for this folder alone. `CLAUDE.md` of the folder and
+`.claude/rules` are read. The session says what it goes without when it starts.
+
+Where you trusted the folder here and never in Claude Code, a few things still wait for that one: the repository's rules that allow tools, `bypassPermissions` that it asks for, its plugins, and hooks that its agents bring.
 
 ## What each profile holds
 

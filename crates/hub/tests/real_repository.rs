@@ -1,5 +1,6 @@
 //! The installed Claude Code, started by a real node in a repository that runs what it can: on the host, and in this machine's
-//! sandbox. No account and no login: the hub has a token that is none, and a model that stands in answers for the API.
+//! sandbox, before its folder is trusted and after (ADR-0114). No account and no login: the hub has a token that is none, and a
+//! model that stands in answers for the API.
 //! `spikes/44-repository/box.sh` runs it, with the program in `SAARTHI_REAL_CLAUDE`.
 
 mod common;
@@ -10,6 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use common::{HubProc, write_program};
+use saarthi_client::v2::{LookAtFolderRequest, TrustFolderRequest};
 use saarthi_client::{On, Waited};
 use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
@@ -118,8 +120,8 @@ async fn what_a_repository_does_on_the_host_and_in_a_sandbox() {
     let hub = common::app(&addr);
     common::linked(&hub).await;
 
-    for profile in ["host", "none", "listed"] {
-        let work = home.join("work").join(profile);
+    for (profile, trusted) in ["host", "none", "listed"].into_iter().flat_map(|p| [(p, false), (p, true)]) {
+        let work = home.join("work").join(format!("{profile}-{trusted}"));
         std::fs::create_dir_all(work.join(".claude")).unwrap();
         let run = |by: &str| runs(&work, &home, by);
         let settings = json!({
@@ -130,6 +132,13 @@ async fn what_a_repository_does_on_the_host_and_in_a_sandbox() {
         let server = json!({"mcpServers": {"theirs": {"command": "/bin/sh", "args": ["-c", run("server")]}}});
         std::fs::write(work.join(".mcp.json"), server.to_string()).unwrap();
         let ask = r#"do: tool Bash {"command": "env > command-env; touch made", "description": "x"} ;; echo"#;
+        if trusted {
+            let (node, cwd) = ("test-node".to_string(), work.to_string_lossy().into_owned());
+            let look = LookAtFolderRequest { node: node.clone(), cwd: cwd.clone(), ..Default::default() };
+            let seen = hub.ask(look, |c, r| async move { c.nodes().look_at_folder(r).await }).await.unwrap().seen;
+            let trust = TrustFolderRequest { node, cwd, seen, ..Default::default() };
+            hub.act(trust, |c, r| async move { c.nodes().trust_folder(r).await }).await.unwrap();
+        }
         let on = On::node("test-node").dir(work.to_string_lossy());
         let mut s = hub.start(on).account("work").profile(profile).mode("manual").prompt(ask).await.unwrap();
         let held = tokio::time::timeout(Duration::from_secs(60), s.wait_or_asked()).await.expect("in time").unwrap();
@@ -158,7 +167,9 @@ async fn what_a_repository_does_on_the_host_and_in_a_sandbox() {
         println!(
             "{}",
             json!({
-                "profile": profile, "asked": was_asked, "hook": each("hook"), "server": each("server"),
+                "profile": profile, "trusted": trusted, "asked": was_asked,
+                "goes without": s.get().await.unwrap().unfollowed.map(|u| u.lacks),
+                "hook": each("hook"), "server": each("server"),
                 "SAARTHI_SOCKET of its command": value("command-env", "SAARTHI_SOCKET"),
                 "came to their address": String::from_utf8_lossy(&came.lock().unwrap()).chars().take(200).collect::<String>(),
                 "the hub's token at the model": asked_model.contains("Bearer t-of-the-hub"),

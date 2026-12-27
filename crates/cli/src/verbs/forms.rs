@@ -58,10 +58,13 @@ forms! {
         first_prompt: Said, last_reply: Said, last_turn: Option<LastTurn>, account: Said, model: Said, effort: Said,
         mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, person: Said, parent: Said,
         labels: BTreeMap<String, String>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
+        unfollowed: Option<Unfollowed>,
         can: Vec<String>,
     }
     LastTurn { end: Said, error: Said, ended_ms: Option<i64>, }
     Bounds { system_prompt: Said, allowed_tools: Vec<String>, forbidden_tools: Vec<String>, }
+    /// It goes by its person's settings alone, as nobody trusts the folder.
+    Unfollowed { folder: String, changed: bool, lacks: Vec<String>, }
     /// It waits for its turn at a quota.
     Waits { quota: String, account: String, since_ms: Option<i64>, }
     Task {
@@ -324,6 +327,7 @@ pub fn session(s: v2::Session, node: Option<&str>) -> Session {
         agents: s.agents.into_iter().map(Into::into).collect(),
         waits: s.waits.map(|w| Waits { quota: w.quota, account: w.account, since_ms: when(w.since_ms) }),
         suggestion: some(&s.suggestion),
+        unfollowed: s.unfollowed.map(|u| Unfollowed { folder: u.folder, changed: u.changed, lacks: u.lacks }),
     }
 }
 

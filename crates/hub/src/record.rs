@@ -1105,6 +1105,13 @@ impl<'a> Batch<'a> {
         now.model = p.model.clone().or(now.model.take());
         now.effort = p.effort.clone().or(now.effort.take());
         now.ended_ms = p.ended_ms.or(now.ended_ms);
+        // Said at every start, and mostly the same.
+        match &p.unfollowed {
+            Some(u) if *u != now.unfollowed.clone().unwrap_or_default() => {
+                (now.unfollowed, stored.shown) = (Some(u.clone()), true);
+            }
+            _ => p.unfollowed = None,
+        }
         Ok(*p != State::default())
     }
 

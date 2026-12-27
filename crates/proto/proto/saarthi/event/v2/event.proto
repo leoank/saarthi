@@ -248,6 +248,15 @@ message State {
   // Nothing more comes of the session up to this end of it, by its `ended_ms`: the end itself is said
   // ahead of its last events.
   optional int64 ended_ms = 9;
+  // At each start by a node; with no folder, it follows all that there is.
+  Unfollowed unfollowed = 10;
+}
+
+// That a session goes by its person's settings alone, as nobody trusted the folder it is in (ADR-0114).
+message Unfollowed {
+  string folder = 1;            // what there is to trust: a repository's root, or the directory itself
+  bool changed = 2;             // it was trusted, and something that it would run is new or says something else
+  repeated string lacks = 3;    // for a person, what there is and is not followed: `2 hooks`, `1 server`
 }
 
 message Title {

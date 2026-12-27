@@ -26,9 +26,9 @@ use std::time::Duration;
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
-use saarthi_proto::control::v2::State;
+use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
-use saarthi_proto::event::v2::{Fact, Item, Role, fact};
+use saarthi_proto::event::v2::{self as said, Fact, Item, Role, Unfollowed, fact};
 use saarthi_proto::node::v2::Account;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -48,6 +48,7 @@ use crate::pending::Pending;
 use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
+use crate::trust::{Stands, Trust};
 
 pub use given::Given;
 use given::Private;
@@ -81,6 +82,8 @@ pub struct Spawner {
     hub: Option<Arc<HubClient>>,
     /// The question tool its sessions are given (ADR-0061).
     questions: Arc<crate::questions::Questions>,
+    /// The folders whose own settings its sessions follow (ADR-0114).
+    trust: Trust,
     /// Requests waiting for their reply, by session and the name the driver gave ([`Self::ask`]).
     answers: Mutex<HashMap<(String, String), oneshot::Sender<Replied>>>,
     /// What takes the hooks of its sandboxed sessions, each on a socket of its own.
@@ -142,8 +145,7 @@ pub struct Contained {
     pub lent: PathBuf,
     /// Where it is written what the sandboxed ones reached.
     pub state_dir: PathBuf,
-    /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy, and whose `hold` starts a session under the
-    /// machine's own login.
+    /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy.
     pub reach: Option<PathBuf>,
 }
 
@@ -161,6 +163,8 @@ impl Spawner {
         hub: Option<Arc<HubClient>>,
     ) -> Arc<Self> {
         let roots = roots.iter().filter_map(|r| roots::resolve_root(r)).collect();
+        let kept = Some(&contained.state_dir).filter(|d| !d.as_os_str().is_empty());
+        let trust = Trust::kept_in(kept.map(|d| d.join("trusted.json")));
         Arc::new(Self {
             claude,
             shell,
@@ -178,7 +182,32 @@ impl Spawner {
             hooked: std::sync::OnceLock::new(),
             gates: std::sync::OnceLock::new(),
             questions: Default::default(),
+            trust,
         })
+    }
+
+    /// The directory in which the person keeps their own of a harness, whatever its sessions here run in.
+    fn own_config<'a>(&'a self, harness: &dyn Harness) -> &'a Path {
+        match harness.id() == self.sessions.harness().id() {
+            true => &self.contained.user_claude,
+            false => self.sessions.config_of(harness),
+        }
+    }
+
+    /// What `cwd` would have a session run, and whether that is trusted; with `seen`, once that is trusted by `by`, or with an
+    /// empty one is not any more.
+    pub async fn folder(&self, harness: &str, cwd: &str, seen: Option<&str>, by: &str) -> Result<v2::Folder, Refusal> {
+        let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
+        let dir = self.allowed(cwd, false).map_err(Refusal::invalid)?;
+        let config = self.own_config(&*harness);
+        let stands = match seen {
+            Some(seen) => Some(self.trust.give(&*harness, &dir, config, seen, by)?),
+            None => self.trust.of(&*harness, &dir, config),
+        };
+        if seen.is_some() {
+            tracing::info!(folder = %dir.display(), by, trusted = seen != Some(""), "which folders are trusted has changed");
+        }
+        Ok(stands.map(|s| s.shown()).unwrap_or_default())
     }
 
     /// The question tool its sessions are given (ADR-0061); it works once it has a URL.
@@ -343,6 +372,9 @@ impl Spawner {
             Some((_, own)) => own.config(&*harness),
             None => self.sessions.config_of(&*harness).to_path_buf(),
         };
+        // Whose word a session with nobody at a terminal goes by ([`crate::trust`]).
+        let folder = self.trust.at_a_start(&*harness, dir, self.own_config(&*harness));
+        let alone = folder.as_ref().is_some_and(Stands::alone);
         // Whether our hooks are called is not for a project to say.
         let read = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();
         let person = read(config.join("settings.json"));
@@ -371,6 +403,7 @@ impl Spawner {
             settings: hooks.as_deref(),
             ask: bearer.as_deref().and_then(|b| self.questions.tool(b)),
             proxied: hub.is_some(),
+            alone,
             suggest: self.suggests(),
             prompt: &given.bounds.system_prompt,
             allowed: &given.bounds.allowed_tools,
@@ -393,8 +426,6 @@ impl Spawner {
         if first {
             opening.extend(driver.encode(Control::Prompt(prompt))?.lines);
         }
-        // The machine's own login goes where its person has their requests go, whatever the project says ([`crate::held`]).
-        let own_login = contained.is_none() && hub.is_none() && harness.takes_accounts();
         let making = match contained {
             Some(_) => Some(self.homes.read().await),
             None => None,
@@ -410,7 +441,7 @@ impl Spawner {
             let dir = &self.contained.lent;
             crate::sockets::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let mut private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
+        let private = invocation.files.iter().map(lent).collect::<Result<Vec<_>, _>>()?;
         if contained.is_some() {
             let its: Vec<_> =
                 invocation.env.iter().filter(|(k, _)| !at.env.iter().any(|(n, _)| n == k)).cloned().collect();
@@ -430,16 +461,7 @@ impl Spawner {
         if invocation.args.iter().any(|a| a == "--settings") {
             held::say(&mut invocation.args, own);
         }
-        let mut program = self.program(&*harness).to_string();
-        if let Some(saarthi) = self.contained.reach.as_ref().filter(|_| own_login) {
-            let file = self.contained.lent.join(format!("{id}.settings.json"));
-            crate::sockets::private_dir(&self.contained.lent).map_err(|e| format!("{}: {e}", file.display()))?;
-            private.push(lent(&(file.clone(), held::by_file(&mut invocation.args, &text(&file))))?);
-            let claude = std::mem::replace(&mut program, text(saarthi));
-            let before = ["hold".to_string(), text(&file), "--".into(), claude];
-            invocation.args.splice(0..0, before);
-        }
-        let child = way.spawn(&at, &program, &invocation.args).await?;
+        let child = way.spawn(&at, self.program(&*harness), &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
         let mut out = BufReader::new(stdout).lines();
         let (name, words) = (harness.id(), LastWords::of(id, harness.id(), stderr));
@@ -479,6 +501,9 @@ impl Spawner {
             .add_spawned(harness, id, pid, &dir.to_string_lossy(), &config, profile_name, token_name, mode, first)
             .await;
 
+        if let Some(folder) = &folder {
+            self.sessions.outbox().said(id, not_followed(&folder.unfollowed(), resume)).await;
+        }
         // The person's own word stands, and a refusal that nobody hears of would be a riddle.
         if held::are_off(&person) {
             let file = config.join("settings.json");
@@ -970,6 +995,25 @@ fn notice(text: String) -> Fact {
     let id = format!("note-{}", uuid::Uuid::new_v4().simple());
     let item = Item { id, role: Role::Notice.into(), text, ..Default::default() };
     Fact { body: Some(fact::Body::Item(item)) }
+}
+
+/// That a session goes by its person's settings alone, or no more, for whoever shows it; and in words, of one that is new or
+/// that did follow its folder before that changed.
+fn not_followed(folder: &Unfollowed, resumed: bool) -> Vec<Fact> {
+    let state = said::State { unfollowed: Some(folder.clone()), ..Default::default() };
+    let mut facts = vec![Fact { body: Some(fact::Body::State(state)) }];
+    if folder.folder.is_empty() || (resumed && !folder.changed) {
+        return facts;
+    }
+    let why = if folder.changed { "has changed since it was trusted" } else { "is not trusted" };
+    let text = format!(
+        "{} {why}, so this session goes by your own settings alone, without what is there: {}. Once you have looked at what it \
+         would run and trust it, the next start follows it.",
+        folder.folder,
+        folder.lacks.join(", ")
+    );
+    facts.push(notice(text));
+    facts
 }
 
 /// How much of a project's file for the agent it is told, which is as much as Codex reads by itself.
