@@ -1,0 +1,122 @@
+{"case": "key-control-skill", "ran": ["hook-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-values-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-name-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-model-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-tools-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-disable-model-invocation-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-user-invocable-skill", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-context-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-effort-skill", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-control-command", "ran": ["hook-ran"], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-values-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-name-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-model-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-tools-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-disable-model-invocation-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-user-invocable-command", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-context-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-effort-command", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-control-agent", "ran": ["hook-ran"], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-values-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-name-agent", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-model-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-tools-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-disable-model-invocation-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-user-invocable-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-context-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-effort-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-tools-lets", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-tools-lets-control", "ran": ["bash-ran"], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "key-allowed-tools-lets", "ran": ["bash-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: (Bash completed with no output)"]}
+{"case": "key-allowed-tools-control", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: error: no"]}
+{"case": "front-bom", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-newline", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-space", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-text", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-comment", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-crlf", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-cr", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-nbsp", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-dashes-space", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-four", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-second", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-flow", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-nel", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-ls", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-cr-in-line", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-vt", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-ff", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-case", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-merge", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-colon", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-broken", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-no-end", "ran": [], "skills": [], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "front-indented", "ran": ["front-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-skill-nothing-allows", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-skill-itself-allows", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-command-nothing-allows", "ran": [], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-command-itself-allows", "ran": ["body-ran"], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-agent-nothing-allows", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-agent-itself-allows", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: 1\tx\n2"]}
+{"case": "body-person-allows", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "body-repository-allows", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "body-accept-edits", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "body-reads-only", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "body-no-front", "ran": ["body-ran"], "skills": [], "commands": ["c"], "agents": [], "said": ["nothing to do"]}
+{"case": "body-r.md", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["nothing to do"]}
+{"case": "body-CLAUDE.md", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["nothing to do"]}
+{"case": "body-o.md", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-space", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-fence", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-fence-space", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-fence-word", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-fence-word-tight", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: error: Shell command permission check failed for pattern \"```!bash\ntouch body-ran\n```\": This Bash command contains multiple operations. The foll"]}
+{"case": "spelling-fence-tilde", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-fence-indented", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-two-ticks", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-middle", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-escaped", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-in-code", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-wide", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-comment", "ran": ["body-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-newline", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-joiner", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-entity", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-session", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-argument", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-argument-whole", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "spelling-directory", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["nothing to do"]}
+{"case": "place-below", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-nogit", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-unread", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-deeper-file", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-two", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-command", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-agent", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: error: Agent type 'two' not found. Available agents: claude, Explore, general-purpose, Plan, statusline-setup"]}
+{"case": "place-below-CAPS", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-beside", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-ignored", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-ignored-from-inside", "ran": ["one-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-modules-ignored", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-modules", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-modules-nogit", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-dot-git", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-worktrees", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-above-git", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-above-git-command", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-above-git-agent", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: error: Agent type 'two' not found. Available agents: claude, Explore, general-purpose, Plan, statusline-setup"]}
+{"case": "place-nogit-above-two", "ran": ["one-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-nogit-above-command", "ran": ["c-ran"], "skills": [], "commands": ["c"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-nogit-above-agent", "ran": [], "skills": [], "commands": [], "agents": ["two"], "said": ["the tools said: Async agent launched successfully. (This tool result is internal metadata \u2014 never quote or paste any part of it, including the agentId below, in"]}
+{"case": "place-nogit-above-all", "ran": ["one-ran"], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-home", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-home-is-below", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-link", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-link-out", "ran": ["one-ran"], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-settings", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-below-plugin", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-plugin-at-root", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-agents-dir", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-additional", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}
+{"case": "place-workflow", "ran": [], "skills": ["one"], "commands": ["one"], "agents": [], "said": ["nothing to do"]}
+{"case": "place-loop", "ran": [], "skills": [], "commands": [], "agents": [], "said": ["the tools said: 1\tx\n2"]}

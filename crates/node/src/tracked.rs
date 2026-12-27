@@ -2,6 +2,7 @@
 //! repository's settings name.
 
 use std::io::Read;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// The most that is read of an index, some millions of files.
@@ -32,15 +33,19 @@ fn by_its_checkout(file: &Path) -> Option<bool> {
         let mut all = Vec::new();
         index.take(MOST).read_to_end(&mut all).ok()?;
         let path = file.strip_prefix(top).ok()?.to_str()?;
+        // A name of other signs than these the disk may take for this one, so it is asked: whatever is the same there is.
+        let id = |f: &Path| f.metadata().ok().map(|m| (m.dev(), m.ino()));
+        let its: Vec<_> = file.ancestors().take_while(|dir| *dir != top).filter_map(id).collect();
+        let is = |name: &str| id(&top.join(name)).is_some_and(|id| its.contains(&id));
         // With the hashes of the usual length, or of the other that a repository can have.
-        has(&all, path, 20).or_else(|| has(&all, path, 32))
+        has(&all, path, 20, &is).or_else(|| has(&all, path, 32, &is))
     };
     Some(index().unwrap_or(true))
 }
 
 /// Whether an index has a path, or something that the path goes through, as a link, a submodule or a directory that is folded
-/// up; `None` of one that is not understood from its first byte to its last.
-fn has(index: &[u8], path: &str, hash: usize) -> Option<bool> {
+/// up; `is` says it of a name that the disk alone knows how to compare; `None` of one that is not understood from its first byte to its last.
+fn has(index: &[u8], path: &str, hash: usize, is: &dyn Fn(&str) -> bool) -> Option<bool> {
     let number = |at: usize| Some(u32::from_be_bytes(index.get(at..at + 4)?.try_into().ok()?));
     let end = index.len().checked_sub(hash)?;
     let version = number(4)?;
@@ -51,7 +56,9 @@ fn has(index: &[u8], path: &str, hash: usize) -> Option<bool> {
     let same = |a: &str, b: &str| a == b || a.to_uppercase() == b.to_uppercase();
     let goes_by = |name: &str| {
         let name = name.trim_end_matches('/');
-        same(name, path) || path.match_indices('/').any(|(i, _)| same(name, &path[..i]))
+        same(name, path)
+            || (!name.is_ascii() && is(name))
+            || path.match_indices('/').any(|(i, _)| same(name, &path[..i]))
     };
     let (mut at, mut found, mut name) = (12, false, Vec::new());
     for _ in 0..number(8)? {
@@ -194,6 +201,21 @@ mod tests {
         assert_eq!((is(&tree.join(FILE)), is(&file)), (Some(true), Some(false)));
         std::fs::write(tree.join(".git"), "gitdir: /nowhere\n").unwrap();
         assert_eq!(is(&tree.join(FILE)), Some(true));
+    }
+
+    /// A Mac writes one name in two ways and takes each for the other; git keeps whichever it was given.
+    #[test]
+    fn another_form_of_the_same_signs_is_the_same_file() {
+        let (_dir, repo) = made(&[]);
+        let (one, other) = ("caf\u{e9}", "cafe\u{301}");
+        std::fs::create_dir_all(repo.join(one).join(".claude")).unwrap();
+        std::fs::write(repo.join(one).join(FILE), "{}").unwrap();
+        let kept = format!("100644,e69de29bb2d1d6434b8b29ae775ad8c2e48c5391,{other}/{FILE}");
+        git(&repo, &["update-index", "--add", "--cacheinfo", &kept]);
+        // Where the disk has them as two there is nothing by the other name.
+        assert_eq!(is(&repo.join(one).join(FILE)), Some(repo.join(other).exists()));
+        git(&repo, &["add", "-f", one]);
+        assert_eq!(is(&repo.join(one).join(FILE)), Some(true));
     }
 
     /// Git runs what `core.fsmonitor` names, whoever asks it something.

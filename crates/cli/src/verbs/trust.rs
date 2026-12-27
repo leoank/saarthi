@@ -3,7 +3,9 @@
 use std::io::{IsTerminal, Write};
 
 use saarthi_client::{Failure, Hub, v2};
-use saarthi_core::folders::{MAY_NOT_TRUST, folder_gives, folder_lines, folder_says, program_ends, program_lines};
+use saarthi_core::folders::{
+    MAY_NOT_TRUST, folder_can_be_trusted, folder_gives, folder_lines, folder_says, program_ends, program_lines,
+};
 use saarthi_core::{FolderInfo, FolderLineKind as Kind, FolderTrust};
 use saarthi_node::outbox::now_ms;
 
@@ -40,7 +42,7 @@ pub async fn trust(out: Out, hub: &Hub, args: Trust) -> Did {
     // Where it is, as a person calls it.
     let machine = hub.nodes().await?.into_iter().find(|n| n.id == args.node).map_or(args.node.clone(), |n| n.name);
     out.say(&forms::Folder::from(folder), || shown(&info, &machine, args.read));
-    let asks = !folder_says(&info).is_empty() && info.trust != FolderTrust::Given;
+    let asks = !folder_says(&info).is_empty() && info.trust != FolderTrust::Given && folder_can_be_trusted(&info);
     if out.json || !asks {
         return Ok(code::DONE);
     }

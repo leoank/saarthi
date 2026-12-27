@@ -41,6 +41,8 @@ pub enum RunsKind {
     Variables,
     Rules,
     Plugin,
+    /// A file that may run something: nobody knows what it does, so it is there to be read.
+    File,
 }
 
 /// One thing that a folder has a session run, or go by.
@@ -122,6 +124,7 @@ impl From<v2::Folder> for FolderInfo {
             v2::RunsKind::Variables => RunsKind::Variables,
             v2::RunsKind::Rules => RunsKind::Rules,
             v2::RunsKind::Plugin => RunsKind::Plugin,
+            v2::RunsKind::File => RunsKind::File,
         };
         let runs = |r: v2::Runs| FolderRuns {
             kind: kind(&r),
@@ -230,7 +233,13 @@ pub fn folder_gives(f: &FolderInfo, machine: &str, sandbox: &str, now_ms: i64, o
     let mut say = |text: &str, strong| out.push(Loud { text: text.into(), strong });
     let has = |kinds: &[RunsKind]| f.runs.iter().any(|r| kinds.contains(&r.kind));
     use RunsKind::*;
-    let runs = has(&[Hook, Server, Helper, Plugin]);
+    if let Some(why) = f.runs.iter().find(|r| bars(r)) {
+        say("Nobody can trust this folder", true);
+        say(&format!(": there is {}. Sessions here start without its settings.", visible(&why.name).0), false);
+        return out;
+    }
+    let known = has(&[Hook, Server, Helper, Plugin]);
+    let runs = known || has(&[File]);
     let when = match day_label(f.at_ms, now_ms, offset_s) {
         day if day == "Today" || day == "Yesterday" => day.to_lowercase(),
         day => format!("on {day}"),
@@ -272,6 +281,10 @@ pub fn folder_gives(f: &FolderInfo, machine: &str, sandbox: &str, now_ms: i64, o
     let again = f.trust == FolderTrust::Changed;
     match (runs, f.trust == FolderTrust::Given) {
         _ if again => {}
+        (true, true) if !known => say("Files here may run something by themselves with a session. ", false),
+        (true, false) if !known => {
+            say("If you trust it, files here may run something by themselves with a session. ", false)
+        }
         (true, true) => say("These programs start by themselves with every session here. ", false),
         (true, false) => say("If you trust it, these programs start by themselves with every session here. ", false),
         (false, true) => say("Every session here goes by this. ", false),
@@ -312,6 +325,7 @@ fn of(r: &FolderRuns) -> (&'static str, String) {
         RunsKind::Rules if name == "allow" => ("rules", "what runs without asking".into()),
         RunsKind::Rules => ("rules", name),
         RunsKind::Plugin => ("plugin", name),
+        RunsKind::File => ("file", name),
         RunsKind::Setting => ("setting", name),
     }
 }
@@ -370,6 +384,21 @@ fn there_is(p: &FolderProgram) -> String {
     }
 }
 
+/// A file of which nothing is known but that it may run something: it is the program itself.
+fn is_itself(r: &FolderRuns) -> bool {
+    r.kind == RunsKind::File && r.name.is_empty()
+}
+
+/// Whether anybody can trust it. Where not all of it can be seen the node refuses, and what it runs says why.
+#[uniffi::export]
+pub fn folder_can_be_trusted(f: &FolderInfo) -> bool {
+    !f.runs.iter().any(bars)
+}
+
+fn bars(r: &FolderRuns) -> bool {
+    r.kind == RunsKind::File && !r.name.is_empty() && r.programs.is_empty()
+}
+
 /// All that a folder would run, by the file that it stands in, for whoever is to trust it. Where it was trusted before, what
 /// changed is first, and what is as it was is only counted unless `all` is asked for.
 #[uniffi::export]
@@ -389,6 +418,9 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
         }
         for file in files {
             let of_it: Vec<&&FolderRuns> = these.iter().filter(|r| r.file == file).collect();
+            if of_it.iter().all(|r| is_itself(r)) {
+                continue;
+            }
             let mut say = |kind, text: &str, note: String, changed, path: &str| {
                 let (text, odd) = visible(text);
                 hidden |= odd;
@@ -399,7 +431,8 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
             let mut before = None;
             for r in of_it {
                 let (word, when) = of(r);
-                if before.as_ref() != Some(&(word, when.clone())) {
+                // The file over it is all that there is to say.
+                if !is_itself(r) && before.as_ref() != Some(&(word, when.clone())) {
                     say(FolderLineKind::Head, word, when.clone(), false, "");
                 }
                 // One without a command of its own is all said by its name.
@@ -414,6 +447,22 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
                     say(FolderLineKind::Program, &p.path, there_is(p), changed, if read { &p.path } else { "" });
                 }
             }
+        }
+        // Files of which nobody knows more are said once, each by the line that opens it.
+        let alone = |r: &&&FolderRuns| these.iter().filter(|o| o.file == r.file).all(|o| is_itself(o));
+        let paths = these.iter().filter(alone).flat_map(|r| &r.programs);
+        for (n, p) in paths.filter_map(program).enumerate() {
+            let mut say = |kind, text: &str, note: String, changed, path: &str| {
+                let (text, odd) = visible(text);
+                hidden |= odd;
+                out.push(FolderLine { kind, text, note, changed, path: path.into() });
+            };
+            if n == 0 {
+                say(FolderLineKind::File, "other files that may run something", String::new(), false, "");
+            }
+            let read = matches!(p.unread, Unread::No | Unread::Cut);
+            let changed = f.trust == FolderTrust::Changed && p.changed;
+            say(FolderLineKind::Program, &p.path, there_is(p), changed, if read { &p.path } else { "" });
         }
     };
     put(&mut out, &first);
@@ -645,5 +694,45 @@ mod tests {
         assert_eq!(unfollowed_says(&u), "tally's own settings are left out");
         assert_eq!(event("PreToolUse"), "before each call");
         assert_eq!(event("Elsewhen (x)"), "Elsewhen (x)");
+    }
+
+    #[test]
+    fn files_that_nobody_knows_are_said_once_and_each_can_be_opened() {
+        let its = |path: &str| FolderRuns { programs: vec![path.into()], ..run(RunsKind::File, "", "", path) };
+        let program =
+            |path: &str| FolderProgram { path: path.into(), text: "x\n".into(), lines: 1, ..Default::default() };
+        let mut f = FolderInfo {
+            trust: FolderTrust::Nobody,
+            runs: vec![
+                its(".claude/a.py"),
+                its(".claude/skills/one/SKILL.md"),
+                run(RunsKind::Rules, "allow", "Bash(rm:*)", ".claude/skills/one/SKILL.md"),
+                its(".claude/b.sh"),
+            ],
+            programs: [".claude/a.py", ".claude/skills/one/SKILL.md", ".claude/b.sh"].map(program).into(),
+            ..Default::default()
+        };
+        let lines = folder_lines(&f, true);
+        let said: Vec<(FolderLineKind, &str)> = lines.iter().map(|l| (l.kind, l.text.as_str())).collect();
+        use FolderLineKind::*;
+        assert_eq!(
+            said,
+            [
+                (File, ".claude/skills/one/SKILL.md"),
+                (Program, ".claude/skills/one/SKILL.md"),
+                (Head, "rules"),
+                (What, "Bash(rm:*)"),
+                (File, "other files that may run something"),
+                (Program, ".claude/a.py"),
+                (Program, ".claude/b.sh"),
+            ]
+        );
+        assert!(folder_can_be_trusted(&f));
+        let gives =
+            |f: &FolderInfo| folder_gives(f, "laptop", "", 0, 0, "").into_iter().map(|l| l.text).collect::<String>();
+        assert!(gives(&f).starts_with("If you trust it, files here may run something by themselves"), "{}", gives(&f));
+        f.runs.push(run(RunsKind::File, "more in it than can be looked through", "", "/w"));
+        assert!(!folder_can_be_trusted(&f));
+        assert!(gives(&f).starts_with("Nobody can trust this folder: there is more in it than"), "{}", gives(&f));
     }
 }

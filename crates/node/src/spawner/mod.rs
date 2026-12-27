@@ -149,6 +149,15 @@ pub struct Contained {
     pub reach: Option<PathBuf>,
 }
 
+/// Goes through a folder, which takes a part of a second in a big one: other sessions go on meanwhile, where there is a thread for
+/// them.
+fn looking<T>(look: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::current().runtime_flavor() {
+        tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(look),
+        _ => look(),
+    }
+}
+
 impl Spawner {
     /// A root that does not exist is created; one that cannot be is left out with an error in
     /// the log, so a bad root costs that root and never the node (ADR-0044).
@@ -201,8 +210,8 @@ impl Spawner {
         let dir = self.allowed(cwd, false, None).map_err(|e| Refusal::invalid(e.message))?;
         let config = self.own_config(&*harness);
         let stands = match seen {
-            Some(seen) => Some(self.trust.give(&*harness, &dir, config, seen, by)?),
-            None => self.trust.of(&*harness, &dir, config),
+            Some(seen) => Some(looking(|| self.trust.give(&*harness, &dir, config, seen, by))?),
+            None => looking(|| self.trust.of(&*harness, &dir, config)),
         };
         if seen.is_some() {
             tracing::info!(folder = %dir.display(), by, trusted = seen != Some(""), "which folders are trusted has changed");
@@ -374,7 +383,7 @@ impl Spawner {
             None => self.sessions.config_of(&*harness).to_path_buf(),
         };
         // Whose word a session with nobody at a terminal goes by ([`crate::trust`]).
-        let folder = self.trust.at_a_start(&*harness, dir, self.own_config(&*harness));
+        let folder = looking(|| self.trust.at_a_start(&*harness, dir, self.own_config(&*harness)));
         let alone = folder.as_ref().is_some_and(Stands::alone);
         // Whether our hooks are called is not for a project to say.
         let read = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();

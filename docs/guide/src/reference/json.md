@@ -357,7 +357,7 @@ A list is one object here, of what is in it. The things in it are as above, with
 | `can` of a session | `read` `send` `interrupt` `kill` `resume` `fork` `set_model` `set_mode` `set_account` `stop_task` `set_labels` `delete` `ask` |
 | `can` of a node | `start` `shell` `service` `keep_awake` `set_account` `trust` |
 | `trust` | `none` `changed` `given` |
-| `kind` of what a folder runs | `hook` `server` `helper` `variables` `rules` `plugin` |
+| `kind` of what a folder runs | `hook` `server` `helper` `variables` `rules` `plugin` `file` |
 | `unread` | `cut` `binary` `leads_out` |
 | `role` | `user` `assistant` `thinking` `tool` `notice` `summary` `output` `message` |
 | `from` | `agent` `parent` `session` |

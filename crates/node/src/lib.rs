@@ -19,6 +19,7 @@ pub mod exec;
 #[path = "../tests/common/fate.rs"]
 mod fate;
 pub mod fork;
+mod found;
 pub mod health;
 pub mod heard;
 pub mod hooks;
