@@ -126,7 +126,7 @@ class Joining(
             hub = hub.copy(tailnetKey = if (asked.tailnet) link.tailnetKey.orEmpty() else "")
             step = try {
                 joinHub(link, if (hub.viaTailnet) hub.tailnetLogin(app) else null, name, asked.secret)
-                joined(hub.copy(name = shownName(info.hub), token = asked.secret))
+                joined(hub.copy(name = shownName(info.hub), person = shownName(info.person), token = asked.secret))
                 remember(null)
                 return@launch
             } catch (e: JoinException.Refused) {

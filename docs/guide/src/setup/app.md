@@ -104,7 +104,7 @@ right says how a thing is set: a tap switches what is *on* or *off*, and the res
   connection stands. Tap another to switch to it; the arrow at its right opens it to be changed, and
   *remove this hub* there forgets its address and token. *add a hub* adds another, for example a second hub
   or the same hub at another address; *paste its link* takes an invite, or
-  what `saarthi ctl pair --link` prints.
+  what `saarthi ctl pair --link` prints. Where two of them lead to one address, each says *as* whom you are there.
 - **Look**: the theme, one of four: *dusk* (a black without colour, the default), *soot* (a little
   warmer), *lac* (red in the shade and the leaves) and *day* (the light one); and whether a pane's name
   stands in Hindi beside the English, or in English alone.

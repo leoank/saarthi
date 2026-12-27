@@ -283,10 +283,16 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     suspend fun establish() {
         state?.let { state = null; it.stop(); it.close() }
         hub?.let { old -> hub = null; old.close() }
-        val h = active!!.connect(app)
+        val way = active!!
+        val h = way.connect(app)
         hub = h
         tailnet = h.tailnet()
         you = h.you()
+        val whom = shownName(h.person())
+        hubs.indexOfFirst { it.id == way.id && it.person != whom }.takeIf { it >= 0 }?.let {
+            hubs[it] = hubs[it].copy(person = whom)
+            store.save(hubs, activeId)
+        }
         nodes.clear(); sessions.clear(); pending.clear()
         val s = HubState.follow(h, object : StateListener {
             override fun onChange(change: Change) = onMain { if (hub === h) apply(change) }

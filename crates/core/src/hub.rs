@@ -129,6 +129,11 @@ impl Hub {
         self.you.launcher.clone()
     }
 
+    /// The person whose client this is; empty at a hub that does not say.
+    pub fn person(&self) -> String {
+        self.you.person.clone()
+    }
+
     /// The tailnet this connection reaches the hub over, by the hub's name for it; empty for plain TCP.
     pub fn tailnet(&self) -> String {
         self.you.tailnet.clone()
