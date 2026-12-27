@@ -59,9 +59,16 @@ Draft, on [[RUN-20261226-sdr5dx]], macOS, Claude Code 2.1.354, and for Linux on 
 
 1. H1 and H2 held: a made-up session is listed; a real one is ended and what it had asked let go; a made-up request is shown as the session's own and **its answer, with the person's words, goes to who asked**. The request of the session itself stayed held.
    Of H3, the file is read and only lines of a transcript come to the hub: neither plain text nor other JSON did. A fork of a made-up session went on with the stranger's words.
-2. macOS tells one's own programs' connections from others in 1 to 2 ms over 530 programs (H5 wrong, for the better), and root's was not taken for ours. The list that `netstat` reads takes 0.3 ms, and is in no public header; the first is, so it is that.
-   On Linux another user and root were refused, and the user heard (H6); its time was not measured, nor what it says of a socket whose program is gone.
+2. macOS tells one's own programs' connections from others in 1 to 2 ms over 530 programs (H5 wrong, for the better), and root's was not taken for ours. The list that `netstat` reads takes 0.3 ms, is in no public header, and knows of a program that is gone; for that it is this one (see 5).
+   On Linux another user and root were refused, and the user heard (H6); its time was not measured.
 3. Claude Code's hook has neither `Origin` nor `Sec-Fetch-*`, keeps one connection for all of a session's hooks, and holds it while it waits (H7).
 4. Not tried: a page in a real browser (H4), and somebody who takes the port while the node is away (H8). Both are read: the first in Fetch's text, the second in the code.
+
+5. **Looked up with the request, whoever goes at once is lost**, all of them and not half (H9): of 200 that post and exit, 0 were heard on macOS and on Linux 6.18 (1 beside a load), and before there was a look 199 or 200 on macOS, but 4 on Linux, and none beside a load. Half of the reason was not in the prediction: the server drops a request that it has not answered when the connection ends, also one that it has not begun with.
+   Looked up when the connection is taken, and with its end told a second late, it is 200 of 200, six times on macOS, three of them beside a load of two threads a core, and on Linux 6.18 with and without a load (H10 wrong, for the better, by the kernel's memory and that second). Before that second was there: 199, 200, 200, and 175 to 187 beside a load.
+   On Linux 6.12 it is 58 of 200, and 0 beside a load (H11).
+   Claude Code is not such a program: by its page on hooks it waits for the answer of a `SessionEnd` for 1.5 seconds, and exits then.
+
+These last were counted as the code was written, by `who_goes_at_once_is_heard` in `caller.rs` and `goes` in `nix/boxes.nix`, which keep to it; the older ways and the older kernel by copies that are not kept.
 
 What it means is ADR-0115.
