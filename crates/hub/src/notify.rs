@@ -524,10 +524,10 @@ fn for_quota(s: &crate::quotas::Stand) -> Option<(String, Message)> {
     Some((key, Message { title, body, priority: if mark == 100 { 5 } else { 4 }, push }))
 }
 
-/// "maya shares the account work with you", and how much of it they may use.
+/// "maya shares work with you", and how much of it they may use.
 fn for_shared(account: &str, person: &str, owner: &str, quota: Option<&crate::quotas::Quota>) -> Message {
     let body = quota.map_or("You may use all of it.".into(), |q| format!("You may use {}.", q.much()));
-    let title = format!("{owner} shares the account {account} with you");
+    let title = format!("{owner} shares {account} with you");
     let push = json!({
         "kind": "sharing", "to": person, "account": account, "key": format!("shared:{account}"), "title": title, "body": body,
     });
@@ -536,7 +536,7 @@ fn for_shared(account: &str, person: &str, owner: &str, quota: Option<&crate::qu
 
 /// Nothing without a session of theirs under it.
 fn for_shared_no_more(account: &str, person: &str, theirs: &[&Session]) -> Option<Message> {
-    let title = format!("The account {account} is not shared with you any more");
+    let title = format!("{account} is not shared with you any more");
     let mut push = json!({"kind": "sharing", "to": person, "account": account, "key": format!("shared:{account}")});
     let body = match theirs {
         [] => return None,
@@ -804,7 +804,7 @@ mod tests {
             set_ms: 0,
         };
         let all = for_shared("work", "ana", "maya", None);
-        assert_eq!((&*all.title, &*all.body), ("maya shares the account work with you", "You may use all of it."));
+        assert_eq!((&*all.title, &*all.body), ("maya shares work with you", "You may use all of it."));
         assert_eq!((&all.push["to"], &all.push["kind"]), (&json!("ana"), &json!("sharing")));
         for (period, most, says) in [
             (Period::SevenDay, 20.0, "20% of its week"),
@@ -827,7 +827,7 @@ mod tests {
         let (named, other) = (s("s1", "Keep uploads"), s("s2", ""));
         assert_eq!(for_shared_no_more("work", "ana", &[]), None);
         let one = for_shared_no_more("work", "ana", &[&named]).unwrap();
-        assert_eq!(one.title, "The account work is not shared with you any more");
+        assert_eq!(one.title, "work is not shared with you any more");
         assert_eq!(one.body, "Keep uploads stops at its next request. It can go on under another account.");
         assert_eq!((&one.push["session_id"], &one.push["to"]), (&json!("s1"), &json!("ana")));
         assert!(for_shared_no_more("work", "ana", &[&other]).unwrap().body.starts_with("app stops"));

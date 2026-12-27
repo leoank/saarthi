@@ -1421,7 +1421,7 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
     // And that it is again, with what she may use of it, said once however often it is shared.
     h.shares("ana", false).await;
     let push = pushed(&mut hears).await;
-    assert_eq!(push["title"], "owner shares the account osprey with you");
+    assert_eq!(push["title"], "owner shares osprey with you");
     assert_eq!(push["body"], "You may use 5,000,000 fresh tokens a day.");
     h.shares("ana", false).await;
     // What is said to bittern next is the first that either hears: the owner none of hers, she none of theirs.
