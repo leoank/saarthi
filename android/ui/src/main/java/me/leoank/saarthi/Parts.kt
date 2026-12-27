@@ -110,6 +110,8 @@ fun SessionLines(
     place: String,
     account: String,
     modifier: Modifier = Modifier,
+    /** The file that it asks about, after what is [said]. */
+    file: String = "",
     /** By whom it was begun, on a line of its own, where that is no person and nothing over it says so. */
     by: String = "",
     /** How far it stands under the one that began its family. */
@@ -131,8 +133,14 @@ fun SessionLines(
             Words(title, strong = true, lines = if (large || narrow) 2 else 1)
         }
         Line(Modifier.step(20.dp)) {
-            Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }, lines = if (large || narrow && sign == Sign.NeedsYou) 2 else 1)
+            val color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }
+            if (file.isEmpty()) Words(said, color = color, lines = if (large || narrow && sign == Sign.NeedsYou) 2 else 1)
+            else Row {
+                Words(said, Modifier.alignByBaseline(), color = color)
+                if (!large) PathEnd(file, Modifier.padding(start = 17.dp).weight(1f).alignByBaseline(), color)
+            }
         }
+        if (file.isNotEmpty() && large) Line(Modifier.step(20.dp)) { PathEnd(file, color = p.attention) }
         if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim, lines = if (large) 2 else 1) }
         Line(Modifier.step(24.dp), end = if (large) null else ({ Words(account, color = p.textDim) })) {
             val where = @Composable {

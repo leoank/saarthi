@@ -442,6 +442,14 @@ pub fn pending_line(p: &PendingInfo) -> String {
     format!("{name}  {}", first.unwrap_or_default())
 }
 
+/// The file that a request is about, which its [`pending_line`] ends with. Where there is no room for all of it, its end is
+/// what tells it from another.
+#[uniffi::export]
+pub fn pending_file(p: &PendingInfo) -> Option<String> {
+    let first = crate::asked::asked(p).into_iter().next().filter(|l| l.kind == AskedKind::Path && !p.question);
+    first.map(|l| l.text)
+}
+
 /// An option chosen by its number, as typed in the prompt box: the single question of `p`
 /// answered with option `text`, or in the person's own words when `text` is not the number
 /// of one. None when `p` is not one question with a single answer.
@@ -649,6 +657,17 @@ mod tests {
         assert_eq!(pending_line(&bash), "Bash, 2 lines  git push");
         let one = PendingInfo { summary: "git push\n".into(), sandbox_off: true, ..bash };
         assert_eq!(pending_line(&one), "Bash without its sandbox  git push");
+        assert_eq!(pending_file(&one), None);
+        let change = Some("- a\n+ b".to_string());
+        let edit = PendingInfo {
+            tool_name: "Edit".into(),
+            kind: crate::ToolKind::Edit,
+            summary: "/w/src/a.rs".into(),
+            change,
+            ..Default::default()
+        };
+        assert_eq!(pending_line(&edit), "Edit, 2 lines  /w/src/a.rs");
+        assert_eq!(pending_file(&edit).as_deref(), Some("/w/src/a.rs"));
         let inputs = [("to", "crew"), ("body", "x")].map(|(n, v)| crate::CallInput { name: n.into(), value: v.into() });
         let mcp = PendingInfo { tool_name: "mcp__a__b".into(), inputs: inputs.to_vec(), ..Default::default() };
         assert_eq!(pending_line(&mcp), "mcp__a__b, 1 more input  to: crew");
