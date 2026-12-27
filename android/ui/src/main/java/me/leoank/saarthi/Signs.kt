@@ -1,5 +1,6 @@
 package me.leoank.saarthi
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -13,7 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -160,6 +165,18 @@ fun Effort(level: Int, color: Color = paint.textSoft, modifier: Modifier = Modif
     }
 }
 
+/** The sign of what may change it while one looks: it shuts, and the other one opens. */
+@Composable
+fun TurningSign(sign: Sign, was: Sign? = null) {
+    var shown by remember { mutableStateOf(was ?: sign) }
+    val open = remember { Animatable(1f) }
+    LaunchedEffect(sign) {
+        if (sign != shown) { open.animateTo(0f, Moves.of(Tokens.Motion.Shut)); shown = sign }
+        open.animateTo(1f, Moves.of(Tokens.Motion.Shut))
+    }
+    Box(Modifier.graphicsLayer { val k = 0.2f + 0.8f * open.value; scaleX = k; scaleY = k; alpha = open.value }) { SignMark(shown) }
+}
+
 /** The arch with its light, 56 by 36, and the leaf in it: only where Claude asks, and once. Its
  *  middle is on the signs' line. */
 @Composable
@@ -190,7 +207,7 @@ fun Niche() {
             }
         },
         contentAlignment = Alignment.Center,
-    ) { SignMark(Sign.NeedsYou) }
+    ) { val shut = LocalShut.current; SignMark(Sign.NeedsYou, Modifier.graphicsLayer { scaleX = 1 - 0.8f * shut(); alpha = 1 - shut() }) }
 }
 
 /** Tone made of dots on the braille pitch, two to a cell across and four down, as a terminal

@@ -2,7 +2,7 @@ package me.leoank.saarthi
 
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -29,21 +29,25 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
@@ -62,7 +66,7 @@ import uniffi.saarthi_core.shownText
  *  numbered, or a call to allow or deny, as one list. [where] names the machine when it is shown
  *  away from its session, and then or with several questions one's own words are a line of it;
  *  under a session the prompt's line is that. [bounded], it keeps to the height it is given: what is asked
- *  scrolls, and what allows, denies or answers stays in sight. Once it is answered it is dim until the hub
+ *  scrolls, and what allows, denies or answers stays in sight. Once it is answered the other answers step back until the hub
  *  has closed it, and what has just come under the finger takes no touch ([settling]). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,18 +93,25 @@ fun PendingCard(
     val taken = model.taken(p)
     val tight = bounded && tight()
     val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
-    Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
+    val view = LocalView.current
+    val gone by animateFloatAsState(if (taken) 1f else 0f, Moves.of(Tokens.Motion.Shut), label = "taken")
+    CompositionLocalProvider(LocalShut provides { gone }, LocalTouched provides remember { Touched() }) { Column(modifier.then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
         if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else if (p.questions.size > 1) where(model.reply(p.id), p.questions) else shortAge(p.createdMs), count = false, edge = edge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("${shownName(where)}, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
         // With large letters it would push away what is asked; the head says from whom it is.
         if (from && !tight && !enlarged) Lines(foot = 0.dp) { Line(Modifier.step(27.dp)) { Words("Only you can answer this, not its starter.", color = paint.textSoft) } }
-        if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
-        else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { model.allow(p) }, deny = { model.deny(p, it) })
+        if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { view.tick(); model.answer(p, it) }
+        else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { view.tick(); model.allow(p) }, deny = { view.refuse(); model.deny(p, it) })
         if (others != null && !(tight && WindowInsets.isImeVisible)) Lines(Modifier.press("The next that waits", onClick = others.second), foot = 15.dp, hang = true) {
             Line(Modifier.step(21.dp), end = { Glyph("next", paint.attention, Modifier.padding(end = Guide.Bearing).beside()) }) { Words("and ${others.first} more wait" + if (others.first == 1) "s" else "", color = paint.attention) }
         }
-    }
+    } }
 }
+
+/** Which answer was touched last: it stays bright while the others step back. */
+private class Touched { var number by mutableIntStateOf(0) }
+
+private val LocalTouched = compositionLocalOf { Touched() }
 
 /** Which of how many. */
 private fun where(reply: Reply, questions: List<Question>): String = if (reply.at < questions.size) "${reply.at + 1} of ${questions.size}" else "all ${questions.size}"
@@ -112,9 +123,10 @@ private fun where(reply: Reply, questions: List<Question>): String = if (reply.a
 fun OpenQuestionCard(model: AgentsModel, s: SessionInfo, questions: List<Question>, modifier: Modifier = Modifier) {
     val settling = remember { Settling(SystemClock::uptimeMillis) }
     settling.show(questions.map { it.question })
+    val view = LocalView.current
     Column(modifier) {
         if (!tight()) Headline(Pane.Asks, edge = true, note = if (LocalNarrow.current) "terminal" else "at its terminal")
-        if (s.caps.dialogs) QuestionForm(questions, model.reply("${s.nodeId}/${s.id}/${questions.hashCode()}"), bounded = true, niche = true, own = true, act = { if (settling.ready()) it() }) { model.answerQuestion(s, it) }
+        if (s.caps.dialogs) QuestionForm(questions, model.reply("${s.nodeId}/${s.id}/${questions.hashCode()}"), bounded = true, niche = true, own = true, act = { if (settling.ready()) it() }) { view.tick(); model.answerQuestion(s, it) }
         else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             questions.forEachIndexed { i, q -> Asked(q.question, first = i == 0, niche = i == 0) }
             Lines { Line(Modifier.step(15.dp)) { Words("Answer it at its terminal: only a session under saarthi run is answered from here.", color = paint.textDim, lines = 3) } }
@@ -142,7 +154,9 @@ internal fun Asked(text: String, first: Boolean, niche: Boolean, about: String =
 internal fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = paint
     val more = meaning.isNotBlank()
-    Lines(Modifier.press(enabled = enabled, onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
+    val gone = LocalShut.current
+    val touched = LocalTouched.current
+    Lines(Modifier.graphicsLayer { if (!chosen && touched.number != number) alpha = 1 - 0.7f * gone() }.press(enabled = enabled) { touched.number = number; onClick() }.semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
         Line(
             Modifier.step(if (more) 21.dp else 29.dp),
             sign = { Words("$number", color = if (enabled) p.attention else p.textDim, strong = true) },
@@ -242,7 +256,7 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
         }
         if (q.multiSelect) {
             Hairline()
-            Ends("answer", if (reply.answered(q)) "${reply.answers(questions).getValue(q.question).size} chosen" else if (enlarged) "" else "choose first", enabled = reply.answered(q), onClick = send)
+            Ends("answer", if (reply.answered(q)) "${reply.answers(questions).getValue(q.question).size} chosen" else if (enlarged) "" else "choose first", enabled = reply.answered(q), felt = false, onClick = send)
         }
         return
     }
@@ -257,7 +271,7 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
         if (bounded) Modifier.weight(1f, fill = false) else Modifier,
         transitionSpec = {
             val way = if (targetState > initialState) 1 else -1
-            (fadeIn(tween(130, 130)) + slideInHorizontally(tween(260)) { way * it / 7 }) togetherWith (fadeOut(tween(130)) + slideOutHorizontally(tween(260)) { -way * it / 7 })
+            (fadeIn(Moves.of(Tokens.Motion.Page / 2, Tokens.Motion.Page / 2)) + slideInHorizontally(Moves.of(Tokens.Motion.Page)) { way * it / 7 }) togetherWith (fadeOut(Moves.of(Tokens.Motion.Page / 2)) + slideOutHorizontally(Moves.of(Tokens.Motion.Page)) { -way * it / 7 })
         },
         label = "question",
     ) { at ->
@@ -269,8 +283,8 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
     }
     val q = questions.getOrNull(reply.at)
     val next = reply.next(questions)
-    if (q == null) questions.count { !reply.answered(it) }.let { open -> Ends("answer", if (open > 0) "$open still open" else "", enabled = open == 0) { now { submit(reply.answers(questions)) } } }
-    else if (q.multiSelect) Ends("go on", if (!reply.answered(q)) "choose first" else if (next < questions.size) "to ${names[next]}" else "to look it over", enabled = reply.answered(q)) { now { reply.goOn(questions) } }
+    if (q == null) questions.count { !reply.answered(it) }.let { open -> Ends("answer", if (open > 0) "$open still open" else "", enabled = open == 0, felt = false) { now { submit(reply.answers(questions)) } } }
+    else if (q.multiSelect) Ends("go on", if (!reply.answered(q)) "choose first" else if (next < questions.size) "to ${names[next]}" else "to look it over", enabled = reply.answered(q), felt = false) { now { reply.goOn(questions) } }
 }
 
 /** All the questions by name, over the one that is shown: a tick for one that is answered, a dot for one that is open, and a line under this one.

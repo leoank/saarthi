@@ -383,9 +383,20 @@ one or two that answer it, the opened row the rest, and what answers nothing is 
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the
-app the words over the tabs and the garland's light pass from tab to tab, and nothing else has been designed. On
-the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
+**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the app **what one touches becomes what comes**
+([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)), by one curve, `cubic-bezier(0.2, 0, 0, 1)`, and the times of `motion` in the tokens. Three things travel, and nothing else does:
+
+- **A session's title** goes from its row to its page's head, and back, 260 ms. What the page before held is gone in 110; what the new one holds comes in 180, from 10 lower when one goes further in.
+- **The border over a page's foot**, which is that of the area over the tabs, of a session's pane and of a sheet in turn, goes from where it stands to where it stands next: 260 ms, 240 for a sheet.
+  Below it the ground is there at once, and what it holds fades in once the border is on its way. A call or one's own words that were in the pane go up from it into the talk.
+- **A row** walks to its new section over the others, 320 ms, and its sign shuts, 160 ms, before the other one opens. While a finger is on the list every row keeps its place.
+
+The screen's borders and the tabs stand still, and nothing moves under a finger. A page that comes takes touches at once and the one that goes takes none; what is touched halfway goes on from where it is. Going back, a list is where one left it.
+With Android's *remove animations* all of it is there at once.
+
+**What is felt.** A light tick at the touch for whatever is sent: *allow*, an answer, one's words, a button that does something. Two knocks, 78 ms apart, for *deny*. Never for what arrives, nor for a way about the app. Android's own setting for the feel of a touch holds.
+
+On the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
 closes, a question in it, a message. For less motion it is there at once.
 
 - **Nothing moves sideways.** A table's columns are as wide as they are said to be, not as what is in
@@ -558,7 +569,7 @@ Of several requests **one is shown at a time**, the oldest, and a line in `atten
 takes three quarters of the height at most, so that what was said before stays in sight; what is asked scrolls
 in it, and *allow* and *deny* never do. With less than 640 of height, counted in the letters' own size, those
 two stand beside each other; under 450 the headline, the niche and what is under the hairline step aside. What was
-answered is at 45% until the hub has closed it, *taken* in its age's place.
+answered stays as it is and the other answers step back to 30%, the leaf in the niche shuts, and *taken* stands in the age's place, until the hub has closed it.
 
 **Several questions are asked one at a time.** Over the question stand the names of all, by their headers: a tick before one that is
 answered, a dot before one that is open, and the one that is shown in semibold over a line in `attention`. So one sees where one is by more
@@ -606,7 +617,6 @@ seen*. A call that fits, as `ls`, has none of this.
 - **The ways through the talk** are in the headline, in place of its note, whenever the talk is not at its end:
   to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
   where the turn that is read begins and, touched again, to the one before.
-- **As a session is opened** its pane comes up from where the area over the tabs was, 260 ms.
 - **The steps' sheet** is the whole talk as its steps: a line to search on, words that sift, and under each turn's prompt, which stays
   at the head, its steps with what was said between them on
   a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
@@ -661,8 +671,8 @@ The answers to a question or a request are no buttons but its list, *1 allow*, *
 fit, under each other: in `bad` where it cannot be undone, on a ground of `rule` while it is pressed, in `text-dim` where it is not possible. An act in the middle of a
 list of others keeps the form it had: icon, word, a quiet note.
 
-**A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
-to 28%. The chosen item in a sheet has the crimson leaf.
+**A sheet** has the same two borders and corners, and is a part of the page: its upper border comes from where that of the pane under it stands, and goes back there. The page behind it is dimmed
+to 28%. A drag down, a touch beside it and *back* let it go. One that opens from another takes its place. The chosen item in a sheet has the crimson leaf.
 
 ## The terminal
 

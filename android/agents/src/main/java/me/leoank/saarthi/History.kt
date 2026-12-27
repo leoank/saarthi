@@ -143,7 +143,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (choosing) Ends("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", enabled = chosen.isNotEmpty()) { asking = true }
+        if (choosing) Ends("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", enabled = chosen.isNotEmpty(), felt = false) { asking = true }
     }
     if (filtering) FilterSheet(model, withRepo = false) { filtering = false }
     if (asking) {
@@ -183,7 +183,7 @@ private fun PastRow(s: SessionInfo, title: String, by: String, machine: String, 
         return
     }
     Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 11.dp, hang = true) {
-        Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, strong = true, lines = if (LocalNarrow.current) 2 else 1) }
+        Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, Modifier.titleOf(pageOf(s.nodeId, s.id)), strong = true, lines = if (LocalNarrow.current) 2 else 1) }
         if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim) }
         Line(Modifier.step(24.dp), end = if (cost > 0.0) ({ Words(dollars(cost), color = p.textDim) }) else null) { Place(machine, s.where()) }
     }

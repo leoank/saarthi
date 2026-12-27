@@ -193,7 +193,7 @@ fun HealthScreen(
                 items(sessions.sortedByDescending { it.startedMs }, key = { "s" + it.id }) { s ->
                     val waits = conn.pending.any { it.nodeId == s.nodeId && it.sessionId == s.id }
                     Lines(Modifier.press("Open the session") { openSession(s) }, foot = 15.dp) {
-                        Line(Modifier.step(25.dp), sign = { SignMark(if (waits) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready) }, end = { Words(shortAge(s.startedMs), color = p.textDim) }) { Words(s.title()) }
+                        Line(Modifier.step(25.dp), sign = { SignMark(if (waits) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready) }, end = { Words(shortAge(s.startedMs), color = p.textDim) }) { Words(s.title(), Modifier.titleOf(pageOf(s.nodeId, s.id))) }
                     }
                 }
             }

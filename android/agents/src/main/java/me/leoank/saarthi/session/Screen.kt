@@ -159,12 +159,12 @@ fun SessionScreen(
         val over = agent != null && !beside
         Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
-            if (find != null) FindHead(
+            Box(Modifier.comesOver()) { if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
                 go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
                 close = { find = null },
             ) else Head(
-                s.title(),
+                s.title(), pageOf(nodeId, sessionId),
                 when {
                     model.conn.reconnecting -> "reconnecting to ${model.conn.hubName}"
                     ended -> "${s.where()} on $node, ended"
@@ -179,7 +179,8 @@ fun SessionScreen(
                 started = started.size, startedAsk = started.count { model.pendingFor(it).isNotEmpty() }, showStarted = { showStarted = true },
                 unfollowed = { UnfollowedLines(model, s, { trusting = true }, if (!ended && s.caps.resume && (s.spawned || s.wrapped)) ({ confirmAnew = true }) else null) },
             )
-            Box(Modifier.weight(1f)) {
+            }
+            Box(Modifier.weight(1f).comesOver()) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
                 Conversation(
                     model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
@@ -190,7 +191,8 @@ fun SessionScreen(
                 )
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
-            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises().rim(asks = waiting.isNotEmpty() || open.isNotEmpty())) {
+            val rise = rememberRise()
+            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises(rise, asking?.id ?: open.firstOrNull()?.question, s.busy).rim(asks = waiting.isNotEmpty() || open.isNotEmpty()).held(rise)) {
                 // What waits on the person stands over the line, not in the scroll, in the height that is left.
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())
@@ -240,7 +242,7 @@ fun SessionScreen(
                     },
                     stop = { confirmStop = true },
                 )
-            } else if (model.resumable(s)) Column(Modifier.rim(asks = false)) {
+            } else if (model.resumable(s)) Column(Modifier.rises(rise, null, null).rim(asks = false).held(rise)) {
                 // Sending resumes the session in place with the text as its next turn.
                 PromptBar(
                     text, { write(it) },
@@ -419,13 +421,13 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null,
+private fun Head(title: String, page: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null,
     by: String = "", starter: (() -> Unit)? = null, started: Int = 0, startedAsk: Int = 0, showStarted: () -> Unit = {}, unfollowed: @Composable () -> Unit = {}) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
-            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp).titleOf(page), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
             if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
             if (by.isNotEmpty() && !tight) Line(if (starter == null) Modifier.step(24.dp) else Modifier.step(24.dp).press("Open the session that started it", onClick = starter), sign = starter?.let { { GlyphSign("next", p.textSoft) } }) { Words(by, color = p.textSoft) }
             if (started > 0 && !tight) Line(
