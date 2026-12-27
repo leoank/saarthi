@@ -32,11 +32,25 @@ async fn quotas(hub: saarthi_client::Hub, cmd: Ctl) -> Result<()> {
             }
         }
         Ctl::Share { account, person, end } => {
+            let has = |q: &v2::Quota| {
+                q.account == account && matches!(&q.whom, Some(v2::quota::Whom::Person(p)) if *p == person)
+            };
+            let limited = end
+                && hub
+                    .ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await })
+                    .await?
+                    .quotas
+                    .iter()
+                    .any(has);
+            let whose = person.clone();
             let ask = v2::ShareAccountRequest { name: account, person, ends: end };
             let now = hub.ask(ask, |c, r| async move { c.accounts().share(r).await }).await?;
             match now.shared_with.join(", ") {
                 all if all.is_empty() => println!("{} is shared with nobody", now.name),
                 all => println!("{} is shared with {all}", now.name),
+            }
+            if limited {
+                println!("{whose}'s limit on it is removed");
             }
         }
         Ctl::Admin(Admin::Onboard { person, role }) => {

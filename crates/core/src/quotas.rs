@@ -32,6 +32,8 @@ pub struct QuotaInfo {
     pub client: String,
     /// The person whose sessions it counts; empty for any other's.
     pub person: String,
+    /// That person is this client's own.
+    pub mine: bool,
     /// Of what is used, the part of this client's person.
     pub yours: f64,
     pub period: QuotaPeriod,
@@ -74,10 +76,10 @@ pub struct TurnWait {
     pub since_ms: i64,
 }
 
-/// That a session's last turn was refused at a quota.
+/// That a session's last turn was refused at a quota, or the account itself.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RefusedTurn {
-    /// The quota's id; it may be another since, or be gone.
+    /// The quota's id; it may be another since, or be gone. Empty where the account may not be used any more.
     pub quota: String,
     pub account: String,
     pub ended_ms: i64,
@@ -90,7 +92,8 @@ impl RefusedTurn {
     }
 }
 
-pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
+/// `me` is whom this client is of.
+pub(crate) fn info(q: v2::Quota, me: &str) -> QuotaInfo {
     use quota::Period;
     let period = match q.period() {
         Period::FiveHours => QuotaPeriod::FiveHours,
@@ -112,6 +115,7 @@ pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
         label,
         value,
         client,
+        mine: !person.is_empty() && person == me,
         person,
         yours: q.yours,
         period,
@@ -125,12 +129,27 @@ pub(crate) fn info(q: v2::Quota) -> QuotaInfo {
 }
 
 impl QuotaInfo {
-    fn counts(&self, labels: &HashMap<String, String>, launched_by: &str) -> bool {
+    /// `person` is whom the session is for; none is this client's own.
+    fn counts(&self, labels: &HashMap<String, String>, launched_by: &str, person: Option<&str>) -> bool {
         match self.label.is_empty() {
-            // Whom a session is for it does not say: one's own quota shows once one has used something of it.
-            true if !self.person.is_empty() => self.yours > 0.0,
+            true if !self.person.is_empty() => person.map_or(self.mine, |p| p == self.person),
             true => launched_by.strip_prefix("client:") == Some(&self.client),
             false => labels.get(&self.label) == self.value.as_ref(),
+        }
+    }
+
+    /// It counts the sessions that have no such label.
+    fn of_the_rest(&self) -> bool {
+        self.value.is_none() && !self.label.is_empty()
+    }
+
+    /// `has` and `its`, as whom it counts is one, several, or whoever reads it.
+    fn has_its(&self) -> (&'static str, &'static str) {
+        match () {
+            _ if self.mine => ("have", "your"),
+            _ if self.of_the_rest() => ("have", "their"),
+            _ if !self.person.is_empty() => ("has", "their"),
+            _ => ("has", "its"),
         }
     }
 
@@ -157,11 +176,18 @@ impl QuotaInfo {
 #[uniffi::export]
 pub fn quota_who(q: &QuotaInfo) -> String {
     match &q.value {
+        _ if q.mine => "you".into(),
         _ if !q.person.is_empty() => q.person.clone(),
         _ if q.label.is_empty() => q.client.clone(),
         None => format!("no {}", q.label),
         Some(value) => value.clone(),
     }
+}
+
+/// The same in a sentence, where *no project used 8%* would say that none did: `sessions without a project`.
+#[uniffi::export]
+pub fn quota_subject(q: &QuotaInfo) -> String {
+    if q.of_the_rest() { format!("sessions without a {}", q.label) } else { quota_who(q) }
 }
 
 #[uniffi::export]
@@ -174,7 +200,7 @@ pub fn quota_state(q: &QuotaInfo) -> QuotaState {
     }
 }
 
-/// The quota that a session is nearest to the end of: one with these labels under that account, begun by `launched_by`.
+/// The quota that a session of this client's person is nearest to the end of: one with these labels under that account, begun by `launched_by`.
 /// What refuses goes before what only warns.
 #[uniffi::export]
 pub fn tightest_quota(
@@ -183,8 +209,18 @@ pub fn tightest_quota(
     labels: &HashMap<String, String>,
     launched_by: &str,
 ) -> Option<QuotaInfo> {
+    tightest_for(quotas, account, labels, launched_by, None)
+}
+
+fn tightest_for(
+    quotas: &[QuotaInfo],
+    account: &str,
+    labels: &HashMap<String, String>,
+    launched_by: &str,
+    person: Option<&str>,
+) -> Option<QuotaInfo> {
     let near = |q: &QuotaInfo| (quota_state(q) == QuotaState::Spent, q.used / q.most);
-    let its = quotas.iter().filter(|q| q.account == account && q.counts(labels, launched_by));
+    let its = quotas.iter().filter(|q| q.account == account && q.counts(labels, launched_by, person));
     its.max_by(|a, b| near(a).partial_cmp(&near(b)).unwrap_or(std::cmp::Ordering::Equal)).cloned()
 }
 
@@ -192,17 +228,14 @@ pub fn tightest_quota(
 /// percent of percents.
 #[uniffi::export]
 pub fn quota_line(q: &QuotaInfo) -> QuotaLine {
-    let QuotaInfo { account, value, .. } = q;
+    let (account, (has, its)) = (&q.account, q.has_its());
     let (most, used) = (q.said(q.most), q.said(q.used));
-    let has = if value.is_none() && !q.label.is_empty() { "used" } else { "has used" };
     let tokens = if q.of_a_window() { "" } else { " tokens" };
     let says = match quota_state(q) {
-        QuotaState::Spent if has == "used" => format!("used all {most}{tokens} of {account}"),
-        QuotaState::Spent if !q.person.is_empty() => format!("has used their {most}{tokens} of {account}"),
-        QuotaState::Spent => format!("has used its {most}{tokens} of {account}"),
-        _ => format!("{has} {used}{tokens} of {account}, may use {most}"),
+        QuotaState::Spent => format!("{has} used {its} {most}{tokens} of {account}"),
+        _ => format!("{has} used {used}{tokens} of {account}, may use {most}"),
     };
-    QuotaLine { who: quota_who(q), says }
+    QuotaLine { who: quota_subject(q), says }
 }
 
 /// `26%, may use 30%`.
@@ -230,11 +263,11 @@ pub fn quota_left(q: &QuotaInfo) -> String {
         true => format!("{} more", q.said(left)),
         false => format!("{} more tokens", q.said(left)),
     };
-    let who = quota_who(q);
+    let (who, (has, its)) = (quota_subject(q), q.has_its());
     match left > 0.0 {
         true => format!("{who} may use {more} {}", q.during()),
         false if quota_state(q) == QuotaState::SpentWarns => {
-            format!("{who} is over its {} {}, which only warns", q.said(q.most), q.during())
+            format!("{who} {has} used up {its} {} {}, which only warns", q.said(q.most), q.during())
         }
         false => String::new(),
     }
@@ -292,7 +325,9 @@ pub fn account_left(a: &ClaudeTokenInfo) -> String {
 /// The quota that a session is to be shown with, from four fifths on.
 #[uniffi::export]
 pub fn quota_of_session(quotas: &[QuotaInfo], s: &SessionInfo) -> Option<QuotaInfo> {
-    tightest_quota(quotas, &s.claude_token, &s.labels, &s.launched_by).filter(|q| quota_state(q) != QuotaState::Quiet)
+    let person = Some(s.person.as_str()).filter(|p| !p.is_empty());
+    tightest_for(quotas, &s.claude_token, &s.labels, &s.launched_by, person)
+        .filter(|q| quota_state(q) != QuotaState::Quiet)
 }
 
 #[cfg(test)]
@@ -329,9 +364,9 @@ mod tests {
         let spent = of("demo", 30.4, 30.0);
         assert_eq!((line(&spent).as_str(), quota_left(&spent).as_str()), ("demo has used its 30% of work", ""));
         let warns = QuotaInfo { only_warns: true, ..of("", 11.0, 8.0) };
-        assert_eq!(line(&warns), "no project used 11% of work, may use 8%");
-        assert_eq!(quota_left(&warns), "no project is over its 8% this week, which only warns");
-        assert_eq!(line(&of("", 8.0, 8.0)), "no project used all 8% of work");
+        assert_eq!(line(&warns), "sessions without a project have used 11% of work, may use 8%");
+        assert_eq!(quota_left(&warns), "sessions without a project have used up their 8% this week, which only warns");
+        assert_eq!(line(&of("", 8.0, 8.0)), "sessions without a project have used their 8% of work");
         let bot = QuotaInfo {
             client: "reports-bot".into(),
             label: String::new(),
@@ -390,6 +425,26 @@ mod tests {
             (quota_amount(&of("demo", 1.0, 1.0), 40.0), quota_amount(&of("demo", 1.0, 1.0), 100.0)),
             ("40%".into(), "all".into())
         );
+    }
+
+    /// Whom a quota of a person's counts: to them it says *you*, from before they used any of it; an admin reads it on that
+    /// person's sessions, and not on their own.
+    #[test]
+    fn a_persons_quota_is_theirs_by_whom_a_session_is_for() {
+        let ines = QuotaInfo { person: "ines".into(), label: String::new(), value: None, ..of("", 17.0, 20.0) };
+        let mine = QuotaInfo { mine: true, used: 0.0, ..ines.clone() };
+        let none = labels(&[]);
+        assert_eq!(
+            quota_left(&tightest_quota(std::slice::from_ref(&mine), "work", &none, "").unwrap()),
+            "you may use 20% more this week"
+        );
+        assert!(tightest_quota(std::slice::from_ref(&ines), "work", &none, "").is_none());
+        let spent = quota_line(&QuotaInfo { used: 20.0, ..mine.clone() });
+        assert_eq!((&*spent.who, &*spent.says), ("you", "have used your 20% of work"));
+        assert_eq!(quota_line(&mine).says, "have used 0% of work, may use 20%");
+        let s = |person: &str| SessionInfo { claude_token: "work".into(), person: person.into(), ..Default::default() };
+        assert_eq!(quota_of_session(std::slice::from_ref(&ines), &s("ines")), Some(ines.clone()));
+        assert_eq!(quota_of_session(&[ines], &s("maya")), None);
     }
 
     #[test]

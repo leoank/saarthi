@@ -5,6 +5,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
 use saarthi_core::format::{ago, amount, short_path};
+use saarthi_core::harnesses::{harness_word, runs_with};
 use saarthi_core::lists::pending_line;
 use saarthi_core::projects::PROJECT;
 use saarthi_core::quotas::{QuotaState, quota_of_session, quota_short, quota_state};
@@ -249,6 +250,9 @@ pub(super) fn preview(
         "started",
         if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) },
     ));
+    if harness_word(&sess.harness) != "claude" {
+        head.push(field("agent", harness_word(&sess.harness)));
+    }
     head.push(field(
         "account",
         if sess.claude_token.is_empty() { "the machine's own login".into() } else { sess.claude_token.clone() },
@@ -387,6 +391,10 @@ fn works_on(sess: &SessionInfo) -> Vec<Span<'static>> {
     match sess.labels.get(PROJECT) {
         Some(p) => out.push(Span::styled(format!("  {p}"), t::soft())),
         None => out.push(Span::styled("  no project: P", t::dim())),
+    }
+    // Claude's go without a word: most are, and one looks for the others.
+    if harness_word(&sess.harness) != "claude" {
+        out.push(Span::styled(format!("  {}", runs_with(sess)), t::soft()));
     }
     out
 }

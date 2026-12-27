@@ -203,7 +203,9 @@ message Ended {
 
 // A quota that the hub refused something at (ADR-0111): who raises it can go on.
 message AtQuota {
-  string quota = 1;             // its id; it may be another since, or be gone
+  // Its id; it may be another since, or be gone. Empty where it was no quota: the account is not this person's to use any
+  // more, as it is shared with them no more or was revoked (ADR-0113).
+  string quota = 1;
   string account = 2;
   int64 until_ms = 3;           // when it starts anew; 0 when that is not known
 }

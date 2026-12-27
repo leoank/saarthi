@@ -15,6 +15,7 @@ use saarthi_node::node::{Machine as Its, Node as Running, Options, Tuning};
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v2::Question;
 use saarthi_proto::failure::why;
+use serde_json::{Value, json};
 use tonic::{Response, Status, Streaming};
 
 /// The words of others that no answer to a member has: of the owner, and of another member.
@@ -1420,7 +1421,38 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
     }
     assert!(wrong.is_empty(), "{} things:\n{}", wrong.len(), wrong.join("\n"));
 
-    // Shared no more it is not there for her, as for anybody else.
+    // Shared no more it is not there for her, as for anybody else. She hears of it, as a session of hers is under it.
+    let mut hears = h.ana.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await.unwrap().into_inner();
+    let mut owner = h.owner.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await.unwrap().into_inner();
+    h.shares("ana", true).await;
+    let push = pushed(&mut hears).await;
+    assert_eq!(
+        (&push["kind"], &push["account"], &push["session_id"]),
+        (&json!("sharing"), &json!("osprey"), &json!(id))
+    );
+    // Her limit went with it, so it is set again. And that it is shared again, with what she may use of it, is said once,
+    // however often it is shared.
+    let left = h.asks(&h.owner, async |c| c.quotas().list(ListQuotasRequest {}).await).await.unwrap().quotas;
+    let whom = |q: &Quota| q.whom.clone().unwrap();
+    assert!(left.iter().all(|q| whom(q) != quota::Whom::Person("ana".into())), "{left:?}");
+    assert!(left.iter().any(|q| whom(q) == quota::Whom::Person("bittern".into())), "nobody else's goes: {left:?}");
+    let whom = Some(quota::Whom::Person("ana".into()));
+    let q =
+        Quota { account: "osprey".into(), whom, period: quota::Period::Day.into(), most: 5e6, ..Default::default() };
+    h.asks(&h.owner, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
+    h.shares("ana", false).await;
+    let push = pushed(&mut hears).await;
+    assert_eq!(push["title"], "owner shares osprey with you");
+    assert_eq!(push["body"], "You may use 5,000,000 fresh tokens a day.");
+    h.shares("ana", false).await;
+    // What is said to bittern next is the first that either hears: the owner none of hers, she none of theirs.
+    let quiet = tokio::time::timeout(Duration::from_millis(500), async {
+        tokio::select! { a = pushed(&mut hears) => a, b = pushed(&mut owner) => b }
+    });
+    h.shares("bittern", true).await;
+    h.shares("bittern", false).await;
+    let said = quiet.await;
+    assert!(said.is_err(), "{said:?}");
     h.shares("ana", true).await;
     // It is the usual one on her machine still, by the walk above: she is told what to do, and not which it is.
     let e = h
@@ -1442,6 +1474,16 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
     let accounts = h.asks(&h.ana, async |c| c.accounts().list(ListAccountsRequest {}).await).await.unwrap().accounts;
     assert_eq!(accounts.len(), 1);
     h.stop().await;
+}
+
+/// The next that is no beat.
+async fn pushed(from: &mut Streaming<Notification>) -> Value {
+    loop {
+        let push = from.message().await.unwrap().unwrap().push_json;
+        if !push.is_empty() {
+            return serde_json::from_str(&push).unwrap();
+        }
+    }
 }
 
 /// What ana's sessions ask rings for her, and not for the admins who may read them; and when she goes, what ran on her machine is

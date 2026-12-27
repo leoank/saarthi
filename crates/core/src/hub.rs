@@ -13,6 +13,7 @@ use tonic::{Response, Status};
 
 use crate::models;
 use crate::quotas::{self, QuotaInfo, RefusedTurn};
+use crate::sharing::WeekInfo;
 use crate::tailnet::{self, TailnetLogin};
 
 use super::error::{CoreError, error_chain};
@@ -81,6 +82,19 @@ impl Hub {
         F: Future<Output = Result<Response<T>, Status>>,
     {
         Ok(self.hub.ask(request, call).await?)
+    }
+
+    /// The quotas, and of the accounts that have any whose their week was.
+    pub(crate) async fn quotas_and_weeks(&self) -> Result<(Vec<QuotaInfo>, Vec<WeekInfo>), CoreError> {
+        match self.hub.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await {
+            Ok(got) => {
+                let of_the_week = |w: &v2::UsedBy| w.period() == v2::quota::Period::SevenDays;
+                let weeks = got.windows.into_iter().filter(of_the_week).map(Into::into).collect();
+                Ok((got.quotas.into_iter().map(|q| quotas::info(q, &self.you.person)).collect(), weeks))
+            }
+            Err(Failure::Outdated { .. }) => Ok(Default::default()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     async fn list(&self, filter: v2::Filter, page: String, limit: u32) -> Result<v2::ListResponse, CoreError> {
@@ -340,7 +354,8 @@ impl Hub {
     /// default, `bypassPermissions` runs every tool without asking; an empty `profile` runs
     /// it as the node's user, otherwise under that launch profile of the node (ADR-0038).
     /// `claude_token` names the Claude token to run under: None for the node's default,
-    /// empty for the node's own login (ADR-0039). `request_id` as for [`Hub::prompt`].
+    /// empty for the node's own login (ADR-0039). `harness` names the agent, empty for the node's first. `request_id` as for
+    /// [`Hub::prompt`].
     #[allow(clippy::too_many_arguments)]
     pub async fn spawn(
         &self,
@@ -353,10 +368,11 @@ impl Hub {
         profile: String,
         claude_token: Option<String>,
         labels: HashMap<String, String>,
+        harness: String,
         request_id: String,
     ) -> Result<String, CoreError> {
         let mut start = self.hub.start(On::node(node_id).dir(cwd)).prompt(prompt).model(model);
-        start = start.mode(permission_mode).profile(profile).labels(labels);
+        start = start.mode(permission_mode).profile(profile).labels(labels).harness(harness);
         start = start.account(claude_token.map(named).unwrap_or_default());
         if create {
             start = start.create();
@@ -454,17 +470,13 @@ impl Hub {
     /// The named Claude tokens the hub holds, with their dates and latest usage.
     pub async fn claude_tokens(&self) -> Result<Vec<ClaudeTokenInfo>, CoreError> {
         let got = self.ask(v2::ListAccountsRequest {}, |c, r| async move { c.accounts().list(r).await }).await?;
-        Ok(got.accounts.into_iter().map(account).collect())
+        Ok(got.accounts.into_iter().map(|a| account(a, &self.you.person)).collect())
     }
 
     /// The quotas on the accounts that this client may see, and how they stand (ADR-0111); none from a hub that knows no
     /// quotas.
     pub async fn quotas(&self) -> Result<Vec<QuotaInfo>, CoreError> {
-        match self.hub.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await {
-            Ok(got) => Ok(got.quotas.into_iter().map(quotas::info).collect()),
-            Err(Failure::Outdated { .. }) => Ok(Vec::new()),
-            Err(e) => Err(e.into()),
-        }
+        Ok(self.quotas_and_weeks().await?.0)
     }
 
     /// Raises a quota to `most`, as it is by now: one that is gone, or has more already, stays as it is.
@@ -500,13 +512,15 @@ impl Hub {
     /// returns the token as it is now.
     pub async fn set_claude_token_expiry(&self, name: String, expires_ms: i64) -> Result<ClaudeTokenInfo, CoreError> {
         let req = v2::SetAccountDefaultsRequest { name, expires_ms: Some(expires_ms), default_model: None };
-        Ok(account(self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?))
+        let now = self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?;
+        Ok(account(now, &self.you.person))
     }
 
     /// Sets a token's default model (ADR-0079), empty to clear; returns the token as it is now.
     pub async fn set_claude_token_model(&self, name: String, model: String) -> Result<ClaudeTokenInfo, CoreError> {
         let req = v2::SetAccountDefaultsRequest { name, expires_ms: None, default_model: Some(model) };
-        Ok(account(self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?))
+        let now = self.ask(req, |c, r| async move { c.accounts().set(r).await }).await?;
+        Ok(account(now, &self.you.person))
     }
 
     /// The models a Claude token's account can use (ADR-0093), newest first; an empty name

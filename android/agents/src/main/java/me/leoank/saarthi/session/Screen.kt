@@ -164,7 +164,7 @@ fun SessionScreen(
                 // Asked for quietly, and not while something waits on the person.
                 project = if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
                 // What changes how one goes on is said without being asked for.
-                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota,
+                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota, lost = model.conn.lost(s),
             )
             Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
@@ -393,7 +393,7 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
@@ -401,6 +401,7 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
             if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
             if (quota != null && !tight) QuotaHead(quota)
+            if (lost != null && !tight) Line(Modifier.step(24.dp)) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
             if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }
             if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
         }

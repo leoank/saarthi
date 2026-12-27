@@ -51,6 +51,16 @@ impl Hub {
         Ok(out)
     }
 
+    /// How many sessions run under each account, and for whom.
+    pub(crate) async fn under_accounts(&self) -> Result<Vec<(String, String, u32)>, Status> {
+        let live = Filter { ended: Some(false), ..Default::default() };
+        let mut out: BTreeMap<(String, String), u32> = BTreeMap::new();
+        for s in self.db.sessions(&live).await.map_err(internal)? {
+            *out.entry((s.account.clone(), self.authz.whose(&s))).or_default() += 1;
+        }
+        Ok(out.into_iter().map(|((account, person), n)| (account, person, n)).collect())
+    }
+
     /// What was used in the last days of the sessions a person may see. As dear as the statistics of as many days.
     pub(crate) async fn uses_for(
         &self,

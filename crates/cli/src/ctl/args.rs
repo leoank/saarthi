@@ -210,8 +210,8 @@ pub enum Ctl {
     /// (ADR-0079): an alias such as `opus` or a model id, or `clear` for Claude Code's own.
     #[command(alias = "token-model")]
     AccountModel { name: String, model: String },
-    /// Let another person's sessions run under an account (ADR-0113), or with `--end` no more, from their next request on. Its
-    /// owner's, and an admin's.
+    /// Let another person's sessions run under an account (ADR-0113), or with `--end` no more, from their next request on, and
+    /// their limit on it is removed. Its owner's, and an admin's.
     Share {
         account: String,
         person: String,

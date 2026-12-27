@@ -308,7 +308,8 @@ pub struct Ended {
 #[serde(default)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AtQuota {
-    /// its id; it may be another since, or be gone
+    /// Its id; it may be another since, or be gone. Empty where it was no quota: the account is not this person's to use any
+    /// more, as it is shared with them no more or was revoked (ADR-0113).
     #[prost(string, tag = "1")]
     pub quota: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]

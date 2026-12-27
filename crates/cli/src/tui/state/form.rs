@@ -1,22 +1,26 @@
 //! The form that starts a session, or forks one.
 
-use saarthi_core::NodeInfo;
+use saarthi_core::harnesses::{agents_offered, start_modes};
 use saarthi_core::models::ModelChoice;
-use saarthi_core::vocabulary::MODES;
+use saarthi_core::vocabulary::PermissionMode;
+use saarthi_core::{HarnessInfo, NodeInfo};
 
 use super::{Key, Mode, State, action::Action, input::typed};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewForm {
     pub node: usize,
+    /// The agent, of those that the machine has ([`State::form_agent`]). A fork is its session's.
+    pub agent: usize,
     pub cwd: String,
     pub prompt: String,
     pub model: usize,
+    /// Of the modes that its agent can be started in ([`State::form_modes`]).
     pub mode: usize,
     /// 0 the node's default, then each account, then the node's own login; for a fork,
     /// [`State::resume_choices`].
     pub account: usize,
-    pub field: usize,
+    pub field: Field,
     /// The project typed; until then it is the likely one of its folder. A fork has its parent's.
     pub project: Option<String>,
     /// The session this forks (ADR-0087); None for a new session.
@@ -33,7 +37,18 @@ pub struct ForkOf {
     pub cwd: String,
 }
 
-pub const FORM_FIELDS: usize = 7;
+/// A line of the form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Node,
+    Agent,
+    Directory,
+    Prompt,
+    Model,
+    Permissions,
+    Account,
+    Project,
+}
 
 /// The account a new session's form starts it under, for its model list: the picked
 /// token, the node's default for "node default", none for the machine's own login.
@@ -58,13 +73,19 @@ impl State {
         let draft = self.drafts.get(&Default::default()).cloned().unwrap_or_default();
         NewForm {
             node: index,
+            // As the last one there.
+            agent: self
+                .sessions_of(&node.id)
+                .first()
+                .and_then(|s| node.harnesses.iter().position(|h| h.name == s.harness))
+                .unwrap_or(0),
             cwd: node.spawn_roots.first().cloned().unwrap_or_default(),
             // What was typed here or on another client and not sent (item 7).
             prompt: draft.text,
             model: 0,
             mode: 0,
             account: 0,
-            field: 1,
+            field: Field::Directory,
             project: None,
             fork: None,
             why: draft.why,
@@ -86,12 +107,13 @@ impl State {
         };
         NewForm {
             node: index,
+            agent: 0,
             cwd,
             prompt: String::new(),
             model: 0,
             mode: 0,
             account: 0,
-            field: 0,
+            field: Field::Node,
             project: None,
             fork: Some(of),
             why: None,
@@ -115,6 +137,38 @@ impl State {
             return Mode::New(f);
         }
         Mode::New(self.fork_form(index, ForkOf { node, session, cwd }))
+    }
+
+    /// The lines of a form: the agent has one where there is something to say of it.
+    pub fn form_fields(&self, node: &NodeInfo, f: &NewForm) -> Vec<Field> {
+        use Field::*;
+        let agent = f.fork.is_none() && !agents_offered(node).is_empty();
+        let all = [Node, Agent, Directory, Prompt, Model, Permissions, Account, Project];
+        all.into_iter().filter(|x| agent || *x != Agent).collect()
+    }
+
+    /// The agent that the form starts, as its machine has it; none from a hub that does not say.
+    pub fn form_agent<'a>(&self, node: &'a NodeInfo, f: &NewForm) -> Option<&'a HarnessInfo> {
+        match &f.fork {
+            Some(of) => {
+                let its = self.live.sessions.get(&of.session).map(|s| s.harness.as_str()).unwrap_or_default();
+                node.harnesses.iter().find(|h| h.name == its)
+            }
+            None => node.harnesses.get(f.agent),
+        }
+    }
+
+    pub fn form_modes(&self, node: &NodeInfo, f: &NewForm) -> Vec<&'static PermissionMode> {
+        start_modes(self.form_agent(node, f))
+    }
+
+    /// The accounts that the form offers: of an agent that takes none of the hub's, the machine's own login alone.
+    pub fn form_accounts(&self, node: &NodeInfo, f: &NewForm) -> Vec<(String, Option<String>)> {
+        match self.form_agent(node, f) {
+            Some(h) if h.own_login => vec![(format!("{}'s own login", node.name), Some(String::new()))],
+            _ if f.fork.is_some() => self.resume_choices(),
+            _ => self.account_choices(node),
+        }
     }
 
     /// The account choices on the form: the node's default, each account, its own login.
@@ -156,18 +210,22 @@ impl State {
             return (Mode::Normal, None);
         }
         let node = nodes[f.node.min(nodes.len() - 1)].clone();
-        let accounts = if f.fork.is_some() { self.resume_choices() } else { self.account_choices(&node) };
+        let accounts = self.form_accounts(&node, &f);
+        // Its models are its own to pick: those listed here are of the hub's accounts.
+        let its_own = self.form_agent(&node, &f).is_some_and(|h| h.own_login);
+        let fields = self.form_fields(&node, &f);
+        let at = fields.iter().position(|x| *x == f.field).unwrap_or(0);
         let cycle = |i: usize, n: usize, forward: bool| {
             if forward { (i + 1) % n } else { (i + n - 1) % n }
         };
         match key {
             Key::Esc => return (Mode::Normal, None),
-            Key::Tab | Key::Down => f.field = (f.field + 1) % FORM_FIELDS,
-            Key::BackTab | Key::Up => f.field = (f.field + FORM_FIELDS - 1) % FORM_FIELDS,
+            Key::Tab | Key::Down => f.field = fields[(at + 1) % fields.len()],
+            Key::BackTab | Key::Up => f.field = fields[(at + fields.len() - 1) % fields.len()],
             Key::Left | Key::Right => {
                 let fwd = key == Key::Right;
                 match f.field {
-                    0 => {
+                    Field::Node => {
                         let i = cycle(f.node, nodes.len(), fwd);
                         let field = f.field;
                         f = match f.fork.take() {
@@ -176,15 +234,21 @@ impl State {
                         };
                         f.field = field;
                     }
-                    3 => {
+                    Field::Agent => {
+                        // What was picked of the one before may be nothing to this one.
+                        (f.model, f.mode, f.account) = (0, 0, 0);
+                        f.agent = cycle(f.agent, node.harnesses.len(), fwd);
+                    }
+                    Field::Model if its_own => {}
+                    Field::Model => {
                         f.model =
                             cycle(f.model, self.model_choices(&form_account(&node, &accounts, f.account)).len(), fwd)
                     }
                     // A fork runs as its session ran.
-                    4 if f.fork.is_some() => {}
-                    4 => f.mode = cycle(f.mode, MODES.len(), fwd),
-                    5 => f.account = cycle(f.account, accounts.len(), fwd),
-                    6 if f.fork.is_none() => {
+                    Field::Permissions if f.fork.is_some() => {}
+                    Field::Permissions => f.mode = cycle(f.mode, self.form_modes(&node, &f).len(), fwd),
+                    Field::Account => f.account = cycle(f.account, accounts.len(), fwd),
+                    Field::Project if f.fork.is_none() => {
                         let names = self.project_names(&node.id, f.cwd.trim());
                         let now = self.form_project(&node.id, &f);
                         let at = names.iter().position(|n| *n == now);
@@ -203,6 +267,7 @@ impl State {
                 let model = self
                     .model_choices(&form_account(&node, &accounts, f.account))
                     .get(f.model)
+                    .filter(|_| !its_own)
                     .map(|c| c.value.clone())
                     .unwrap_or_default();
                 if let Some(of) = f.fork {
@@ -228,16 +293,25 @@ impl State {
                         prompt: f.prompt.trim().to_string(),
                         model: model.clone(),
                         // The first is the person's own setting, whatever that is.
-                        mode: if f.mode == 0 { String::new() } else { MODES[f.mode].value.to_string() },
+                        mode: match self.form_modes(&node, &f).get(f.mode) {
+                            Some(m) if f.mode > 0 => m.value.to_string(),
+                            _ => String::new(),
+                        },
                         token,
                         project,
+                        harness: node
+                            .harnesses
+                            .get(f.agent)
+                            .filter(|_| f.agent > 0)
+                            .map(|h| h.name.clone())
+                            .unwrap_or_default(),
                     }),
                 );
             }
             _ => match f.field {
-                1 => drop(typed(&mut f.cwd, key, false)),
-                2 => drop(typed(&mut f.prompt, key, true)),
-                6 if f.fork.is_none() => {
+                Field::Directory => drop(typed(&mut f.cwd, key, false)),
+                Field::Prompt => drop(typed(&mut f.prompt, key, true)),
+                Field::Project if f.fork.is_none() => {
                     let mut text = self.form_project(&node.id, &f);
                     if typed(&mut text, key, false) {
                         f.project = Some(text);

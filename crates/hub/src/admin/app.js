@@ -1307,7 +1307,7 @@ function claude() {
   }));
   sums(live, of);
   const rows = all.accounts.flatMap((c) => {
-    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, spentOf(c.name) ? el("span", {}, personOf(c.person, ","), " ", spentOf(c.name)) : personOf(c.person)));
+    const tr = el("tr", { class: c.revoked_ms ? "gone" : "" }, badgeCell("account", c.name, 40, !!c.revoked_ms), nameCell(c.name, whoseAccount(c)));
     if (c.revoked_ms) {
       tr.append(td({ "data-but": 2, title: c.revoked_by || "" }, `revoked ${ago(c.revoked_ms, now)}`));
       return [tr];
@@ -1328,8 +1328,8 @@ function claude() {
         fact("token expires", expires),
         fact("added", c.bootstrap ? said("from the file", "", "from the accounts file") : ago(c.created_ms, now))),
       ...quotasOf(c.name, s.may_set_quotas),
-      ...useOf("account", c.name, ["model", "person", "node"]),
-      doing(s.may_set_quotas ? button("set a quota", "one moment", () => askQuota(c.name)) : null, me.may.tokens ? ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+      ...useOf("account", c.name, s.shared ? ["model", "node"] : ["model", "person", "node"]),
+      doing(s.may_share ? button("share it", "one moment", () => askShare(c.name)) : null, s.may_set_quotas ? button("set a quota", "one moment", () => askQuota(c.name)) : null, me.may.tokens ? ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
         await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
         await load();
         toast(`${c.name} is revoked.`);
@@ -1352,7 +1352,10 @@ const ofWindow = (q) => q.period === "seven_day" || q.period === "five_hour";
 const anew = (ms) => (ms ? `anew ${new Date(ms).toLocaleString("en-GB", ms - Date.now() < 6 * DAY ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", "")}` : "");
 // So much of what it measures; a part of a percent is left out, as the account says none.
 const much = (q, n) => (ofWindow(q) ? `${Math.floor(n)}%` : n ? amount(n) : "0");
-const whom = (q) => (q.person ? [q.person, "person"] : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
+const whom = (q) => (q.person ? (q.person === me.person ? ["you", ""] : [q.person, "person"]) : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
+
+// The same in a sentence, where "no project may use 8%" would say that none may.
+const subject = (q) => (q.label && q.value === null ? `sessions without a ${q.label}` : whom(q)[0]);
 
 // How it stands: in a word and its colour.
 function stateOf(q) {
@@ -1377,8 +1380,7 @@ function quotaLine(q, may) {
     el("span", { class: "whom", title: who }, who, what ? el("small", {}, what) : null), quotaBar(q),
     el("span", { class: "much" }, el("b", {}, much(q, q.used)), `, may use ${much(q, q.most)}`),
     el("span", { class: `state ${kind}` }, kind === "bad" ? el("i", {}) : null, word || "\u00a0"),
-    // The form knows no person yet.
-    may && !q.person ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
+    may ? button("change", "one moment", () => askQuota(q.account, q)) : el("span", {}));
 }
 
 // The week in the order of who used most of it. What is no project's is named as what it is, and stands at the end.
@@ -1407,15 +1409,17 @@ function weekOf(w) {
   ];
 }
 
+const cap = (a, b = "", c = "") => el("div", { class: "cap" }, el("b", {}, a), el("span", {}, b), el("span", {}, c));
+
 function quotasOf(name, may) {
-  const its = ((stands && stands.quotas) || []).filter((q) => q.account === name);
-  if (!its.length) return [];
-  const cap = (a, b = "", c = "") => el("div", { class: "cap" }, el("b", {}, a), el("span", {}, b), el("span", {}, c));
+  const its = ((stands && stands.quotas) || []).filter((q) => q.account === name), with_ = sharedWith(name);
+  if (!its.length && !with_.length) return [];
   const out = el("div", { class: "quotas" });
-  const week = stands.windows.find((w) => w.account === name && w.week);
-  if (week) out.append(cap("7 days", `${Math.round(week.used)}% used, by project`, anew((its.find((q) => q.period === "seven_day") || {}).until_ms)), ...weekOf(week));
+  const week = stands.windows.find((w) => w.account === name && w.week), { shared, may_share } = stands.accounts[name] || {};
+  if (week) out.append(cap("7 days", `${Math.round(week.used)}% used, ${shared ? "and by whom" : "by project"}`, anew((its.find((q) => q.period === "seven_day") || {}).until_ms)), ...weekOf(week));
+  if (with_.length) out.append(cap("shared with", with_.every((p) => !p.quota || p.quota.period === "seven_day") ? "of the 7 days, each to their own end" : "each to their own end"), ...with_.map((p) => shareLine(name, p, may_share)));
   for (const [period, [title]] of Object.entries(PERIODS)) {
-    const of = its.filter((q) => q.period === period).sort((a, b) => b.used / b.most - a.used / a.most);
+    const of = its.filter((q) => q.period === period && !with_.some((p) => p.quota === q)).sort((a, b) => b.used / b.most - a.used / a.most);
     if (!of.length) continue;
     const token = !ofWindow(of[0]);
     out.append(cap(token ? "tokens" : "quotas", token ? title.replace("tokens ", "") : period === "seven_day" ? "of the 7 days, each to its own end" : "of the 5 hours, each to its own end", token || period === "five_hour" || !week ? anew(of[0].until_ms) : ""),
@@ -1433,6 +1437,86 @@ function spentOf(name) {
   return n ? el("b", { class: "bad" }, `${plural(n, "quota")} used up`) : null;
 }
 
+// Whose an account is; to somebody that it is only shared with, how much of it is theirs beside that.
+function whoseAccount(c) {
+  const mine = stands && stands.quotas.find((q) => q.account === c.name && q.person === me.person);
+  if (((stands && stands.accounts[c.name]) || {}).shared) return `${c.person}'s${mine ? `, you ${much(mine, mine.used)} of ${much(mine, mine.most)}` : ", shared with you"}`;
+  const n = (c.shared_with || []).length, more = spentOf(c.name) || (n && !c.revoked_ms ? `shared with ${n}` : null);
+  return more ? el("span", {}, personOf(c.person, ","), " ", more) : personOf(c.person);
+}
+
+// ---- Sharing (ADR-0113): one line for each person, with how much of it they have ----
+
+// With whom an account is shared: each with the quota that holds them, what they used of the week where that is counted, and
+// how many of their sessions run under it now.
+function sharedWith(name) {
+  const c = all.accounts.find((c) => c.name === name), now = (stands && stands.accounts[name]) || {};
+  if (!c || now.shared) return [];
+  const week = stands.windows.find((w) => w.account === name && w.week);
+  return (c.shared_with || []).map((person) => ({
+    person, now: (now.under || {})[person] || 0,
+    quota: Object.keys(PERIODS).map((p) => stands.quotas.find((q) => q.account === name && q.person === person && q.period === p)).find(Boolean),
+    used: week ? (week.people.find((p) => p.name === person) || { used: 0 }).used : null,
+  }));
+}
+
+function shareLine(account, { person, now, quota: q, used }, may) {
+  const [word, kind] = q ? stateOf(q) : ["", ""];
+  // Who may use all of it has no end of their own: the line is the whole week.
+  const open = () => draw("svg", { "aria-hidden": "true" },
+    draw("line", { x1: 0, x2: "100%", y1: 15.5, y2: 15.5, stroke: "var(--theme-text-soft)", "stroke-dasharray": "2 4" }),
+    draw("rect", { x: 0, y: 8, height: 7, width: `${Math.min(100, used || 0)}%`, fill: "var(--theme-run)" }));
+  return el("div", { class: "quota" },
+    el("span", { class: "whom", title: person }, badge("person", person, 20), person), q ? quotaBar(q) : open(),
+    el("span", { class: "much" }, ...(q ? [el("b", {}, much(q, q.used)), `, may use ${much(q, q.most)}`] : used === null ? ["may use all"] : [el("b", {}, `${Math.floor(used)}%`), ", may use all"])),
+    el("span", { class: `state ${kind}` }, kind === "bad" ? el("i", {}) : null, word || (now ? `${plural(now, "session")} now` : "nothing now")),
+    may ? button("change", "one moment", () => askShare(account, person, q)) : el("span", {}));
+}
+
+// The form that shares an account, or changes how much somebody has of it. An admin picks from the people; anybody else
+// writes a name, as they are told of nobody.
+function askShare(account, person = "", q = null) {
+  const d = open("dlg-share"), f = d.querySelector("form").elements, c = all.accounts.find((c) => c.name === account);
+  const names = me.may.people ? all.people.filter((p) => !p.offboarded_ms && p.name !== c.person && !(c.shared_with || []).includes(p.name)).map((p) => p.name) : null;
+  $("share-people").replaceChildren(names ? el("select", { name: "person", required: true }, ...names.map((n) => new Option(n, n))) : el("input", { name: "person", required: true, autocomplete: "off", placeholder: "their name on this hub" }));
+  $("share-whom").hidden = !!person;
+  if (person) $("share-people").replaceChildren(el("input", { type: "hidden", name: "person", value: person }));
+  f.period.replaceChildren(...Object.entries(PERIODS).map(([k, [, text]]) => new Option(text, k)));
+  f.account.value = account;
+  f.id.value = q ? q.id : "";
+  f.is.value = person ? "shared" : "";
+  // An API key has no windows.
+  f.period.value = q ? q.period : c.kind === "api_key" ? "month" : "seven_day";
+  f.most.value = q ? (ofWindow(q) ? q.most : q.most / 1e6) : c.kind === "api_key" ? 2 : 20;
+  f.much.value = person && !q ? "all" : "most";
+  $("share-title").textContent = person ? `${account}, shared with ${person}` : `share ${account}`;
+  $("share-does").textContent = person ? "change it" : "share it";
+  $("share-does").disabled = !!names && !person && !names.length;
+  $("share-ends").hidden = !person;
+  shareSays();
+}
+
+function shareAsked() {
+  const f = $("dlg-share").querySelector("form").elements;
+  const q = { id: f.id.value, account: f.account.value, client: "", label: "", value: null, person: f.person.value.trim(), period: f.period.value, warns: false };
+  q.most = Number(f.most.value) * (ofWindow(q) ? 1 : 1e6);
+  q.zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return { q, all: f.much.value === "all", is: !!f.is.value };
+}
+
+function shareSays() {
+  const d = $("dlg-share"), { q, all: whole, is } = shareAsked(), who = q.person || "They";
+  for (const l of d.querySelectorAll(".line")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
+  const good = whole || (q.most > 0 && (!ofWindow(q) || q.most <= 100));
+  const n = ofWindow(q) ? `${+q.most.toFixed(1)}% of the ${PERIODS[q.period][2]}` : `${amount(q.most)} ${PERIODS[q.period][2]}`;
+  const may = !good ? "Say how much." : whole ? `${who} may use all of it, and what you run under it stops with it.` : `At ${n} ${q.person || "they"} get${q.person ? "s" : ""} no more answers until that begins anew, or you raise it.`;
+  const now = sharedWith(q.account).find((p) => p.person === q.person);
+  if ($("share-does").disabled) return $("share-says").replaceChildren(el("p", {}, `Everybody on this hub has ${q.account} already.`));
+  $("share-says").replaceChildren(...(is
+    ? [el("p", {}, `${who} has ${now && now.now ? plural(now.now, "session") : "no session"} under ${q.account} now. ${may}`)]
+    : [el("p", {}, `${who} can run sessions under ${q.account} from now, on machines of their own. ${may}`), el("p", {}, `${who} see${q.person ? "s" : ""} how full ${q.account} is, and nothing of what you use it for.`)]));
+}
+
 // The form for a new quota on an account, or for one that there is.
 async function askQuota(account, q = null) {
   const { projects } = await call("GET", "/api/projects");
@@ -1442,17 +1526,20 @@ async function askQuota(account, q = null) {
   f.project.replaceChildren(...names.map((n) => new Option(n, n)));
   f.client.replaceChildren(...clients.map((n) => new Option(n, n)));
   f.period.replaceChildren(...Object.entries(PERIODS).map(([k, [, text]]) => new Option(text, k)));
+  const people = [...new Set([...(q && q.person ? [q.person] : []), ...(me.may.people ? all.people.filter((p) => !p.offboarded_ms).map((p) => p.name) : [me.person, ...((all.accounts.find((c) => c.name === account) || {}).shared_with || [])])])];
+  f.person.replaceChildren(...people.map((n) => new Option(n, n)));
   for (const [kind, of] of [["project", names], ["client", clients]]) d.querySelector(`[name=whom][value=${kind}]`).disabled = !of.length;
   f.account.value = account;
   f.id.value = q ? q.id : "";
-  f.whom.value = !q ? (names.length ? "project" : "without") : q.client ? "client" : q.label !== "project" ? "label" : q.value === null ? "without" : "project";
-  if (q && q.client) f.client.value = q.client;
+  f.whom.value = !q ? (names.length ? "project" : "without") : q.person ? "person" : q.client ? "client" : q.label !== "project" ? "label" : q.value === null ? "without" : "project";
+  if (q && q.person) f.person.value = q.person;
+  else if (q && q.client) f.client.value = q.client;
   else if (q && q.label === "project" && q.value !== null) f.project.value = q.value;
   else if (q && q.label !== "project") f.label.value = q.value === null ? q.label : `${q.label}=${q.value}`;
   if (q) f.period.value = q.period;
   f.most.value = q ? (ofWindow(q) ? q.most : q.most / 1e6) : 30;
   f.then.value = q && q.warns ? "warn" : "refuse";
-  $("quota-title").textContent = q ? `the quota of ${whom(q)[0]} on ${account}` : `a quota on ${account}`;
+  $("quota-title").textContent = q ? `the quota of ${subject(q)} on ${account}` : `a quota on ${account}`;
   $("quota-does").textContent = q ? "change it" : "set it";
   $("quota-remove").hidden = !q;
   quotaSays();
@@ -1464,20 +1551,21 @@ function quotaAsked() {
   const [key, ...value] = f.label.value.trim().split("=");
   const of = {
     project: { label: "project", value: f.project.value }, without: { label: "project", value: null }, client: { client: f.client.value },
+    person: { person: f.person.value },
     label: { label: key, value: value.length ? value.join("=") : null },
   }[f.whom.value];
-  const q = { id: f.id.value, account: f.account.value, client: "", label: "", value: null, ...of, period: f.period.value, warns: f.then.value === "warn" };
+  const q = { id: f.id.value, account: f.account.value, client: "", person: "", label: "", value: null, ...of, period: f.period.value, warns: f.then.value === "warn" };
   q.most = Number(f.most.value) * (ofWindow(q) ? 1 : 1e6);
   q.zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return q;
 }
 function quotaSays() {
-  const d = $("dlg-quota"), q = quotaAsked(), [who] = whom(q);
+  const d = $("dlg-quota"), q = quotaAsked(), who = subject(q);
   for (const l of d.querySelectorAll(".line")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
   const [, , of] = PERIODS[q.period], n = (x) => (ofWindow(q) ? `${+x.toFixed(1)}%` : amount(x));
-  const good = q.most > 0 && (!ofWindow(q) || q.most <= 100) && (q.client || q.label);
+  const good = q.most > 0 && (!ofWindow(q) || q.most <= 100) && (q.person || q.client || q.label);
   $("quota-says").textContent = !good ? "Say whom it counts, and how much." :
-    `${who} may use ${n(q.most)} ${ofWindow(q) ? `of ${q.account}'s` : "of its"} ${of}. At ${n(q.most * 0.8)} you are told. ${q.warns ? "Used up, you are told again, and it goes on." : "Used up, nothing more of it is answered until that begins anew, or you raise it."}`;
+    `${q.person === me.person ? "You" : who} may use ${n(q.most)} ${ofWindow(q) ? `of ${q.account}'s` : "of its"} ${of}. At ${n(q.most * 0.8)} you are told. ${q.warns ? "Used up, you are told again, and it goes on." : "Used up, nothing more of it is answered until that begins anew, or you raise it."}${q.person ? ` It counts all that is for ${q.person === me.person ? "you" : q.person}: by phone and terminal, by an app, and by what their agents start, on every machine.` : ""}`;
 }
 
 // Over the accounts: the window that is nearest its end, and what all of them did.
@@ -1729,7 +1817,7 @@ function wire() {
     await call("POST", "/api/quotas", q);
     stands = await call("GET", "/api/now");
     drawAnew();
-    toast(`${whom(q)[0]} has a quota on ${q.account}.`);
+    toast(`${subject(q)} ${q.person === me.person || (q.label && q.value === null) ? "have" : "has"} a quota on ${q.account}.`);
   });
   $("quota-remove").onclick = () => askHere($("quota-remove").parentElement, "Remove it? What it held up goes on.", "remove", "removing", "keep it", async () => {
     await call("DELETE", `/api/quotas/${encodeURIComponent($("dlg-quota").querySelector("form").elements.id.value)}`);
@@ -1738,6 +1826,26 @@ function wire() {
     drawAnew();
     toast("The quota is removed.");
   });
+  $("dlg-share").querySelector("form").addEventListener("input", shareSays);
+  // How much goes first: should the second fail, nobody has more than was meant.
+  dialogForm("dlg-share", async () => {
+    const { q, all: whole, is } = shareAsked();
+    if (!whole) await call("POST", "/api/quotas", q);
+    else if (q.id) await call("DELETE", `/api/quotas/${encodeURIComponent(q.id)}`);
+    if (!is) await call("POST", `/api/accounts/${encodeURIComponent(q.account)}/share`, { person: q.person });
+    await load();
+    toast(is ? `${q.person} may use ${whole ? "all of" : "so much of"} ${q.account}.` : `${q.account} is shared with ${q.person}.`);
+  });
+  $("share-ends").onclick = () => {
+    const { q } = shareAsked(), now = sharedWith(q.account).find((p) => p.person === q.person), n = now ? now.now : 0;
+    const stays = n ? ` The ${n === 1 ? "session stays, and can" : `${n} sessions stay, and can`} go on under another account.` : "";
+    askHere($("share-ends").parentElement, `Share ${q.account} no more with ${q.person}? What is just being written is finished, and the next request is refused.${stays}`, "share no more", "ending it", "keep it shared", async () => {
+      await call("POST", `/api/accounts/${encodeURIComponent(q.account)}/share`, { person: q.person, ends: true });
+      await load();
+      $("dlg-share").close();
+      toast(`${q.account} is shared with ${q.person} no more.`);
+    });
+  };
   $("secret-copy").onclick = () =>
     navigator.clipboard.writeText($("secret-value").textContent).then(
       () => {

@@ -638,7 +638,30 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     let (_, now) = ana.get("/api/now").await;
     let seen = now["quotas"].as_array().unwrap().iter().filter(|q| q["account"] == *others);
     assert_eq!(seen.map(|q| q["person"].as_str().unwrap()).collect::<Vec<_>>(), ["ana"]);
-    assert_eq!(now["accounts"][&others]["may_set_quotas"], false);
+    let stands = |now: &Value| {
+        let a = &now["accounts"][&others];
+        ["may_set_quotas", "may_share", "shared"].map(|k| a[k].as_bool().unwrap())
+    };
+    assert_eq!((stands(&now), &now["accounts"][&others]["under"]), ([false, false, true], &json!({})));
+    let (_, now) = owner.get("/api/now").await;
+    assert_eq!(stands(&now), [true, true, false]);
+    let (_, held) = owner.get("/api/people").await;
+    let shared = |of: &Value| {
+        of["accounts"].as_array().unwrap().iter().find(|a| a["name"] == *others).unwrap()["shared_with"].clone()
+    };
+    assert_eq!(shared(&held), json!(["ana"]));
+    let (_, held) = ana.get("/api/people").await;
+    assert_eq!(shared(&held), json!([]));
+    // Her own she shares and limits like an admin theirs.
+    let hers = "/api/accounts/team/share";
+    assert_eq!(ana.post(hers, json!({"person": "nobody"})).await.0, StatusCode::NOT_FOUND);
+    let (status, limit) = ana.post("/api/quotas", set("team", json!({"person": "owner"}))).await;
+    assert_eq!((status, &limit["person"]), (StatusCode::OK, &json!("owner")));
+    assert_eq!(ana.post(hers, json!({"person": "owner"})).await.0, StatusCode::OK);
+    assert_eq!(ana.post(hers, json!({"person": "owner", "ends": true})).await.0, StatusCode::OK);
+    let limit = format!("/api/quotas/{}", limit["id"].as_str().unwrap());
+    let gone = ana.call(reqwest::Method::DELETE, &limit, None).await.0;
+    assert_eq!(gone, StatusCode::NOT_FOUND, "it went with the sharing");
     let of = |q: &Value| format!("/api/quotas/{}", q["id"].as_str().unwrap());
     let more = set(&others, json!({"id": of_ana["id"], "person": "ana", "most": 9e9}));
     assert_eq!(ana.post("/api/quotas", more).await.0, StatusCode::FORBIDDEN);

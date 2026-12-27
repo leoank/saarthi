@@ -590,7 +590,12 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
 #[test]
 fn machines_show_health_switch_keep_awake_and_take_a_default_account_and_accounts_change() {
     let mut s = state();
-    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), default_model: "opus".into(), ..Default::default() }];
+    s.live.accounts = vec![ClaudeTokenInfo {
+        name: "work".into(),
+        default_model: "opus".into(),
+        can_set: true,
+        ..Default::default()
+    }];
     s.key(Key::Char('3'));
     assert_eq!(s.key(Key::Enter), Some(Action::Health { node: "a".into() }));
     assert_eq!(s.key(Key::Down), Some(Action::Health { node: "b".into() }), "its health the first time");
@@ -776,7 +781,7 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
     s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), ..Default::default() }];
     s.key(Key::Char('n'));
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
-    assert_eq!((f.cwd.as_str(), f.field), ("/w", 1));
+    assert_eq!((f.cwd.as_str(), f.field), ("/w", Field::Directory));
     for c in "/x".chars() {
         s.key(Key::Char(c));
     }
@@ -801,8 +806,54 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
             mode: "bypassPermissions".into(),
             token: Some("work".into()),
             project: String::new(),
+            harness: String::new(),
         })
     );
+}
+
+/// A machine that has another agent beside Claude: the form has a line for it, and what does not fit that agent is not there.
+#[test]
+fn a_new_session_is_of_the_agent_that_is_picked() {
+    use saarthi_core::HarnessInfo;
+    let mut s = state();
+    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), ..Default::default() }];
+    let has = |name: &str, modes: &[&str], own_login| HarnessInfo {
+        name: name.into(),
+        modes: modes.iter().map(|m| m.to_string()).collect(),
+        own_login,
+    };
+    let pi = has("pi", &["default", "acceptEdits", "bypassPermissions"], true);
+    let harnesses = vec![has("claude-code", &[], false), pi];
+    s.apply(Change::Node { node: NodeInfo { harnesses, ..node("a", true) } });
+    let new = |s: &State| match s.mode() {
+        Mode::New(f) => f.clone(),
+        m => panic!("{m:?}"),
+    };
+    s.key(Key::Char('n'));
+    s.key(Key::BackTab);
+    assert_eq!(new(&s).field, Field::Agent);
+    s.key(Key::Right);
+    let (f, node) = (new(&s), s.live.nodes["a"].clone());
+    assert_eq!(s.form_accounts(&node, &f), [(format!("{}'s own login", node.name), Some(String::new()))]);
+    let word = |f: &NewForm| s.form_modes(&node, f).iter().map(|m| m.word).collect::<Vec<_>>();
+    assert_eq!(word(&f), ["ask", "accept edits", "bypass"]);
+    for _ in 0..4 {
+        s.key(Key::Tab);
+    }
+    assert_eq!(new(&s).field, Field::Permissions);
+    s.key(Key::Right);
+    let started = s.key(Key::Enter);
+    let Some(Action::Spawn { harness, mode, token, model, .. }) = started else { panic!("{started:?}") };
+    assert_eq!((&*harness, &*mode, token.as_deref(), &*model), ("pi", "acceptEdits", Some(""), ""));
+
+    // The next begins with the agent of the last one there; and where there is Claude alone there is no such line.
+    let of_pi = SessionInfo { harness: "pi".into(), ..session("a", "s9", 9_000) };
+    s.told([of_pi]);
+    s.draft(&DraftKey::default()).taken();
+    s.key(Key::Char('n'));
+    assert_eq!(new(&s).agent, 1);
+    let alone = NodeInfo { harnesses: vec![has("claude-code", &[], false)], ..node };
+    assert!(!s.form_fields(&alone, &new(&s)).contains(&Field::Agent));
 }
 
 fn filed(mut s: SessionInfo, project: &str) -> SessionInfo {
@@ -923,8 +974,8 @@ fn a_paste_is_one_text_in_the_box_and_a_command_nowhere() {
     // A new session's prompt has its lines too, and a box of one line has none.
     s.key(Key::Char('n'));
     let Mode::New(f) = s.mode() else { panic!() };
-    let to_prompt = (2 + 7 - f.field) % 7;
-    (0..to_prompt).for_each(|_| drop(s.key(Key::Tab)));
+    assert_eq!(f.field, Field::Directory);
+    s.key(Key::Tab);
     s.paste("first\nsecond");
     assert!(matches!(s.mode(), Mode::New(f) if f.prompt.ends_with("first\nsecond")), "{:?}", s.mode());
 }
@@ -1153,7 +1204,7 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
     s.key(Key::Ctrl('r'));
     assert_eq!(s.mode(), &Mode::Normal, "nothing was refused");
     s.told([refused.clone()]);
-    s.apply(Change::Quotas { quotas: vec![quota.clone()] });
+    s.apply(Change::Quotas { quotas: vec![quota.clone()], weeks: Vec::new() });
     let account = |name: &str| ClaudeTokenInfo { name: name.into(), seven_day_pct: Some(18.0), ..Default::default() };
     s.live.accounts = ["work", "family"].map(account).to_vec();
     s.screen.as_mut().unwrap().prompt = Some("move it over".into());
@@ -1185,12 +1236,21 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
         assert_eq!(s.key(Key::Enter), action);
     }
     // Who may not raise it is not offered to; and of a turn that nobody's prompt began there is nothing to send.
-    s.apply(Change::Quotas { quotas: vec![QuotaInfo { can_set: false, ..quota }] });
+    s.apply(Change::Quotas { quotas: vec![QuotaInfo { can_set: false, ..quota }], weeks: Vec::new() });
     assert_eq!(ways(&mut s), all[1..3]);
     s.key(Key::Esc);
     s.screen.as_mut().unwrap().prompt = None;
     s.key(Key::Ctrl('r'));
     assert_eq!((s.mode(), s.status.as_ref().unwrap().0.as_str()), (&Mode::Normal, "an admin can raise the quota"));
+    // Refused the account itself (ADR-0113) there is no sending it again while that is not there, but under another.
+    let theirs = RefusedTurn { quota: String::new(), account: "osprey".into(), ended_ms: 9 };
+    s.told([SessionInfo { claude_token: "osprey".into(), refused: Some(theirs), ..refused.clone() }]);
+    s.screen.as_mut().unwrap().prompt = Some("move it over".into());
+    assert_eq!(ways(&mut s), ["go on with family, 82% left"]);
+    s.key(Key::Esc);
+    s.live.accounts.push(account("osprey"));
+    assert_eq!(ways(&mut s)[0], "send the prompt again, as things are", "it is shared again");
+    s.key(Key::Esc);
     // Once it works again there is nothing to go on from.
     s.told([SessionInfo { busy: true, ..refused }]);
     s.key(Key::Ctrl('r'));

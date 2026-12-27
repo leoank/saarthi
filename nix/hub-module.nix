@@ -278,11 +278,12 @@ in
           "turn"
           "ended"
           "usage"
+          "sharing"
           "token"
         ]
       );
       default = [ ];
-      description = "Notification kinds not to send (ADR-0029, ADR-0032); `token` is the reminder that an account's token expires.";
+      description = "Notification kinds not to send (ADR-0029, ADR-0032); `token` is the reminder that an account's token expires, `sharing` that an account is shared with somebody.";
     };
 
     extraArgs = lib.mkOption {
