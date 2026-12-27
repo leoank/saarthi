@@ -1050,7 +1050,7 @@ mod tests {
         // Nor can one with a file that the node may not read.
         let big = w.repo.join(".claude/big");
         std::fs::File::create(&big).unwrap();
-        std::fs::set_permissions(&big, std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+        std::fs::set_permissions(&big, std::os::unix::fs::PermissionsExt::from_mode(0o000)).unwrap();
         let said = w.starts("repo").unfollowed();
         assert!(said.lacks.contains(&"its settings, as there is a file that cannot be read whole".into()), "{said:?}");
         assert!(w.starts("repo").shown().runs.iter().any(|r| r.name == UNREAD && r.programs.is_empty()));
