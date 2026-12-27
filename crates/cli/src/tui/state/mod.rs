@@ -36,7 +36,7 @@ pub use agents::Row;
 use answer::{answer, answered};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
-pub use form::{FORM_FIELDS, NewForm, form_account};
+pub use form::{Field, NewForm, form_account};
 use go_on::GoOn;
 pub use go_on::refused;
 pub use history::History;

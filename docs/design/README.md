@@ -565,6 +565,7 @@ seen*. A call that fits, as `ls`, has none of this.
 
 **Quotas** are met where they matter, in the words *demo has used 26% of work, may use 30%*. Never a percent of the quota beside percents of the account's window.
 
+- **The agent** has a line under the machine where that has more than Claude, and says itself where there is one that is not. With one that takes no account of the hub's that line says so and cannot be touched, and what is different is one sentence under it. In the lists the word stands where the account does; Claude's sessions have no mark.
 - **A new session** says under its account what is left for it, dim. Used up, it says so with a cross, then *use* another account and *raise it*, and the button at the
   foot has no ground.
 - **A session's head** has a line for its tightest quota from four fifths on, whose name is strong: `attention`, and `bad` once it is used up.

@@ -7329,6 +7329,9 @@ pub struct Harness {
     /// Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
     #[prost(string, repeated, tag = "3")]
     pub modes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// it runs on the machine's own login or key, and under no account of the hub's
+    #[prost(bool, tag = "4")]
+    pub own_login: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}

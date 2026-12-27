@@ -3,10 +3,10 @@
 use ratatui::Frame;
 use ratatui::text::{Line, Span};
 use saarthi_core::format::short_path;
-use saarthi_core::vocabulary::MODES;
+use saarthi_core::harnesses::{harness_note, harness_word};
 
 use super::popup;
-use crate::tui::state::{FORM_FIELDS, NewForm, State};
+use crate::tui::state::{Field, NewForm, State};
 use crate::tui::theme::{self as t, Ink};
 
 /// The form that starts a session, or forks one.
@@ -15,45 +15,43 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     let Some(node) = nodes.get(form.node.min(nodes.len().saturating_sub(1))) else {
         return;
     };
-    let accounts = if form.fork.is_some() { s.resume_choices() } else { s.account_choices(node) };
-    let account = accounts.get(form.account).map(|a| a.0.clone()).unwrap_or_default();
-    let fields: [(&str, String, bool); FORM_FIELDS] = [
-        ("Node", node.name.clone(), true),
-        ("Directory", form.cwd.clone(), false),
-        (
-            "Prompt",
-            if form.prompt.is_empty() && form.field != 2 {
-                "(none: starts idle)".into()
-            } else {
-                form.prompt.replace('\n', " ⏎ ")
+    let accounts = s.form_accounts(node, form);
+    let agent = s.form_agent(node, form);
+    let (modes, its_own) = (s.form_modes(node, form), agent.is_some_and(|h| h.own_login));
+    let mode = modes.get(form.mode).or(modes.first()).copied();
+    let fork = form.fork.is_some();
+    let of = |field: Field| -> (&str, String, bool) {
+        let on = form.field == field;
+        match field {
+            Field::Node => ("Node", node.name.clone(), true),
+            Field::Agent => {
+                ("Agent", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default()), node.harnesses.len() > 1)
+            }
+            Field::Directory => ("Directory", form.cwd.clone(), false),
+            Field::Prompt if form.prompt.is_empty() && !on => ("Prompt", "(none: starts idle)".into(), false),
+            Field::Prompt => ("Prompt", form.prompt.replace('\n', " ⏎ "), false),
+            Field::Model if its_own => ("Model", "its own".into(), true),
+            Field::Model => {
+                let account = crate::tui::state::form_account(node, &accounts, form.account);
+                ("Model", model_label(&s.model_choices(&account), form.model), true)
+            }
+            Field::Permissions if fork => ("Permissions", "as it ran".into(), false),
+            Field::Permissions => ("Permissions", mode.map(|m| m.word.to_string()).unwrap_or_default(), true),
+            Field::Account => {
+                ("Account", accounts.get(form.account).map(|a| a.0.clone()).unwrap_or_default(), accounts.len() > 1)
+            }
+            Field::Project if fork => ("Project", "as its session".into(), true),
+            Field::Project => match s.form_project(&node.id, form) {
+                p if p.is_empty() && !on => ("Project", "(none)".into(), false),
+                p => ("Project", p, false),
             },
-            false,
-        ),
-        (
-            "Model",
-            model_label(&s.model_choices(&crate::tui::state::form_account(node, &accounts, form.account)), form.model),
-            true,
-        ),
-        (
-            "Permissions",
-            if form.fork.is_some() { "as it ran".into() } else { MODES[form.mode].word.to_string() },
-            form.fork.is_none(),
-        ),
-        ("Account", account, true),
-        (
-            "Project",
-            match s.form_project(&node.id, form) {
-                _ if form.fork.is_some() => "as its session".into(),
-                p if p.is_empty() && form.field != 6 => "(none)".into(),
-                p => p,
-            },
-            form.fork.is_some(),
-        ),
-    ];
+        }
+    };
     let width = f.area().width.saturating_sub(4).min(80);
     let mut lines = Vec::new();
-    for (i, (label, value, choice)) in fields.into_iter().enumerate() {
-        let on = i == form.field;
+    for field in s.form_fields(node, form) {
+        let (label, value, choice) = of(field);
+        let on = field == form.field;
         let quiet = value.starts_with('(') && !on;
         let mut spans = vec![Span::styled(format!(" {:<12} ", label.to_lowercase()), t::dim())];
         spans.push(Span::styled(
@@ -82,7 +80,11 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         ))
         .ink(t::dim()),
     );
-    if MODES[form.mode].value == "bypassPermissions" {
+    let note = agent.map(|h| harness_note(&h.name, mode.map_or("", |m| m.value))).unwrap_or_default();
+    if !note.is_empty() {
+        lines.extend(crate::tui::session::wrap(&[(format!("  {note}"), t::soft())], width as usize - 4, 2));
+    }
+    if !fork && mode.is_some_and(|m| m.value == "bypassPermissions") {
         lines.push(Line::from("  Every tool runs without asking.").ink(t::bad()));
     }
     if form.fork.is_some() {
@@ -93,7 +95,9 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             .ink(t::dim()),
         );
     }
-    let height = lines.len() as u16 + if form.fork.is_some() { 2 } else { 1 };
+    // A directory may be longer than its line.
+    let rows = |l: &Line| super::help::wrapped_rows(&l.to_string(), width as usize - 4);
+    let height = lines.iter().map(rows).sum::<usize>() as u16 + 1;
     let title = if form.fork.is_some() { "fork session" } else { "new session" };
     popup(f, s, Some(t::NEW_SESSION), title, lines, width, height);
 }

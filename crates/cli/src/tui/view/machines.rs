@@ -254,9 +254,6 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                 }
                 lines.push(Line::from(l));
             }
-            lines.push(Line::from(format!("  usage as of {}", ago(a.usage_ms, now_ms))).ink(t::dim()));
-        } else {
-            lines.push(Line::from("  no usage seen yet").ink(t::dim()));
         }
         if let Some(part) = &shared.part {
             // One's own part, full at one's limit; what others have is a line under it.
@@ -278,6 +275,11 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
         if !shared.rest.is_empty() {
             lines.push(Line::from(format!("  {}", shared.rest)).ink(t::soft()));
         }
+        let seen = match a.usage_ms {
+            0 => "  no usage seen yet".into(),
+            ms => format!("  usage as of {}", ago(ms, now_ms)),
+        };
+        lines.push(Line::from(seen).ink(t::dim()));
         lines.extend(shared.people.iter().map(|p| Line::from(format!("  {p}")).ink(t::soft())));
         // Those that the lines over it have already are not told twice.
         let told = |q: &&QuotaInfo| {

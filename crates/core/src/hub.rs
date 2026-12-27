@@ -354,7 +354,8 @@ impl Hub {
     /// default, `bypassPermissions` runs every tool without asking; an empty `profile` runs
     /// it as the node's user, otherwise under that launch profile of the node (ADR-0038).
     /// `claude_token` names the Claude token to run under: None for the node's default,
-    /// empty for the node's own login (ADR-0039). `request_id` as for [`Hub::prompt`].
+    /// empty for the node's own login (ADR-0039). `harness` names the agent, empty for the node's first. `request_id` as for
+    /// [`Hub::prompt`].
     #[allow(clippy::too_many_arguments)]
     pub async fn spawn(
         &self,
@@ -367,10 +368,11 @@ impl Hub {
         profile: String,
         claude_token: Option<String>,
         labels: HashMap<String, String>,
+        harness: String,
         request_id: String,
     ) -> Result<String, CoreError> {
         let mut start = self.hub.start(On::node(node_id).dir(cwd)).prompt(prompt).model(model);
-        start = start.mode(permission_mode).profile(profile).labels(labels);
+        start = start.mode(permission_mode).profile(profile).labels(labels).harness(harness);
         start = start.account(claude_token.map(named).unwrap_or_default());
         if create {
             start = start.create();

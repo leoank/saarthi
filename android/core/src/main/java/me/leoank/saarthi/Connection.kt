@@ -388,10 +388,10 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  user's default), under the node's launch [profile] (empty for its own user); [opened]
      *  gets its id once the node has started it. A notebook starts one too, so it is here. */
     /** [claudeToken]: null for the node's default, empty for its own login (ADR-0039). */
-    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
+    fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), harness: String = "", taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
         withHub(taken) { h ->
-            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels).joinToString("\n")
-            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, id) })
+            val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels, harness).joinToString("\n")
+            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id) })
         }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */

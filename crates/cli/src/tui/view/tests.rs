@@ -124,6 +124,35 @@ fn an_account_that_is_shared_says_whose_it_is_and_what_of_it_is_mine() {
     assert!(matches!(s.mode(), Mode::AccountModel { .. }));
 }
 
+/// The form of an agent that is not Claude says what is different, below a directory of any length; and its sessions say what
+/// they are.
+#[test]
+fn another_agent_is_said_in_the_form_and_in_the_list() {
+    use saarthi_core::HarnessInfo;
+    let mut s = sample();
+    let has = |name: &str, own_login| HarnessInfo { name: name.into(), own_login, ..Default::default() };
+    let mut node = s.live.nodes["g"].clone();
+    node.harnesses = vec![has("claude-code", false), has("pi", true)];
+    node.spawn_roots = vec![format!("/home/ank/{}", "a-long-folder/".repeat(9))];
+    s.apply(Change::Node { node });
+    let mut of_pi = s.live.sessions["s1"].clone();
+    (of_pi.harness, of_pi.claude_token) = ("pi".into(), String::new());
+    s.apply(Change::Session { session: of_pi });
+    let screen = text(&s, 140, 30);
+    assert!(screen.contains("no project: P  pi "), "{screen}");
+    s.key(Key::Char('n'));
+    let screen = text(&s, 140, 40);
+    for want in [
+        "agent        pi",
+        "ghost001's own login",
+        "model        its own",
+        "before every command and every change",
+        "│   under",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing\n{screen}");
+    }
+}
+
 #[test]
 fn rows_are_counted_as_words_wrap() {
     assert_eq!(wrapped_rows("", 10), 1);

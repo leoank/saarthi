@@ -30,6 +30,7 @@ import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.pendingLine
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.agentsSaid
+import uniffi.saarthi_core.runsWith
 import uniffi.saarthi_core.sessionWorking
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
@@ -204,8 +205,8 @@ private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: 
     said = said,
     machine = model.conn.node(s.nodeId)?.name ?: "a gone machine",
     place = s.where(),
-    // The account it runs under (ADR-0086).
-    account = s.claudeToken.ifEmpty { "own login" },
+    // The account it runs under (ADR-0086), and which agent it is where that is not Claude.
+    account = runsWith(s),
     onClick = open,
 )
 

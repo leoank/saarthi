@@ -10,6 +10,7 @@ mod demo;
 pub mod draft;
 mod error;
 pub mod format;
+pub mod harnesses;
 mod hub;
 pub mod join;
 pub mod lists;
@@ -34,6 +35,7 @@ pub use conversation::{
 };
 pub use demo::{Demo, demo};
 pub use error::CoreError;
+pub use harnesses::HarnessInfo;
 pub use hub::Hub;
 pub use join::{InviteInfo, JoinError, JoinKind, JoinLink, JoinedHub};
 pub use live::{Change, HubState, Live, StateListener};

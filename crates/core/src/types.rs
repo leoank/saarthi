@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::agents::Agent;
 use crate::asked::{self, CallInput};
 use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
+use crate::harnesses::HarnessInfo;
 use crate::lists;
 use crate::quotas::{RefusedTurn, TurnWait};
 use crate::vocabulary::network_word;
@@ -43,6 +44,8 @@ pub struct NodeInfo {
     pub app: String,
     /// Its way in to the hub is over: it is not away, and not among the machines that there are.
     pub over: bool,
+    /// The agents that it can start, the first when none is named; empty from an older hub or node.
+    pub harnesses: Vec<HarnessInfo>,
 }
 
 /// A shell a node's holder keeps (ADR-0078), to attach to again.
@@ -254,6 +257,8 @@ pub struct SessionInfo {
     pub parent_id: String,
     /// Claude's own id for it, as `claude --resume` takes it at a terminal.
     pub harness_session: String,
+    /// The harness that it is of, `claude-code` or another: [`crate::harnesses::runs_with`] says it.
+    pub harness: String,
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
@@ -553,6 +558,7 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
         terminal,
         tailnet: n.tailnet,
         app: n.app,
+        harnesses: n.harnesses.into_iter().map(Into::into).collect(),
         over: n.over,
     }
 }
@@ -640,6 +646,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         last_reply: s.last_reply,
         parent_id: s.parent,
         harness_session: s.harness_session,
+        harness: s.harness,
         launched_by: s.launched_by,
         person: s.person,
         labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),
