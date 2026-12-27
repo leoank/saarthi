@@ -179,7 +179,11 @@ async fn shell(client: &mut Client, node_id: &str, host: &str, shell_id: String)
                 Ok(None) => break None,
                 Err(e) => {
                     drop(restore);
-                    bail!("the link to {host} broke: {}", e.message());
+                    let why = format!("the link to {host} broke: {}", e.message());
+                    match attached.as_str() {
+                        "" => bail!(why),
+                        id => bail!("{why}. The shell goes on there: `saarthi connect {host} --attach {id}` rejoins it"),
+                    }
                 }
             },
             _ = left.recv() => break None,

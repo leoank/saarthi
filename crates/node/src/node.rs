@@ -251,9 +251,17 @@ impl Node {
         })
         .await?;
         let state = &opts.state_dir;
-        std::fs::create_dir_all(state).with_context(|| format!("creating {}", state.display()))?;
-        let lock = lock(state).await?;
         let place = Place::of(&opts);
+        // What was said in sessions waits in it for the hub: nobody else reads that, whoever may enter the home.
+        let made = match place.own {
+            false => crate::sockets::private_dir(state),
+            // An app's own place, which may have more in it.
+            true => {
+                std::os::unix::fs::DirBuilderExt::mode(std::fs::DirBuilder::new().recursive(true), 0o700).create(state)
+            }
+        };
+        made.with_context(|| format!("creating {}", state.display()))?;
+        let lock = lock(state).await?;
         let own = place.own;
         let api_dir = own.then(|| state.join("api"));
         if let Some(dir) = &api_dir {
@@ -763,6 +771,23 @@ mod tests {
         // Free again once the first has stopped.
         Node::start(options(&state)).await.unwrap().stop().await;
         other.stop().await;
+    }
+
+    /// What waits for the hub there has what was said in it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_state_directory_is_its_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |d: &Path| std::fs::metadata(d).unwrap().permissions().mode() & 0o777;
+        let state = dir.path().join("s");
+        Node::start(options(&state)).await.unwrap().stop().await;
+        assert_eq!(mode(&state), 0o700);
+        // The machine's own of before too; an app's that was there is as the app has it.
+        for (machine, is) in [(Some(crate::machine::Machine::of(dir.path())), 0o700), (None, 0o755)] {
+            std::fs::set_permissions(&state, PermissionsExt::from_mode(0o755)).unwrap();
+            Node::start(Options { machine, ..options(&state) }).await.unwrap().stop().await;
+            assert_eq!(mode(&state), is);
+        }
     }
 
     /// One that was killed while it started a session leaves a copy of itself that has not become the session's program

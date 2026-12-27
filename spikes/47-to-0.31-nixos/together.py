@@ -1,0 +1,27 @@
+seed()
+
+step("1. ghost001 in one switch, as its deploy has it, with one waiting on oppy")
+rid = asks(live["own"], "ask over")
+switch_ghost("the hub and its node", "bothNew", "new", "new")
+got = allow(rid, live["own"], "over"); ok("the request that was held is allowed", got is True, got)
+resumes("ghost001"); kept("before"); checks("ghost001"); trust()
+
+step("2. back without the guide's line")
+FORCED.append("newer hub")
+record("before")
+code, out = ghost001.execute(f"{GHOST}/bin/switch-to-configuration test 2>&1", timeout=300)
+print("    " + out.replace("\n", "\n    "))
+log = until(lambda: "newer hub" in ghost001.execute("journalctl -u saarthi-hub -o cat -n 40")[1] and ghost001.execute("journalctl -u saarthi-hub -o cat -n 40")[1], 30)
+ok("0.30.3 does not start, and says why", log, ghost001.execute("journalctl -u saarthi-hub -o cat -n 20")[1])
+time.sleep(12)
+print(f"    systemd has started it again {unit(ghost001, 'saarthi-hub', 'NRestarts')} times")
+kept("before")
+
+step("3. the line, though the hub is tried over and over")
+hub_back(lambda: ghost001.succeed("systemctl start saarthi-hub"))
+is_.update(hub="old", ghost001="old"); ghost001.execute("rm -f /run/away")
+linked("ghost001", "oppy"); resumes("ghost001"); kept("before"); checks("back")
+
+step("4. there again, and oppy too")
+hub_again(lambda: switch_ghost("both", "bothNew", "new", "new")); resumes("ghost001"); kept("before"); checks("again")
+switch_oppy("new"); resumes("oppy"); checks("all"); files()

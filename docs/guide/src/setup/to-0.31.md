@@ -9,8 +9,8 @@ The order that says the most as you go is this one: **the hub, then the machines
 
 | When | What happens |
 |---|---|
-| the hub is restarted | It is away for a second or less, whatever the size of its record, and the nodes are back some seconds later. Sessions run on. One that waits for you to allow something waits on, and you can allow it afterwards |
-| a machine's node is restarted | **The headless sessions that it started end**, as at every upgrade of a node. Resume them: nothing of the conversation is missing. Sessions under `saarthi run` go on, and so do shells that you opened from elsewhere. A terminal session that waited to be allowed something shows its own dialog instead |
+| the hub is restarted | It is away for a second or less, whatever the size of its record, and the nodes are back some seconds later. Sessions run on. One that waits for you to allow something waits on, and you can allow it afterwards. A terminal in which you have a shell open with `saarthi connect` is cut off: press Enter, and rejoin the shell with `saarthi connect <machine> --attach` |
+| a machine's node is restarted | **The headless sessions that it started end**, as at every upgrade of a node. Resume them: nothing of the conversation is missing. Sessions under `saarthi run` go on, and so do shells that you opened from elsewhere: rejoin one as above. A terminal session that waited to be allowed something shows its own dialog instead |
 | the command line is newer than the hub | What the hub does not have yet is refused: *the hub is older than this program* |
 
 So upgrade a machine when its headless sessions are idle.
@@ -34,6 +34,8 @@ So upgrade a machine when its headless sessions are idle.
 2. Each machine: upgrade its node when what runs there is idle. Look for `registered with the hub` in its log, and resume what you go on with. Leave the shell holder running (`saarthi-shells`): that of 0.30 serves the new node, and your shells are in it.
 3. The command line, which comes with the node in most installations, and the app.
 
+**On NixOS, and with home-manager**, a switch is all of that: give the flake's input the new release. A switch restarts the hub (half a second in a test of the modules, on a small record), and that of a home its node and not the shell holder. A machine that has both may take them in one switch.
+
 Until its machine is upgraded, and until the hub is:
 
 - a session there is held to a [quota](hub.md#quotas) all the same, since the hub counts;
@@ -52,6 +54,9 @@ A node goes back by its old program alone, with the state that 0.31 left. The hu
 ```console
 $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'
 ```
+
+On NixOS that is `sudo systemctl stop saarthi-hub`, then `sudo -u saarthi-hub nix shell nixpkgs#sqlite -c sqlite3 /var/lib/saarthi-hub/hub.db '…'`, by its whole path in your `dataDir`, which you cannot enter yourself, and a switch to the configuration of before. Switched back without the line, the hub's service does not start, and its log says that the record *was last
+written by a newer hub*. Nothing is harmed: stop the service, run the line, start it.
 
 Then start 0.30. It keeps everything that came since and **holds nobody to a quota**. Machines and devices that joined by an
 invite go on, and **a machine's client is there as any other**, with the rights of its person: revoke it first if that is too much. **An account is shared with nobody** there, whatever 0.31 knew. **Apps are not let in** by 0.30, and what they
