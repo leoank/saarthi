@@ -230,6 +230,22 @@ fun Modifier.press(label: String? = null, enabled: Boolean = true, role: Role? =
         .combinedClickable(touches, indication = null, enabled = enabled, onClickLabel = label, role = role, onLongClick = onHold, onClick = onClick)
 }
 
+/** [press] that reaches to 48 by 48 round what is drawn, or [below] it where something else is over it. What is drawn takes no more
+ *  room and stands where it stood. */
+fun Modifier.reach(label: String? = null, enabled: Boolean = true, role: Role? = Role.Button, below: Boolean = false, onClick: () -> Unit): Modifier {
+    val drawn = IntArray(2)
+    return layout { m, c ->
+        val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+        layout(drawn[0], drawn[1]) { p.place((drawn[0] - p.width) / 2, if (below) 0 else (drawn[1] - p.height) / 2) }
+    }.press(label, enabled, role, onClick = onClick).layout { m, c ->
+        val p = m.measure(c)
+        drawn[0] = p.width
+        drawn[1] = p.height
+        val least = 48.dp.roundToPx()
+        layout(max(p.width, least), max(p.height, least)) { p.place((max(p.width, least) - p.width) / 2, if (below) 0 else (max(p.height, least) - p.height) / 2) }
+    }
+}
+
 /** A hairline from margin to margin, in the middle of whose dp it lies. */
 @Composable
 fun Hairline(modifier: Modifier = Modifier, color: Color = paint.rule) {

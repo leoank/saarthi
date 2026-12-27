@@ -210,6 +210,13 @@ fn kotlin(t: &Value) -> Result<String, String> {
         writeln!(o, "        const val {} = {}", pascal(name), size(v)).unwrap();
     }
     let ext = &t["$extensions"][EXT];
+    let ease: Vec<String> = ext["ease"].as_array().ok_or("no ease")?.iter().map(|n| format!("{n}f")).collect();
+    writeln!(
+        o,
+        "        /** The one curve, as the two points of a Bézier. */\n        val Ease = floatArrayOf({})",
+        ease.join(", ")
+    )
+    .unwrap();
     for name in ["spatial", "effects"] {
         let s = &ext["springs"][name];
         writeln!(

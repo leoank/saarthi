@@ -268,8 +268,10 @@ plan's.
   look at still.
   The guide is done and on main, looked at and approved by the owner on 2026-12-25; the decision records stay in the
   printed book.
-- [ ] G9. Motion and touch
-- [ ] G10. Identity: one mark
+- [x] G9. Motion and touch
+  *Carried*, the owner's choice of two against our pick: ADR-0118, built in [[AGS-20261227-q82j1n]]. How it feels is for a phone.
+- [x] G10. Identity: one mark
+  The wheel as Konark has it, sixteen spokes from 24 px up and eight below, in the app, the hub's page, the guide, the terminal and the README.
 - [x] G11. A sweep over what D, E and F added
   Cut by the owner to a short look for 0.31: [[AGS-20261227-cgwspz]] has what was mended, what waits for 0.32, and how the
   clients stand to a hub of 0.30.3.

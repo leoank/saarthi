@@ -51,7 +51,7 @@ internal class Figure(o: JSONObject) {
 /** Every shape the app draws, read once from the design's own file, so that the phone has the
  *  drawings' outlines and no copy of them made by hand. */
 internal class Shapes private constructor(o: JSONObject) {
-    val wheel = o.getJSONObject("wheel").let { w -> listOf(16, 24, 48).associateWith { Shape(w.getJSONObject("$it")) } }
+    val wheel = o.getJSONObject("wheel").let { w -> listOf(16, 48).associateWith { Shape(w.getJSONObject("$it")) } }
     val spokes = Shape(o.getJSONObject("spokes"))
     val saarthi = Shape(o.getJSONObject("saarthi"))
     val leaf = Shape(o.getJSONObject("leaf"))

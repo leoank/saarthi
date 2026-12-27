@@ -3,7 +3,6 @@ package me.leoank.saarthi
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -44,17 +43,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -98,7 +96,7 @@ class Passing(tab: Int) {
         start = clock.value
         from = word
         to = tab
-        clock.animateTo(tab.toFloat(), tween(PASS))
+        clock.animateTo(tab.toFloat(), Moves.of(PASS))
     }
 
     /** How strong a tab's words are, 0 to 1, and how far beside their place, in the way they go. One
@@ -114,7 +112,7 @@ class Passing(tab: Int) {
     }
 }
 
-private const val PASS = 260
+private const val PASS = Tokens.Motion.Page
 
 /** How far the words go. */
 private val WAY = 24.dp
@@ -159,7 +157,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
     // It follows its own height too: a longer prompt, the keyboard.
     LaunchedEffect(open, most, dragged) {
         if (dragged || open && most == 0f) return@LaunchedEffect
-        up.animateTo(if (open) most else 0f, tween(220))
+        up.animateTo(if (open) most else 0f, Moves.of(Tokens.Motion.Sheet))
     }
     BackHandler(enabled = open) { onOpen(false) }
     val shows = open || dragged || up.value > 0f
@@ -168,6 +166,10 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
     if (!shows) of[0] = tab
     // A tap is for writing; a drag may be for a look only.
     var write by remember { mutableStateOf(false) }
+    // As its border comes down, or up, from another place's.
+    val brim = LocalBrim.current
+    val rise = rememberRise()
+    rise.Clock()
     val rising = remember { Rising(FocusRequester()) { onOpen(false) } }
     val away = LocalFocusManager.current
     LaunchedEffect(open) {
@@ -190,7 +192,11 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                 .layout { m, c ->
                     val sheet = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight - 32.dp.roundToPx()).coerceAtLeast(closed)))
                     if (shows) high = sheet.height
-                    layout(c.maxWidth, c.maxHeight) { sheet.place(0, c.maxHeight - closed - up.value.coerceAtMost((sheet.height - closed).coerceAtLeast(0).toFloat()).roundToInt()) }
+                    layout(c.maxWidth, c.maxHeight) {
+                        val y = c.maxHeight - closed
+                        val off = coordinates?.let { rise.placed(it.positionInRoot().y + y + RIM.toPx(), brim, null, null) } ?: 0f
+                        sheet.place(0, y + off.roundToInt() - up.value.coerceAtMost((sheet.height - closed).coerceAtLeast(0).toFloat()).roundToInt())
+                    }
                 }
                 .drawWithCache {
                     val n = leaves(size.width.toDp())
@@ -199,7 +205,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                     val q = p.copy(leaves = p.leaves.map { lerp(p.ground, it, k) }, corner = lerp(p.ground, p.corner, k), ruleStrong = lerp(p.ground, p.ruleStrong, k))
                     onDrawBehind {
                         drawRect(p.shade)
-                        drawRect(p.ground, Offset(0f, RIM.toPx()), size)
+                        drawRect(p.ground, Offset(0f, RIM.toPx()), size.copy(height = size.height + (-rise.off).coerceAtLeast(0f)))
                         border(s, q, RIM.toPx(), n, null, down = true)
                     }
                 }
@@ -220,11 +226,12 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                     Modifier.height(RISING * grown).fillMaxWidth()
                         .press(if (open) "Close it" else deeds[tab]?.label, enabled = ready || open) { if (open) onOpen(false) else { onOpen(true); write = true } },
                 ) {
-                    Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.rotate(180f * (1 - far))) }) { Words("") } }
-                    for (w in listOf(passing.from, passing.to).distinct()) key(w) {
+                    Box(Modifier.held(rise)) {
+                        Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.rotate(180f * (1 - far))) }) { Words("") } }
+                        for (w in listOf(passing.from, passing.to).distinct()) key(w) {
                         val d = deeds[w]
                         if (d != null) Box(Modifier.graphicsLayer { val (strong, beside) = passing.look(w); alpha = strong; translationX = beside * WAY.toPx() }) { Said(d, far) }
-                    }
+                    } }
                 }
                 if (shows) deeds[of[0]]?.let { d -> key(d.key) { Column { d.body(this, rising) } } }
             }
@@ -239,7 +246,7 @@ private fun Said(deed: Deed, far: Float) = AnimatedContent(
     deed, contentKey = { it.key },
     transitionSpec = {
         val way = if (targetState.deep >= initialState.deep) 1 else -1
-        (fadeIn(tween(PASS / 2, PASS / 2)) + slideInHorizontally(tween(PASS)) { way * it / 7 }) togetherWith (fadeOut(tween(PASS / 2)) + slideOutHorizontally(tween(PASS)) { -way * it / 7 })
+        (fadeIn(Moves.of(PASS / 2, PASS / 2)) + slideInHorizontally(Moves.of(PASS)) { way * it / 7 }) togetherWith (fadeOut(Moves.of(PASS / 2)) + slideOutHorizontally(Moves.of(PASS)) { -way * it / 7 })
     },
     label = "deed",
 ) { d ->
@@ -263,18 +270,6 @@ private fun Said(deed: Deed, far: Float) = AnimatedContent(
 fun On(machine: String) = Row {
     Seal(machine, 18.dp, Modifier.beside().alignByBaseline())
     if (!enlarged) Words(machine, Modifier.padding(start = 7.dp).widthIn(max = 110.dp).alignByBaseline(), color = paint.textDim)
-}
-
-/** The pane at a session's foot comes up from where the area over the tabs was, as a page is entered. */
-@Composable
-fun Modifier.rises(): Modifier {
-    val up = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { up.animateTo(1f, tween(PASS)) }
-    // What the area and the tabs under it took.
-    val from = with(LocalDensity.current) { ((RISING + 50.dp) * grown).toPx() }
-    // Behind the page's foot while it comes.
-    return drawWithContent { clipRect { this@drawWithContent.drawContent() } }
-        .graphicsLayer { translationY = (1 - up.value) * (size.height - from).coerceAtLeast(0f) }
 }
 
 /** How much of the sheet shows while it is closed. */

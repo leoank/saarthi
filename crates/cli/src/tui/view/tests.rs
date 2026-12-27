@@ -326,7 +326,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     s.no_preview = true;
     let screen = text(&s, 110, 22);
     for want in [
-        "⊕ saarthi",
+        "⢎⡱ saarthi",
         "▸1 agents",
         "4 accounts",
         "2/3 machines up · 2 live sessions · 1 waiting for you",
@@ -334,7 +334,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
         "allow Bash  nix flake check",
         "⏎ open   a allow, answer   d deny",
         "── working ─",
-        "⊕ saarthi",
+        "⢎⡱ saarthi",
         " ghost001 10 min ago",
         "no project: P",
         "work 5h 3% · 7d 37%",

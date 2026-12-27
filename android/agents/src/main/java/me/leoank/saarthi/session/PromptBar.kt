@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -120,6 +122,8 @@ internal fun PromptBar(
     stop: () -> Unit,
 ) {
     val p = paint
+    val view = LocalView.current
+    val sent = { view.tick(); send() }
     // The text with its cursor, so what is put in lands where the cursor is; a change from
     // outside (a draft restored, the bar cleared once sent) puts the cursor at the end.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -160,7 +164,7 @@ internal fun PromptBar(
     // still be put in.
     val tools: @Composable () -> Unit = {
         Row {
-            if (attachPhotos != null && !answering && !outgoing && !dictation.listening) GlyphButton("photo", "Add a photo", before = 24.dp, after = if (dictation.available) 7.dp else Guide.Right) { attaching = true }
+            if (attachPhotos != null && !answering && !outgoing && !dictation.listening) GlyphButton("photo", "Add a photo", before = 24.dp, after = if (dictation.available) 11.dp else Guide.Right) { attaching = true }
             if (dictation.available && !outgoing) MicButton(dictation.listening, ::micDown, dictation::lift)
         }
     }
@@ -211,8 +215,8 @@ internal fun PromptBar(
                 sign = { if (dictation.listening) GlyphSign("mic", p.placeEdge) else GlyphSign("prompt", p.text) },
                 buttons = {
                     if (full && !dictation.listening) {
-                        if (busy && !resuming && !answering) GlyphButton("queue", "Queue", p.text, enabled = !outgoing, onClick = send)
-                        else GlyphButton("enter", if (answering) "Answer" else "Send", p.text, enabled = !outgoing, onClick = send)
+                        if (busy && !resuming && !answering) GlyphButton("queue", "Queue", p.text, enabled = !outgoing, onClick = sent)
+                        else GlyphButton("enter", if (answering) "Answer" else "Send", p.text, enabled = !outgoing, onClick = sent)
                     } else tools()
                 },
             ) {
@@ -221,7 +225,8 @@ internal fun PromptBar(
                     Words(if (dictation.latched) "listening" else "let go to stop", Modifier.align(Alignment.CenterEnd).background(p.ground).padding(start = 8.dp, end = 4.dp), color = p.textSoft)
                 } else Writing(
                     field,
-                    { field = it; if (it.text != text) onText(it.text) },
+                    // On its way it stays as it is; closed to writing, it would send the keyboard away and call it back.
+                    { if (!outgoing) { field = it; if (it.text != text) onText(it.text) } },
                     when {
                         resuming -> "go on with a prompt"
                         answering -> "or your own words"
@@ -230,7 +235,6 @@ internal fun PromptBar(
                         else -> "what next?"
                     },
                     Modifier.focusRequester(focus),
-                    enabled = !outgoing,
                     // Where a request has lines of its own to write on, the place is there.
                     waits = !waiting || answering,
                     shown = shown ?: VisualTransformation.None,
@@ -312,7 +316,8 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     }
     // A tap shows a long command whole: while it runs it stands nowhere else.
     var whole by remember(doing) { mutableStateOf(false) }
-    Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
+    // Over the prompt's line, which *stop* reaches into.
+    Lines(Modifier.zIndex(1f).press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
         ButtonLine(
             Modifier.step(35.dp),
             sign = { SignMark(Sign.Works) },
@@ -350,7 +355,7 @@ private fun MicButton(listening: Boolean, down: () -> Boolean, up: (Long) -> Uni
                     up(last - start)
                 }
             }
-            .padding(start = 8.dp, end = Guide.Right),
+            .padding(start = 12.dp, end = Guide.Right),
     ) { if (listening) Glyph("stop", paint.text) else Glyph("mic") }
 }
 
@@ -397,12 +402,13 @@ private class Ghost(private val at: Int, private val words: String, private val 
  *  at its next step; the cross drops it. */
 @Composable
 internal fun QueuedLine(q: QueuedPrompt, sendNow: () -> Unit, discard: () -> Unit) = Lines {
+    val view = LocalView.current
     ButtonLine(
         Modifier.step(35.dp),
         sign = { Box(Modifier.semantics { contentDescription = "Queued" }) { GlyphSign("queue", paint.textDim) } },
         buttons = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Quiet("now", "Send it now", Modifier.padding(vertical = 14.dp, horizontal = 12.dp), onClick = sendNow)
+                Quiet("now", "Send it now", Modifier.padding(vertical = 14.dp, horizontal = 12.dp)) { view.tick(); sendNow() }
                 GlyphButton("close", "Drop it", paint.textDim, before = 4.dp, onClick = discard)
             }
         },

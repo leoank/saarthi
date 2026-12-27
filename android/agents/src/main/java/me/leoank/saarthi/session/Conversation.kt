@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -208,6 +209,8 @@ internal fun Conversation(
         if (!under) whereabouts.at = at
         onDispose { if (whereabouts.at === at) whereabouts.at = null }
     }
+    // The calls that stood in the pane: from there each goes up into the talk.
+    val inPane = remember(v) { mutableSetOf<Any>() }
     val p = paint
     Box(modifier.fillMaxSize()) {
         if (rows.size == 0 && sent.isEmpty() && waiting.isEmpty() && !working) {
@@ -245,7 +248,7 @@ internal fun Conversation(
                     }
                     // The call that is open stands in the pane under the conversation, as what it does
                     // or asks, and not in both; here once it has a result.
-                    RowKind.SHOWN -> if (!(i == rows.size - 1 && (working || waiting.isNotEmpty()) && inPane(row))) Column {
+                    RowKind.SHOWN -> if (i == rows.size - 1 && (working || waiting.isNotEmpty()) && inPane(row)) SideEffect { inPane += row.key } else Column(Modifier.lifted(row.key in inPane)) {
                         // The first row's time is with its prompt, unless it was another day; a
                         // reply's stands under it.
                         // Its turn's line may say it already.
@@ -270,7 +273,8 @@ internal fun Conversation(
             // Its last turn was refused at a quota: how it can go on.
             if (refused != null && !working && sent.isEmpty()) item(key = "go on") { GoOn(model, s, refused, remember(version) { v.view.stoppedPrompt() }) }
             itemsIndexed(sent, key = { _, x -> "sent" + x.timeMs }) { i, x ->
-                SentTurn(x, if (i == 0 && rows.size == 0) 15.dp else 43.dp)
+                // From the line it was written on, if that was just now.
+                Box(Modifier.lifted(System.currentTimeMillis() - x.timeMs < 1000)) { SentTurn(x, if (i == 0 && rows.size == 0) 15.dp else 43.dp) }
             }
         }
         }

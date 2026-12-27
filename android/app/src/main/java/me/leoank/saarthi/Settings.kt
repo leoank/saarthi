@@ -85,7 +85,7 @@ fun SettingsScreen(
         } else Column(Modifier.fillMaxSize()) {
             head()
             Row(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 12.dp), on = t == part) { part = t }
+                for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 14.dp), on = t == part) { part = t }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { body() }
         }
@@ -151,6 +151,10 @@ private fun General(model: HubModel, tryDemo: () -> Unit, goal: String?, reached
         Line(Modifier.step(20.dp)) { Words("Android cuts the link while the phone sleeps.", color = p.textDim, lines = 2) }
     }
     Section(Pane.About)
+    Row(Modifier.fillMaxWidth().padding(start = Guide.Margin, top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Wheel(48.dp)
+        Wordmark(Modifier.padding(start = 14.dp))
+    }
     val pkg = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
     Fact("app", pkg.versionName.orEmpty())
     Fact("core", remember { runCatching { coreVersion() }.getOrDefault("not loaded") })

@@ -484,6 +484,19 @@ as it is built, with today's beside them, a member's view, the form for a rule, 
 - **What a rule would do stands over its button** before it is done, and the button says how many: *file 6 sessions*.
 - **Changed as it was built:** a title leads into the app on a phone, for a session that runs, and gives the line for a terminal elsewhere, where a link would open nothing; an admin's rule for a member says *by* whom; projects of before 30 days are behind one line.
 
+## Motion, and the one mark
+
+One round of two pages, drawn and answered on 2026-12-27: [ART-20261227-q7pwcs](../../notes/artifacts/ART-20261227-q7pwcs-what-moves-and-what-is-felt-drawn.md), three phones that play the same moments,
+and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark-drawn.md), the wheel at seven places. Two answers each, beside what was there.
+
+- **The owner:** *"For motion, go with A, and for mark go with B."* Both **against our pick**.
+- **Motion: A, carried** (ADR-0118). What one touches becomes what comes: a title goes to be the page's head, a pane's border is the next one's, a row walks to its new section. B, *printed*, wrote each page line by line as a
+  terminal does, and lit what was new for a second. We had picked it as the quieter one; the owner takes the one that says where a thing went.
+- **What is felt** went with A: a light tick at the touch for whatever is sent, two knocks for *deny*. We had asked it apart, with B's: one knock once the hub has it.
+- **The mark: B, the carved wheel.** Sixteen spokes from 24 px up, eight below, where a thin one is a third of a pixel. We had picked eight at every size, as one sign that is known again; the owner keeps Konark's count.
+- **Not answered apart, and built by our pick:** the lines of a session's head are one line that opens them once there are three. The launcher stays black. The terminal has ⢎⡱ beside the name, as B had it.
+- **Learned.** Of two answers we picked the plainer both times, and both times the owner took the one with more of the design's own in it. A mark is not judged at the size where it is weakest.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -535,6 +548,12 @@ as it is built, with today's beside them, a member's view, the form for a rule, 
 | The folder's settings as a choice in the new session's form | trusting a folder | A session that an app or another session starts has no form, so the line on the session is needed all the same |
 | A project as a row that opens | projects on the hub | Forty sessions need the page |
 | A seal or a colour for a project | projects on the hub | Its name says it; an account has no colour either |
+| Pages written line by line, with what is new lit for a second | motion | The owner, against our pick: what one touched should become what comes |
+| A page that slides in from the side; springs that swing past their end; a leaf that flies | motion | Not drawn: a session does not lie beside the list; what leaves its line looks misaligned; on its way a leaf says nothing |
+| One knock, once the hub has it | motion | Went with the lines |
+| A wheel of eight spokes at every size | the mark | The owner, against our pick; large, it is near to a car's |
+| ☸ and ⎈ in the terminal | the mark | A religious sign, and another project's mark |
+| A tile behind the wheel in a browser's tab | the mark | Takes three pixels from the wheel and looks like a seal |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),

@@ -207,8 +207,8 @@ Three details that made the difference between "precise" and "cheap":
   their box.
 - A leaf or a wheel is centred by its drawn bounds too.
 
-A target to touch is at least 48 by 48, also where the drawing is small. Rows are 72, the
-new-session line 56, each half of the controls line 48.
+A target to touch is at least 48 by 48, also where the drawing is small: then the touch reaches further than what is drawn (`Modifier.reach`). Rows are 72, the
+new-session line 56, each half of the controls line 48, and so is a line of a form.
 
 ## The headline
 
@@ -250,10 +250,20 @@ In the terminal the same line is the pane's box rule: see [The terminal](#the-te
 
 **The wheel** is Konark's: eight broad spokes and eight thin ones. A broad spoke leaves the hub
 narrow, swells to its widest a third of the way out, runs in a long curve to a slim neck and flares
-at the rim. There are five drawings, each for a range of sizes: under 20 px, under 36, under 110,
-under 420, and larger. Each smaller one leaves out a **whole element** (the beads, then the scrolls,
-then the medallions, then the thin spokes) and never shows a wrong count. Use the drawing for the
+at the rim. **It is the mark**, the same one everywhere. There are four drawings, each for a range of sizes: under 24 px, under 110,
+under 420, and larger. Each smaller one leaves out a **whole element** (the beads, then the carving, then the thin spokes, which
+would be a third of a pixel). The two small ones have one rim, 8 and 7.5 in 50. Use the drawing for the
 size; do not scale one.
+
+| Where | How large |
+|---|---|
+| the launcher | two thirds of its circle, in `text` on `ground`; the same shape alone where Android colours icons |
+| a notification | 20 in 24, white |
+| a browser's tab | the whole 16, dark or light with the system |
+| the head of the hub's page and of the guide | 40, beside सारथी; in the app's head it is the dial |
+| the app's *about*, the README | 48, and 72 |
+| the terminal's head | `⢎⡱`, a ring of dots in two cells; `⊕` where the terminal has no braille. `⊕` in the list still says *works* |
+| the app's start | the wheel in braille, 22 cells wide |
 
 **The dial.** The wheel's rim, filled clockwise from the top. It says one thing only: **how much of
 the account's five-hour window is used**. It stands at the head of the phone's pages, in *Model and
@@ -373,9 +383,20 @@ one or two that answer it, the opened row the rest, and what answers nothing is 
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the
-app the words over the tabs and the garland's light pass from tab to tab, and nothing else has been designed. On
-the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
+**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the app **what one touches becomes what comes**
+([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)), by one curve, `cubic-bezier(0.2, 0, 0, 1)`, and the times of `motion` in the tokens. Three things travel, and nothing else does:
+
+- **A session's title** goes from its row to its page's head, and back, 260 ms. What the page before held is gone in 110; what the new one holds comes in 180, from 10 lower when one goes further in.
+- **The border over a page's foot**, which is that of the area over the tabs, of a session's pane and of a sheet in turn, goes from where it stands to where it stands next: 260 ms, 240 for a sheet.
+  Below it the ground is there at once, and what it holds fades in once the border is on its way. A call or one's own words that were in the pane go up from it into the talk.
+- **A row** walks to its new section over the others, 320 ms, and its sign shuts, 160 ms, before the other one opens. While a finger is on the list every row keeps its place.
+
+The screen's borders and the tabs stand still, and nothing moves under a finger. A page that comes takes touches at once and the one that goes takes none; what is touched halfway goes on from where it is. Going back, a list is where one left it.
+With Android's *remove animations* all of it is there at once.
+
+**What is felt.** A light tick at the touch for whatever is sent: *allow*, an answer, one's words, a button that does something. Two knocks, 78 ms apart, for *deny*. Never for what arrives, nor for a way about the app. Android's own setting for the feel of a touch holds.
+
+On the hub what changes its height does so in 200 ms, `cubic-bezier(0.2, 0, 0, 1)`: a row that opens or
 closes, a question in it, a message. For less motion it is there at once.
 
 - **Nothing moves sideways.** A table's columns are as wide as they are said to be, not as what is in
@@ -437,6 +458,9 @@ does it is [the button](#buttons) at the open sheet's foot. Where the act cannot
 
 **A session that another one started** has a line of its head for that one, *from Prepare release 2.4*, which leads to it, and that one *started 3 others*, with how many of them need
 you in `attention`. Over a request in such a session stands that the one that started it cannot answer: only you can. Not with little height or large letters, where what is asked needs the room.
+
+**A session's head has room for two such lines**, 24 apart. Three or more are one of 48 that names them in short, *by another, 3 started, settings out*, what needs you in `attention`; a touch opens them,
+48 each, and shuts them. What stops the session or soon will stays out of it: a quota from four fifths on, and an account that is not yours any more. With little height or large letters the opened ones scroll in half of the page.
 
 **A folder that nobody trusted** (ADR-0114). A session that goes without its folder's settings has a line of its head with the folder's sign, *tally's own settings are left out*, in `text-soft`; the new session's form has one under
 its folder. Where the folder was trusted and has changed the line is in `attention`, and says so. A folder that brings nothing has no line at all. Both lead to the folder's sheet, **विश्वास**, as high as a sheet can be: first what trust gives away, *they run as you* and *a hook may also
@@ -548,7 +572,7 @@ Of several requests **one is shown at a time**, the oldest, and a line in `atten
 takes three quarters of the height at most, so that what was said before stays in sight; what is asked scrolls
 in it, and *allow* and *deny* never do. With less than 640 of height, counted in the letters' own size, those
 two stand beside each other; under 450 the headline, the niche and what is under the hairline step aside. What was
-answered is at 45% until the hub has closed it, *taken* in its age's place.
+answered stays as it is and the other answers step back to 30%, the leaf in the niche shuts, and *taken* stands in the age's place, until the hub has closed it.
 
 **Several questions are asked one at a time.** Over the question stand the names of all, by their headers: a tick before one that is
 answered, a dot before one that is open, and the one that is shown in semibold over a line in `attention`. So one sees where one is by more
@@ -596,7 +620,6 @@ seen*. A call that fits, as `ls`, has none of this.
 - **The ways through the talk** are in the headline, in place of its note, whenever the talk is not at its end:
   to the prompt before, to the next, to the end, 40 apart, in `text`. The thumb is there. The first goes to
   where the turn that is read begins and, touched again, to the one before.
-- **As a session is opened** its pane comes up from where the area over the tabs was, 260 ms.
 - **The steps' sheet** is the whole talk as its steps: a line to search on, words that sift, and under each turn's prompt, which stays
   at the head, its steps with what was said between them on
   a dim line under a hairline, and at its foot the ways from failure to failure. Unfolded the same list is
@@ -651,8 +674,8 @@ The answers to a question or a request are no buttons but its list, *1 allow*, *
 fit, under each other: in `bad` where it cannot be undone, on a ground of `rule` while it is pressed, in `text-dim` where it is not possible. An act in the middle of a
 list of others keeps the form it had: icon, word, a quiet note.
 
-**A sheet** comes up from below with the same two borders and corners. The page behind it is dimmed
-to 28%. The chosen item in a sheet has the crimson leaf.
+**A sheet** has the same two borders and corners, and is a part of the page: its upper border comes from where that of the pane under it stands, and goes back there. The page behind it is dimmed
+to 28%. A drag down, a touch beside it and *back* let it go. One that opens from another takes its place. The chosen item in a sheet has the crimson leaf.
 
 ## The terminal
 
@@ -907,16 +930,13 @@ Left open, and the builder must ask or decide, and write down which:
    tall pages here are drawn at full length with the border at the end.
 5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
    phones and the hub's page can differ until the hub gives a seal when a machine enrols.
-6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
-7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
+6. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
    drawn and never shown. The ages, too: the app has when a session started and when a request came,
    not when it was last heard of.
-8. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
+7. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
    background are built of the parts above and have not been before the owner; *about a session* is built
    without its drawn time line.
-9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
-   wheel is the mark; it has a drawing for each size.
-10. **The TUI** in a window of Ghostty, WezTerm or Terminal.app: nobody has looked.
+8. **The TUI** in a window of Ghostty, WezTerm or Terminal.app: nobody has looked.
 
 ### Built without a drawing
 

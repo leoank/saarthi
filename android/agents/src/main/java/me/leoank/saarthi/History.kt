@@ -124,12 +124,12 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         PageHead("history", Pane.History, back)
         Box {
             val filtered = model.filter.count(withRepo = false) > 0
-            Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 13.dp) {
-                Line(Modifier.step(23.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
+            Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 19.dp) {
+                Line(Modifier.step(29.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
                     Words(if (filtered) filterSummary(model, withRepo = false).joinToString(", ") else "all sessions", color = if (filtered) p.text else p.textSoft)
                 }
             }
-            if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
+            if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(state = projects.list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
@@ -143,7 +143,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (choosing) Ends("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", enabled = chosen.isNotEmpty()) { asking = true }
+        if (choosing) Ends("give ${if (chosen.isEmpty()) "them" else "${chosen.size}"} a project", enabled = chosen.isNotEmpty(), felt = false) { asking = true }
     }
     if (filtering) FilterSheet(model, withRepo = false) { filtering = false }
     if (asking) {
@@ -183,7 +183,7 @@ private fun PastRow(s: SessionInfo, title: String, by: String, machine: String, 
         return
     }
     Lines(Modifier.press("Open it", onHold = hold, onClick = open), foot = 11.dp, hang = true) {
-        Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, strong = true, lines = if (LocalNarrow.current) 2 else 1) }
+        Line(Modifier.step(21.dp), sign = sign?.let { { SignMark(it) } }, end = { Words(ran, color = p.textDim) }) { Words(title, Modifier.titleOf(pageOf(s.nodeId, s.id)), strong = true, lines = if (LocalNarrow.current) 2 else 1) }
         if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim) }
         Line(Modifier.step(24.dp), end = if (cost > 0.0) ({ Words(dollars(cost), color = p.textDim) }) else null) { Place(machine, s.where()) }
     }

@@ -94,11 +94,20 @@ object Tokens {
 
     /** Milliseconds, and the springs as damping and stiffness. */
     object Motion {
+        const val Knock = 78
         const val Frame = 100
+        const val Go = 110
         const val Fast = 120
+        const val Shut = 160
+        const val Come = 180
         const val Base = 200
+        const val Sheet = 240
+        const val Page = 260
         const val Slow = 320
+        const val Walk = 320
         const val Pulse = 900
+        /** The one curve, as the two points of a Bézier. */
+        val Ease = floatArrayOf(0.2f, 0f, 0f, 1f)
         const val SpatialDamping = 0.9f
         const val SpatialStiffness = 700f
         const val EffectsDamping = 1.0f

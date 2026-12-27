@@ -48,14 +48,13 @@ def around(g, n, off=0.0):
     return [rotate(g, off + 360 * k / n, origin=(0, 0)) for k in range(n)]
 
 
-CUT = {  # each smaller drawing leaves a whole element out: beads, then the scrolls, then the medallions, then the thin spokes
-    16: dict(rim=(50, 41.5), hub=(12.5, 0), sp=dict(hub=10, belly=0, cusp=21, neck=33, rim=43, wh=3.2, wc=6.2, wn=3.4, wr=7)),
-    24: dict(rim=(50, 42.2), hub=(13, 4.6), sp=dict(hub=11, belly=0, cusp=22, neck=34, rim=43.5, wh=2.6, wc=6.6, wn=2.6, wr=6.6)),
+CUT = {  # each smaller drawing leaves a whole element out: beads, then the carving, then the thin spokes. One rim for the two smallest
+    16: dict(rim=(50, 42), hub=(12.8, 0), sp=dict(hub=10, belly=0, cusp=21, neck=33, rim=43, wh=3.2, wc=6.2, wn=3.4, wr=7)),
     48: dict(
-        rim=(50, 43.4),
+        rim=(50, 42.5),
         hub=(12.8, 4.4),
-        sp=dict(hub=11.5, belly=0, cusp=22, neck=34, rim=44.5, wh=2.2, wc=6.6, wn=2.2, wr=6.4),
-        thin=(12, 44, 0.95, 0.75),
+        sp=dict(hub=11.5, belly=0, cusp=22, neck=34, rim=43.6, wh=2.2, wc=6.6, wn=2.2, wr=6.4),
+        thin=(12, 43.6, 1.25, 1.0),
     ),
     192: dict(
         lines=[(50, 48.7), (41.6, 40.6)],
@@ -81,7 +80,7 @@ CUT = {  # each smaller drawing leaves a whole element out: beads, then the scro
 
 
 def cut(px):
-    return 16 if px < 20 else 24 if px < 36 else 48 if px < 110 else 192 if px < 420 else 600
+    return 16 if px < 24 else 48 if px < 110 else 192 if px < 420 else 600
 
 
 def wheel(c, parts=False):

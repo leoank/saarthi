@@ -11,7 +11,7 @@ $ saarthi tui
 ```
 
 ```text
- ⊕ saarthi   ▸1 agents   2 history   3 machines   4 accounts   5 stats
+ ⢎⡱ saarthi   ▸1 agents   2 history   3 machines   4 accounts   5 stats
 ────────────────────────────────────────────────────────────────────────────────
  3/4 machines up · 6 live sessions · 2 waiting for you             all sessions
 

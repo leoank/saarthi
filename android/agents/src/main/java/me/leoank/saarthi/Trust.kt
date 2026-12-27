@@ -183,15 +183,13 @@ private fun Program(of: FolderProgram) {
 }
 
 /** On a session that goes without its folder's settings, a line of its head; once they are trusted from here, that, and to begin it anew. */
-@Composable
-internal fun UnfollowedLines(model: AgentsModel, s: SessionInfo, look: () -> Unit, anew: (() -> Unit)?) {
-    val u = s.unfollowed ?: return
+internal fun unfollowedLines(model: AgentsModel, s: SessionInfo, look: () -> Unit, anew: (() -> Unit)?): List<HeadLine> {
+    val u = s.unfollowed ?: return emptyList()
     val trusted = model.isTrusted(s)
-    val color = if (u.changed && !trusted) paint.attention else paint.textSoft
-    Line(Modifier.step(24.dp).press("What the folder would run", onClick = look), sign = { GlyphSign("folder", color) }, end = { Glyph("next", paint.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) {
-        Words(if (trusted) "${folderWord(u.folder)} is trusted from the next start" else unfollowedSays(u), color = color, lines = 2)
-    }
-    if (trusted && anew != null) Line(Modifier.step(24.dp).press("End it and go on with it", onClick = anew), sign = { GlyphSign("enter", paint.text) }, end = { if (!enlarged) Words("asks first", color = paint.textDim) }) { Words("start this one anew now", strong = true) }
+    return listOfNotNull(
+        HeadLine(if (trusted) "settings in from the next start" else "settings out", "folder", if (trusted) "${folderWord(u.folder)} is trusted from the next start" else unfollowedSays(u), "What the folder would run", hot = u.changed && !trusted, go = look),
+        if (trusted && anew != null) HeadLine("start it anew", "enter", "start this one anew now", "End it and go on with it", end = "asks first", strong = true, go = anew) else null,
+    )
 }
 
 /** Under the folder of a session that is to be started: how it stands with its settings; nothing where it brings none. */
@@ -201,7 +199,7 @@ internal fun FolderStands(model: AgentsModel, at: FolderAt, look: () -> Unit) {
     val says = folderSays(f)
     if (says.isEmpty()) return
     val color = if (f.trust == FolderTrust.CHANGED) paint.attention else paint.textSoft
-    Lines(Modifier.press("What the folder would run", onClick = look), foot = 15.dp, hang = true) {
-        Line(Modifier.step(9.dp), end = { Glyph("next", paint.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(says, color = color, lines = 2) }
+    Lines(Modifier.press("What the folder would run", onClick = look), foot = 19.dp, hang = true) {
+        Line(Modifier.step(29.dp), end = { Glyph("next", paint.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(says, color = color, lines = 2) }
     }
 }

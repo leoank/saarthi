@@ -8,58 +8,43 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,6 +101,10 @@ fun SessionLines(
     by: String = "",
     /** How far it stands under the one that began its family. */
     depth: Int = 0,
+    /** Its sign before this one, where it stood somewhere else then. */
+    was: Sign? = null,
+    /** The page that it opens, to which its title goes. */
+    page: String? = null,
     onClick: () -> Unit,
 ) {
     val p = paint
@@ -129,8 +118,8 @@ fun SessionLines(
     Lines(modifier.fillMaxWidth().press(onClick = onClick).then(under), foot = 13.dp, hang = true) {
         val large = enlarged
         val narrow = LocalNarrow.current
-        Line(Modifier.step(Guide.Above), sign = { SignMark(sign) }, end = { Words(age, color = p.textDim) }) {
-            Words(title, strong = true, lines = if (large || narrow) 2 else 1)
+        Line(Modifier.step(Guide.Above), sign = { TurningSign(sign, was) }, end = { Words(age, color = p.textDim) }) {
+            Words(title, Modifier.titleOf(page), strong = true, lines = if (large || narrow) 2 else 1)
         }
         Line(Modifier.step(20.dp)) {
             val color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }
@@ -297,56 +286,10 @@ fun Writing(
     }
 }
 
-/** A sheet from below with the page's two borders and corners; the page behind it dims to 28%. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val p = paint
-    val s = shapes()
-    val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
-    // A long one ends below the clock.
-    val most = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height - WindowInsets.statusBars.getTop(this)).toDp() }
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    // One that grows while it comes up would stop where the smaller one ended, its buttons below the screen.
-    var tall by remember { mutableIntStateOf(0) }
-    LaunchedEffect(tall) { if (tall > 0 && state.targetValue == SheetValue.Expanded) state.show() }
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = state,
-        shape = RectangleShape,
-        containerColor = p.shade,
-        contentColor = p.text,
-        tonalElevation = 0.dp,
-        scrimColor = p.ground.copy(alpha = 0.72f),
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) },
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = most)
-                .onSizeChanged { tall = it.height }
-                .drawWithCache {
-                    val n = leaves(size.width.toDp())
-                    onDrawWithContent {
-                        val top = 20.dp.toPx()
-                        val bottom = size.height - foot.toPx()
-                        drawRect(p.ground, Offset(0f, top), Size(size.width, bottom - top))
-                        drawContent()
-                        border(s, p, top, n, null, down = true)
-                        border(s, p, bottom, n, null, down = false)
-                    }
-                }
-                .padding(top = 26.dp, bottom = foot + 6.dp),
-            content = content,
-        )
-    }
-}
-
 /** A quiet word to touch; of several, the one that is [on] is bright. */
 @Composable
 fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
-    Words(word, modifier.press(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
+    Words(word, modifier.reach(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
 
 /** What does something on a page: a word behind the prompt's chevron (docs/design, *Buttons*), pink where it cannot be
  *  undone. Pressed it lies on a ground of 34 in a target of 48; what is not [enabled] is dim. */
@@ -375,11 +318,13 @@ fun Acts(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     FlowRow(modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
 
 /** What a sheet or a question ends in: its one act as a button (docs/design, *Buttons*), and beside it the way out, where
- *  there is one to [keep] things as they are. [note] is where it will be done or what for, or why it cannot be. */
+ *  there is one to [keep] things as they are. [note] is where it will be done or what for, or why it cannot be. The touch
+ *  is [felt] where it sends something. */
 @Composable
-fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean = false, enabled: Boolean = true, keep: String? = null, onKeep: () -> Unit = {}, onClick: () -> Unit) =
+fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean = false, enabled: Boolean = true, keep: String? = null, onKeep: () -> Unit = {}, felt: Boolean = true, onClick: () -> Unit) =
     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp, bottom = 16.dp)) {
-        val act = @Composable { m: Modifier -> Plate(word, note, bad, works, enabled, m, onClick) }
+        val view = LocalView.current
+        val act = @Composable { m: Modifier -> Plate(word, note, bad, works, enabled, m) { if (felt) view.tick(); onClick() } }
         if (keep == null) act(Modifier.fillMaxWidth())
         else {
             val out = @Composable { m: Modifier -> Plate(keep, "", bad = false, works = false, enabled = true, m, onKeep) }
@@ -432,8 +377,8 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
 @Composable
 fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: SealKind = SealKind.Machine, onClick: () -> Unit) {
     val p = paint
-    Lines(Modifier.press("Change it", onClick = onClick), foot = 15.dp) {
-        Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = {
+    Lines(Modifier.press("Change it", onClick = onClick), foot = 19.dp) {
+        Line(Modifier.step(29.dp), sign = { GlyphSign(icon) }, end = {
             Row {
                 if (seal != null) Seal(seal, 18.dp, Modifier.beside().alignByBaseline(), kind = kind)
                 Words(shownName(value), Modifier.padding(start = 8.dp).alignByBaseline())
@@ -445,8 +390,8 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: 
 
 /** A line among those of [Pick] that says what is so, with nothing to choose. */
 @Composable
-fun Stands(icon: String, name: String, value: String) = Lines(foot = 15.dp) {
-    Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) }
+fun Stands(icon: String, name: String, value: String) = Lines(foot = 19.dp) {
+    Line(Modifier.step(29.dp), sign = { GlyphSign(icon) }, end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) }
 }
 
 /** A setting that is on or off, and is switched by a tap: a word, and what it is. [why] only where the word does
@@ -469,7 +414,7 @@ fun Fact(name: String, value: String) = Lines(foot = 11.dp) { Line(Modifier.step
 @Composable
 fun Told(name: String, value: String, bad: Boolean = false, change: (() -> Unit)? = null) {
     if (value.isBlank()) return
-    Row((if (change != null) Modifier.press("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
+    Row((if (change != null) Modifier.reach("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
         Words(name, Modifier.width(96.dp * grown), color = paint.textDim, lines = 2)
         Words(shownName(value), Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
     }

@@ -42,7 +42,7 @@ fun JoinSheet(conn: Connection, joining: Joining) = Sheet(conn::leaveJoining) {
                 Which("", joining.at)
                 Says("This phone does not reach it from where it is. The link brings a key of another network, a tailnet. With it this phone joins that network as a device, and whoever runs it sees the phone there.")
                 Says("Go on only if you know who made this link. Not now joins nothing, and leaves the link as it is.", dim = true)
-                Ends("go on", keep = "not now", onKeep = leave, onClick = joining::goOn)
+                Ends("go on", keep = "not now", onKeep = leave, felt = false, onClick = joining::goOn)
             }
             is Joining.Step.Asks -> {
                 val info = step.info
@@ -66,18 +66,18 @@ fun JoinSheet(conn: Connection, joining: Joining) = Sheet(conn::leaveJoining) {
                 Busy("joining", step.sinceMs)
             }
             is Joining.Step.Failed -> when (step.why) {
-                is JoinException.Over -> No("This invite was used, or is over.", "Ask whoever sent it for another. The hub does not say which of the two it was.") { Ends("close", onClick = leave) }
+                is JoinException.Over -> No("This invite was used, or is over.", "Ask whoever sent it for another. The hub does not say which of the two it was.") { Ends("close", felt = false, onClick = leave) }
                 is JoinException.TooMany -> No("Too many links that are not good came from here.", "The hub takes no more for a minute. If yours is good, it still is.") { Ends("try again", keep = "close", onKeep = leave, onClick = joining::look) }
                 is JoinException.Away -> No("${joining.at} is not reached.", (if (joining.open) "This phone asked to join before, and no answer came: it may be in. Try again when the hub is reached." else "Nothing is spent: the link is good until it runs out.") + (if (joining.link.tailnetKey == null) " Is this phone on a network that has the hub?" else " The tailnet of the link did not bring this phone there either.")) { Ends("try again", keep = "not now", onKeep = leave, onClick = joining::look) }
                 is JoinException.NoAnswer -> No("The hub did not answer.", "It may have let this phone in. Try again: it asks for the same, and joins once.") { Ends("try again", keep = "not now", onKeep = leave, onClick = joining::look) }
-                else -> No("The hub does not take it.", step.why.message.orEmpty().replaceFirstChar { it.uppercase() } + ".") { Ends("close", onClick = leave) }
+                else -> No("The hub does not take it.", step.why.message.orEmpty().replaceFirstChar { it.uppercase() } + ".") { Ends("close", felt = false, onClick = leave) }
             }
             Joining.Step.NotForPhones -> {
                 val clipboard = LocalClipboardManager.current
                 val machine = joining.link.kind == JoinKind.MACHINE
                 Lines(foot = 4.dp) { Line(Modifier.step(24.dp), sign = { GlyphSign("machine") }) { Words(if (machine) "This link is for a machine." else "This link is for an app.", strong = true, lines = 2) } }
                 Says(if (machine) "It invites one that runs sessions. On that machine: saarthi join, and paste the link. It is still good." else "It invites one that works with saarthi, as a notebook does. Give the link to that app. It is still good.", hang = true)
-                Ends("copy the link", keep = "close", onKeep = leave) { clipboard.setText(AnnotatedString(joining.text)); leave() }
+                Ends("copy the link", keep = "close", onKeep = leave, felt = false) { clipboard.setText(AnnotatedString(joining.text)); leave() }
             }
         }
     }

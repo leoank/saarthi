@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -93,6 +94,7 @@ internal fun QuotaHead(q: QuotaInfo) {
 @Composable
 internal fun GoOn(model: AgentsModel, s: SessionInfo, at: RefusedTurn, prompt: String?) {
     val conn = model.conn
+    val view = LocalView.current
     val q = conn.quotas.firstOrNull { it.id == at.quota }
     var raising by remember { mutableStateOf(false) }
     val other = remember(conn.claudeTokens.toList(), conn.quotas.toList(), s) { otherAccount(conn.claudeTokens, conn.quotas, s.claudeToken, s.labels, s.launchedBy) }
@@ -101,8 +103,8 @@ internal fun GoOn(model: AgentsModel, s: SessionInfo, at: RefusedTurn, prompt: S
         if (q != null && q.canSet) Act("raise it", "now ${quotaAmount(q, q.most)}", icon = "prompt") { raising = true }
         // Refused the account itself: the same again is refused again, until it is there for this person once more.
         val gone = conn.lost(s) != null
-        if (prompt != null && !gone) Act("send it again", said.orEmpty(), icon = "prompt") { model.sendAgain(s, prompt) }
-        if (prompt != null && other != null) Act("go on under ${other.name}", accountLeft(other).ifEmpty { if (enlarged) "" else "and send it again" }, icon = "prompt") { model.sendAgain(s, prompt, account = other.name) }
+        if (prompt != null && !gone) Act("send it again", said.orEmpty(), icon = "prompt") { view.tick(); model.sendAgain(s, prompt) }
+        if (prompt != null && other != null) Act("go on under ${other.name}", accountLeft(other).ifEmpty { if (enlarged) "" else "and send it again" }, icon = "prompt") { view.tick(); model.sendAgain(s, prompt, account = other.name) }
         if (gone && other == null) Lines(hang = true) { Line(Modifier.step(20.dp)) { Words("There is no other account to go on under.", color = paint.textSoft, lines = 2) } }
     }
     if (raising && q != null) RaiseSheet(conn, q, dismiss = { raising = false }, again = prompt?.let { words -> { most, done -> model.sendAgain(s, words, most = most, done = done) } })
@@ -115,7 +117,7 @@ internal fun QuotaOfNew(conn: Connection, q: QuotaInfo, other: ClaudeTokenInfo?,
     val p = paint
     var raising by remember { mutableStateOf(false) }
     if (quotaState(q) != QuotaState.SPENT) {
-        Lines(hang = true, foot = 9.dp) { Line(Modifier.step(16.dp)) { Words(shownName(quotaLeft(q)), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
+        Lines(hang = true, foot = 13.dp) { Line(Modifier.step(16.dp)) { Words(shownName(quotaLeft(q)), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
         return
     }
     Lines(hang = true, foot = 11.dp) {

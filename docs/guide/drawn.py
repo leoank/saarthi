@@ -38,10 +38,13 @@ def polygons(draw, shape, k, x, y, ink, ground):
 
 
 def icon_png(size=32):
-    p, s = theme.load("dusk"), size * 8
-    image = Image.new("RGB", (s, s), p["ground"])
-    polygons(ImageDraw.Draw(image), shapes.wheel(16), s / 108, s / 2, s / 2, p["text"], p["ground"])
-    return image.resize((size, size), Image.LANCZOS)
+    """The tab's wheel for a browser that takes no SVG, in an ink that is read on a light tab and on a dark one."""
+    s = size * 8
+    mask = Image.new("L", (s, s), 0)
+    polygons(ImageDraw.Draw(mask), shapes.wheel(16), s / 100, s / 2, s / 2, 255, 0)
+    image = Image.new("RGBA", (size, size), theme.load("dusk")["text-dim"])
+    image.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return image
 
 
 def social():

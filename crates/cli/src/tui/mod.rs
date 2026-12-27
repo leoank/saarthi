@@ -78,7 +78,8 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
 
     let mut terminal = start();
     // Before anything reads the keys, as the answers come where they do.
-    theme::set(theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, ask::ask())?);
+    let look = theme::Look::of(looks.theme.as_deref(), looks.hindi, depth, ask::ask())?;
+    theme::set(theme::Look { dots: theme::dots(|name| std::env::var(name).ok()), ..look });
     let (key_tx, mut keys) = mpsc::channel::<Input>(64);
     // Off while `$EDITOR` has the terminal (item 7): its keys are its own.
     let reading = Arc::new(std::sync::atomic::AtomicBool::new(true));

@@ -1,6 +1,7 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +41,18 @@ import uniffi.saarthi_core.begunBy
 import uniffi.saarthi_core.runsWith
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.shownName
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
  *  *Agents*): one page that moves between the borders. */
@@ -91,51 +104,101 @@ fun HomeScreen(
             val settling = remember { Settling(SystemClock::uptimeMillis) }
             // The rows over them move them as well.
             settling.show(asking.map { (s, _) -> s.id } + orphans.map { it.id })
-            LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
+            // While a finger is on the list, each row keeps its place.
+            var held by remember { mutableStateOf(false) }
+            val listed = remember { arrayOfNulls<Listed>(1) }
+            val now = listed[0]?.takeIf { held } ?: Listed(asking, orphans, rows(order.working), rows(order.ready), theirs).also { listed[0] = it }
+            val list = rememberLazyListState()
+            // The first in view may be the one that walks: the page does not go with it.
+            val sections = now.sections()
+            val before = remember { arrayOf(sections) }
+            // Kept here, as a row is made anew in another section.
+            val walking = remember { mutableStateListOf<Any>() }
+            val signs = remember { HashMap<Any, Sign>() }
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                if (first in before[0] && before[0][first] != sections[first]) list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+                for ((row, was) in before[0]) if (row in sections && sections[row] != was) scope.launch {
+                    walking += row
+                    try { animate(0f, 1f, animationSpec = Moves.of(Tokens.Motion.Walk)) { _, _ -> } } finally { walking -= row }
+                }
+                before[0] = sections
+            }
+            LazyColumn(Modifier.fillMaxSize().touched { held = it }, list, PaddingValues(bottom = 15.dp)) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
                     PageTop(near?.let { (it.fiveHourPct!! / 100).toFloat() }, near?.name.orEmpty(), openAccounts)
                 }
                 item(key = "shown") { Shown(model, ours.size, machines, openSettings) }
-                if (asking.isNotEmpty() || orphans.isNotEmpty()) {
-                    item(key = "waiting") { Section(Pane.NeedsYou, asking.size + orphans.size) }
-                    items(asking, key = { (s, _) -> "a" + s.nodeId + s.id }) { (s, at) ->
+                if (now.asking.isNotEmpty() || now.orphans.isNotEmpty()) {
+                    item(key = "waiting") { Section(Pane.NeedsYou, now.asking.size + now.orphans.size, Modifier.walks(this)) }
+                    items(now.asking, key = { (s, _) -> rowKey(s) }) { (s, at) ->
                         val asks = model.pendingFor(s).minByOrNull { it.createdMs }
-                        if (asks != null) SessionRow(model, s, at, Sign.NeedsYou, asks.createdMs, askLine(asks), pendingFile(asks)) { openSession(s) }
+                        val walks = Modifier.walks(this, rowKey(s) in walking)
+                        if (asks != null) SessionRow(model, s, at, Sign.NeedsYou, asks.createdMs, askLine(asks), pendingFile(asks), walks, signs) { openSession(s) }
+                        // Answered under the finger.
+                        else SessionRow(model, s, at, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s), modifier = walks, signs = signs) { openSession(s) }
                     }
-                    items(orphans, key = { "p" + it.id }) { p ->
+                    items(now.orphans, key = { "p" + it.id }) { p ->
                         PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), settling, Modifier.padding(bottom = 16.dp), headline = false, niche = false)
                     }
                 }
-                for ((pane, list) in listOf(Pane.Working to rows(order.working), Pane.Ready to rows(order.ready))) {
+                for ((pane, list) in listOf(Pane.Working to now.working, Pane.Ready to now.ready)) {
                     if (list.isEmpty()) continue
-                    item(key = "t$pane") { Section(pane, list.size) }
-                    items(list, key = { (s, _) -> "s" + s.nodeId + s.id }) { (s, at) ->
+                    item(key = "t$pane") { Section(pane, list.size, Modifier.walks(this)) }
+                    items(list, key = { (s, _) -> rowKey(s) }) { (s, at) ->
                         val waits = waitsNow(s)
-                        SessionRow(model, s, at, if (waits != null) Sign.Waits else if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s)) { openSession(s) }
+                        SessionRow(model, s, at, if (waits != null) Sign.Waits else if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s), modifier = Modifier.walks(this, rowKey(s) in walking), signs = signs) { openSession(s) }
                     }
                 }
                 if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
-                item(key = "line") { Hairline(Modifier.padding(top = 19.dp)) }
-                if (theirs.isNotEmpty()) {
+                item(key = "line") { Hairline(Modifier.walks(this).padding(top = 19.dp)) }
+                if (now.theirs.isNotEmpty()) {
                     // The filter may have asked for just these.
                     val open = appsOpen || ours.isEmpty() && model.filter.count() > 0
                     item(key = "apps") {
-                        val working = theirs.count { (s, _) -> sessionWorking(s) }
-                        Lines(Modifier.press(if (open) "Fold them" else "Show what apps run") { appsOpen = !open }, foot = 19.dp) {
-                            Line(Modifier.step(29.dp), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }, end = { Words("${theirs.size}" + if (working > 0) ", $working at work" else "", color = paint.textDim) }) {
-                                Words("begun by " + theirs.map { (s, _) -> conn.appOf(s) }.distinct().sorted().joinToString(", "), color = paint.textSoft)
+                        val working = now.theirs.count { (s, _) -> sessionWorking(s) }
+                        Lines(Modifier.walks(this).press(if (open) "Fold them" else "Show what apps run") { appsOpen = !open }, foot = 19.dp) {
+                            Line(Modifier.step(29.dp), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }, end = { Words("${now.theirs.size}" + if (working > 0) ", $working at work" else "", color = paint.textDim) }) {
+                                Words("begun by " + now.theirs.map { (s, _) -> conn.appOf(s) }.distinct().sorted().joinToString(", "), color = paint.textSoft)
                             }
                         }
                     }
-                    if (open) items(theirs, key = { (s, _) -> "s" + s.nodeId + s.id }) { (s, at) -> SessionRow(model, s, at, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s)) { openSession(s) } }
+                    if (open) items(now.theirs, key = { (s, _) -> rowKey(s) }) { (s, at) -> SessionRow(model, s, at, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s), modifier = Modifier.walks(this)) { openSession(s) } }
                 }
                 item(key = "earlier") {
-                    Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
+                    Act("earlier sessions", "by project", icon = "find", modifier = Modifier.walks(this), onClick = openHistory)
                 }
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
         }
+    }
+}
+
+/** The list as it is arranged. */
+private class Listed(val asking: List<Pair<SessionInfo, Placed>>, val orphans: List<PendingInfo>, val working: List<Pair<SessionInfo, Placed>>, val ready: List<Pair<SessionInfo, Placed>>, val theirs: List<Pair<SessionInfo, Placed>>) {
+    /** Which section each row is in, by its key. */
+    fun sections(): Map<Any, Int> = listOf(asking, working, ready).flatMapIndexed { i, rows -> rows.map { (s, _) -> rowKey(s) to i } }.toMap()
+}
+
+/** A session is one row, whatever section it is in. */
+private fun rowKey(s: SessionInfo): Any = "s" + s.nodeId + s.id
+
+/** An item of the list, which walks where it comes to stand next, [over] the others if it changes its section. */
+@Composable
+private fun Modifier.walks(item: LazyItemScope, over: Boolean = false): Modifier {
+    val ground = paint.ground
+    return with(item) { animateItem(Moves.of(Tokens.Motion.Come), Moves.of(Tokens.Motion.Walk), Moves.of(Tokens.Motion.Go)) }
+        .zIndex(if (over) 1f else 0f).drawBehind { if (over) drawRect(ground) }
+}
+
+/** Says when a finger is on it and when none is any more, and takes nothing. */
+private fun Modifier.touched(on: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        on(true)
+        try { while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) Unit } finally { on(false) }
     }
 }
 
@@ -157,7 +220,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         else -> (when (live) { 0 -> "no sessions, "; 1 -> "1 session, "; else -> "all $live sessions, " }) + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
     }
     Box {
-        Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
+        Lines(Modifier.reach("Choose what is shown", below = true) { if (down) openSettings() else open = true }, foot = 13.dp) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("sift", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
                 Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = 2)
             }
@@ -170,7 +233,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
 
 /** A section's headline with the air that belongs to it: 52 from the last baseline over it. */
 @Composable
-private fun Section(pane: Pane, count: Int) = Headline(pane, Modifier.padding(top = 19.dp, bottom = 20.dp), note = "$count")
+private fun Section(pane: Pane, count: Int, modifier: Modifier) = Headline(pane, modifier.padding(top = 19.dp, bottom = 20.dp), note = "$count")
 
 /** The hub has not answered since the app started, so nothing is known of its sessions. */
 @Composable
@@ -211,7 +274,10 @@ private fun Nobody(model: AgentsModel) {
 }
 
 @Composable
-private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sign, sinceMs: Long, said: String, file: String? = null, open: () -> Unit) = SessionLines(
+private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sign, sinceMs: Long, said: String, file: String? = null, modifier: Modifier = Modifier, signs: HashMap<Any, Sign>? = null, open: () -> Unit) = SessionLines(
+    modifier = modifier,
+    was = signs?.let { all -> remember { all[rowKey(s)] }.also { SideEffect { all[rowKey(s)] = sign } } },
+    page = pageOf(s.nodeId, s.id),
     // Its line ends with the file, which has a place of its own.
     said = said.removeSuffix(file.orEmpty()).trimEnd(),
     file = file.orEmpty(),

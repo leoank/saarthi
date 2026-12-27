@@ -137,7 +137,7 @@ fn page(
 fn header(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     let width = area.width as usize;
     let tabs = |names: bool| {
-        let mut spans = vec![Span::styled(" ⊕ saarthi ", t::strong())];
+        let mut spans = vec![Span::styled(format!(" {} saarthi ", t::mark_of_ours()), t::strong())];
         for (i, tab) in Tab::ALL.iter().enumerate() {
             let on = *tab == s.tab;
             spans.push(Span::styled(if on { "  ▸" } else { "   " }, t::place()));

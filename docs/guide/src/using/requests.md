@@ -38,10 +38,13 @@ ever decided for you.
 
 In a session one request is shown at a time, the oldest first, and *and 2 more wait* goes to the next.
 What is asked scrolls when it is long; *allow* and *deny* stay in sight, with the keyboard up and with
-large letters too. What you answer is dim, *taken*, until the hub has closed it; if it did not get through
+large letters too. Once you have answered, the other answers step back and it says *taken*, until the hub has closed it; if it did not get through
 it is there again with the reason. What has just come under your finger takes no touch for a moment, so
 that a second tap does not allow the next request unread. What you have chosen or written for a
 request stays with it while you look elsewhere, when you fold the phone, and when Android ends the app meanwhile.
+
+You can feel what you send: a light tick when you allow, answer or send a prompt, two knocks when you deny. That follows Android's own setting for
+touch feedback, as every movement in the app follows *Remove animations*.
 
 You are asked about all that the call is made with. A call that is made outside the agent's own sandbox says so before all else, wherever it is shown. **You
 can allow a call only once its end was in view**, in the app and in the terminal UI. *deny* never waits.

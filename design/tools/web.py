@@ -105,6 +105,11 @@ def icon():
     )
 
 
+def mark():
+    """The wheel as a picture of its own, for a page that is not ours: the README."""
+    return icon().replace(art.wheel_body(16), art.wheel_body(48))
+
+
 def lighter(drawn, body):
     """The same dots in a tenth of the letters: those that the figure cuts away left out, the others as a line's round ends."""
     body = Polygon([(q[0], q[1]) for q in body]).buffer(3)
@@ -123,7 +128,7 @@ def sprite():
     seven strokes, in the stone's four tones: --stone-ground, -shade, -figure and -edge, a person in --badge-ink. A page puts tile,
     object and strokes together: `badge` in crates/hub/src/admin/app.js."""
     out = f'<symbol id="leaf" viewBox="0 0 24 24">{lit()}</symbol>'
-    out += f'<symbol id="spokes" viewBox="-50 -50 100 100" overflow="visible">{art.spokes_body(24)}</symbol>'  # for a rim that is a dial
+    out += f'<symbol id="spokes" viewBox="-50 -50 100 100" overflow="visible">{art.spokes_body(48)}</symbol>'  # for a rim that is a dial
     for kind, objects in badges.OBJECTS.items():
         for name, make in objects.items():
             for small, tail in ((False, ""), (True, "-s")):
@@ -215,7 +220,7 @@ def kept():
     css += ":root {\n" + "".join(f"  --{n}: url('/{n}.svg');\n" for n in masks()) + "}\n"
     made = {f"{n}.svg": svg.encode() for n, svg in masks().items()}
     made |= {f"{n}.svg": svg.encode() for n, svg in looks().items()}
-    made |= {"icon.svg": icon().encode(), "sprite.svg": sprite().encode(), "drawn.css": css.encode()}
+    made |= {"icon.svg": icon().encode(), "mark.svg": mark().encode(), "sprite.svg": sprite().encode(), "drawn.css": css.encode()}
     made |= {n: f[3] for n, f in cut.items()} | {n: t.encode() for n, t in licences().items()}
     return made
 
