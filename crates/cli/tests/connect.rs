@@ -18,7 +18,7 @@ fn terminal() -> (std::fs::File, OwnedFd) {
     let mut size = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: it writes two descriptors, which are nobody else's.
     unsafe {
-        assert_eq!(libc::openpty(&mut ours, &mut its, null_mut(), null_mut(), &mut size), 0);
+        assert_eq!(libc::openpty(&mut ours, &mut its, null_mut(), null_mut(), &raw mut size), 0);
         (std::fs::File::from_raw_fd(ours), OwnedFd::from_raw_fd(its))
     }
 }
