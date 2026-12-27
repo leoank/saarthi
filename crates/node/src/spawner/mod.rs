@@ -198,7 +198,7 @@ impl Spawner {
     /// empty one is not any more.
     pub async fn folder(&self, harness: &str, cwd: &str, seen: Option<&str>, by: &str) -> Result<v2::Folder, Refusal> {
         let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
-        let dir = self.allowed(cwd, false, None)?;
+        let dir = self.allowed(cwd, false, None).map_err(|e| Refusal::invalid(e.message))?;
         let config = self.own_config(&*harness);
         let stands = match seen {
             Some(seen) => Some(self.trust.give(&*harness, &dir, config, seen, by)?),
