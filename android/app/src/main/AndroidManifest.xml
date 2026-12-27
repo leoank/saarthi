@@ -54,6 +54,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="saarthi" android:host="join" />
             </intent-filter>
+            <!-- A session, from its title on the hub's page. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="saarthi" android:host="session" />
+            </intent-filter>
         </activity>
 
         <!-- The hub's notifications, held open (ADR-0075). -->

@@ -79,7 +79,15 @@ class MainActivity : ComponentActivity() {
     private fun take(intent: Intent?) {
         // A hub handed over as a link (`saarthi ctl pair`, an invite): the person confirms it. Not once more as the app comes
         // back from the list of recent ones, for which Android keeps what it was opened with.
-        if (intent?.data?.scheme == "saarthi") {
+        val link = intent?.data?.takeIf { it.scheme == "saarthi" }
+        if (link?.host == "session") {
+            // One of the hub's page. Any page can have such a link: it shows a session of the hub that is open, and does nothing.
+            val (node, session) = link.getQueryParameter("node") to link.getQueryParameter("session")
+            if (node != null && session != null) requested.value = node to session
+            intent.data = null
+            return
+        }
+        if (link != null) {
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) paired.value = intent.dataString
             intent.data = null
             return
