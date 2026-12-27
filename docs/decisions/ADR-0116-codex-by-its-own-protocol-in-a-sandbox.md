@@ -62,6 +62,15 @@ What is said here is from OpenAI's pages (read by a search on 2026-12-27) and Co
 5. **What does it tell of the plan's limits**, in headers or in `account/rateLimits/updated`, for windows, alerts and quotas (ADR-0032, ADR-0111)?
 6. **Is there a way that is meant for this?** An enterprise's admins can give *Codex access tokens* for trusted, non-interactive use, and there is workload identity. Neither is a personal plan's, as far as the pages say.
 
+**Read since, on 2026-12-27; still nothing run.** OpenAI has a way that is meant for this, *Sign in with ChatGPT* (<https://developers.openai.com/siwc/token-sharing-open-source>), with terms of its own (<https://openai.com/policies/sign-in-with-chatgpt-terms/>, of 4 November 2026). It answers 1, 2, 4 and 6:
+
+- It is there for all open-source apps that run where their user has them; one that is paid or hosted for others has to ask. The person needs Plus or Pro. The app registers itself as the person signs in (OAuth with PKCE, `client_id=dynamic_agent_client`, scope `chatgpt.tokens.use.direct`), with no secret and no key. saarthi has no licence yet, so whether it is *open source* is the owner's to settle first.
+- The token goes as `Bearer` to `https://api.openai.com/v1/responses`, with `store: false` and `stream: true`. **Codex's app-server is documented with it**, as a provider in its configuration that needs no login of Codex's. So the relay can put the token in, as it does for Claude, and Codex need not start anew each hour as it must with the token in its environment.
+- A token lives an hour, the refresh token 30 days and is replaced at each use, so one place alone renews it. The callback is `127.0.0.1` alone: the person signs in on the machine with their browser, and hands the login over to a server of their own, which their page on self-hosted machines allows. The terms want it kept "local and under the user's control, not in a remote or managed environment"; a hub on the person's own machine is read as that here.
+- **What the terms forbid is what the hub does with other accounts**: a plan is not shared, pooled or passed on, one person's plan answers no other person's requests, and accounts are not rotated to get round limits. So such an account can be shared with nobody (ADR-0113), and no session is moved to or from it because a limit was reached. For work in the background the person has to have agreed.
+
+Open are 3 and 5, and whether all of it holds: an experiment with the owner's login, its predictions first.
+
 ## Alternatives considered
 - **ACP with the adapter**, patched: the trust is a line in its code, and what else it leaves out would be ours to follow.
 - **`codex exec --json`**: it asks nobody anything.
