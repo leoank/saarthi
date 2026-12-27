@@ -206,6 +206,7 @@ async fn a_turn_goes_from_a_client_to_pi_and_back_and_its_calls_by_a_person() {
     let nodes = laptop.client().nodes().await.unwrap();
     let pi = nodes[0].harnesses.iter().find(|h| h.name == "pi").expect("it is offered");
     assert_eq!(pi.modes, ["manual", "acceptEdits", "bypassPermissions"]);
+    assert!(!pi.only_boxed && pi.own_login);
 
     let mut s = soon(laptop.starts("do: say hello there").into_future()).await.unwrap();
     let turn = soon(s.wait()).await.unwrap();

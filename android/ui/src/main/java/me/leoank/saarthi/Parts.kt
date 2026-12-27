@@ -106,10 +106,21 @@ fun SessionLines(
     place: String,
     account: String,
     modifier: Modifier = Modifier,
+    /** By whom it was begun, on a line of its own, where that is no person and nothing over it says so. */
+    by: String = "",
+    /** How far it stands under the one that began its family. */
+    depth: Int = 0,
     onClick: () -> Unit,
 ) {
     val p = paint
-    Lines(modifier.fillMaxWidth().press(onClick = onClick), foot = 13.dp, hang = true) {
+    // Under the title of the one over it; where there is little width, half as far.
+    val step = if (LocalNarrow.current || enlarged) 14.dp else Guide.Text - Guide.Margin
+    val deep = depth.coerceAtMost(3)
+    val under = if (deep == 0) Modifier else Modifier.drawBehind {
+        // From the foot of the row over it to where its own begins, so that the last one's keeps clear of the next sign.
+        for (k in 0..<deep) drawRect(p.rule, Offset((Guide.Sign + step * k).toPx(), -13.dp.toPx()), Size(1.dp.toPx(), size.height))
+    }.padding(start = step * deep)
+    Lines(modifier.fillMaxWidth().press(onClick = onClick).then(under), foot = 13.dp, hang = true) {
         val large = enlarged
         val narrow = LocalNarrow.current
         Line(Modifier.step(Guide.Above), sign = { SignMark(sign) }, end = { Words(age, color = p.textDim) }) {
@@ -118,6 +129,7 @@ fun SessionLines(
         Line(Modifier.step(20.dp)) {
             Words(said, color = when (sign) { Sign.NeedsYou -> p.attention; Sign.Failed -> p.bad; else -> p.textSoft }, lines = if (large || narrow && sign == Sign.NeedsYou) 2 else 1)
         }
+        if (by.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(by, color = p.textDim, lines = if (large) 2 else 1) }
         Line(Modifier.step(24.dp), end = if (large) null else ({ Words(account, color = p.textDim) })) {
             val where = @Composable {
                 Row {

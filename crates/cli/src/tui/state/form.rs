@@ -1,6 +1,6 @@
 //! The form that starts a session, or forks one.
 
-use saarthi_core::harnesses::{agents_offered, start_modes};
+use saarthi_core::harnesses::{agents_offered, needs_sandbox, profile_for, profiles_offered, start_modes};
 use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::PermissionMode;
 use saarthi_core::{HarnessInfo, NodeInfo};
@@ -12,6 +12,8 @@ pub struct NewForm {
     pub node: usize,
     /// The agent, of those that the machine has ([`State::form_agent`]). A fork is its session's.
     pub agent: usize,
+    /// The launch profile that was picked ([`State::form_profile`]).
+    pub profile: String,
     pub cwd: String,
     pub prompt: String,
     pub model: usize,
@@ -42,6 +44,8 @@ pub struct ForkOf {
 pub enum Field {
     Node,
     Agent,
+    /// The launch profile, of an agent that needs one.
+    RunsAs,
     Directory,
     Prompt,
     Model,
@@ -79,6 +83,7 @@ impl State {
                 .first()
                 .and_then(|s| node.harnesses.iter().position(|h| h.name == s.harness))
                 .unwrap_or(0),
+            profile: String::new(),
             cwd: node.spawn_roots.first().cloned().unwrap_or_default(),
             // What was typed here or on another client and not sent (item 7).
             prompt: draft.text,
@@ -108,6 +113,7 @@ impl State {
         NewForm {
             node: index,
             agent: 0,
+            profile: String::new(),
             cwd,
             prompt: String::new(),
             model: 0,
@@ -143,8 +149,10 @@ impl State {
     pub fn form_fields(&self, node: &NodeInfo, f: &NewForm) -> Vec<Field> {
         use Field::*;
         let agent = f.fork.is_none() && !agents_offered(node).is_empty();
-        let all = [Node, Agent, Directory, Prompt, Model, Permissions, Account, Project];
-        all.into_iter().filter(|x| agent || *x != Agent).collect()
+        // The profile only where one is needed, as this form offers it to no other.
+        let boxed = f.fork.is_none() && self.form_agent(node, f).is_some_and(|h| h.only_boxed);
+        let all = [Node, Agent, RunsAs, Directory, Prompt, Model, Permissions, Account, Project];
+        all.into_iter().filter(|x| (agent || *x != Agent) && (boxed || *x != RunsAs)).collect()
     }
 
     /// The agent that the form starts, as its machine has it; none from a hub that does not say.
@@ -156,6 +164,14 @@ impl State {
             }
             None => node.harnesses.get(f.agent),
         }
+    }
+
+    /// The profile that the form starts under, and why that cannot be.
+    pub fn form_profile(&self, node: &NodeInfo, f: &NewForm) -> (String, String) {
+        let agent = self.form_agent(node, f).filter(|_| f.fork.is_none()).cloned();
+        let profile = profile_for(node, agent.clone(), &f.profile);
+        let why = needs_sandbox(node, agent, &profile);
+        (profile, why)
     }
 
     pub fn form_modes(&self, node: &NodeInfo, f: &NewForm) -> Vec<&'static PermissionMode> {
@@ -237,7 +253,14 @@ impl State {
                     Field::Agent => {
                         // What was picked of the one before may be nothing to this one.
                         (f.model, f.mode, f.account) = (0, 0, 0);
+                        f.profile.clear();
                         f.agent = cycle(f.agent, node.harnesses.len(), fwd);
+                    }
+                    Field::RunsAs => {
+                        let all = profiles_offered(&node, self.form_agent(&node, &f).cloned());
+                        let now = self.form_profile(&node, &f).0;
+                        let to = all.iter().position(|p| p.name == now).map_or(0, |i| cycle(i, all.len(), fwd));
+                        f.profile = all.get(to).map(|p| p.name.clone()).unwrap_or_default();
                     }
                     Field::Model if its_own => {}
                     Field::Model => {
@@ -261,6 +284,11 @@ impl State {
             Key::Enter => {
                 if f.cwd.trim().is_empty() {
                     self.say("a directory is needed", true);
+                    return (Mode::New(f), None);
+                }
+                let (profile, why) = self.form_profile(&node, &f);
+                if !why.is_empty() {
+                    self.say(why, true);
                     return (Mode::New(f), None);
                 }
                 let token = accounts.get(f.account).and_then(|(_, t)| t.clone());
@@ -288,6 +316,7 @@ impl State {
                 return (
                     Mode::Normal,
                     Some(Action::Spawn {
+                        profile,
                         node: node.id.clone(),
                         cwd: f.cwd.trim().to_string(),
                         prompt: f.prompt.trim().to_string(),

@@ -414,7 +414,9 @@ the distances to its own top and bottom, and the middle gives.
    grow shorter, a sieve, and not the prompt's chevron. Baseline 120.
 3. The sections. A row has three lines: title and age; one line that says *what it wants* or *what
    it last said*; seal, machine, `repository:branch` and account. The second line is in `attention`
-   when it waits for you.
+   when it waits for you. What a session started stands under it, 28 in, along a line of 1 from its sign, three deep at most; where there is little width, 14. A family
+   is under *working* while one of it works. What waits for you leaves it for *needs you* and says there *from* whom it is, on a line of its own in `text-dim`; so does one whose starter is not
+   in the list, and an app's says *by notes*. Under what started it a row says nothing: its place does.
 4. *begun by yajna*, folded, under a hairline: what an app began, or runs on a node of its own, is the app's and
    stays out of the way. A request of one comes up among what needs you like any other.
 5. The area over the tabs, then the tabs. The list scrolls under them.
@@ -432,6 +434,9 @@ or a drag upwards brings the rest up from it, the edge under the finger; a drag 
 closes it and keeps what was written. It is a line and not a button because it begins something and does nothing yet; what
 does it is [the button](#buttons) at the open sheet's foot. Where the act cannot be done the words are dim and say why.
 (A tile in the middle of the border was there for one build: [we had misread the owner](history.md#on-the-phone-the-seventh-build-in-the-hand).)
+
+**A session that another one started** has a line of its head for that one, *from Prepare release 2.4*, which leads to it, and that one *started 3 others*, with how many of them need
+you in `attention`. Over a request in such a session stands that the one that started it cannot answer: only you can. Not with little height or large letters, where what is asked needs the room.
 
 **From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
 of the tabs and are gone before the others come, so that two are never read over each other, and the

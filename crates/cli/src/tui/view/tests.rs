@@ -153,6 +153,62 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
     }
 }
 
+/// What a session started stands under it; the one that asks is with what needs a person, says whom it is from, and has all that
+/// its session's row had.
+#[test]
+fn a_family_stands_together_in_the_list() {
+    let mut s = sample();
+    let of = |id: &str, by: &str, title: &str, started_ms| SessionInfo {
+        id: id.into(),
+        launched_by: by.into(),
+        title: title.into(),
+        started_ms,
+        ..s.live.sessions["s1"].clone()
+    };
+    let release = of("s1", "client:phone", "Prepare release 2.4", 1);
+    let notes = of("n", "session:s1", "Write the notes", 2);
+    let queue = SessionInfo { busy: false, ..of("q", "session:n", "Count the old queue", 3) };
+    let asks = of("l", "session:s1", "Test it on Linux", 4);
+    let report = of("r", "app:notes.3f9c21ab", "The report of the week", 0);
+    for session in [release, notes, queue, asks, report] {
+        s.apply(Change::Session { session });
+    }
+    let node = saarthi_core::PendingInfo {
+        node_id: "g".into(),
+        id: "p2".into(),
+        session_id: "l".into(),
+        tool_name: "Bash".into(),
+        created_ms: 1,
+        ..s.waiting()[0].clone()
+    };
+    s.apply(Change::PendingOpened { pending: node });
+    s.key(Key::Char('v'));
+    let screen = text(&s, 120, 40);
+    let at = |what: &str| screen.lines().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what:?}\n{screen}"));
+    let column = |what: &str| screen.lines().nth(at(what)).unwrap().find(what).unwrap();
+    let order = [
+        "needs you",
+        "Test it on Linux",
+        "── working",
+        "⊕ Prepare release 2.4",
+        "⊕ Write the notes",
+        "Count the old",
+        "The report",
+    ];
+    assert!(order.map(at).is_sorted(), "{:?}\n{screen}", order.map(at));
+    let [first, second, third] = ["⊕ Prepare release 2.4", "⊕ Write the notes", "▹ Count the old queue"].map(column);
+    assert_eq!((second - first, third - second), (2, 2), "{screen}");
+    let (l, r) =
+        (screen.lines().nth(at("Test it on Linux") + 2).unwrap(), screen.lines().nth(at("The report") + 1).unwrap());
+    assert!(l.contains("from Prepare release 2.4") && r.contains("by notes  "), "{l}\n{r}");
+    assert_eq!(screen.matches("Test it on Linux").count(), 1, "in one place\n{screen}");
+    // The row of a request ends its session too, which has no other.
+    s.key(Key::Down);
+    assert_eq!(s.selected_session().map(|x| x.1).as_deref(), Some("l"));
+    s.key(Key::Char('x'));
+    assert_eq!(s.mode(), &Mode::ConfirmKill { node: "g".into(), session: "l".into() });
+}
+
 #[test]
 fn rows_are_counted_as_words_wrap() {
     assert_eq!(wrapped_rows("", 10), 1);

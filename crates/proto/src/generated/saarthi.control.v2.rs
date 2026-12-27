@@ -4041,6 +4041,12 @@ pub struct Session {
     pub person: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "30")]
     pub waits: ::core::option::Option<session::Turns>,
+    /// Of one that a session started: what that one was called as this was told, empty where it is deleted or not this
+    /// caller's to see; and who launched the first of their line, `client:phone`, which is `launched_by` for any other.
+    #[prost(string, tag = "32")]
+    pub launcher_title: ::prost::alloc::string::String,
+    #[prost(string, tag = "33")]
+    pub launched_first: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `Session`.
 pub mod session {
@@ -7332,6 +7338,9 @@ pub struct Harness {
     /// it runs on the machine's own login or key, and under no account of the hub's
     #[prost(bool, tag = "4")]
     pub own_login: bool,
+    /// it is started under a sandboxed profile alone
+    #[prost(bool, tag = "5")]
+    pub only_boxed: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}

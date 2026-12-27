@@ -296,6 +296,7 @@ async fn it_asks_before_every_command_and_every_change_and_a_repository_has_no_s
     let nodes = hub.nodes().await.unwrap();
     let codex = nodes[0].harnesses.iter().find(|h| h.name == "codex").expect("it is offered");
     assert_eq!(codex.modes, ["manual", "bypassPermissions"]);
+    assert!(codex.only_boxed && codex.own_login, "a client is told before it starts one");
     let mut s = soon(laptop.starts("do: say hello there").into_future()).await.unwrap();
     let turn = soon(s.wait()).await.unwrap();
     assert_eq!((turn.end, turn.reply.as_str()), (Reason::Done, "hello there"), "{turn:?}");

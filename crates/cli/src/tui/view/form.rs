@@ -27,6 +27,10 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             Field::Agent => {
                 ("Agent", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default()), node.harnesses.len() > 1)
             }
+            Field::RunsAs => match s.form_profile(node, form).0 {
+                p if p.is_empty() => ("Runs as", "(no sandbox yet)".into(), true),
+                p => ("Runs as", p, true),
+            },
             Field::Directory => ("Directory", form.cwd.clone(), false),
             Field::Prompt if form.prompt.is_empty() && !on => ("Prompt", "(none: starts idle)".into(), false),
             Field::Prompt => ("Prompt", form.prompt.replace('\n', " ⏎ "), false),
@@ -81,7 +85,10 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         .ink(t::dim()),
     );
     let note = agent.map(|h| harness_note(&h.name, mode.map_or("", |m| m.value))).unwrap_or_default();
-    if !note.is_empty() {
+    let (_, why) = s.form_profile(node, form);
+    if !why.is_empty() {
+        lines.extend(crate::tui::session::wrap(&[(format!("  {why}"), t::asks())], width as usize - 4, 2));
+    } else if !note.is_empty() {
         lines.extend(crate::tui::session::wrap(&[(format!("  {note}"), t::soft())], width as usize - 4, 2));
     }
     if !fork && mode.is_some_and(|m| m.value == "bypassPermissions") {

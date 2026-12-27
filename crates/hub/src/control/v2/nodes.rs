@@ -25,6 +25,7 @@ impl Hub {
         let harness = |name: String| Harness {
             caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))),
             own_login: named(&name).is_some_and(|h| !h.takes_accounts()),
+            only_boxed: named(&name).is_some_and(|h| h.only_boxed()),
             modes: named(&name).into_iter().flat_map(|h| h.starts_in()).map(|m| m.to_string()).collect(),
             name,
         };

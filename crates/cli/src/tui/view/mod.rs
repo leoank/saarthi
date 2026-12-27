@@ -22,11 +22,12 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use super::state::{Mode, Row, State, Tab};
 use super::theme::{self as t, Ink};
 use agents::agents;
-pub use agents::{stands, waits_now};
+pub use agents::{card_title, stands, starter_title, waits_now};
 use history::history;
 use machines::{accounts, machines};
 use overlay::overlay;
 use saarthi_core::format::until;
+use saarthi_core::lists::begun_by;
 use saarthi_core::quotas::quota_of_session;
 use stats::stats;
 
@@ -77,6 +78,7 @@ fn page(
         let unfiled = s.unfiled(&sc.node, &sc.session);
         let machine = s.live.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
         let quota = session.and_then(|sess| quota_of_session(&s.live.quotas, sess));
+        let by = session.map(|x| begun_by(&x.launched_by, &agents::starter_title(s, x))).unwrap_or_default();
         super::session::draw(
             f,
             f.area(),
@@ -89,6 +91,7 @@ fn page(
             &waiting,
             unfiled,
             quota.as_ref(),
+            &by,
             now_ms,
         );
         // What just happened stands on the keys' line for a moment.

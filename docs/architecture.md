@@ -624,7 +624,8 @@ the hub has what waited. What is followed ends with `Again` then and is opened a
 transcript. Of one started without the hub it tells the hub (`Arrival.begun`), which has it launched by the client that came with the machine.
 
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
-kept through a resume, and `app:<id>` or `session:<id>`. Labels are anyone's who may operate the session, at most 16, set on a
+kept through a resume, and `app:<id>` or `session:<id>`. With it goes what the session that started it is called (`launcher_title`), to whoever may see that one, and
+who launched the first of its line (`launched_first`), so that a filter by whoever began it all keeps what was started further down. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
 
 ## 7. The hub's data
@@ -854,7 +855,7 @@ the app and the TUI:
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `sharing.rs`: an account that is shared: whose it is and with whom, one's own part of another's, full at one's limit, and one number for what others used. `Change::Quotas` brings the weeks that it
   goes by (`WeekInfo`), and `QuotaInfo.mine` says which quota is one's own; it is said as *you*.
-- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`). The forms
+- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`) or under a sandboxed profile alone (`only_boxed`): then `profile_for` picks the machine's one, and `needs_sandbox` has the words where there is none to pick. The forms
   offer whatever is listed; one that the core has never heard of goes by its name. A machine with Claude alone has no such line.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
   `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
@@ -862,7 +863,8 @@ the app and the TUI:
   the phone's own network: it goes on the link's tailnet when the person has said so, and `leave_tailnet` ends that identity, in the middle of a join too, and removes its directory.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
-- `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
+- `lists.rs`, `markdown.rs`, `models.rs`: the order of the live sessions (`arrange`: what needs a person, the longest waiting first, then families under the one that
+  began them), the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to
   pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.

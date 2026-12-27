@@ -812,6 +812,18 @@ impl Db {
         let mut sessions: Vec<Session> = known.iter_mut().map(|k| std::mem::take(&mut k.session)).collect();
         self.with_agents(&mut sessions).await?;
         known.iter_mut().zip(sessions).for_each(|(k, s)| k.session = s);
+        let by = |k: &Known| k.session.launched_by.strip_prefix("session:").map(str::to_string);
+        let starters: Vec<String> = known.iter().filter_map(by).collect();
+        if !starters.is_empty() {
+            let rows = sqlx::query("SELECT * FROM sessions WHERE id IN (SELECT value FROM json_each(?1))")
+                .bind(serde_json::to_string(&starters)?)
+                .fetch_all(&self.pool)
+                .await?;
+            let there: HashMap<String, Session> = rows.iter().map(session_from).map(|s| (s.id.clone(), s)).collect();
+            for k in &mut known {
+                k.starter = by(k).and_then(|id| there.get(&id).cloned()).map(Box::new);
+            }
+        }
         Ok(known)
     }
 
@@ -1052,6 +1064,8 @@ pub struct Known {
     pub last_turn: Option<LastTurn>,
     pub held: Held,
     pub spent: Vec<Spent>,
+    /// The session that started it, where one did and is there still.
+    pub starter: Option<Box<Session>>,
 }
 
 /// Who waits for a person on a session: its agent, which goes on after it, or apps alone.
@@ -1085,6 +1099,7 @@ fn known_from(r: &SqliteRow) -> Known {
             lent: serde_json::from_str(r.get("lent")).unwrap_or_default(),
         },
         spent: spent(r.get("usage")),
+        starter: None,
     }
 }
 

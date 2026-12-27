@@ -66,7 +66,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
             })
             s.launchedBy.takeIf { it.isNotEmpty() && !it.startsWith("node:") }?.let { by ->
                 Row {
-                    Box(Modifier.weight(1f)) { Told("by", launcherLabel(by, conn.you)) }
+                    Box(Modifier.weight(1f)) { Told("by", if (by.startsWith("session:")) (conn.starterOf(s)?.title() ?: s.launcherTitle).ifEmpty { "another session" } else launcherLabel(by, conn.you)) }
                     if (by.startsWith("client:")) Seal(by.removePrefix("client:"), 18.dp, Modifier.padding(end = Guide.Right, top = 5.dp), kind = SealKind.Client)
                 }
             }
