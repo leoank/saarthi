@@ -112,7 +112,7 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
         item { Box(Modifier.fillMaxWidth().onGloballyPositioned { if (it.boundsInWindow().height >= it.size.height - 1) seen = true }.padding(bottom = 13.dp)) }
     }
     if (end || seen) Hairline() else {
-        val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind == FolderLineKind.WHAT } } }
+        val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind == FolderLineKind.WHAT || it.kind == FolderLineKind.PROGRAM } } }
         Hairline(color = paint.attentionRule)
         Lines(Modifier.press("Go on to the rest") { scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.9f, tween(260)) } }, foot = 7.dp, hang = true) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("down", paint.attention) }, end = { if (!enlarged) Words("go on", color = paint.attention) }) {
