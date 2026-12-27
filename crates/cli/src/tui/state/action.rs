@@ -60,6 +60,8 @@ pub enum Action {
         session: String,
     },
     Spawn {
+        /// The launch profile; empty for the node's own user.
+        profile: String,
         node: String,
         cwd: String,
         prompt: String,

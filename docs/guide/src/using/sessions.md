@@ -19,6 +19,13 @@ a sideways swipe there steps through it.
   each with one line on what it asks; you answer in its chat.
 - **Working**, then **Ready**: the rest, busy or idle, newest first.
 
+A session that [another one started](verbs.md#in-a-session) stands under it, a step to the right, in the order they were started,
+three deep at most. Such a family is under *working* for as long as one of it works: one that is done stays there under
+the one that started it until the others are done too, and the number beside *working* counts it with them. One that needs you is under *needs you* like any
+other, and says there whom it is from, *from Prepare release 2.4*. So does one whose starter is not in the list, as it has ended or needs you
+itself; if that one was deleted or is not yours to see, it says *by another session*. What an app that is
+[installed on the hub](../building/apps.md) started says *by notes*.
+
 A row shows the session's title and how long ago it started (for one that needs you, how long it
 has waited); what it asks or last said; and the machine, by its seal and name, `repository:branch`
 (or its folder) and the Claude account it runs under (`own login` for the machine's own). How it
@@ -39,7 +46,7 @@ The line under the name says what the list shows and of how many machines, *all 
 machines* until you narrow it. Tap it for the filter, where each choice shows how many sessions it keeps and applies at once:
 
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
-  `saarthi run`); any client or app; or one client or app by name.
+  `saarthi run`); any client or app; *another session*; or one client or app by name. Each keeps what its sessions started too.
 - **Labels**: the `key = value` labels on sessions: an app's, a directory rule's, or set by
   hand on *About this session* (see [Labels and statistics](statistics.md)). Write one as `key=value`, or
   pick one the sessions carry.
@@ -58,6 +65,7 @@ once when a prompt you sent is waiting on it.
 
 *new session*, over the tabs, starts Claude Code on a node, headless; on a machine that has another agent too, as [Pi](../setup/node.md#pi), the line *agent* says which, and begins with that of your last session there. What does not fit an agent is not
 offered with it: Pi runs on the machine's own login, in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
+[Codex](../setup/node.md#codex) runs in a sandbox alone: where the machine has one sandboxed profile *runs as* has it already, of several you pick one, and where it has none the sheet says so and starts nothing.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
 Tap it, or draw it upwards, and a sheet rises from it: write what the session should do and
@@ -111,6 +119,8 @@ profile's token), as `claude -p` with its input and output owned by the node, so
   runs. Afterwards `claude --resume` in its directory continues it.
 
 A session of [Pi](../setup/node.md#pi) is much the same. **Your own Pi extensions are not there**, nor the project's: saarthi loads its own alone, which asks you before a call runs, as another could change the call after you allowed it. In a terminal `pi` has them as always.
+
+A session of [Codex](../setup/node.md#codex) is started in a sandbox alone and asks before each command and each change, reading included, by its own rules.
 
 ## A session
 
@@ -210,6 +220,10 @@ the bar by itself once the session shows it. You may send it again as it stands:
 arrived, it is not sent twice. Allowing, denying or answering a request shows no
 confirmation: the request goes dim at once and leaves, and a message appears only when it did not
 get through.
+
+A session that another one started, or an app, says so under its title. Touch *from Prepare release 2.4* to go to that one, while it runs; there,
+*started 3 others* has those of them that run, and says when one needs you. A request of a session that another one started is yours to answer: that
+one cannot.
 
 The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,
@@ -448,7 +462,7 @@ says the memory stayed behind, and that the newest lines of the conversation may
 they had not reached the hub. With the machine online, the fork waits up to five seconds for
 them, and says if they did not come.
 
-**The sandbox.** A fork of a session in a [launch profile](../setup/node.md) starts in the
+**The sandbox.** A fork of a session in a [launch profile](../setup/sandboxes.md) starts in the
 profile of the same name. A machine that has none of that name refuses it.
 
 **What it costs.** The hub keeps the shared part of the conversation once, however many forks

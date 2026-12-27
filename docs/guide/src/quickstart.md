@@ -19,38 +19,40 @@ The package `saarthi` has two binaries: `saarthi`, which you type (the terminal 
 tui`, the command-line client `saarthi ctl` and the wrapper `saarthi run`), and `saarthi-node`,
 the node daemon. `saarthi-hub` is the hub.
 
-## 2. Make tokens
-
-The hub reads one file of node tokens and one of client tokens, each a line of
-`<name> <token>`. The node and the client each get a file holding only their token.
+## 2. Start the hub
 
 ```console
-$ mkdir -p ~/.config/saarthi && cd ~/.config/saarthi
-$ echo "laptop $(openssl rand -hex 24)" > node-tokens
-$ echo "me $(openssl rand -hex 24)" > client-tokens
-$ awk '{print $2}' node-tokens > node-token
-$ awk '{print $2}' client-tokens > client-token
-$ chmod 600 *
+$ mkdir -p ~/.local/share/saarthi-hub
+$ saarthi-hub --listen 127.0.0.1:7700 --address http://127.0.0.1:7700 --db ~/.local/share/saarthi-hub/hub.db
+INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/Users/you/.local/share/saarthi-hub/hub.db
 ```
 
-## 3. Start the hub
+Leave it running and open a second terminal. `--address` is where others reach the hub, which it writes into its invites.
+
+## 3. Start the node daemon
 
 ```console
-$ saarthi-hub --listen 127.0.0.1:7700 --db ~/.config/saarthi/hub.db \
-    --node-tokens ~/.config/saarthi/node-tokens --client-tokens ~/.config/saarthi/client-tokens
-INFO saarthi_hub: hub serving listen=127.0.0.1:7700 db=/Users/you/.config/saarthi/hub.db
+$ saarthi-node serve --spawn-root ~/src
 ```
 
-Leave it running and open a second terminal.
+It says that this machine has joined no hub yet, and waits. Under `~/src`, or another folder of yours, sessions may be
+started from elsewhere. Leave this running too.
 
-## 4. Start the node daemon
+## 4. Join the hub
+
+In a third terminal the hub makes an invite, and this machine takes it:
 
 ```console
-$ saarthi-node serve --hub http://127.0.0.1:7700 \
-    --token-file ~/.config/saarthi/node-token --name laptop
+$ saarthi-hub invite machine laptop --db ~/.local/share/saarthi-hub/hub.db
+saarthi://join?v=2&hub=http%3A%2F%2F127.0.0.1%3A7700&kind=machine&code=si_…
+good once, for 10 minutes
+$ saarthi join
+Paste the invite's link: …
+$ saarthi ls nodes
+laptop  …  connected
 ```
 
-The hub logs `node registered node=laptop`. Leave this running too.
+The machine and `saarthi` on it make their own secrets, and the hub has only their hashes. No token is copied.
 
 ## 5. Point Claude Code at the daemon
 
@@ -77,31 +79,26 @@ $ saarthi run
 
 This is `claude` under the daemon's wrapper. Ask it to do something that needs a
 permission, such as "create a file hello.txt saying hi". While the dialog is on screen,
-look at it from the command line in a fourth terminal. `ctl.toml` tells `saarthi ctl`
-where the hub and the token are; see [saarthi ctl](using/ctl.md):
+look at it from another terminal:
 
 ```console
-$ printf 'hub = "http://127.0.0.1:7700"\ndirect = true\ntoken_file = "~/.config/saarthi/client-token"\n' \
-    > ~/.config/saarthi/ctl.toml
-$ saarthi ctl sessions
-34c8448e45f342e285d99386e9882fb5  5b0c2f1e-8a1d-4c3e-9f00-1234567890ab  pid 81234  …  /Users/you/src/app
-$ saarthi ctl pending
-34c8448e45f342e285d99386e9882fb5  acc307f5323845009aaf96c2cd927196  5b0c2f1e-…  PENDING_KIND_PERMISSION  Write  {"content":"hi","file_path":"/Users/you/src/app/hello.txt"}
-$ saarthi ctl allow laptop acc307f5323845009aaf96c2cd927196
+$ saarthi ls
+s_…  laptop  waiting  …/src/app  create a file hello.txt saying hi
+$ saarthi ls requests
+acc307f5…  s_…  Write  /Users/you/src/app/hello.txt
+$ saarthi allow acc307f5…
 ok
 ```
 
-The columns are the node's id, the request's id, the session's id, what kind of request
-it is, the tool and its input. Commands take the node by name or id.
-
-The dialog in the terminal disappears and Claude writes the file. Try
-`saarthi ctl prompt laptop <session id> "now delete it"` and `saarthi ctl watch` to see
-changes as they happen.
+(`…` stands for the rest of an id, which you copy whole.) The dialog in the terminal disappears and Claude writes the file. Try
+`saarthi send s_… "now delete it"`, and `saarthi watch` to see changes as they happen. [From a shell](using/verbs.md) has all of them.
 
 ## Next
 
 - Run the hub somewhere always on: [The hub](setup/hub.md).
 - Run the daemon at login on every machine: [A node](setup/node.md).
+- Before that, know [what you trust it with](setup/trust.md).
 - Install the phone app: [The Android app](setup/app.md).
 
-To undo the quickstart, restore `~/.claude/settings.json.bak` and stop both processes.
+To undo the quickstart, stop both processes, restore `~/.claude/settings.json.bak`, and delete `~/.local/state/saarthi` and
+`~/.local/share/saarthi-hub`.

@@ -239,7 +239,7 @@ the node sends its events again.
 ## 4. The harness
 
 `crates/harness` is the one place that knows Claude Code's words (ADR-0100). Each session is of the harness named for it when it started
-(`Session.harness`), of those its node offers: `claude-code`, and `pi` where there is one. It says so as it registers, and by `Harnesses` on the link that there is when one is found after that.
+(`Session.harness`), of those its node offers: `claude-code`, and `pi` and `codex` where there are such. It says so as it registers, and by `Harnesses` on the link that there is when one is found after that.
 
 ### Events
 
@@ -431,6 +431,17 @@ they are known for Pi's by the directory that it had the last time (`pi-director
 - **Its account** is the machine's own login or key: the hub has none for it (ADR-0108, not built). What it used is counted by its tokens, and by no window.
 - What it lacks: a session that is started by hand is not seen, as that takes an extension in the person's own `~/.pi`; there are no background tasks, no agents and no suggestions.
 
+### Codex
+
+`crates/harness/src/codex` (ADR-0116; [[EXP-20261227-47majk]]). It is looked for as Pi is, by `codex --version` (0.180 or later) and `CODEX_HOME`. It is run in a sandbox alone (`Harness::only_boxed`): a start on the host is refused with what to do.
+
+- **The stream** (`stream.rs`): `codex app-server`, JSON-RPC a line each, both ways. A start shakes hands: its version, the login, whether there is an account, and the thread, which has to say that its policy is the one that was asked for before a prompt goes out. A turn is over at `turn/completed`; a prompt meanwhile is `turn/steer`.
+- **How it asks**: the directory is said to be untrusted, with no project's top looked for, so that no trust of the person's own in a directory above it or in a main checkout counts. The policy is `untrusted`, under which every command and every patch is a request to us, an agent's too. `Codex::invocation` has what else is off, as it would go unasked. Any other request of Codex's is refused. Nothing of this is ours to hold: they are Codex's rules, so
+  `crates/hub/tests/codex.rs` tries the real one (in `nix develop .#codex` and `checks.boxes`; elsewhere it says that it skips), and of a version that it did not try the session says so (`Signal::Note`).
+- **The records** (`records.rs`): `sessions/saarthi/<id>.jsonl`, begun by the node with a first line that has the id; the thread is resumed from it by its path. The lines have no names of their own, so each is known by a hash of it. All else in its directory is cleared at each start (`Harness::lasting`), as a rule or a server that the session wrote there would count.
+- **Its login** is an API key in the person's `auth.json`, which the node reads (`Harness::login`) and says on the stream; Codex keeps it in memory. No box has that file. A ChatGPT login is refused. The hub has no accounts for it.
+- What it lacks: `acceptEdits`, a switch of mode, the node's question tool (as every session in a sandbox), agents as such, quota windows, web search, and sessions that are started by hand.
+
 ## 5. Accounts and the API relay
 
 An account is a named `claude setup-token` token that the hub holds (ADR-0039). Such a token
@@ -619,7 +630,8 @@ the hub has what waited. What is followed ends with `Again` then and is opened a
 transcript. Of one started without the hub it tells the hub (`Arrival.begun`), which has it launched by the client that came with the machine.
 
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
-kept through a resume, and `app:<id>` or `session:<id>`. Labels are anyone's who may operate the session, at most 16, set on a
+kept through a resume, and `app:<id>` or `session:<id>`. With it goes what the session that started it is called (`launcher_title`), to whoever may see that one, and
+who launched the first of its line (`launched_first`), so that a filter by whoever began it all keeps what was started further down. Labels are anyone's who may operate the session, at most 16, set on a
 spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
 
 ## 7. The hub's data
@@ -849,7 +861,7 @@ the app and the TUI:
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `sharing.rs`: an account that is shared: whose it is and with whom, one's own part of another's, full at one's limit, and one number for what others used. `Change::Quotas` brings the weeks that it
   goes by (`WeekInfo`), and `QuotaInfo.mine` says which quota is one's own; it is said as *you*.
-- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`). The forms
+- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`) or under a sandboxed profile alone (`only_boxed`): then `profile_for` picks the machine's one, and `needs_sandbox` has the words where there is none to pick. The forms
   offer whatever is listed; one that the core has never heard of goes by its name. A machine with Claude alone has no such line.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
   `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has
@@ -857,7 +869,8 @@ the app and the TUI:
   the phone's own network: it goes on the link's tailnet when the person has said so, and `leave_tailnet` ends that identity, in the middle of a join too, and removes its directory.
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
-- `lists.rs`, `markdown.rs`, `models.rs`: the session filter and history by day, Markdown as
+- `lists.rs`, `markdown.rs`, `models.rs`: the order of the live sessions (`arrange`: what needs a person, the longest waiting first, then families under the one that
+  began them), the session filter and history by day, Markdown as
   blocks and runs, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to
   pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.
@@ -955,7 +968,7 @@ What a sandbox adds:
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
-  directory but one's own, the token files. So are the harnesses' own directories in the home (`~/.claude`, `~/.pi/agent`), but for what a profile names in it, and
+  directory but one's own, the token files. So are the harnesses' own directories in the home (`~/.claude`, `~/.pi/agent`, `~/.codex`), but for what a profile names in it, and
   whatever it names the files with the user's login (`Harness::secrets`). On Linux a session whose grants show the directory of a *file* of these is
   refused, as a mount over a file goes when the file is replaced ([[EXP-20261225-rwyvtp]]). No directory above these can be renamed from inside, on macOS by
   a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.

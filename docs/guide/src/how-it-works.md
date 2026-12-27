@@ -37,7 +37,8 @@ lets go of what it holds ten seconds after it finds the hub gone (which can take
 seconds when the network just drops) and holds nothing more until the hub is back; only a
 session started from a client, which has no terminal, waits for it.
 
-The daemon also starts sessions for you, in directories you allow, samples the machine's
+The daemon also starts sessions for you, in directories you allow, of Claude Code and, where they are installed, of
+[Pi](setup/node.md#pi) and [Codex](setup/node.md#codex). It samples the machine's
 health every 30 seconds and, if you turn it on, reads your Claude rate-limit usage every five
 minutes. It can offer a shell on the machine and carry web pages from local services, such as
 [notebooks](using/notebooks.md), to the app.
@@ -60,14 +61,15 @@ cut a machine off without renewing anything. It also means that such a session n
 a restart costs it one retry, an outage of more than about two minutes ends its turn. A
 session under the machine's own Claude login does not depend on the hub.
 
-Nodes and clients prove who they are with a token each, from two files on the hub or made on
-its [admin page](setup/hub.md#the-admin-page). You are the hub's owner and an admin; you can
-onboard other people in roles, and [policies](setup/hub.md#who-may-do-what) say who may do
+Nodes and clients prove who they are with a secret each. They make it themselves as they join, by an
+[invite](setup/hub.md#the-first-invite) that is good once, and the hub keeps its hash; or it is a token that you made, on the
+[admin page](setup/hub.md#the-admin-page) or in a file. You are the hub's owner and an admin; you can
+[invite other people](setup/person.md) in roles, and [policies](setup/hub.md#who-may-do-what) say who may do
 what.
 
 ## The clients
 
-The Android app connects to the hub with an address and a client token. It shows every
+The Android app joins by an invite's code, or with an address and a token. It shows every
 machine with its live sessions, the requests waiting for you, each session's conversation
 as it happens, and each machine's health as charts. Notifications come over a connection the
 app holds to the hub, or, with that off, through [UnifiedPush](https://unifiedpush.org) and

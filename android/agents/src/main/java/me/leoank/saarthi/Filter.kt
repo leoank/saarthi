@@ -71,7 +71,8 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) = Sh
             choice("this phone", f.launcher == FILTER_YOU, f.copy(launcher = FILTER_YOU), seal = you.removePrefix("client:").ifEmpty { null }?.let { it to SealKind.Client })
             choice("by hand at a machine", f.launcher == "node:", f.copy(launcher = "node:"), "In a terminal, or under saarthi run.")
             choice("any client or app", f.launcher == "client:", f.copy(launcher = "client:"), "Started through the hub.")
-            for (l in known.map { it.launchedBy }.filter { it.isNotEmpty() && it != you && !it.startsWith("node:") }.distinct().sorted()) {
+            choice("another session", f.launcher == "session:", f.copy(launcher = "session:"), "What an agent started by itself.")
+            for (l in known.map { it.launchedBy }.filter { it.isNotEmpty() && it != you && !it.startsWith("node:") && !it.startsWith("session:") }.distinct().sorted()) {
                 choice(launcherLabel(l, you), f.launcher == l, f.copy(launcher = l), seal = l.takeIf { it.startsWith("client:") }?.let { it.removePrefix("client:") to SealKind.Client })
             }
             if (conn.nodes.size > 1 || f.nodeId.isNotEmpty()) {

@@ -309,6 +309,7 @@ let
     ];
     claude = "/opt/claude";
     pi = "/opt/pi";
+    codex = "/opt/codex";
     profiles.sandbox.backend = "seatbelt";
     services.notes = {
       socket = "~/notes.sock";
@@ -380,13 +381,14 @@ let
             "--spawn-root"
             "--claude "
             "--pi "
+            "--codex "
             "--profiles"
             "--services"
             "--tailnet"
             "--terminal"
           ];
           name = lib.hasInfix "--name rogue" l;
-          tailnet = lib.hasInfix "--claude /opt/claude --pi /opt/pi --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
+          tailnet = lib.hasInfix "--claude /opt/claude --pi /opt/pi --codex /opt/codex --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
           ignore = lib.hasInfix "--ignore-cwd" l && lib.hasInfix "live-work-" l;
           usage = lib.hasInfix "--claude-usage --keep-awake --terminal --spawn-root /home/u/a --spawn-root /home/u/b --claude /opt/claude" l;
           profiles =

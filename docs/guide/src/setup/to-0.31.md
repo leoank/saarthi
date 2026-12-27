@@ -25,7 +25,8 @@ So upgrade a machine when its headless sessions are idle.
 - **Folders that you never opened in Claude Code at a terminal.** Sessions that a client starts there no longer follow the project's own settings, hooks, servers and skills
   [until you trust the folder](trust.md#trusting-a-folder). Start `claude` in it once and say yes. A `--policies` file of your own needs `member-trust` from `default.cedar` for people who are no admins.
 - **A tool that is on the service's `PATH` alone.** It is the login shell's that counts, for `claude` too.
-- **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on.
+- **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on, and so is **[Codex](node.md#codex)**, in a sandbox and with an API key alone.
+- **The node's log on a Mac**, with the home-manager module, moves out of `/tmp`, and **the shells that are open end for that, once**: [the module](node.md#with-home-manager).
 
 ## The change
 

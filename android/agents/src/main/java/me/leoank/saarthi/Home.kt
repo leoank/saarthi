@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -24,12 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import uniffi.saarthi_core.Kin
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
+import uniffi.saarthi_core.Placed
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.pendingLine
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.agentsSaid
+import uniffi.saarthi_core.arrange
+import uniffi.saarthi_core.begunBy
 import uniffi.saarthi_core.runsWith
 import uniffi.saarthi_core.sessionWorking
 
@@ -62,22 +68,27 @@ fun HomeScreen(
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
             // item 4).
-            val live = conn.sessions.filter { model.inScope(it.nodeId, it) }
+            val all = conn.sessions
+            val live = all.filter { model.inScope(it.nodeId, it) }
             val waiting = conn.pending.filter { p ->
                 model.inScope(p.nodeId, conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
             }
-            // The one that has waited longest first.
-            val asking = live.filter { model.pendingFor(it).isNotEmpty() }.sortedBy { s -> model.pendingFor(s).minOf { it.createdMs } }
             // What an app runs is the app's: out of the way of the person's own, unless it asks for something.
             val (ours, apps) = live.partition { conn.appOf(it).isEmpty() }
-            val working = ours.filter { sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
-            val ready = ours.filter { !sessionWorking(it) && it !in asking }.sortedByDescending { it.startedMs }
-            val theirs = apps.filter { it !in asking }.sortedByDescending { it.startedMs }.sortedByDescending(::sessionWorking)
+            // The core has the order, for every client: the longest waiting first, then by family.
+            fun arranged(shown: List<SessionInfo>) = arrange(all.map { s ->
+                val asks = model.pendingFor(s).minOfOrNull { it.createdMs.coerceAtLeast(1) } ?: 0
+                Kin(s.id, s.title(), s.launchedBy, s.launcherTitle, s.startedMs, sessionWorking(s), s in shown, asks)
+            })
+            fun rows(of: List<Placed>) = of.mapNotNull { at -> all.firstOrNull { it.id == at.id }?.let { it to at } }
+            val order = arranged(ours + apps.filter { model.pendingFor(it).isNotEmpty() })
+            val asking = rows(order.needs)
+            val theirs = arranged(apps).let { rows(it.working + it.ready) }
             // Only a request whose session this phone does not know shows here in full.
             val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
             val settling = remember { Settling(SystemClock::uptimeMillis) }
             // The rows over them move them as well.
-            settling.show(asking.map { it.id } + orphans.map { it.id })
+            settling.show(asking.map { (s, _) -> s.id } + orphans.map { it.id })
             LazyColumn(contentPadding = PaddingValues(bottom = 15.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
@@ -86,20 +97,20 @@ fun HomeScreen(
                 item(key = "shown") { Shown(model, ours.size, machines, openSettings) }
                 if (asking.isNotEmpty() || orphans.isNotEmpty()) {
                     item(key = "waiting") { Section(Pane.NeedsYou, asking.size + orphans.size) }
-                    items(asking, key = { "a" + it.nodeId + it.id }) { s ->
-                        val asks = model.pendingFor(s).minBy { it.createdMs }
-                        SessionRow(model, s, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
+                    items(asking, key = { (s, _) -> "a" + s.nodeId + s.id }) { (s, at) ->
+                        val asks = model.pendingFor(s).minByOrNull { it.createdMs }
+                        if (asks != null) SessionRow(model, s, at, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
                         PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), settling, Modifier.padding(bottom = 16.dp), headline = false, niche = false)
                     }
                 }
-                for ((pane, sign, list) in listOf(Triple(Pane.Working, Sign.Works, working), Triple(Pane.Ready, Sign.Ready, ready))) {
+                for ((pane, list) in listOf(Pane.Working to rows(order.working), Pane.Ready to rows(order.ready))) {
                     if (list.isEmpty()) continue
                     item(key = "t$pane") { Section(pane, list.size) }
-                    items(list, key = { "s" + it.nodeId + it.id }) { s ->
+                    items(list, key = { (s, _) -> "s" + s.nodeId + s.id }) { (s, at) ->
                         val waits = waitsNow(s)
-                        SessionRow(model, s, if (waits != null) Sign.Waits else sign, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s)) { openSession(s) }
+                        SessionRow(model, s, at, if (waits != null) Sign.Waits else if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s)) { openSession(s) }
                     }
                 }
                 if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
@@ -108,14 +119,14 @@ fun HomeScreen(
                     // The filter may have asked for just these.
                     val open = appsOpen || ours.isEmpty() && model.filter.count() > 0
                     item(key = "apps") {
-                        val working = theirs.count(::sessionWorking)
+                        val working = theirs.count { (s, _) -> sessionWorking(s) }
                         Lines(Modifier.press(if (open) "Fold them" else "Show what apps run") { appsOpen = !open }, foot = 19.dp) {
                             Line(Modifier.step(29.dp), sign = { GlyphSign(if (open) "down" else "next", paint.textDim) }, end = { Words("${theirs.size}" + if (working > 0) ", $working at work" else "", color = paint.textDim) }) {
-                                Words("begun by " + theirs.map(conn::appOf).distinct().sorted().joinToString(", "), color = paint.textSoft)
+                                Words("begun by " + theirs.map { (s, _) -> conn.appOf(s) }.distinct().sorted().joinToString(", "), color = paint.textSoft)
                             }
                         }
                     }
-                    if (open) items(theirs, key = { "s" + it.nodeId + it.id }) { s -> SessionRow(model, s, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s)) { openSession(s) } }
+                    if (open) items(theirs, key = { (s, _) -> "s" + s.nodeId + s.id }) { (s, at) -> SessionRow(model, s, at, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s)) { openSession(s) } }
                 }
                 item(key = "earlier") {
                     Act("earlier sessions", "by project", icon = "find", onClick = openHistory)
@@ -198,7 +209,7 @@ private fun Nobody(model: AgentsModel) {
 }
 
 @Composable
-private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: Long, said: String, open: () -> Unit) = SessionLines(
+private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sign, sinceMs: Long, said: String, open: () -> Unit) = SessionLines(
     sign = sign,
     title = s.title(),
     age = shortAge(sinceMs),
@@ -207,6 +218,8 @@ private fun SessionRow(model: AgentsModel, s: SessionInfo, sign: Sign, sinceMs: 
     place = s.where(),
     // The account it runs under (ADR-0086), and which agent it is where that is not Claude.
     account = runsWith(s),
+    by = at.by,
+    depth = at.depth.toInt(),
     onClick = open,
 )
 
@@ -221,3 +234,23 @@ private fun now(s: SessionInfo): String = if (s.busy) lastLine(s) else agentsSai
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }
 
+/** The session that started this one, while it runs and this phone may see it. */
+internal fun Connection.starterOf(s: SessionInfo): SessionInfo? =
+    if (s.launchedBy.startsWith("session:")) sessions.firstOrNull { it.id == s.launchedBy.removePrefix("session:") } else null
+
+/** By whom it was begun where that is no person: `from Prepare release 2.4`, `by notes`; else empty. */
+internal fun Connection.whoBegan(s: SessionInfo): String = begunBy(s.launchedBy, starterOf(s)?.title() ?: s.launcherTitle)
+
+/** Those a session started that run, as the list has them. */
+@Composable
+internal fun StartedSheet(model: AgentsModel, started: List<SessionInfo>, dismiss: () -> Unit, open: (SessionInfo) -> Unit) = Sheet(dismiss) {
+    Lines(foot = 13.dp) { Line(Modifier.step(34.dp), end = { Words("live", color = paint.textDim) }) { Words("started from here", strong = true) } }
+    Hairline()
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 16.dp)) {
+        for (s in started) {
+            val asks = model.pendingFor(s).minByOrNull { it.createdMs }
+            val sign = if (asks != null) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready
+            SessionRow(model, s, Placed(s.id, 0u, ""), sign, asks?.createdMs ?: s.startedMs, asks?.let(::askLine) ?: now(s)) { open(s) }
+        }
+    }
+}

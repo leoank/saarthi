@@ -2,7 +2,7 @@
 
 An app can run a node of its own, in its own process, with the `saarthi-node` library
 (ADR-0080). The node links to the hub by the app's own credential, shows up among the hub's nodes as the
-app's, and runs the sessions that the app starts on it. It needs no `saarthi node
+app's, and runs the sessions that the app starts on it. It needs no `saarthi-node
 serve` on the machine, and runs beside one if there is.
 
 ```console

@@ -46,7 +46,7 @@ On the host this is a guard rail and no wall: a session there is the person, and
 **When the hub is away** the node goes by its record, and starts sessions as it would with it. Nobody can be asked then; a folder is trusted at a terminal of the machine, in Claude Code, unless it was already and has changed.
 **Resuming** looks anew, at the folder as it is now. A session that was started in a trusted folder goes on without the repository's settings when something has changed, and says so; and the other way round. **A fork** goes by its own folder on its own machine, and has nothing of its parent's trust; so does a session that another starts.
 
-**Other harnesses** say which files count for them and how they are started in a folder that is not trusted. Of Pi nothing of a project's is loaded, so it asks nothing. A trust for one is none for another, which runs other things.
+**Other harnesses** say which files count for them and how they are started in a folder that is not trusted. Of Pi nothing of a project's is loaded, so it asks nothing. Codex is always told that the folder is not trusted (ADR-0116), so for now it asks nothing either. A trust for one is none for another, which runs other things.
 
 ## Alternatives considered
 - **The guide alone.** It is true and nobody reads it before they start a session from the phone.

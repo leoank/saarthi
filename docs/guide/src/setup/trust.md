@@ -27,6 +27,7 @@ At a terminal, Claude Code asks whether you trust a folder before it uses that f
 - **The agent runs programs all the same**, those of the repository too, as `cargo test` does. In `manual` you are asked first. What the table says is what runs by itself.
 - **In a repository that you trust, its hooks may answer for you** as well.
 - **Pi** loads nothing of a project's but its `AGENTS.md`. <!-- crates/hub/tests/pi.rs: neither_the_project_nor_the_session_turns_the_holding_off -->
+- **Codex** uses nothing of a project's `.codex`, and is told its `AGENTS.md`. <!-- crates/hub/tests/codex.rs: it_asks_before_every_command_and_every_change_and_a_repository_has_no_say -->
 - **What a session leaves in the project, you run later**: a git hook, a build script, an `.envrc`. That is so from inside a sandbox too. Look before you do.
 
 For a repository of somebody else's: do not trust it, or use a sandbox.
@@ -81,6 +82,7 @@ A [profile](sandboxes.md) says how a session is held. `host` is no sandbox, and 
 - **The hub's Claude accounts are on the hub.** No machine has them and no session does; the hub adds the token to each request. <!-- tokens.rs: sessions_run_under_named_tokens_…; spikes/44: nothing of a project's moved it --> A session can use the account while it runs, and what it uses is counted.
 - **A machine's own login** lies where Claude Code keeps it, for every program of yours to read. A sandbox does not have it. <!-- boxes.rs -->
 - **Pi's key is in the session**, in a sandbox too, if you give it one.
+- **Codex's key is in the memory of Codex**, and in no file that the session sees. <!-- codex.rs, the same test; that the memory is not read: EXP-20261227-47majk, by hand --> On Linux that wants `kernel.yama.ptrace_scope` at 1 or more.
 - **A session has no credential of saarthi's.** It has a socket that is that session at the hub: it sees and steers itself and what it started. In a sandbox it has no other way there. On the host it can take the machine's, and be you. <!-- crates/cli/tests/session.rs, crates/core/tests/boxed.rs, boxes.rs -->
 - **The machine's identity** is in a file of yours that no sandbox reads. Whoever takes it is that machine, and you but for admin work, until you [revoke it](hub.md#people-and-tokens).
 
@@ -117,5 +119,5 @@ We say what we did not see for ourselves:
 
 - a repository's settings with the real Claude Code in a sandbox **on Linux**. The walls there are tested with a stand-in, and on macOS with both;
 - a machine's own login that lies in the macOS keychain, against a repository that names an address for it. One in a file was tried;
-- Ubuntu, whose AppArmor lets few programs make a sandbox;
+- a sandbox on Ubuntu with the profile for AppArmor that [the guide has](sandboxes.md#linux). Without one its AppArmor refused `bwrap`, on 24.04;
 - an attack by somebody who is better at it than we are. Nobody outside has reviewed this.

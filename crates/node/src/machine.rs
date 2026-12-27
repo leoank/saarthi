@@ -1,5 +1,5 @@
 //! What a node does that is the machine's and not an app's (ADR-0080, ADR-0110): it watches what the user runs there, by Claude
-//! Code's registry and `saarthi run`, runs Pi too, offers a terminal, reads the account's usage, and goes by who the machine
+//! Code's registry and `saarthi run`, runs Pi and Codex too, offers a terminal, reads the account's usage, and goes by who the machine
 //! is, once it has joined a hub.
 
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 
-use saarthi_harness::{Harness, pi::Pi};
+use saarthi_harness::{Harness, codex::Codex, pi::Pi};
 
 use crate::hub_client::HubClient;
 use crate::link::HubAddr;
@@ -41,6 +41,8 @@ pub struct Machine {
     pub identity: Option<PathBuf>,
     /// Pi, as the user's login shell finds it: sessions of it are run where it is. Empty for none.
     pub pi: String,
+    /// The same of Codex.
+    pub codex: String,
     /// Working directories whose sessions are not tracked (ADR-0028).
     pub ignore_cwd: Vec<glob::Pattern>,
     /// Keep the machine awake while a session is busy, at start (ADR-0031).
@@ -65,6 +67,7 @@ impl Machine {
             usage: None,
             identity: None,
             pi: String::new(),
+            codex: String::new(),
             ignore_cwd: Vec::new(),
             keep_awake: false,
             reach: None,
@@ -93,27 +96,42 @@ impl Machine {
         }
     }
 
-    /// With Pi beside Claude Code, which is asked for later.
-    pub(crate) fn with_pi(&self, sessions: Sessions, shell: &Path, state: &Path) -> Sessions {
-        if self.pi.is_empty() {
+    /// With Pi and Codex beside Claude Code, which are asked for later.
+    pub(crate) fn with_others(&self, sessions: Sessions, shell: &Path, state: &Path) -> Sessions {
+        let sessions = self.with(sessions, Arc::new(Pi), &self.pi, saarthi_harness::pi::SINCE, shell, state);
+        self.with(sessions, Arc::new(Codex), &self.codex, saarthi_harness::codex::SINCE, shell, state)
+    }
+
+    fn with(
+        &self,
+        sessions: Sessions,
+        harness: Arc<dyn Harness>,
+        program: &str,
+        since: (u32, u32),
+        shell: &Path,
+        state: &Path,
+    ) -> Sessions {
+        if program.is_empty() {
             return sessions;
         }
-        let (shell, program, home) = (shell.to_path_buf(), self.pi.clone(), self.home.clone());
+        let (shell, name, home) = (shell.to_path_buf(), program.to_string(), self.home.clone());
         // Where it was, for the next node to know its files by before it has answered.
-        let kept = state.join("pi-directory");
+        let kept = state.join(format!("{}-directory", harness.id()));
         let was = std::fs::read_to_string(&kept).ok().map(PathBuf::from).filter(|d| d.is_absolute());
-        let likely = was.unwrap_or_else(|| Pi.config(&home));
+        let likely = was.unwrap_or_else(|| harness.config(&home));
+        let of = harness.clone();
         let ask: crate::sessions::Ask = Box::new(move || {
-            let (shell, program, home, kept) = (shell.clone(), program.clone(), home.clone(), kept.clone());
+            let (shell, program, home, kept) = (shell.clone(), name.clone(), home.clone(), kept.clone());
+            let of = of.clone();
             Box::pin(async move {
-                let config = pi(&shell, &program, &home).await?;
+                let config = asked(&*of, since, &shell, &program, &home).await?;
                 if let Err(e) = std::fs::write(&kept, &*config.to_string_lossy()) {
-                    tracing::warn!(file = %kept.display(), error = %e, "where Pi keeps its own is not kept");
+                    tracing::warn!(file = %kept.display(), error = %e, "where {} keeps its own is not kept", of.id());
                 }
                 Ok(config)
             })
         });
-        sessions.and_harness(Arc::new(Pi), self.pi.clone(), likely, ask)
+        sessions.and_harness(harness, program.to_string(), likely, ask)
     }
 
     /// The hub that the machine's identity names, once there is one.
@@ -172,32 +190,42 @@ pub struct Usage {
     pub every: Duration,
 }
 
-/// How long Pi may take to say its version before it is asked anew.
-const PI_WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long one may take to say its version before it is asked anew.
+const VERSION_WAIT: Duration = Duration::from_secs(5 * 60);
 
-/// Where the user's Pi keeps its own, asked of their login shell, or why no sessions of it are run.
-async fn pi(shell: &Path, program: &str, home: &Path) -> Result<PathBuf, String> {
-    const ASK: &str = r#"printf '\nsaarthi:%s\n' "$("$0" --version)" "$PI_CODING_AGENT_DIR""#;
+/// Where the user's harness keeps its own, asked of their login shell, or why no sessions of it are run.
+async fn asked(
+    harness: &dyn Harness,
+    since: (u32, u32),
+    shell: &Path,
+    program: &str,
+    home: &Path,
+) -> Result<PathBuf, String> {
+    let ask = format!(r#"printf '\nsaarthi:%s\n' "$("$0" --version)" "${}""#, harness.config_env(Path::new("")).0);
     let mut asking = tokio::process::Command::new(shell);
     // As a session of it is started.
-    crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", ASK, program]).env("PI_OFFLINE", "1");
+    crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", &ask, program]).env("PI_OFFLINE", "1");
     asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let said = loop {
-        match tokio::time::timeout(PI_WAIT, asking.output()).await {
+        match tokio::time::timeout(VERSION_WAIT, asking.output()).await {
             Ok(said) => break said.map_err(|e| e.to_string())?,
-            Err(_) => tracing::warn!("{program} has not said its version in {} s: it is asked anew", PI_WAIT.as_secs()),
+            Err(_) => {
+                tracing::warn!("{program} has not said its version in {} s: it is asked anew", VERSION_WAIT.as_secs())
+            }
         }
     };
     let said = String::from_utf8_lossy(&said.stdout).into_owned();
     let mut said = said.lines().filter_map(|l| l.strip_prefix("saarthi:"));
     let version = said.next().filter(|v| !v.is_empty()).ok_or(format!("there is no {program}"))?;
+    // `codex-cli 0.180.0`
+    let version = version.rsplit(' ').next().unwrap_or(version);
     let mut parts = version.trim_start_matches('v').split('.').map_while(|p| p.parse::<u32>().ok());
-    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < saarthi_harness::pi::SINCE {
-        let (major, minor) = saarthi_harness::pi::SINCE;
+    if (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) < since {
+        let (major, minor) = since;
         return Err(format!("{program} is {version}, and it takes {major}.{minor} or a later one"));
     }
     let dir = said.next().filter(|d| Path::new(d).is_absolute()).map(PathBuf::from);
-    Ok(dir.unwrap_or_else(|| Pi.config(home)))
+    Ok(dir.unwrap_or_else(|| harness.config(home)))
 }
 
 /// The sessions the harness lists as running on the host. One in a sandbox is this node's own child, and is known by that:

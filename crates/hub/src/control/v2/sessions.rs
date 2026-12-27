@@ -116,6 +116,15 @@ impl Hub {
         let caps = k.session.caps.clone().or_else(|| Some(wire::caps(&named(&k.session.harness)?.caps(origin))));
         let can = self.can(client, &k, &caps.clone().unwrap_or_default(), state, asked);
         let person = self.authz.whose(&k.session);
+        // What stands above a session is not its own to know.
+        let first = match client {
+            Who::Session { .. } => k.session.launched_by.clone(),
+            _ => self.authz.first_of(&k.session),
+        };
+        let starter = k.starter.filter(|s| self.sees(client, s)).map(|s| match s.title.is_empty() {
+            true => s.cwd.rsplit('/').next().unwrap_or_default().to_string(),
+            false => s.title,
+        });
         let s = k.session;
         let waits = self.quotas.waits(&s.id);
         Session {
@@ -150,6 +159,8 @@ impl Hub {
             profile: if s.profile.is_empty() { HOST.into() } else { s.profile },
             bounds: Some(k.held.bounds).filter(|b| *b != Bounds::default()),
             launched_by: s.launched_by,
+            launcher_title: starter.unwrap_or_default(),
+            launched_first: first,
             person,
             parent: s.parent_id,
             labels: labels(s.labels),

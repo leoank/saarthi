@@ -124,6 +124,10 @@ message Session {
   // follows it.
   saarthi.event.v2.Unfollowed unfollowed = 34;
   Turns waits = 30;
+  // Of one that a session started: what that one was called as this was told, empty where it is deleted or not this
+  // caller's to see; and who launched the first of their line, `client:phone`, which is `launched_by` for any other.
+  string launcher_title = 32;
+  string launched_first = 33;
 
   message Turns {
     string quota = 1;           // its id

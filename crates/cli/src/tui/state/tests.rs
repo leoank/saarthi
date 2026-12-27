@@ -807,6 +807,7 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
             token: Some("work".into()),
             project: String::new(),
             harness: String::new(),
+            profile: String::new(),
         })
     );
 }
@@ -821,6 +822,7 @@ fn a_new_session_is_of_the_agent_that_is_picked() {
         name: name.into(),
         modes: modes.iter().map(|m| m.to_string()).collect(),
         own_login,
+        ..Default::default()
     };
     let pi = has("pi", &["default", "acceptEdits", "bypassPermissions"], true);
     let harnesses = vec![has("claude-code", &[], false), pi];
@@ -854,6 +856,63 @@ fn a_new_session_is_of_the_agent_that_is_picked() {
     assert_eq!(new(&s).agent, 1);
     let alone = NodeInfo { harnesses: vec![has("claude-code", &[], false)], ..node };
     assert!(!s.form_fields(&alone, &new(&s)).contains(&Field::Agent));
+}
+
+/// Codex runs in a sandbox alone: the form has a line for its profile, filled in where the machine has one, and without one it
+/// starts nothing and says why.
+#[test]
+fn an_agent_that_needs_a_sandbox_is_started_in_one_or_not_at_all() {
+    use saarthi_core::{HarnessInfo, ProfileInfo};
+    let mut s = state();
+    let has = |name: &str, only_boxed| HarnessInfo {
+        name: name.into(),
+        only_boxed,
+        own_login: only_boxed,
+        ..Default::default()
+    };
+    let boxed = |name: &str| ProfileInfo {
+        name: name.into(),
+        description: String::new(),
+        sandboxed: true,
+        reaches: String::new(),
+    };
+    let with = |profiles: Vec<ProfileInfo>| NodeInfo {
+        harnesses: vec![has("claude-code", false), has("codex", true)],
+        profiles,
+        ..node("a", true)
+    };
+    let begin = |s: &mut State, profiles: Vec<ProfileInfo>| {
+        s.apply(Change::Node { node: with(profiles) });
+        s.key(Key::Char('n'));
+        s.key(Key::BackTab);
+        s.key(Key::Right);
+    };
+    let fields = |s: &State| match s.mode() {
+        Mode::New(f) => s.form_fields(&s.live.nodes["a"], f),
+        m => panic!("{m:?}"),
+    };
+    begin(&mut s, vec![]);
+    assert!(fields(&s).contains(&Field::RunsAs));
+    assert_eq!(s.key(Key::Enter), None);
+    assert!(s.status.as_ref().unwrap().0.contains("no sandboxed profile"), "{:?}", s.status);
+    s.key(Key::Left);
+    assert!(!fields(&s).contains(&Field::RunsAs), "claude is asked for none");
+    s.key(Key::Esc);
+
+    begin(&mut s, vec![boxed("sandbox")]);
+    let started = s.key(Key::Enter);
+    assert!(
+        matches!(&started, Some(Action::Spawn { profile, harness, .. }) if profile == "sandbox" && harness == "codex"),
+        "{started:?}"
+    );
+    s.draft(&DraftKey::default()).taken();
+
+    begin(&mut s, vec![boxed("sandbox"), boxed("strict")]);
+    assert_eq!(s.key(Key::Enter), None, "of two a person picks");
+    s.key(Key::Tab);
+    (0..2).for_each(|_| drop(s.key(Key::Right)));
+    let started = s.key(Key::Enter);
+    assert!(matches!(&started, Some(Action::Spawn { profile, .. }) if profile == "strict"), "{started:?}");
 }
 
 fn filed(mut s: SessionInfo, project: &str) -> SessionInfo {

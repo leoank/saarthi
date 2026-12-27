@@ -80,6 +80,8 @@ fun PendingCard(
     edge: Boolean = false,
     /** How many others wait on the same session, and the way to the next of them. */
     others: Pair<Int, () -> Unit>? = null,
+    /** Of a session that another one started: whoever watches that one would wait there in vain. */
+    from: Boolean = false,
 ) = key(p.id) {
     val question = p.questions.isNotEmpty()
     val taken = model.taken(p)
@@ -88,6 +90,8 @@ fun PendingCard(
     Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
         if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else if (p.questions.size > 1) where(model.reply(p.id), p.questions) else shortAge(p.createdMs), count = false, edge = edge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
+        // With large letters it would push away what is asked; the head says from whom it is.
+        if (from && !tight && !enlarged) Lines(foot = 0.dp) { Line(Modifier.step(27.dp)) { Words("Only you can answer this, not its starter.", color = paint.textSoft) } }
         if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
         else PermissionForm(p, model.reply(p.id), bounded, niche && !tight, act, allow = { model.allow(p) }, deny = { model.deny(p, it) })
         if (others != null && !(tight && WindowInsets.isImeVisible)) Lines(Modifier.press("The next that waits", onClick = others.second), foot = 15.dp, hang = true) {

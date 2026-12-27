@@ -58,8 +58,8 @@
             abiVersions = [ "arm64-v8a" ];
           };
           sdk = "${android.androidsdk}/libexec/android-sdk";
-          # The Pi that the tests run: nixpkgs' own is older than what the node takes. On a machine it is the user's.
-          pi = (import ./spikes/35-pi/tools.nix { inherit system; }).pi;
+          # The Pi and the Codex that the tests run: nixpkgs' own are older than what the node takes. On a machine they are the user's.
+          inherit (import ./spikes/35-pi/tools.nix { inherit system; }) pi codex;
           rustAndroid = pkgs.rust-bin.stable.latest.default.override {
             extensions = [ "rust-src" "clippy" "rustfmt" ];
             targets = [ "aarch64-linux-android" ];
@@ -363,6 +363,9 @@
           # The Android app and the client core for Android: the SDK with an arm64 emulator
           # image, the NDK, cargo-ndk, Gradle and a JDK. Several GB, so it is a shell of its
           # own and the default shell and the checks stay light.
+          # The same with the Codex that its tests start (`crates/hub/tests/codex.rs`): 600 MB that nobody else needs.
+          devShells.codex = config.devShells.default.overrideAttrs { SAARTHI_TEST_CODEX = "${codex}/bin/codex"; };
+
           devShells.android = pkgs.mkShell {
             packages = [
               rustAndroid
@@ -528,7 +531,7 @@
         # aarch64 builders run none.
         (lib.mkIf (system == "x86_64-linux") {
           checks.boxes = import ./nix/boxes.nix {
-            inherit pkgs lib craneLib common pi;
+            inherit pkgs lib craneLib common pi codex;
             cargoArtifacts = devDeps;
           };
         }) ];

@@ -1,12 +1,14 @@
 //! The Agents tab: the list and the preview beside it.
 
+use std::collections::HashMap;
+
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
 use saarthi_core::format::{ago, amount, short_path};
 use saarthi_core::harnesses::{harness_word, runs_with};
-use saarthi_core::lists::pending_line;
+use saarthi_core::lists::{Placed, pending_line};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::quotas::{QuotaState, quota_of_session, quota_short, quota_state};
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
@@ -62,6 +64,9 @@ pub(super) fn agents(
     f.render_widget(Paragraph::new(t::ends(counts, vec![filter], area.width as usize)), summary_area);
 
     let rows = s.rows();
+    let arranged = s.arranged();
+    let placed: HashMap<&str, &Placed> =
+        arranged.needs.iter().chain(&arranged.working).chain(&arranged.ready).map(|p| (p.id.as_str(), p)).collect();
     if rows.is_empty() {
         let text = vec![
             Line::from(""),
@@ -97,11 +102,22 @@ pub(super) fn agents(
             let mut lines = match row {
                 Row::Section(label, n) => return ListItem::new(section(label, *n, width, k > 0, airy)),
                 Row::Waiting(_, id) => match s.waiting().iter().find(|p| p.id == *id) {
-                    Some(p) => request_row(s, p, now_ms, width - 1),
+                    Some(p) => {
+                        let by = placed.get(p.session_id.as_str()).map(|p| p.by.as_str()).unwrap_or_default();
+                        request_row(s, p, by, now_ms, width - 1)
+                    }
                     None => Vec::new(),
                 },
                 Row::Session(_, id) => match s.live.sessions.get(id) {
-                    Some(sess) => session_row(s, sess, now_ms, width - 1),
+                    Some(sess) => {
+                        let at = placed.get(id.as_str());
+                        // Three deep at most, and the words need the room more.
+                        let deep = at.map_or(0, |p| p.depth.min(3)) as usize * 2;
+                        let by = at.map(|p| p.by.as_str()).unwrap_or_default();
+                        let mut lines = session_row(s, sess, by, now_ms, (width - 1).saturating_sub(deep));
+                        lines.iter_mut().for_each(|l| l.spans.insert(0, Span::raw(" ".repeat(deep))));
+                        lines
+                    }
                     None => Vec::new(),
                 },
             };
@@ -171,7 +187,7 @@ fn whence(machine: &str, age: String) -> Vec<Span<'static>> {
     ]
 }
 
-fn request_row(s: &State, p: &PendingInfo, now_ms: i64, width: usize) -> Vec<Line<'static>> {
+fn request_row(s: &State, p: &PendingInfo, by: &str, now_ms: i64, width: usize) -> Vec<Line<'static>> {
     let machine = s.live.nodes.get(&p.node_id).map(|n| n.name.clone()).unwrap_or_default();
     let sess = s.live.sessions.get(&p.session_id);
     let title = sess.map(card_title).unwrap_or_else(|| "a session".into());
@@ -180,7 +196,7 @@ fn request_row(s: &State, p: &PendingInfo, now_ms: i64, width: usize) -> Vec<Lin
         true => format!("asks: {}", line.trim_start_matches("Question").trim()),
         false => format!("allow {line}"),
     };
-    let drawn = row(
+    let mut drawn = row(
         Span::styled(state_sign(SessionState::NeedsYou), t::asks()),
         title,
         whence(&machine, ago(p.created_ms, now_ms)),
@@ -194,6 +210,10 @@ fn request_row(s: &State, p: &PendingInfo, now_ms: i64, width: usize) -> Vec<Lin
         true => s.shown_whole.borrow_mut().insert(p.id.clone()),
         false => s.shown_whole.borrow_mut().remove(&p.id),
     };
+    // On a line of its own, so that neither a long request nor the preview takes it away.
+    if !by.is_empty() {
+        drawn.push(t::ends(vec![Span::styled(format!("   {by}"), t::dim())], Vec::new(), width.saturating_sub(1)));
+    }
     drawn
 }
 
@@ -245,7 +265,10 @@ pub(super) fn preview(
     if !sess.git_branch.is_empty() {
         head.push(field("branch", sess.git_branch.clone()));
     }
-    let by = saarthi_core::lists::launcher_label(&sess.launched_by, &s.you);
+    let by = match saarthi_core::lists::begun_by(&sess.launched_by, &starter_title(s, sess)) {
+        by if by.is_empty() => saarthi_core::lists::launcher_label(&sess.launched_by, &s.you),
+        by => by,
+    };
     head.push(field(
         "started",
         if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) },
@@ -377,8 +400,14 @@ fn standing(sess: &SessionInfo, state: SessionState) -> String {
 }
 
 /// A session's title: its own, else its directory's name.
-fn card_title(sess: &SessionInfo) -> String {
+pub fn card_title(sess: &SessionInfo) -> String {
     if sess.title.is_empty() { place(&sess.cwd).0 } else { sess.title.clone() }
+}
+
+/// What the session that started it is called: now, or as the hub said it last.
+pub fn starter_title(s: &State, sess: &SessionInfo) -> String {
+    let now = sess.launched_by.strip_prefix("session:").and_then(|id| s.live.sessions.get(id));
+    now.map(card_title).unwrap_or_else(|| sess.launcher_title.clone())
 }
 
 /// What a session works on, `parcel:retry-queue`, and the project it is of, or that it has none.
@@ -400,7 +429,7 @@ fn works_on(sess: &SessionInfo) -> Vec<Span<'static>> {
 }
 
 /// A live session: how it stands and its title, and the start of Claude's last reply.
-fn session_row(s: &State, sess: &SessionInfo, now_ms: i64, width: usize) -> Vec<Line<'static>> {
+fn session_row(s: &State, sess: &SessionInfo, by: &str, now_ms: i64, width: usize) -> Vec<Line<'static>> {
     let waiting = s.waiting_for(&sess.id);
     let state = stands(sess, waiting, now_ms);
     let sign = if state == SessionState::Working { t::wheel(now_ms).to_string() } else { state_sign(state) };
@@ -432,6 +461,9 @@ fn session_row(s: &State, sess: &SessionInfo, now_ms: i64, width: usize) -> Vec<
         said.push(Span::styled(format!("{} {}  ", line.who, line.says), ink));
     }
     said.push(Span::styled(reply, t::soft()));
+    if !by.is_empty() {
+        said.splice(0..0, [Span::styled(by.to_string(), t::dim()), Span::raw("  ")]);
+    }
     row(
         Span::styled(sign, t::state(state)),
         card_title(sess),

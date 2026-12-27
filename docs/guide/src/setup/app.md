@@ -150,7 +150,5 @@ named with `-1` until then.
 
 ## Notifications
 
-After connecting, the app asks for permission to show notifications and registers for
-push. For push to work you also need the **ntfy** app on the phone as the UnifiedPush
-distributor; see [Notifications](notifications.md). Without it everything else works,
-you just have to open the app to see what is waiting.
+After connecting, the app asks for permission to show notifications. They come by the link that it holds to the hub. With that off
+they come by a push server, for which you need the **ntfy** app on the phone too: see [Notifications](notifications.md).

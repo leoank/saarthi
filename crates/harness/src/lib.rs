@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub mod claude;
+pub mod codex;
 pub mod fact;
 pub mod follows;
 pub mod pi;
@@ -36,6 +37,22 @@ pub trait Harness: Send + Sync + 'static {
     /// Whether the hub's accounts are any use to it.
     fn takes_accounts(&self) -> bool {
         true
+    }
+    /// Whether it is run in a sandbox alone, and never on the host.
+    fn only_boxed(&self) -> bool {
+        false
+    }
+    /// What of its own directory in a sandbox is there at the next start; all of it when it does not say.
+    fn lasting(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+    /// The file in its directory with the user's own login, of one that is told its login and does not find it.
+    fn login(&self) -> Option<&'static str> {
+        None
+    }
+    /// The file of the project's with words for the agent, of one that is told them and does not read them.
+    fn project_file(&self) -> Option<&'static str> {
+        None
     }
     /// Whether this is one of its rules for a tool. One that it would not understand allows or forbids nothing, unsaid.
     fn is_rule(&self, _rule: &str) -> bool {
@@ -139,7 +156,7 @@ pub trait Harness: Send + Sync + 'static {
 }
 
 /// Every harness there is code for, on whatever machine.
-pub const KNOWN: [&dyn Harness; 2] = [&claude::Claude, &pi::Pi];
+pub const KNOWN: [&dyn Harness; 3] = [&claude::Claude, &pi::Pi, &codex::Codex];
 
 /// The harness a session names, to read its records again.
 pub fn named(id: &str) -> Option<&'static dyn Harness> {
@@ -241,6 +258,9 @@ pub struct Launch<'a> {
     /// A word that nobody else knows and no other start has, and the time, as RFC 3339 has it.
     pub word: &'a str,
     pub now: &'a str,
+    /// The text of [`Harness::login`]'s file and of [`Harness::project_file`]'s; empty for none.
+    pub login: &'a str,
+    pub project: &'a str,
 }
 
 /// An MCP server that a session is lent.
@@ -323,6 +343,8 @@ pub enum Signal {
         session: Option<String>,
         caps: Option<Caps>,
     },
+    /// Something about the session for its person to read, that no record of the harness's has.
+    Note(String),
     /// It came up as it must not be used, and why: nothing was asked of it.
     Unfit(String),
 }
@@ -493,6 +515,10 @@ pub trait Records: Send + Sync {
     /// `None` for a line that is none of the harness's.
     fn read<'a>(&self, raw: &'a str, main: bool) -> Option<Record<'a>>;
     fn facts(&self, record: &Record, state: &mut ParseState) -> Vec<Fact>;
+    /// Whether a line is the record `id`, asked of each line of a file: one that does not have it in it is not read.
+    fn is(&self, raw: &str, id: &str) -> bool {
+        raw.contains(id) && self.read(raw, true).is_some_and(|r| r.id == id)
+    }
     /// The agent that a file beside the records tells of, when it is no records itself.
     fn agent_of(&self, _file: &Path) -> Option<String> {
         None

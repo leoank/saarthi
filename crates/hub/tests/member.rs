@@ -1052,6 +1052,12 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     let (was, is) = (h.ana.session(&a_id).get().await.unwrap(), h.ana.session(&b_id).get().await.unwrap());
     assert_eq!(is.launched_by, format!("session:{a_id}"));
     assert_eq!((&is.node, &is.account, &is.profile, &is.mode), (&was.node, &was.account, &was.profile, &was.mode));
+    // Whoever sees both is told what the first is called and who began their line; itself it knows by its id alone.
+    let title = if was.title.is_empty() { "app".to_string() } else { was.title.clone() };
+    assert_eq!((&is.launcher_title, &is.launched_first), (&title, &was.launched_by));
+    assert_eq!((&*was.launcher_title, &was.launched_first), ("", &was.launched_by));
+    let itself = as_session(&h.addr, &h.node, &b_id).await.session(&b_id).get().await.unwrap();
+    assert_eq!((&*itself.launcher_title, &itself.launched_first), ("", &is.launched_by));
     // And in nothing else than it is.
     let bounds = |f: fn(&mut Bounds)| {
         let mut b = Bounds::default();
@@ -1082,7 +1088,9 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     let more = bounds(|b| b.disallowed_tools = vec!["WebSearch".into()]);
     let d_id = start(&c, StartRequest { bounds: more, ..h.there("three") }).await.unwrap();
     h.over(&d_id).await;
-    let of_d = h.ana.session(&d_id).get().await.unwrap().bounds.unwrap();
+    let of_d = h.ana.session(&d_id).get().await.unwrap();
+    assert_eq!((&of_d.launched_by, &of_d.launched_first), (&format!("session:{c_id}"), &was.launched_by), "two up");
+    let of_d = of_d.bounds.unwrap();
     assert_eq!((of_d.system_prompt.as_str(), of_d.disallowed_tools.len()), ("be brief", 2), "{of_d:?}");
 
     // The mode is the one that it is in now, by the word that a start takes.

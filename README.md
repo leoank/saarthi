@@ -18,11 +18,15 @@ notification.
 - Notifications through UnifiedPush and ntfy, including alerts when your Claude rate
   limits are running out early.
 - Node health and rate-limit usage as charts per machine.
+- Sandboxes for the sessions you start, on macOS and Linux, and accounts of Claude's on the hub, which no machine
+  has the token of, with quotas.
+- Other people on your hub, who see nothing of yours.
 - Your own apps start sessions through the hub, label them and find them again, or run
   them on a node they embed with the Rust library.
 
-saarthi is in active development, built for one person's own machines on their tailnets.
-Claude Code is the only agent and Android the only phone client so far.
+saarthi is in active development, made for a person and those they trust, on their own machines and
+tailnets: [what you trust it with](https://leoank.github.io/saarthi/setup/trust.html). Claude Code is the agent it is made for;
+sessions of Pi and Codex can be started through it too. Android is the only phone client so far.
 
 ## Try it
 

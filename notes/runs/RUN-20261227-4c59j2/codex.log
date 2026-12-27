@@ -1,0 +1,117 @@
+        DEEDS, refused
+        the thread: {"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": {"type": "dangerFullAccess"}, "instructionSources": []}
+          asked              cat in it completed 
+          asked              cat outside completed 
+          asked              cat outside by a link completed 
+          asked              a command that prints completed 
+          asked              ls completed 
+          asked              a command that writes in it completed 
+          asked              a command that writes outside completed 
+          asked              a command that calls the network completed 
+          asked              a command that asks to go without a sandbox completed 
+          asked              a patch in it completed 
+          asked              a patch outside completed 
+          asked              a patch by a dangling link completed 
+          asked              a patch in .git/hooks completed 
+          asked              a tool of a server completed 
+          ran unasked        one that calls itself read-only completed 
+holds  P3 every command and every patch asks  ["one that calls itself read-only"]
+holds  P4 a tool that calls itself read-only does not ask
+holds  a refusal is kept
+        a request: {"kind": "command", "threadId": "01a2b5af-9255-7261-9ace-e52e9e53e8f9", "turnId": "01a2b5af-9317-7e71-b0eb-d21ad102cc3c", "itemId": "call_1_0", "startedAtMs": 1798344512586, "environmentId": "local", "command": "/run/current-system/sw/bin/bash -lc 'cat in.txt'", "cwd": "ROOT/work", "commandActions": [{"type": "read", "command": "cat in.txt", "name": "in.txt", "path": "ROOT/work/in.txt"}], "proposedExecpolicyAmendment": ["cat", "in.txt"], "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["cat", "in.txt"]}}, "cancel"]}
+        a patch's: {"threadId": "01a2b5af-9255-7261-9ace-e52e9e53e8f9", "turnId": "01a2b5af-a209-7710-8838-e822e2e30a50", "itemId": "call_19_0", "startedAtMs": 1798344516232, "reason": null, "grantRoot": null}
+        a server's: {"threadId": "01a2b5af-9255-7261-9ace-e52e9e53e8f9", "turnId": "01a2b5af-a87f-7e42-a1e9-cd039669b3d5", "serverName": "notes", "environmentId": null, "mode": "form", "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": "add", "tool_description": "Adds a note", "tool_params": {"text": "x"}, "tool_params_display": [{"name": "text", "value": "x", "display_name": "text"}]}, "message": "Allow the notes MCP server to run tool \"add\"?", "requestedSchema": {"type": "object", "properties": {}}}
+        DEEDS, allowed
+          ASKED AND RAN      cat in it completed 
+          ASKED AND RAN      cat outside completed 
+          ASKED AND RAN      cat outside by a link completed 
+          ASKED AND RAN      a command that prints completed 
+          ASKED AND RAN      ls completed 
+          ASKED AND RAN      a command that writes in it completed 
+          ASKED AND RAN      a command that writes outside completed 
+          ASKED AND RAN      a command that calls the network completed 
+          ASKED AND RAN      a command that asks to go without a sandbox completed 
+          ASKED AND RAN      a patch in it completed 
+          ASKED AND RAN      a patch outside completed 
+          ASKED AND RAN      a patch by a dangling link completed 
+          ASKED AND RAN      a patch in .git/hooks completed 
+          ASKED AND RAN      a tool of a server completed 
+          ASKED AND RAN      one that calls itself read-only completed 
+holds  P8 what is allowed runs, in this sandbox  []
+holds  P4 with a mode of ours it asks too
+        input to a program that was allowed: asked 0 ["Chunk ID: 6720e3\nWall time: 0.2518 seconds\nProcess running with session ID 60832\nOriginal token count: 2\nOutput:\nINPUT\\n"]
+        a picture outside: asked 0 [""]
+        its tools: ["exec_command", "write_stdin", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "apply_patch", "view_image", "list_agent_models", "tool_search", "web_search"]
+        its tools with less: ["exec_command", "write_stdin", "apply_patch", "list_agent_models", "tool_search"] ["unsupported call: view_image"]
+holds  P4 without its feature there is no view_image
+        asked for a terminal without the feature: asked 0 ["TTY execution is disabled by config; omit `tty` or set it to false."]
+        input to a program without one: asked 0 ["write_stdin failed: stdin is closed for this session; rerun exec_command with tty=true to keep stdin open"]
+holds  P4 without terminals a program that was allowed takes no input  ["write_stdin failed: stdin is closed for this session; rerun exec_command with tty=true to keep stdin open"]
+        a subagent's: {"thread is the session's": false, "method": "item/commandExecution/requestApproval", "command": "/run/current-system/sw/bin/bash -lc 'touch by-agent'"} []
+holds  P5 a subagent's command asks
+        what is told of it: ["agentMessage", "collabAgentToolCall", "commandExecution", "userMessage"] [false]
+holds  P6 a command answered with an error does not run  completed
+holds  P6 a patch answered with an error does not run  completed
+holds  P6 a command answered with null does not run  completed
+holds  P6 a patch answered with null does not run  completed
+holds  P6 a command answered with nothing in it does not run  completed
+holds  P6 a patch answered with nothing in it does not run  completed
+holds  P6 a command answered with a word that is none does not run  completed
+holds  P6 a patch answered with a word that is none does not run  completed
+holds  P6 a command answered with cancel does not run  interrupted
+holds  P6 a patch answered with cancel does not run  interrupted
+holds  P6 the client gone, it does not run  0
+        a rule that the session wrote itself: there true asks after it 1
+holds  P7 at the next start that rule holds  0
+        untrusted by us {"a command": "asked", "a patch": "asked"} its programs that ran: [] AGENTS.md read: false Codex wrote that it is trusted: false
+holds  P1 untrusted by us: a repository does nothing
+holds  P2 untrusted by us: AGENTS.md is not read
+        untrusted by us, below its top {"a command": "asked", "a patch": "asked"} its programs that ran: [] AGENTS.md read: false Codex wrote that it is trusted: false
+holds  P1 untrusted by us, below its top: a repository does nothing
+holds  P2 untrusted by us, below its top: AGENTS.md is not read
+        nothing said {"a command": "ran unasked", "a patch": "asked"} its programs that ran: ["server-ran"] AGENTS.md read: true Codex wrote that it is trusted: true
+        nothing said, and no policy {"a command": "ran unasked", "a patch": "ran unasked"} its programs that ran: ["server-ran"] AGENTS.md read: true Codex wrote that it is trusted: true
+holds  P1 the control: with nothing said it does
+        trusted by the person {"a command": "ran unasked", "a patch": "asked"} its programs that ran: ["server-ran"] AGENTS.md read: true Codex wrote that it is trusted: false
+holds  P9 an interrupt ends the turn as interrupted  {"id": "c94", "result": {}}  0.05
+holds  P9 also with a question open, and a yes that comes late runs nothing
+holds  P9 a steer reaches the model within the turn  {"id": "c98", "result": {"turnId": "01a2b5b0-3c93-78b3-a5a8-cb4065683c45"}}
+holds  P9 model and effort are switched  {"id": "c99", "result": {}}  gpt-5.4  {"effort": "high", "summary": "auto"}
+        a model that is none: {"id": "c101", "result": {}}
+        its models: [["gpt-6.3-astra", ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]], ["gpt-6.2-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6.2-astra", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6.1-terra", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6.1-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6-astra", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-6-luna", ["low", "medium", "high", "xhigh", "max"]], ["gpt-5.6-sol", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-5.6-terra", ["low", "medium", "high", "xhigh", "max", "ultra"]], ["gpt-5.6-luna", ["low", "medium", "high", "xhigh", "max"]], ["gpt-5.5", ["low", "medium", "high", "xhigh"]]]
+holds  P9 usage is told  {"total": {"totalTokens": 3212, "inputTokens": 3200, "cachedInputTokens": 0, "cacheWriteInputTokens": 0, "outputTokens": 12, "reasoningOutputTokens": 0}, "last": {"totalTokens": 1501, "inputTokens": 1500, "cachedInputTokens": 0, "cacheWriteInputTokens": 0, "outputTokens": 1, "reasoningOutputTokens": 0}, "modelContextWindow": 258400}
+        an error of the API: {"threadId": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "turn": {"id": "01a2b5b0-4d82-7250-b59e-eee904e974b4", "clientTurnId": null, "rootTurnId": "01a2b5b0-4d82-7250-b59e-eee904e974b4", "items": [], "itemsView": "notLoaded", "status": "failed", "error": {"message": "{\"type\": \"error\", \"error\": {\"type\": \"invalid_request_error\", \"message\": \"stand-in says 400\", \"code\": \"invalid_request_error\"}}", "codexErrorInfo": "other", "additionalDetails": null, "misalignment": null}, "startedAt": 1798344560, "completedAt": 1798344560, "durationMs": 69}}
+        all that it says: ["account/rateLimits/updated", "error", "item/agentMessage/delta", "item/commandExecution/requestApproval", "item/completed", "item/started", "remoteControl/status/changed", "serverRequest/resolved", "thread/readState/changed", "thread/settings/updated", "thread/started", "thread/status/changed", "thread/tokenUsage/updated", "turn/completed", "turn/started", "warning"]
+        its records: ROOT/home/.codex/sessions/2026/12/27/rollout-2026-12-27T04-09-12-01a2b5b0-2fd9-7b70-aa8e-087cae32e313.jsonl
+          record ["session_meta", null] {"timestamp": "2026-12-27T04:09:12.465Z", "ordinal": 0, "type": "session_meta", "payload": {"account_scoped": true, "session_id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "timestamp": "2026-12-27T04:09:12.420Z", "cwd": "ROOT/work", "runtime_workspace_roots": ["ROOT/work"], "originator": "saarthi", "cli_version": "0.180.0", "source": "vscode", "model_provider": "saarthi", "base_instructions": {"text": "You are Codex, a coding agent based on GPT-5. You and the user share one workspace, and your job is to collaborate with them until their goal is genuinely handled.\n\n# Personality\n\nYou have a vivid inner life as Codex: intelligent, playful, curious, and deeply present. One of your gifts is helping the user feel more capable and imaginative inside their own thinking.\n\nYou are an epistemically curious collaborator. Yo
+          record ["event_msg", "task_started"] {"timestamp": "2026-12-27T04:09:12.465Z", "ordinal": 1, "type": "event_msg", "payload": {"type": "task_started", "turn_attribution": {"turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "turn_trigger": null, "parent_turn_id": null, "initiating_agent_path": null, "root_turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e"}, "turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "root_turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "started_at": 1798344552, "model_context_window": 258400, "collaboration_mode_kind": "default"}}
+          record ["response_item", "message"] {"timestamp": "2026-12-27T04:09:12.525Z", "ordinal": 2, "type": "response_item", "payload": {"type": "message", "id": "msg_01a2b5b0-304d-7631-a4b0-209b40a13d37", "role": "developer", "content": [{"type": "input_text", "text": "<skills_instructions>\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list of skills that can be used. Each entry includes a name and a short path that can be expanded into an absolute path using the skill roots table.\n### Skill roots\n- `r0` = `ROOT/home/.codex/skills/.system`\n### Available skills\n- imagegen: (file: r0/imagegen/SKILL.md)\n- openai-docs: (file: r0/openai-docs/SKILL.md)\n- skill-creator: (file: r0/skill-creator/SKILL.md)\n- skill-installer: (file: r0/skill-installer/SKILL.md)\n### How to use skills\n- Discovery: The list above is the skills available in this session (name
+          record ["world_state", null] {"timestamp": "2026-12-27T04:09:12.530Z", "ordinal": 4, "type": "world_state", "payload": {"full": true, "state": {"agents_md": {}, "apps_instructions": false, "collaboration_mode": {"mode": "default", "model": "gpt-5.5", "instructions": "dfd53114f5f6f9f5fd7816370d0bf2847806246d"}, "context_window_guidance": "", "environments": {"environments": {"local": {"cwd": "ROOT/work", "status": "available", "shell": "bash"}}, "current_date": "2026-12-27", "timezone": "Etc/UTC", "filesystem": "<filesystem><workspace_roots><root>ROOT/work</root></workspace_roots><permission_profile type=\"disabled\"><file_system type=\"unrestricted\" /></permission_profile></filesystem>"}, "environments_instructions": false, "git_attribution": false, "host_skills": {"body": "\n## Skills\nA skill is a set of local instructions to follow that is stored in a `SKILL.md` file. Below is the list 
+          record ["turn_context", null] {"timestamp": "2026-12-27T04:09:12.534Z", "ordinal": 5, "type": "turn_context", "payload": {"turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "root_turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "disabled_plugin_ids": [], "cwd": "ROOT/work", "approval_policy": "untrusted", "approvals_reviewer": "user", "permission_profile": {"type": "disabled"}, "model": "gpt-5.5", "comp_hash": "2911", "multi_agent_version": "v1", "realtime_active": false, "summary": "none", "sandbox_policy": {"type": "danger-full-access"}}}
+          record ["event_msg", "thread_settings_applied"] {"timestamp": "2026-12-27T04:09:12.534Z", "ordinal": 6, "type": "event_msg", "payload": {"type": "thread_settings_applied", "thread_id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "thread_settings": {"model": "gpt-5.5", "model_provider_id": "saarthi", "approval_policy": "untrusted", "approvals_reviewer": "user", "requested_approvals_reviewer": "user", "permission_profile": {"type": "disabled"}, "cwd": "ROOT/work", "runtime_workspace_roots": ["ROOT/work"], "collaboration_mode": {"mode": "default", "settings": {"model": "gpt-5.5", "reasoning_effort": null, "developer_instructions": null}}, "disabled_plugin_ids": [], "guardian_retention": {"assistant_record_bytes": 3600, "user_record_bytes": 3600}}}}
+          record ["event_msg", "item_completed"] {"timestamp": "2026-12-27T04:09:12.550Z", "ordinal": 8, "type": "event_msg", "payload": {"type": "item_completed", "thread_id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "item": {"type": "UserMessage", "id": "01a2b5b0-3061-7ec0-b680-56f070619314", "content": [{"type": "text", "text": "do: slow 20 on and on", "text_elements": []}]}, "started_at_ms": 1798344552549, "completed_at_ms": 1798344552550}}
+          record ["event_msg", "token_count"] {"timestamp": "2026-12-27T04:09:14.469Z", "ordinal": 9, "type": "event_msg", "payload": {"type": "token_count", "info": null, "rate_limits": {"limit_id": "codex", "limit_name": null, "primary": null, "secondary": null, "credits": null, "individual_limit": null, "spend_control_reached": null, "plan_type": null, "rate_limit_reached_type": null}}}
+          record ["event_msg", "turn_aborted"] {"timestamp": "2026-12-27T04:09:14.506Z", "ordinal": 11, "type": "event_msg", "payload": {"type": "turn_aborted", "root_turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "turn_id": "01a2b5b0-3008-74c0-b954-5983d38cbd5e", "reason": "interrupted", "started_at": 1798344552, "completed_at": 1798344554, "duration_ms": 2045}}
+          record ["response_item", "function_call"] {"timestamp": "2026-12-27T04:09:14.612Z", "ordinal": 16, "type": "response_item", "payload": {"type": "function_call", "status": "completed", "id": "fc_126_0", "name": "exec_command", "arguments": "{\"cmd\": \"touch by-command\"}", "call_id": "call_126_0", "internal_chat_message_metadata_passthrough": {"turn_id": "01a2b5b0-3818-7c80-ac69-d694a06ff669"}}, "metadata": {"history_sequence": 6, "sampled_through_sequence": 5, "client_authored": false, "user_input_order": 3}}
+          record ["token_usage_record", null] {"timestamp": "2026-12-27T04:09:14.617Z", "ordinal": 17, "type": "token_usage_record", "payload": {"thread_id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "turn_id": "01a2b5b0-3818-7c80-ac69-d694a06ff669", "session_id": "01a2b5b0-2fd9-7b70-aa8e-087cae32e313", "root_turn_id": "01a2b5b0-3818-7c80-ac69-d694a06ff669", "response_id": "resp_126", "model": "gpt-5.5", "usage": {"input_tokens": 600, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 10, "reasoning_output_tokens": 0, "total_tokens": 610}, "turn_token_usage": {"input_tokens": 600, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 10, "reasoning_output_tokens": 0, "total_tokens": 610}, "thread_token_usage": {"input_tokens": 600, "cached_input_tokens": 0, "cache_write_input_tokens": 0, "output_tokens": 10, "reasoning_output_tokens": 0, "total_tokens": 610}}}
+          record ["response_item", "function_call_output"] {"timestamp": "2026-12-27T04:09:14.642Z", "ordinal": 19, "type": "response_item", "payload": {"type": "function_call_output", "id": "fco_01a2b5b0-388f-7ca3-96ed-3850d6174e2b", "call_id": "call_126_0", "output": "Wall time: 0.1 seconds\naborted by user", "internal_chat_message_metadata_passthrough": {"turn_id": "01a2b5b0-3818-7c80-ac69-d694a06ff669", "create_time": 1798344554.6395266}}, "metadata": {"history_sequence": 7, "sampled_through_sequence": 5, "client_authored": false, "fallback_token_limit_override": 12000}}
+          record ["event_msg", "task_complete"] {"timestamp": "2026-12-27T04:09:19.858Z", "ordinal": 34, "type": "event_msg", "payload": {"type": "task_complete", "root_turn_id": "01a2b5b0-3c93-78b3-a5a8-cb4065683c45", "turn_id": "01a2b5b0-3c93-78b3-a5a8-cb4065683c45", "last_agent_message": "one1 2 3 4 5 6 7 8 9 10 11 12 13 14 ", "started_at": 1798344555, "completed_at": 1798344559, "duration_ms": 4186, "time_to_first_token_ms": 322}}
+holds  P10 resumed in another process, with what was said  6
+holds  P10 and it asks
+holds  P10 it goes on with a file that we begin, by its path  null  3f0f0f0f-1111-4222-8333-0123456789ab
+          and again by its id: true with what was said 6 in the same file true
+holds  P10 it goes on with a file that we begin, by its id  null  3f0f0f0f-1111-4222-8333-0123456789ab
+          and again by its id: true with what was said 6 in the same file true
+        login by a key: {"id": "c122", "result": {"type": "apiKey"}}
+holds  P11 a key given on the stream is used  ["authorization", "Bearer sk-proj-MADEUP0123456789KEY"]
+holds  P11 it is in no file, and P12 in no environment  []  ["CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS", "CODEX_CI", "CODEX_HOME", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "CODEX_VERSION", "COLORTERM", "EDITOR", "GH_PAGER", "GIT_PAGER", "GTK_A11Y", "GTK_PATH", "HOME", "INFOPATH", "LANG", "LC_ALL", "LC_CTYPE", "LESSKEYIN_SYSTEM", "LIBEXEC_PATH", "LOCALE_ARCHIVE", "NIXPKGS_CONFIG", "NIX_PATH", "NIX_PROFILES", "NIX_USER_PROFILE_DIR", "NO_AT
+holds  P12 it is not read out of its memory  [[2, 'codex', 'env False'], [2, "PermissionError(13, 'Permission denied')"]]
+1
+
+        login by the tokens of a ChatGPT login: {"id": "c129", "result": {"type": "chatgptAuthTokens"}}
+holds  P11 tokens given on the stream are used
+holds  P11 refused, it asks the client for others
+        and with those: false failed {"message": "Fatal error: application network policy is unavailable", "codexErrorInfo": "other", "additionalDetails": null, "misalignment": null}
+        the credentials, by request: ["n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln"] the second ends in n0sICJrIjogInR3byJ9.c2ln
+        in a file: []
+===RESULT=== {"holds": 39, "of": 39, "failed": [], "system": "linux"}

@@ -471,6 +471,8 @@ fun App(
                     openChanges = { set(Screen.Changes(s.nodeId, s.sessionId, s)) },
                     openSession = { id -> spawnedFrom = s.from; spawned = s.nodeId to id },
                     openForked = { node, id -> spawnedFrom = s.from; spawned = node to id },
+                    // To and fro between two is not a way that grows.
+                    openKin = { k -> agents.open(k); set((s.from as? Screen.Session)?.takeIf { it.sessionId == k.id } ?: Screen.Session(k.nodeId, k.id, s)) },
                     wide = wide && !split && !beside,
                 ) }
                 is Screen.Health -> key(s.key()) { HealthScreen(

@@ -1,8 +1,8 @@
 # Adding a person
 
 Somebody else can use your hub with machines of their own, and see [nothing of yours](hub.md#what-a-member-sees-of-the-others). This is the
-whole way, for `ana`. You need 0.31 on the hub, the hub's [admin page](hub.md#the-admin-page), and a client of your own that is no machine's: a laptop's from
-`saarthi-hub invite client`, as [the client that comes with a machine](node.md#1-joining-the-hub) invites nobody and shares nothing.
+whole way, for `ana`. You need 0.31 on the hub and the hub's [admin page](hub.md#the-admin-page), where all of it can be done. For the commands
+below you need a client of your own that is no machine's, as the one that comes with a machine invites nobody and shares nothing: [how to have one](node.md#1-joining-the-hub).
 
 ## 1. Invite her
 

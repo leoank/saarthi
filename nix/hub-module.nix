@@ -2,9 +2,9 @@
 #
 # The hub records every node's sessions, events and health over one gRPC stream per node,
 # and relays a client's decisions back. Nodes and clients (the app, `saarthi ctl`) connect
-# to it. Auth is tokens: two files of `<name> <token>` lines, one for nodes, one for
-# clients, bootstrap the hub, and more are added from its admin page (ADR-0082); keep the
-# files, and the key accounts added there are sealed under, in a secrets manager
+# to it, each by a secret of its own: it joins by an invite (ADR-0109), the first made on this
+# machine by `saarthi-hub invite`, or has a token from a file or the admin page (ADR-0082).
+# Keep the files, and the key that accounts added there are sealed under, in a secrets manager
 # (agenix, sops-nix) readable by the service user. The SQLite database under `dataDir` is
 # the hub's record: put it on storage that survives reprovisioning.
 #
@@ -122,7 +122,8 @@ in
       example = "http://saarthi-hub:7700";
       description = ''
         Where nodes and clients reach this hub, as its invites say it. Null: its name on the
-        tailnet it serves on, or `listen` when that is an address.
+        tailnet it serves on, or `listen` when that is an address of one machine. With neither,
+        as when `listen` is as it comes, no invite can be made that does not say it.
       '';
     };
 
