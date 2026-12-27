@@ -11,6 +11,7 @@ them up is in [Notifications](../setup/notifications.md).
 | `ended` | a session exits or is killed | "laptop: session ended" and the session's directory |
 | `usage` | a rate-limit window is used up, nearly used up or going fast, for a node's own login or a [Claude account](../setup/hub.md#claude-accounts) ("work account: ...") | the window and when it resets; tapping opens the node's health |
 | `usage` | a [quota](../setup/hub.md#quotas) is four fifths used, or used up | "the project demo has used 25% of work's week, may use 30%"; "the project demo: a quota is used up", and what it was of |
+| `sharing` | somebody shares an account with you; and when they share it no more, if a session of yours is under it | "maya shares work with you" and how much of it is yours; "work is not shared with you any more" and what stops |
 | `token` | a Claude token expires within a month, once per expiry date | "Claude token work expires in 30 days" |
 
 Push interrupts only when it should. A held request is alerted only if nobody answered
@@ -31,5 +32,5 @@ To the app, through UnifiedPush, each is a JSON object the app turns into its ow
 notification. Its fields are `kind`, `node_id`, `node`, `title` and `body`, plus
 `session_id` for anything about a session, `pending_id` and `tool` for a held request, for a permission also `whole`,
 whether `body` has all of the call, and `sandbox_off`, whether it is made outside the agent's own sandbox,
-and `window` and `key` for a usage alert, with `account` for an account's. One of a quota has `account`, `quota` (its id), `most`, `used` and `key`, and no node. A `token`
+and `window` and `key` for a usage alert, with `account` for an account's. One of a quota has `account`, `quota` (its id), `most`, `used` and `key`, and no node. One of `sharing` has `to`, `account` and `key`, and `node_id` and `session_id` when it is about one session. A `token`
 reminder carries `account`, `expires_ms` and `key`.
