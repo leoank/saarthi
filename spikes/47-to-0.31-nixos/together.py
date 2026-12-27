@@ -22,7 +22,6 @@ hub_back(lambda: ghost001.succeed("systemctl start saarthi-hub"))
 is_.update(hub="old", ghost001="old"); ghost001.execute("rm -f /run/away")
 linked("ghost001", "oppy"); resumes("ghost001"); kept("before"); checks("back")
 
-step("4. there again, and the machine starts anew")
+step("4. there again, and oppy too")
 hub_again(lambda: switch_ghost("both", "bothNew", "new", "new")); resumes("ghost001"); kept("before"); checks("again")
-record("before"); before = unit(ghost001, "saarthi-hub", "ActiveEnterTimestamp")
 switch_oppy("new"); resumes("oppy"); checks("all"); files()

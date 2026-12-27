@@ -2,7 +2,7 @@ seed()
 
 step("1. the hub, with two waiting and one at work")
 requests_outlive_the_hub(lambda: switch_ghost("the hub", "hubNew", "new", "old"))
-kept("before"); checks("the hub first"); files()
+kept("before"); checks("the hub first"); files(); rings()
 
 step("2. ghost001's node")
 switch_ghost("its node", "bothNew", "new", "new")

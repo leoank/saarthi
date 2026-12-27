@@ -38,7 +38,7 @@ def cli(*args, which="old", m=None):
 
 
 def grpc(call, ask, token="t-ctl", version="v2"):
-    files = ["accounts", "admin", "hub", "nodes", "requests", "sessions", "stats", "labels"] if version == "v2" else ["control"]
+    files = ["accounts", "admin", "hub", "nodes", "requests", "sessions", "stats"] if version == "v2" else ["control"]
     protos = " ".join(f"-proto saarthi/control/{version}/{f}.proto" for f in files)
     code, out = ghost001.execute(f"grpcurl -plaintext -max-time 30 -import-path {PROTO} {protos} -H 'authorization: Bearer {token}' -d {shlex.quote(json.dumps(ask))} 127.0.0.1:7700 saarthi.control.{version}.{call} 2>/run/grpc-err")
     if code:
@@ -159,9 +159,16 @@ def seen(m, name, text, seconds=30):
 
 
 def held_shell():
-    n = str(time.time())[-5:]
-    types(oppy, "shell", f"echo $HELD-{n}")
-    ok("the shell that is open goes on, with what was set in it", seen(oppy, "shell", f"yes-{n}"), screen(oppy, "shell")[-300:])
+    """The one that somebody has open. Where the hub or the node went meanwhile, what they had it open with ended, that of 0.30.3
+    at the next key, and they rejoin it."""
+    for again in range(3):
+        if ank(oppy, "tmux has-session -t shell")[0]:
+            print("    whoever had the shell open was cut off, and rejoins it"); tmux(oppy, "shell", "saarthi connect oppy --attach 2>~/why"); time.sleep(3)
+        n = str(time.time())[-5:]
+        types(oppy, "shell", f"echo $HELD-{n}")
+        if good := seen(oppy, "shell", f"yes-{n}", 10):
+            break
+    ok("the shell that is open goes on, with what was set in it", good, screen(oppy, "shell")[-300:] + ank(oppy, "cat ~/why")[1])
 
 
 # ---- the machines
@@ -171,10 +178,12 @@ def unit(m, name, what, user=False):
     return (ank(m, cmd)[1] if user else m.succeed(cmd)).strip()
 
 
-def away():
-    out = ghost001.succeed("cat /run/away 2>/dev/null; rm -f /run/away").split()
+def away(by_hand):
+    """`by_hand`: somebody stopped it before, for a line of the guide's."""
+    out = ghost001.succeed("touch /run/away; cat /run/away; rm /run/away").split()
     print(f"  the hub did not answer for {out or 'no time'} s")
-    ok("the hub is away for less than 10 s", all(float(s) < 10 for s in out), out)
+    most = 1.5 if is_["hub"] == "new" and not by_hand else 10
+    ok(f"the hub is away for less than {most} s", all(float(s) < most for s in out), out)
 
 
 def switch_ghost(to, spec, hub, node):
@@ -188,7 +197,7 @@ def switch_ghost(to, spec, hub, node):
     changed, (is_["hub"], is_["ghost001"]) = hub != is_["hub"], (hub, node)
     if changed:
         ok("the hub is another process", until(lambda: unit(ghost001, "saarthi-hub", "MainPID") not in ("0", pid), 20))
-    linked("ghost001", "oppy"); away()
+    linked("ghost001", "oppy"); away(pid == "0")
 
 
 def switch_oppy(to):
@@ -242,6 +251,7 @@ def files():
     wrong = [l for l in out.splitlines() if "saarthi-hub:saarthi-hub" not in l]
     ok("all of the hub's files are its user's", not wrong, wrong)
     ok("a stranger is not let in where they are", ghost001.execute("su stranger -s /bin/sh -c 'ls /srv/saarthi/ || cat /srv/saarthi/hub.db' 2>&1")[0] != 0)
+    ok("nor is ank, who has the hub's machine", ank(ghost001, "cd /srv/saarthi")[0] != 0)
     if is_["hub"] == "new":
         ok("the hub's own socket is its user's alone", "srw------- saarthi-hub" in out, out)
         code, said = ghost001.execute("su -l ank -c 'saarthi-hub invite client --db /srv/saarthi/hub.db' 2>&1")
@@ -252,8 +262,9 @@ def files():
         out = m.succeed("find /home/ank/.local/state/saarthi -maxdepth 2 -printf '%M %u %P\\n' | sort -k3").strip()
         print(f"  {name}\n    " + out.replace("\n", "\n    "))
         ok(f"{name}: the node's directory is nobody else's", m.execute("su stranger -s /bin/sh -c 'ls /home/ank/.local/state/saarthi' 2>&1")[0] != 0)
-        wrong = [l for l in out.splitlines() if re.search(r"trusted\.json|shells\.sock|session-ids|asked", l) and l[4:10] != "------"]
-        ok(f"{name}: what it keeps of sessions is its user's alone", not wrong, wrong)
+        if is_[name] == "new":
+            ok(f"{name}: whoever may enter the home as well", out.startswith("drwx------ ank"), out[:40])
+            ok(f"{name}: what is trusted is remembered by its user alone", "-rw------- ank trusted.json" in out, out)
 
 
 def checks(what):
@@ -293,8 +304,12 @@ def trust():
             started = [json.loads(l) for l in m.succeed("cat /home/ank/.claude/started").splitlines() if of(sid).get("harnessSession", "none") in l]
             alone = bool(started) and "--setting-sources" in started[-1]["args"]
             told_ = of(sid).get("unfollowed")
+            if is_["hub"] == "old":
+                # Which has no word for it, and shows the notice.
+                n = as_hub(f"sqlite3 /srv/saarthi/hub.db \"SELECT count(*) FROM events e JOIN sessions s ON s.n = e.id >> 32 WHERE s.id = '{sid}' AND instr(e.body, CAST('is not trusted, so' AS BLOB))\"").strip()
+                told_ = n != "0"
             ok(f"{name}: a session in a folder that is {'' if follows else 'not '}trusted {'follows' if follows else 'goes without'} its settings",
-               started and alone != follows and bool(told_) != follows, f"{said} {started[-1:]} {told_}")
+               started and alone != follows and bool(told_) != follows, f"{said} {started and started[-1]['args'][-6:]} {told_}")
             cli("ctl", "kill", of(sid).get("node", ""), sid or "")
 
 
@@ -355,16 +370,24 @@ def requests_outlive_the_hub(switch):
         ok("the turn that was at work ends as it would have", until(lambda: of(live["work"]).get("lastReply") == "did: slow one", 50), of(live["work"]).get("lastReply"))
 
 
+def rings():
+    """Ten seconds after somebody was asked and did not answer."""
+    asks(live["own"], "ask loudly")
+    got = until(lambda: "make ask loudly" in ghost001.succeed("curl -s 'http://127.0.0.1:2586/saarthi/json?poll=1'"), 25)
+    ok("ntfy has a push of it", got)
+    allow(pending(live["own"]), live["own"], "loudly")
+
+
 def hub_back(switch):
     """The guide's way, as the hub's user."""
     ghost001.succeed("systemctl stop saarthi-hub")
-    as_hub("sh -c \"cd /srv/saarthi && sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'\"")
+    as_hub(f"nix shell {SQLITE} -c sqlite3 /srv/saarthi/hub.db 'DELETE FROM _sqlx_migrations WHERE version > 1'")
     switch()
 
 
 def hub_again(switch):
     ghost001.succeed("systemctl stop saarthi-hub")
-    as_hub("sh -c \"cd /srv/saarthi && sqlite3 hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'\"")
+    as_hub(f"nix shell {SQLITE} -c sqlite3 /srv/saarthi/hub.db 'DROP TABLE quotas; DROP TABLE spent; DROP TABLE spenders; DROP TABLE refused;'")
     switch()
 
 

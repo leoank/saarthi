@@ -193,9 +193,9 @@ let
         serviceConfig.ExecStart = "${lib.getExe look} away";
       };
       systemd.tmpfiles.settings.first = {
-        "/run/agenix/saarthiNodeTokens" = secret "saarthi-hub" "ghost001 t-ghost001\\noppy t-oppy\\n";
-        "/run/agenix/saarthiClientTokens" = secret "saarthi-hub" "phone t-phone\\nghost001-ctl t-ctl\\n";
-        "/run/agenix/saarthiClaudeTokens" = secret "saarthi-hub" "work sk-work\\n";
+        "/run/agenix/saarthiNodeTokens" = secret "saarthi-hub" "ghost001 t-ghost001\noppy t-oppy\n";
+        "/run/agenix/saarthiClientTokens" = secret "saarthi-hub" "phone t-phone\nghost001-ctl t-ctl\n";
+        "/run/agenix/saarthiClaudeTokens" = secret "saarthi-hub" "work sk-work\n";
         "/run/agenix/saarthiSecretsKey" = secret "saarthi-hub" (lib.concatStrings (lib.replicate 64 "7"));
         "/run/agenix/node-token" = secret "ank" "t-ghost001";
         "/run/agenix/client-token" = secret "ank" "t-ctl";
@@ -287,6 +287,7 @@ let
           GHOST = "${nodes.ghost001.system.build.toplevel}"
           OPPY = {"old": "${oppyOld}", "new": "${oppyNew}"}
           PROGRAMS = {"old": "${programs.old}/bin", "new": "${programs.new}/bin"}
+          SQLITE = "${pkgs.sqlite}"
           PROTO = "${../../crates/proto/proto}"
         ''
         + builtins.readFile ./steps.py

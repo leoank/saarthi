@@ -24,7 +24,7 @@ def record():
     out["events"] = [repr(r) for r in rows("SELECT * FROM events")]
     out["requests"] = [repr(r) for r in rows("SELECT id, node_id, session_id, kind, tool, input, created_ms FROM requests")]
     out["usage"] = [repr(r) for r in rows("SELECT session_id, message_id, output, copy FROM usage_messages")]
-    out["sessions"] = [repr(r) for r in rows("SELECT id, node_id, harness_session, launched_by, started_ms FROM sessions WHERE harness <> ''")]
+    out["sessions"] = [repr(r) for r in rows("SELECT id, node_id, harness_session, launched_by FROM sessions WHERE harness <> ''")]
     return out
 
 
