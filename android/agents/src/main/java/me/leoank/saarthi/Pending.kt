@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Question
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.shownText
 
 /** A request waiting on the person (docs/design, *When Claude asks*): the question with its answers
  *  numbered, or a call to allow or deny, as one list. [where] names the machine when it is shown
@@ -89,7 +91,7 @@ fun PendingCard(
     val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
     Column(modifier.alpha(if (taken) 0.45f else 1f).then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
         if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else if (p.questions.size > 1) where(model.reply(p.id), p.questions) else shortAge(p.createdMs), count = false, edge = edge)
-        if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("$where, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
+        if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("${shownName(where)}, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
         // With large letters it would push away what is asked; the head says from whom it is.
         if (from && !tight && !enlarged) Lines(foot = 0.dp) { Line(Modifier.step(27.dp)) { Words("Only you can answer this, not its starter.", color = paint.textSoft) } }
         if (question) QuestionForm(p.questions, model.reply(p.id), bounded, niche && !tight, own = !prompt, act) { model.answer(p, it) }
@@ -128,8 +130,8 @@ internal fun Asked(text: String, first: Boolean, niche: Boolean, about: String =
         Box(Modifier.width((if (niche) Guide.BroadText else Guide.Text) - Guide.Bearing).centredOn(if (niche) Guide.Broad else Guide.Sign)) { if (niche) Niche() else if (first) SignMark(Sign.NeedsYou) }
         Column(Modifier.weight(1f)) {
             val over = listOf(about.trim().lowercase(), if (several) "pick several" else "").filter { it.isNotEmpty() }.joinToString(", ")
-            if (over.isNotEmpty()) Words(over, color = paint.textDim, lines = 2)
-            Words(text, strong = true, lines = MANY)
+            if (over.isNotEmpty()) Words(shownName(over), color = paint.textDim, lines = 2)
+            Words(shownText(text), strong = true, lines = MANY)
         }
     }
 }
@@ -150,8 +152,8 @@ internal fun Answer(number: Int, label: String, meaning: String, note: String = 
                     if (chosen) SignMark(Sign.Here, Modifier.padding(start = 8.dp).beside().alignByBaseline(), back = true)
                 }
             },
-        ) { Words(label, color = if (enabled) p.text else p.textDim, strong = true, lines = 3) }
-        if (more) Line(Modifier.step(20.dp)) { Words(meaning, color = p.textDim, lines = MANY) }
+        ) { Words(shownText(label), color = if (enabled) p.text else p.textDim, strong = true, lines = 3) }
+        if (more) Line(Modifier.step(20.dp)) { Words(shownText(meaning), color = p.textDim, lines = MANY) }
     }
 }
 
@@ -248,7 +250,7 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
     val settling = remember { Settling(SystemClock::uptimeMillis) }
     settling.show(listOf("${reply.at}"))
     val now = { what: () -> Unit -> act { if (settling.ready()) what() } }
-    val names = remember(questions) { namesOf(questions) }
+    val names = remember(questions) { namesOf(questions).map(::shownName) }
     Names(questions, names, reply, one = enlarged || bounded && low()) { i -> act { reply.at = i } }
     AnimatedContent(
         reply.at,
@@ -304,7 +306,7 @@ private fun Overlooked(name: String, q: Question, reply: Reply, change: () -> Un
     val done = reply.answered(q)
     Lines(Modifier.press("Change it", onClick = change), foot = 13.dp) {
         Line(Modifier.step(23.dp), end = { Glyph("next", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(if (done) name else "$name, still open", color = if (done) p.textDim else p.attention) }
-        Line(Modifier.step(20.dp)) { Words(if (done) reply.answers(listOf(q)).getValue(q.question).joinToString(", ", transform = ::plain) else q.question, strong = done, color = if (done) p.text else p.textSoft, lines = 3) }
+        Line(Modifier.step(20.dp)) { Words(shownText(if (done) reply.answers(listOf(q)).getValue(q.question).joinToString(", ", transform = ::plain) else q.question), strong = done, color = if (done) p.text else p.textSoft, lines = 3) }
     }
 }
 

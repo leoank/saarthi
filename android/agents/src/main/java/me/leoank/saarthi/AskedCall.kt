@@ -30,6 +30,7 @@ import uniffi.saarthi_core.AskedKind
 import uniffi.saarthi_core.AskedLine
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.asked
+import uniffi.saarthi_core.shownName
 
 /** All of a call that is to be allowed (docs/design, *What is to be allowed is seen whole*): the question, then the call line by line, in the
  *  height that [modifier] leaves it. While its end was not in view, a line under it says how many lines are not and goes on by a page. */
@@ -42,7 +43,7 @@ internal fun AskedCall(p: PendingInfo, reply: Reply, niche: Boolean, modifier: M
     val end by remember(list) { derivedStateOf { list.end() } }
     if (p.sandboxOff) SandboxOff()
     LazyColumn(modifier.place(list), list) {
-        item { Column(Modifier.padding(bottom = if (niche) 7.dp else 0.dp)) { Asked("Allow ${p.toolName}${if (p.sandboxOff) " without its sandbox" else ""}?", first = true, niche) } }
+        item { Column(Modifier.padding(bottom = if (niche) 7.dp else 0.dp)) { Asked("Allow ${shownName(p.toolName)}${if (p.sandboxOff) " without its sandbox" else ""}?", first = true, niche) } }
         itemsIndexed(lines) { i, l -> AskedLineOf(l, lines.getOrNull(i - 1), lines, digits) }
         // Its foot counts as seen where it is on the screen, also in a sheet that holds several calls and scrolls by itself.
         item { Box(Modifier.fillMaxWidth().onGloballyPositioned { if (it.boundsInWindow().height >= it.size.height - 1) reply.seen = true }.padding(bottom = 11.dp)) }

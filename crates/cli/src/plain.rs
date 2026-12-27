@@ -26,11 +26,7 @@ pub fn plain(text: &str) -> Cow<'_, str> {
     out.into()
 }
 
-/// A name that somebody else gave, a title or a path, as a part of a line: what does not show is written out, and the end of a line
-/// too, by which it could pass for the next one.
-pub fn name(text: &str) -> String {
-    saarthi_core::asked::visible(text).0.replace('\n', "\\n")
-}
+pub use saarthi_core::asked::shown_name as name;
 
 /// For `println!` and its kin here, which `ctl`, `connect` and `why` print with: to a terminal, plain. A script reads what they
 /// always printed.
@@ -58,13 +54,7 @@ macro_rules! eprintln { ($($t:tt)*) => { $crate::plain::put_beside(&(format!($($
 
 #[cfg(test)]
 mod tests {
-    use super::{name, plain};
-
-    #[test]
-    fn a_name_stays_in_its_line() {
-        assert_eq!(name("a/b\n/w on laptop, trusted\x1b[2J\u{202e}"), "a/b\\n/w on laptop, trusted\\u{1b}[2J\\u{202e}");
-        assert_eq!(name("क्\u{200d}ष"), "क्\u{200d}ष");
-    }
+    use super::plain;
 
     #[test]
     fn a_terminal_is_given_nothing_that_it_obeys() {

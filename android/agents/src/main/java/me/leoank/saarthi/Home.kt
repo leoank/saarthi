@@ -38,6 +38,7 @@ import uniffi.saarthi_core.arrange
 import uniffi.saarthi_core.begunBy
 import uniffi.saarthi_core.runsWith
 import uniffi.saarthi_core.sessionWorking
+import uniffi.saarthi_core.shownName
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
  *  *Agents*): one page that moves between the borders. */
@@ -78,7 +79,7 @@ fun HomeScreen(
             // The core has the order, for every client: the longest waiting first, then by family.
             fun arranged(shown: List<SessionInfo>) = arrange(all.map { s ->
                 val asks = model.pendingFor(s).minOfOrNull { it.createdMs.coerceAtLeast(1) } ?: 0
-                Kin(s.id, s.title(), s.launchedBy, s.launcherTitle, s.startedMs, sessionWorking(s), s in shown, asks)
+                Kin(s.id, s.title(), s.launchedBy, shownName(s.launcherTitle), s.startedMs, sessionWorking(s), s in shown, asks)
             })
             fun rows(of: List<Placed>) = of.mapNotNull { at -> all.firstOrNull { it.id == at.id }?.let { it to at } }
             val order = arranged(ours + apps.filter { model.pendingFor(it).isNotEmpty() })
@@ -225,7 +226,7 @@ private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sig
 
 /** What a request asks, on one line: the question, or the tool and what it would act on. */
 private fun askLine(p: PendingInfo): String =
-    p.questions.firstOrNull()?.question?.let { "asks: $it" }
+    p.questions.firstOrNull()?.question?.let { "asks: ${shownName(it)}" }
         ?: "allow ${pendingLine(p).removePrefix("Bash  ")}"
 
 /** How many agents work while Claude waits for them, else what it said last. */
@@ -239,7 +240,7 @@ internal fun Connection.starterOf(s: SessionInfo): SessionInfo? =
     if (s.launchedBy.startsWith("session:")) sessions.firstOrNull { it.id == s.launchedBy.removePrefix("session:") } else null
 
 /** By whom it was begun where that is no person: `from Prepare release 2.4`, `by notes`; else empty. */
-internal fun Connection.whoBegan(s: SessionInfo): String = begunBy(s.launchedBy, starterOf(s)?.title() ?: s.launcherTitle)
+internal fun Connection.whoBegan(s: SessionInfo): String = begunBy(s.launchedBy, starterOf(s)?.title() ?: shownName(s.launcherTitle))
 
 /** Those a session started that run, as the list has them. */
 @Composable

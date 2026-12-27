@@ -3,7 +3,7 @@
 
 use saarthi_client::{facts, v2};
 
-use crate::asked::{AskedKind, AskedLine, visible};
+use crate::asked::{AskedKind, AskedLine, shown_name, visible};
 use crate::lists::{day_label, launcher_label};
 
 /// Who trusted a folder that was trusted in Claude Code itself.
@@ -199,7 +199,7 @@ pub struct Loud {
 #[uniffi::export]
 pub fn folder_word(folder: &str) -> String {
     let name = folder.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
-    visible(if name.is_empty() { folder } else { name }).0
+    shown_name(if name.is_empty() { folder } else { name })
 }
 
 /// The line of a session that goes without its folder's settings.
@@ -235,7 +235,7 @@ pub fn folder_gives(f: &FolderInfo, machine: &str, sandbox: &str, now_ms: i64, o
     use RunsKind::*;
     if let Some(why) = f.runs.iter().find(|r| bars(r)) {
         say("Nobody can trust this folder", true);
-        say(&format!(": there is {}. Sessions here start without its settings.", visible(&why.name).0), false);
+        say(&format!(": there is {}. Sessions here start without its settings.", shown_name(&why.name)), false);
         return out;
     }
     let known = has(&[Hook, Server, Helper, Plugin]);
@@ -316,7 +316,7 @@ pub fn folder_gives(f: &FolderInfo, machine: &str, sandbox: &str, now_ms: i64, o
 
 /// What it is of, in words.
 fn of(r: &FolderRuns) -> (&'static str, String) {
-    let name = visible(&r.name).0;
+    let name = shown_name(&r.name);
     match r.kind {
         RunsKind::Hook => ("hook", event(&name)),
         RunsKind::Server => ("server", name),
@@ -422,8 +422,8 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
                 continue;
             }
             let mut say = |kind, text: &str, note: String, changed, path: &str| {
-                let (text, odd) = visible(text);
-                hidden |= odd;
+                hidden |= visible(text).1 || text.contains('\n');
+                let text = shown_name(text);
                 out.push(FolderLine { kind, text, note, changed, path: path.into() });
             };
             let new = f.trust == FolderTrust::Changed && of_it.iter().any(|r| r.new);
@@ -453,8 +453,8 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
         let paths = these.iter().filter(alone).flat_map(|r| &r.programs);
         for (n, p) in paths.filter_map(program).enumerate() {
             let mut say = |kind, text: &str, note: String, changed, path: &str| {
-                let (text, odd) = visible(text);
-                hidden |= odd;
+                hidden |= visible(text).1 || text.contains('\n');
+                let text = shown_name(text);
                 out.push(FolderLine { kind, text, note, changed, path: path.into() });
             };
             if n == 0 {
@@ -489,7 +489,7 @@ pub fn folder_lines(f: &FolderInfo, all: bool) -> Vec<FolderLine> {
     };
     if !f.lacks.is_empty() {
         let beside = if f.trust == FolderTrust::Given { "Also with it" } else { "Also left out" };
-        last(format!("{beside}: {}.", visible(&f.lacks.join(", ")).0));
+        last(format!("{beside}: {}.", shown_name(&f.lacks.join(", "))));
     }
     if hidden {
         last("There are signs in it that do not show by themselves. They are written out.".into());
@@ -694,6 +694,23 @@ mod tests {
         assert_eq!(unfollowed_says(&u), "tally's own settings are left out");
         assert_eq!(event("PreToolUse"), "before each call");
         assert_eq!(event("Elsewhen (x)"), "Elsewhen (x)");
+    }
+
+    #[test]
+    fn a_path_cannot_pass_for_another_line() {
+        let folder = "/w/ta\u{202e}yll\non laptop";
+        let u = Unfollowed { folder: folder.into(), ..Default::default() };
+        assert_eq!(unfollowed_says(&u), "ta\\u{202e}yll\\non laptop's own settings are left out");
+        let path = ".claude/a\nb.sh";
+        let f = FolderInfo {
+            trust: FolderTrust::Nobody,
+            runs: vec![FolderRuns { programs: vec![path.into()], ..run(RunsKind::File, "", "", path) }],
+            programs: vec![FolderProgram { path: path.into(), text: "x\n".into(), lines: 1, ..Default::default() }],
+            ..Default::default()
+        };
+        let lines = folder_lines(&f, true);
+        assert_eq!((&*lines[1].text, &*lines[1].path), (".claude/a\\nb.sh", path));
+        assert!(lines.last().unwrap().text.starts_with("There are signs in it"));
     }
 
     #[test]

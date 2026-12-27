@@ -19,6 +19,7 @@ import uniffi.saarthi_core.joinHub
 import uniffi.saarthi_core.leaveTailnet
 import uniffi.saarthi_core.lookAtInvite
 import uniffi.saarthi_core.secretHash
+import uniffi.saarthi_core.shownName
 
 /** What this phone made for an invite that it asked to take, kept sealed until the hub has said that it has it: with this alone
  *  the same link is taken a second time, after an answer that was lost. */
@@ -125,7 +126,7 @@ class Joining(
             hub = hub.copy(tailnetKey = if (asked.tailnet) link.tailnetKey.orEmpty() else "")
             step = try {
                 joinHub(link, if (hub.viaTailnet) hub.tailnetLogin(app) else null, name, asked.secret)
-                joined(hub.copy(name = info.hub, token = asked.secret))
+                joined(hub.copy(name = shownName(info.hub), token = asked.secret))
                 remember(null)
                 return@launch
             } catch (e: JoinException.Refused) {

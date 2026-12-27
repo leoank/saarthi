@@ -43,6 +43,7 @@ import uniffi.saarthi_core.quotaRaises
 import uniffi.saarthi_core.quotaState
 import uniffi.saarthi_core.quotaSubject
 import uniffi.saarthi_core.quotaWho
+import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.tightestQuota
 
 // The quotas on the hub's accounts where a session meets them (ADR-0111; docs/design, *Quotas*).
@@ -84,7 +85,7 @@ internal fun QuotaHead(q: QuotaInfo) {
     val line = quotaLine(q)
     val color = if (quotaState(q) == QuotaState.SPENT) p.bad else p.attention
     Line(Modifier.step(24.dp)) {
-        Words(buildAnnotatedString { withStyle(SpanStyle(fontWeight = Type.Strong.fontWeight)) { append(line.who) }; append(" " + line.says) }, color = color, lines = 2)
+        Words(buildAnnotatedString { withStyle(SpanStyle(fontWeight = Type.Strong.fontWeight)) { append(shownName(line.who)) }; append(" " + line.says) }, color = color, lines = 2)
     }
 }
 
@@ -114,11 +115,11 @@ internal fun QuotaOfNew(conn: Connection, q: QuotaInfo, other: ClaudeTokenInfo?,
     val p = paint
     var raising by remember { mutableStateOf(false) }
     if (quotaState(q) != QuotaState.SPENT) {
-        Lines(hang = true, foot = 9.dp) { Line(Modifier.step(16.dp)) { Words(quotaLeft(q), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
+        Lines(hang = true, foot = 9.dp) { Line(Modifier.step(16.dp)) { Words(shownName(quotaLeft(q)), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
         return
     }
     Lines(hang = true, foot = 11.dp) {
-        Line(Modifier.step(20.dp), sign = { SignMark(Sign.Failed) }) { Words(spentWords(q), lines = 4) }
+        Line(Modifier.step(20.dp), sign = { SignMark(Sign.Failed) }) { Words(shownName(spentWords(q)), lines = 4) }
     }
     if (other != null) Act("use ${other.name}", accountLeft(other), icon = "prompt") { use(other.name) }
     if (q.canSet) Act("raise it", "now ${quotaAmount(q, q.most)}", icon = "prompt") { raising = true }
@@ -146,7 +147,7 @@ internal fun RaiseSheet(conn: Connection, q: QuotaInfo, dismiss: () -> Unit, aga
     val account = conn.claudeTokens.firstOrNull { it.name == was.account }
     val ofAccount = if (was.period == QuotaPeriod.FIVE_HOURS) account?.fiveHourPct else account?.sevenDayPct
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("down", p.text) }) { Words("raise the quota of ${quotaSubject(was)}", strong = true, lines = 2) } }
+        Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("down", p.text) }) { Words("raise the quota of ${shownName(quotaSubject(was))}", strong = true, lines = 2) } }
         Lines(foot = 12.dp) {
             Line(Modifier.step(22.dp), end = { if (was.untilMs > 0) Words("anew ${whenLabel(was.untilMs)}", color = p.textDim) }) {
                 Words(when (was.period) { QuotaPeriod.FIVE_HOURS -> "5 hours"; QuotaPeriod.SEVEN_DAYS, QuotaPeriod.WEEK -> "this week"; QuotaPeriod.DAY -> "today"; QuotaPeriod.MONTH -> "this month" }, color = p.textDim)

@@ -40,6 +40,7 @@ import uniffi.saarthi_core.Role
 import uniffi.saarthi_core.Thread
 import uniffi.saarthi_core.ToolKind
 import uniffi.saarthi_core.ToolResult
+import uniffi.saarthi_core.shownText
 
 /** A quiet line that opens on a tap: the arrow on the signs' line says which way. */
 @Composable
@@ -81,7 +82,7 @@ internal fun ConversationRow(item: Item, cwd: String, gap: Dp, thread: Thread = 
         // Nobody typed it: it is from an agent or another session, or to an agent.
         Role.MESSAGE -> MessageLine(item, gap)
         // Among steps the line passes beside it.
-        Role.SYSTEM -> Lines(if (threaded) Modifier.drawBehind { drawLine(p.ruleStrong, Offset(Guide.Sign.toPx(), 0f), Offset(Guide.Sign.toPx(), size.height), 1.dp.toPx()) } else Modifier, hang = threaded) { Line(Modifier.step(gap)) { Words(item.text, color = p.textDim, lines = MANY) } }
+        Role.SYSTEM -> Lines(if (threaded) Modifier.drawBehind { drawLine(p.ruleStrong, Offset(Guide.Sign.toPx(), 0f), Offset(Guide.Sign.toPx(), size.height), 1.dp.toPx()) } else Modifier, hang = threaded) { Line(Modifier.step(gap)) { Words(shownText(item.text), color = p.textDim, lines = MANY) } }
         // What stopped the turn, with an error's own words under it.
         Role.STOPPED -> Lines {
             Line(Modifier.step(gap)) { Words(item.text, color = p.bad, lines = MANY) }

@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.BackgroundTask
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.shownText
 import uniffi.saarthi_core.span
 
 /** How a shell stands, by the design's signs. */
@@ -79,8 +81,8 @@ internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit
             LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(tasks, key = { it.id }) { t ->
                     Lines(Modifier.press("What it wrote") { shown = t.id; model.loadTaskOutput(s, t.id) }, foot = 15.dp, hang = true) {
-                        Line(Modifier.step(25.dp), sign = { Stands(t.status) }, end = { Words(shellTook(t, now).removePrefix("running "), color = p.textDim) }) { Words(t.description.ifEmpty { "a shell" }, strong = true, lines = 2) }
-                        if (t.command.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(t.command, color = p.textSoft, lines = 4) }
+                        Line(Modifier.step(25.dp), sign = { Stands(t.status) }, end = { Words(shellTook(t, now).removePrefix("running "), color = p.textDim) }) { Words(shownName(t.description).ifEmpty { "a shell" }, strong = true, lines = 2) }
+                        if (t.command.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(shownText(t.command), color = p.textSoft, lines = 4) }
                     }
                 }
             }
@@ -95,11 +97,11 @@ internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit
             }
         }
         Lines(Modifier.press("Back to the shells") { shown = null }, foot = 9.dp, hang = true) {
-            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(task.description.ifEmpty { "a shell" }, strong = true, lines = 2) }
+            Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(shownName(task.description).ifEmpty { "a shell" }, strong = true, lines = 2) }
             Line(Modifier.step(20.dp), sign = { Stands(task.status) }) { Words(shellTook(task, now), color = p.textDim) }
         }
         // As a terminal has it, sideways or wrapped by the app's own choice.
-        SelectionContainer { Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) { if (task.command.isNotEmpty()) Lines { CodeBlock(task.command, Modifier.step(15.dp), color = p.textSoft) } } }
+        SelectionContainer { Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) { if (task.command.isNotEmpty()) Lines { CodeBlock(shownText(task.command), Modifier.step(15.dp), color = p.textSoft) } } }
         Lines(foot = 9.dp) { Line(Modifier.step(33.dp), end = { Quiet(if (LocalWrap.current.on) "wrapped" else "unwrapped", "Wrap long lines or not", onClick = LocalWrap.current.toggle) }) { Words(if (model.taskOutput?.truncated == true) "the end of what it wrote" else "what it wrote", color = p.textDim) } }
         val out = model.taskOutput
         val scroll = rememberScrollState()
@@ -113,7 +115,7 @@ internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit
         if (running) Acts(Modifier.padding(top = 8.dp, bottom = 8.dp)) { Ask("stop it", bad = true) { stopping = task } }
     }
     stopping?.let { t ->
-        AsksFirst("stop this shell?", "${t.description.ifEmpty { "It" }} ends where it is; the session goes on.", keep = "let it run", go = "stop it", dismiss = { stopping = null }) {
+        AsksFirst("stop this shell?", "${shownName(t.description).ifEmpty { "It" }} ends where it is; the session goes on.", keep = "let it run", go = "stop it", dismiss = { stopping = null }) {
             stopping = null
             model.stopTask(s, t.id)
         }

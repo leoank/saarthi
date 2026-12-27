@@ -34,6 +34,7 @@ import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.WeekInfo
 import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
+import uniffi.saarthi_core.shownName
 
 /** How long a dropped link goes unmentioned while nothing waits on it. */
 const val QUIET_RECONNECT_MS = 4_000L
@@ -134,11 +135,12 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     fun pairFrom(link: String): Boolean {
         val uri = runCatching { android.net.Uri.parse(link.trim()) }.getOrNull() ?: return false
         if (uri.scheme != "saarthi" || uri.host != "pair") return false
-        val address = uri.getQueryParameter("address").orEmpty()
+        // Anybody can make such a link: an address with something in it that does not show is one that leads nowhere.
+        val address = shownName(uri.getQueryParameter("address").orEmpty())
         val token = uri.getQueryParameter("token").orEmpty()
         if (address.isBlank() || token.isBlank()) return false
         pairing = HubProfile(
-            name = uri.getQueryParameter("name").orEmpty(),
+            name = shownName(uri.getQueryParameter("name").orEmpty()),
             address = address,
             token = token,
             tailnetKey = uri.getQueryParameter("tailnet_key").orEmpty(),
