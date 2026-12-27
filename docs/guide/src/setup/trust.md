@@ -94,7 +94,7 @@ For a lab's server, or a computer that you share.
 
 - Your sockets and saarthi's files are your user's alone. Root is above all of it. <!-- own_socket.rs: it_is_this_users_alone_whatever_was_put_in_its_place -->
 - **The hook port is open to every user of the machine** (`127.0.0.1:7777`), without a password. Another user can make sessions up in your list, or say that one of yours has ended. They get nothing back, and cannot answer a request. <!-- Read in crates/node/src/hooks.rs; no test. -->
-- **On a Mac the node's log lies in `/tmp`** and every user can read it: the names of your projects, and what an agent writes to its error output. Set `logDir` to a directory of yours. <!-- Seen on a machine; no test. -->
+- **The node's log has the names of your projects** and what an agent writes to its error output. Keep it in a directory of yours: on a Mac the module puts it into `~/Library/Logs`, and until 0.31 it was in `/tmp`, where every user reads it. <!-- nix/module-tests.nix -->
 - Everybody sees the arguments of your programs. saarthi puts no credential there.
 
 ## What nobody has tried

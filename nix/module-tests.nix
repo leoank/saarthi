@@ -239,6 +239,10 @@ let
           type = lib.types.listOf lib.types.raw;
           default = [ ];
         };
+        home.homeDirectory = lib.mkOption {
+          type = lib.types.str;
+          default = "/home/u";
+        };
         home.profileDirectory = lib.mkOption {
           type = lib.types.str;
           default = "/home/u/.nix-profile";
@@ -392,6 +396,12 @@ let
   ) {
     darwin = "aarch64-darwin";
     linux = "x86_64-linux";
+  };
+
+  # Where every user of a Mac may read, the names of one's projects do not lie.
+  nodeLogs.test-node-darwin-logs = {
+    expr = (node "aarch64-darwin" { }).config.launchd.agents.saarthi-node.config.StandardErrorPath;
+    expected = "/home/u/Library/Logs/saarthi-node.err.log";
   };
 
   # Who the machine is: by a token, by one secret, or by `saarthi join` (ADR-0109).
@@ -586,7 +596,7 @@ let
       };
     };
 
-  failures = lib.runTests (hubTests // nodeTests // nodeShells // nodeIdentity // nodeBoxes // nodeProfiles // nodeHooks);
+  failures = lib.runTests (hubTests // nodeTests // nodeLogs // nodeShells // nodeIdentity // nodeBoxes // nodeProfiles // nodeHooks);
 in
 if failures == [ ] then
   pkgs.runCommand "saarthi-modules" { inherit written; } ''

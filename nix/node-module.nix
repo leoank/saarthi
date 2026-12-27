@@ -459,10 +459,12 @@ in
 
     logDir = lib.mkOption {
       type = lib.types.str;
-      default = "/tmp";
+      default = "${config.home.homeDirectory}/Library/Logs";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Library/Logs"'';
       description = ''
         Directory of the Darwin logs, `<logDir>/saarthi-node.{out,err}.log`. On Linux the
-        output goes to the user journal: `journalctl --user -u saarthi-node`.
+        output goes to the user journal: `journalctl --user -u saarthi-node`. The logs name your
+        projects, so not one that every user of the machine reads, as `/tmp`, their place until 0.31.
       '';
     };
   };

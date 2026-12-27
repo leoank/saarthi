@@ -24,6 +24,7 @@ So upgrade a machine when its headless sessions are idle.
   profile, or into a launch profile's `env`.
 - **A tool that is on the service's `PATH` alone.** It is the login shell's that counts, for `claude` too.
 - **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on.
+- **The node's log on a Mac**, with the home-manager module, goes to `~/Library/Logs` and no more to `/tmp`. `logDir` puts it elsewhere.
 
 ## The change
 
