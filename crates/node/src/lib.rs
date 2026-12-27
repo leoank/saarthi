@@ -41,6 +41,7 @@ pub mod questions;
 pub mod queue;
 pub mod refusal;
 pub mod registry;
+mod repository;
 pub mod restore;
 #[cfg(feature = "daemon")]
 pub mod run;
