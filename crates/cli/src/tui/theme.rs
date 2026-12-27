@@ -492,6 +492,21 @@ pub fn cut(text: &str, width: usize) -> String {
     text.chars().take_while(fits).chain(['…']).collect()
 }
 
+/// The end of a path in `width` columns: what tells it from another.
+pub fn path_end(path: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    if path.width() <= width {
+        return path.to_string();
+    }
+    let mut used = 1;
+    let fits = |c: &char| {
+        used += c.width().unwrap_or(0);
+        used <= width
+    };
+    let end: Vec<char> = path.chars().rev().take_while(fits).collect();
+    ['…'].into_iter().chain(end.into_iter().rev()).collect()
+}
+
 /// Two ends of a line, the first cut to leave room for the second.
 pub fn ends(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize) -> Line<'static> {
     let of = |s: &[Span]| s.iter().map(|s| s.width()).sum::<usize>();

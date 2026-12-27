@@ -204,6 +204,11 @@ fun Words(
     wrap: Boolean = true,
 ) = Text(text, modifier, color, style = style, maxLines = lines, softWrap = wrap, overflow = if (wrap) TextOverflow.Ellipsis else TextOverflow.Clip)
 
+/** A path on one line. What does not fit goes from its start, as its end tells it from another. */
+@Composable
+fun PathEnd(path: String, modifier: Modifier = Modifier, color: Color = paint.text) =
+    Text(path, modifier, color, style = Type.Text, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+
 @Composable
 fun Words(
     text: String,

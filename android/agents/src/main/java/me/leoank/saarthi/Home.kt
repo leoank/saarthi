@@ -31,6 +31,7 @@ import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.Placed
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.pendingFile
 import uniffi.saarthi_core.pendingLine
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.agentsSaid
@@ -100,7 +101,7 @@ fun HomeScreen(
                     item(key = "waiting") { Section(Pane.NeedsYou, asking.size + orphans.size) }
                     items(asking, key = { (s, _) -> "a" + s.nodeId + s.id }) { (s, at) ->
                         val asks = model.pendingFor(s).minByOrNull { it.createdMs }
-                        if (asks != null) SessionRow(model, s, at, Sign.NeedsYou, asks.createdMs, askLine(asks)) { openSession(s) }
+                        if (asks != null) SessionRow(model, s, at, Sign.NeedsYou, asks.createdMs, askLine(asks), pendingFile(asks)) { openSession(s) }
                     }
                     items(orphans, key = { "p" + it.id }) { p ->
                         PendingCard(model, p, conn.node(p.nodeId)?.name.orEmpty(), settling, Modifier.padding(bottom = 16.dp), headline = false, niche = false)
@@ -210,11 +211,13 @@ private fun Nobody(model: AgentsModel) {
 }
 
 @Composable
-private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sign, sinceMs: Long, said: String, open: () -> Unit) = SessionLines(
+private fun SessionRow(model: AgentsModel, s: SessionInfo, at: Placed, sign: Sign, sinceMs: Long, said: String, file: String? = null, open: () -> Unit) = SessionLines(
+    // Its line ends with the file, which has a place of its own.
+    said = said.removeSuffix(file.orEmpty()).trimEnd(),
+    file = file.orEmpty(),
     sign = sign,
     title = s.title(),
     age = shortAge(sinceMs),
-    said = said,
     machine = model.conn.node(s.nodeId)?.name ?: "a gone machine",
     place = s.where(),
     // The account it runs under (ADR-0086), and which agent it is where that is not Claude.
@@ -251,7 +254,7 @@ internal fun StartedSheet(model: AgentsModel, started: List<SessionInfo>, dismis
         for (s in started) {
             val asks = model.pendingFor(s).minByOrNull { it.createdMs }
             val sign = if (asks != null) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready
-            SessionRow(model, s, Placed(s.id, 0u, ""), sign, asks?.createdMs ?: s.startedMs, asks?.let(::askLine) ?: now(s)) { open(s) }
+            SessionRow(model, s, Placed(s.id, 0u, ""), sign, asks?.createdMs ?: s.startedMs, asks?.let(::askLine) ?: now(s), asks?.let(::pendingFile)) { open(s) }
         }
     }
 }

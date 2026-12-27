@@ -9,11 +9,12 @@ use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding
 use saarthi_core::folders::unfollowed_says;
 use saarthi_core::format::{ago, amount, short_path};
 use saarthi_core::harnesses::{harness_word, runs_with};
-use saarthi_core::lists::{Placed, pending_line};
+use saarthi_core::lists::{Placed, pending_file, pending_line};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::quotas::{QuotaState, quota_of_session, quota_short, quota_state};
 use saarthi_core::vocabulary::{SessionState, session_state, state_sign, state_word};
 use saarthi_core::{PendingInfo, SessionInfo, TurnWait};
+use unicode_width::UnicodeWidthStr;
 
 use crate::tui::state::{PAGE_ROWS, Row, State};
 use crate::tui::theme::{self as t, Ink};
@@ -197,12 +198,22 @@ fn request_row(s: &State, p: &PendingInfo, by: &str, now_ms: i64, width: usize) 
         true => format!("asks: {}", line.trim_start_matches("Question").trim()),
         false => format!("allow {line}"),
     };
+    let works_on = sess.map(works_on).unwrap_or_default();
+    // Of a file too long for the row it has the end. The sign's cells before it, two of air after it, and the margin.
+    let room = width.saturating_sub(6 + works_on.iter().map(Span::width).sum::<usize>());
+    let shown = match pending_file(p) {
+        Some(file) if asks.width() > room => {
+            let call = asks.trim_end_matches(file.as_str());
+            format!("{call}{}", t::path_end(&file, room.saturating_sub(call.width()).max(8)))
+        }
+        _ => asks.clone(),
+    };
     let mut drawn = row(
         Span::styled(state_sign(SessionState::NeedsYou), t::asks()),
         title,
         whence(&machine, ago(p.created_ms, now_ms)),
-        vec![Span::styled(asks.clone(), t::asks())],
-        sess.map(works_on).unwrap_or_default(),
+        vec![Span::styled(shown, t::asks())],
+        works_on,
         width,
     );
     // From here it is allowed only when the row has all of it.

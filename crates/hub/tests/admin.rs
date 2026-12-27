@@ -940,3 +940,22 @@ async fn the_page_makes_lists_and_takes_back_invites() {
     assert!(policies["always"].as_str().unwrap().contains("a-machines-client"));
     drop(hub);
 }
+
+/// A client's last call is said in words, and by its name in the protocol only where the page does not know it.
+#[test]
+fn the_page_has_words_for_every_call() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let page = std::fs::read_to_string(format!("{root}/src/admin/app.js")).unwrap();
+    let page = &page[page.find("const CALLS").unwrap()..page.find("const saysCall").unwrap()];
+    let mut calls = 0;
+    for version in ["v1", "v2"] {
+        for file in std::fs::read_dir(format!("{root}/../proto/proto/saarthi/control/{version}")).unwrap() {
+            let proto = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            for name in proto.lines().filter_map(|l| l.trim().strip_prefix("rpc ")?.split('(').next()) {
+                assert!(page.contains(&format!(" {name}: \"")), "{name}");
+                calls += 1;
+            }
+        }
+    }
+    assert!(calls > 90, "{calls}");
+}

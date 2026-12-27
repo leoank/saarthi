@@ -34,6 +34,8 @@ data class HubProfile(
      *  names the identity's state directory. A fresh identity logs in again with the key;
      *  the old one's directory is left to a join tsnet cannot stop, if one is still running. */
     val tailnetEpoch: Long = 0,
+    /** As whom this phone is there, as the hub last said it. */
+    val person: String = "",
 ) {
     /** The address's host, for a hub without a name and for resolving. */
     val host: String
@@ -74,12 +76,18 @@ data class HubProfile(
     }
 }
 
+/** As whom this phone goes to [h], where that tells it from another way to the same hub. */
+fun List<HubProfile>.asWhom(h: HubProfile): String {
+    fun HubProfile.at() = address.trim().trimEnd('/')
+    return if (any { it.id != h.id && it.at() == h.at() && it.person != h.person }) h.person else ""
+}
+
 /** The hubs as they are stored: tokens and tailnet keys sealed. */
 internal object HubsJson {
     fun write(hubs: List<HubProfile>, seal: (String) -> String): String {
         val arr = JSONArray()
         for (h in hubs) {
-            val o = JSONObject().put("id", h.id).put("name", h.name).put("address", h.address)
+            val o = JSONObject().put("id", h.id).put("name", h.name).put("address", h.address).put("person", h.person)
             // A phone whose Keystore will not seal keeps its hubs all the same.
             runCatching { seal(h.token) }.onSuccess { o.put("token_sealed", it) }.onFailure { o.put("token", h.token) }
             if (h.viaTailnet) {
@@ -103,6 +111,7 @@ internal object HubsJson {
                 tailnetKey = o.optString("tailnet_key").takeIf { it.isNotEmpty() }?.let(open).orEmpty(),
                 tailnetHost = o.optString("tailnet_host"),
                 tailnetEpoch = o.optLong("tailnet_epoch"),
+                person = o.optString("person"),
             )
         }
         return hubs to plain

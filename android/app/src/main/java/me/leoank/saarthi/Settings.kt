@@ -160,7 +160,7 @@ private fun General(model: HubModel, tryDemo: () -> Unit, goal: String?, reached
         val h = editing
         val done = { adding = false; editing = null }
         HubSheet(
-            h, conn.hubs.isEmpty(), isNew = h == null, dismiss = done, save = { conn.saveHub(it); done() },
+            h, conn.hubs.isEmpty(), whom = h?.let(conn.hubs::asWhom).orEmpty(), isNew = h == null, dismiss = done, save = { conn.saveHub(it); done() },
             delete = h?.let { { conn.removeHub(it.id); done() } }, forget = h?.takeIf { it.viaTailnet }?.let { { conn.forgetTailnet(it.id); done() } },
         )
     }
@@ -181,7 +181,10 @@ private fun HubLines(model: HubModel, h: HubProfile, edit: () -> Unit) {
     }
     Lines(Modifier.press(if (here) "Change it" else "Connect to it") { if (here) edit() else conn.activate(h.id) }, foot = 11.dp, hang = true) {
         ButtonLine(Modifier.step(25.dp), sign = { if (here) SignMark(Sign.Here) }, buttons = { GlyphButton("next", "Change ${h.title}", p.textDim, before = 24.dp, onClick = edit) }) { Words(h.title, color = if (here) p.text else p.textSoft, strong = here) }
-        Line(Modifier.step(20.dp), end = { Words(state, color = ink) }) { Words(h.address.trim().removePrefix("http://"), color = p.textDim) }
+        Line(Modifier.step(20.dp), end = { Words(state, color = ink) }) {
+            val whom = conn.hubs.asWhom(h)
+            Words((if (whom.isEmpty()) "" else "as $whom, ") + h.address.trim().removePrefix("http://"), color = p.textDim)
+        }
         val why = conn.connectError
         if (here && conn.link == Link.Disconnected && !why.isNullOrBlank()) Line(Modifier.step(20.dp)) { Words(why, color = p.textDim, lines = 4) }
     }
@@ -211,7 +214,7 @@ private fun Machines(model: HubModel, goal: String?, reached: () -> Unit) {
 /** Adds a hub or changes one: its address, client token and name, and the key with which the phone joins
  *  its tailnet. */
 @Composable
-private fun HubSheet(initial: HubProfile?, first: Boolean, isNew: Boolean, dismiss: () -> Unit, save: (HubProfile) -> Unit, delete: (() -> Unit)? = null, forget: (() -> Unit)? = null) {
+private fun HubSheet(initial: HubProfile?, first: Boolean, whom: String = "", isNew: Boolean, dismiss: () -> Unit, save: (HubProfile) -> Unit, delete: (() -> Unit)? = null, forget: (() -> Unit)? = null) {
     val at = { s: String? -> TextFieldValue(s.orEmpty(), TextRange(s.orEmpty().length)) }
     var name by remember { mutableStateOf(at(initial?.name)) }
     var address by remember { mutableStateOf(at(initial?.address)) }
@@ -220,15 +223,16 @@ private fun HubSheet(initial: HubProfile?, first: Boolean, isNew: Boolean, dismi
     var host by remember { mutableStateOf(at(initial?.tailnetHost)) }
     var deleting by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
+    val called = initial?.title.orEmpty() + if (whom.isEmpty()) "" else ", as $whom"
     val id = remember { initial?.id ?: java.util.UUID.randomUUID().toString() }
     val draft = HubProfile(
         id = id, name = name.text.trim(), address = address.text.trim(), token = token.text.trim(),
-        tailnetKey = key.text.trim(), tailnetHost = host.text.trim(), tailnetEpoch = initial?.tailnetEpoch ?: 0,
+        tailnetKey = key.text.trim(), tailnetHost = host.text.trim(), tailnetEpoch = initial?.tailnetEpoch ?: 0, person = initial?.person.orEmpty(),
     )
     Sheet(dismiss) {
         Column(Modifier.imePadding()) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Headline(Pane.Hubs, Modifier.padding(top = 34.dp), english = if (isNew) "add a hub" else "change ${initial?.title}")
+                Headline(Pane.Hubs, Modifier.padding(top = 34.dp), english = if (isNew) "add a hub" else "change $called")
                 Fill("address", address, { address = it }, "http://hub:7700", "As this phone reaches it.", keys = KeyboardType.Uri)
                 Fill("client token", token, { token = it }, "a line of the hub's file", secret = true, keys = KeyboardType.Password)
                 Fill("name, if you like", name, { name = it }, draft.host.ifBlank { "home" })
@@ -250,7 +254,7 @@ private fun HubSheet(initial: HubProfile?, first: Boolean, isNew: Boolean, dismi
         keep = "leave it", go = "join anew", dismiss = { forgetting = false },
     ) { forgetting = false; forget() }
     if (deleting && delete != null) AsksFirst(
-        "remove ${initial?.title}?",
+        "remove $called?",
         "This phone forgets its address, token and tailnet identity. The hub itself is not touched, and a tailnet device stays there until you remove it.",
         keep = "keep it", go = "remove it", dismiss = { deleting = false },
     ) { deleting = false; delete() }

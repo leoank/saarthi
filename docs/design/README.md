@@ -350,7 +350,7 @@ initial.
 
 Permission mode is said with the prompt's own chevron: with dots it only plans, before a bar it
 asks, two go ahead with edits, with the model's diamond Claude decides, three ask nothing. The model
-is a diamond in a diamond, effort is five steps, an account is a coin. **An icon always has its word
+is a diamond in a diamond, effort is five steps, an account is a coin, a quota the part cut out of one, what a session runs as a key. **An icon always has its word
 beside it**, except photo, voice, send, stop, back, copy and the arrows.
 
 **Charts.** One line of 1.5 px, dots under it, an axis, and the number beside it. No motif in a
@@ -414,7 +414,7 @@ the distances to its own top and bottom, and the middle gives.
    grow shorter, a sieve, and not the prompt's chevron. Baseline 120.
 3. The sections. A row has three lines: title and age; one line that says *what it wants* or *what
    it last said*; seal, machine, `repository:branch` and account. The second line is in `attention`
-   when it waits for you. What a session started stands under it, 28 in, along a line of 1 from its sign, three deep at most; where there is little width, 14. A family
+   when it waits for you. **A path that has not enough room is cut at its start**, here and in the terminal's list: its end tells it from another. What a session started stands under it, 28 in, along a line of 1 from its sign, three deep at most; where there is little width, 14. A family
    is under *working* while one of it works. What waits for you leaves it for *needs you* and says there *from* whom it is, on a line of its own in `text-dim`; so does one whose starter is not
    in the list, and an app's says *by notes*. Under what started it a row says nothing: its place does.
 4. *begun by yajna*, folded, under a hairline: what an app began, or runs on a node of its own, is the app's and

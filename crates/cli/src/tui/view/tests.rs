@@ -144,6 +144,7 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
     let screen = text(&s, 140, 40);
     for want in [
         "agent        pi",
+        "folder       /home/ank/a-long-folder/",
         "ghost001's own login",
         "model        pi's",
         "before every command and every change",
@@ -865,6 +866,24 @@ fn what_changed_is_first_and_its_program_can_be_read() {
     s.key(Key::Esc);
     s.key(Key::Esc);
     assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
+}
+
+/// Of a file whose path is too long for the row its end is there, and the row does not have all of it.
+#[test]
+fn a_request_for_a_long_path_shows_its_end() {
+    let mut s = sample();
+    let edit = saarthi_core::PendingInfo {
+        id: "e".into(),
+        tool_name: "Edit".into(),
+        kind: saarthi_core::ToolKind::Edit,
+        summary: format!("/home/ank/{}queue.rs", "deep/".repeat(30)),
+        change: Some("- a\n+ b".into()),
+        ..s.live.pending[0].clone()
+    };
+    s.apply(Change::PendingOpened { pending: edit });
+    let screen = text(&s, 100, 40);
+    let row = screen.lines().find(|l| l.contains("allow Edit, 2 lines")).unwrap_or_else(|| panic!("{screen}"));
+    assert!(row.contains("…") && row.contains("deep/queue.rs"), "{row}");
 }
 
 /// Of a folder that nobody can trust it is said why, and no key trusts it.

@@ -166,7 +166,7 @@ def run():
     themes()
     built_hub()
     draw("prompt", *beside([phone.foot(p, q).html() for q in ("at rest", "typing", "while it works")], 272))
-    draw("icons", phone.icon_sheet(p).html(), 1236, 560, 1)
+    draw("icons", phone.icon_sheet(p).html(), 1236, 744, 1)
     draw("states", FILTERS + '<div style="display:flex">' + "".join(states(p, v) for _, v in VIEWS) + "</div>", 412 * len(VIEWS), 324, 1)
     guides(p)
     headline(p)
