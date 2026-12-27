@@ -11,6 +11,7 @@ use saarthi_node::outbox::now_ms;
 
 use super::args::{Trust, said};
 use super::{Broken, Did, Out, code, forms};
+use crate::plain::name;
 
 const WIDTH: usize = 100;
 
@@ -95,7 +96,10 @@ fn shown(f: &FolderInfo, machine: &str, read: bool) -> String {
             out.push('\n');
         }
     };
-    say("", &format!("{} on {machine}", if f.folder.is_empty() { "The folder" } else { &f.folder }));
+    say(
+        "",
+        &format!("{} on {}", if f.folder.is_empty() { "The folder".into() } else { name(&f.folder) }, name(machine)),
+    );
     if folder_says(f).is_empty() {
         say("", "It brings no settings of its own.");
         return out.trim_end().into();
@@ -119,7 +123,7 @@ fn shown(f: &FolderInfo, machine: &str, read: bool) -> String {
         }
     }
     for p in f.programs.iter().filter(|_| read) {
-        say("", &format!("\n{}", p.path));
+        say("", &format!("\n{}", name(&p.path)));
         for l in program_lines(p) {
             let lead = if l.number > 0 { format!("{:>5}  ", l.number) } else { "       ".into() };
             say(&lead, &l.text);
@@ -184,6 +188,12 @@ mod tests {
         assert_eq!(text.matches('x').count(), 150, "no part of a command is left out");
         assert!(text.lines().all(|l| l.chars().count() <= WIDTH), "{text}");
         assert!(shown(&f, "laptop", true).contains("\nbin/check\n    1  exit 0\n"));
+        let odd = FolderProgram { path: "x\x1b[2J\n/w is trusted".into(), ..f.programs[0].clone() };
+        let odd = shown(&FolderInfo { programs: vec![odd], ..f.clone() }, "lap\ntop", true);
+        assert!(
+            odd.contains("x\\u{1b}[2J\\n/w is trusted") && odd.contains("on lap\\ntop") && !odd.contains('\x1b'),
+            "{odd}"
+        );
         let nothing = FolderInfo { folder: "/w".into(), trust: FolderTrust::Nobody, ..Default::default() };
         assert_eq!(shown(&nothing, "laptop", false), "/w on laptop\nIt brings no settings of its own.");
     }

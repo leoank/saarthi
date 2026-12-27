@@ -8,13 +8,14 @@ use saarthi_core::format::short_path;
 use saarthi_core::{AskedKind, FolderInfo, FolderTrust};
 
 use super::popup;
+use crate::plain::name;
 use crate::tui::session::{number, read_to_allow, wrap};
 use crate::tui::state::{State, TrustView};
 use crate::tui::theme as t;
 
 pub(super) fn trust_overlay(f: &mut Frame, s: &State, now_ms: i64) {
     let Some(v) = &s.trust else { return };
-    let machine = s.live.nodes.get(&v.at.node).map(|n| n.name.clone()).unwrap_or_default();
+    let machine = s.live.nodes.get(&v.at.node).map(|n| name(&n.name)).unwrap_or_default();
     let outer = f.area().width.saturating_sub(4).min(92);
     let width = outer.saturating_sub(4) as usize;
     // As many as the sheet takes, with its edges.
@@ -27,7 +28,7 @@ pub(super) fn trust_overlay(f: &mut Frame, s: &State, now_ms: i64) {
             Some(Ok(_)) => say("It brings no settings of its own."),
         };
         let height = lines.len() as u16 + 1;
-        return popup(f, s, None, &format!("{} on {machine}", short_path(&v.at.cwd)), lines, outer, height);
+        return popup(f, s, None, &format!("{} on {machine}", name(&short_path(&v.at.cwd))), lines, outer, height);
     };
     if let Some(p) = v.program.and_then(|n| folder.programs.get(n)) {
         let lines = program_lines(p);
@@ -52,12 +53,20 @@ pub(super) fn trust_overlay(f: &mut Frame, s: &State, now_ms: i64) {
         v.scroll.set(v.scroll.get().min(lines.len().saturating_sub(room)));
         let shown: Vec<Line> = lines.into_iter().skip(v.scroll.get()).take(room).collect();
         let height = shown.len() as u16 + 1;
-        return popup(f, s, None, &format!("{} in {}", p.path, short_path(&folder.folder)), shown, outer, height);
+        return popup(
+            f,
+            s,
+            None,
+            &format!("{} in {}", name(&p.path), name(&short_path(&folder.folder))),
+            shown,
+            outer,
+            height,
+        );
     }
     let title = match folder.trust {
-        FolderTrust::Given => format!("{} on {machine}, trusted", short_path(&folder.folder)),
-        FolderTrust::Changed => format!("{} on {machine} has changed. Trust it?", short_path(&folder.folder)),
-        _ => format!("trust {} on {machine}?", short_path(&folder.folder)),
+        FolderTrust::Given => format!("{} on {machine}, trusted", name(&short_path(&folder.folder))),
+        FolderTrust::Changed => format!("{} on {machine} has changed. Trust it?", name(&short_path(&folder.folder))),
+        _ => format!("trust {} on {machine}?", name(&short_path(&folder.folder))),
     };
     let lines = all_of(s, v, folder, &machine, now_ms, width);
     let id = format!("{} {}", folder.seen, v.all);

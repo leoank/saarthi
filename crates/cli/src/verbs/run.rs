@@ -14,6 +14,7 @@ use tonic::transport::Uri;
 use super::args::{self, To, Until, Verb, Waits, What, With, said};
 use super::forms::{self, cursor, done, place};
 use super::{Broken, Did, Out, code, mcp};
+use crate::plain::name;
 
 /// The hub that the flags name, else `ctl.toml`, else the one that this machine joined.
 pub(super) async fn hub(args: crate::HubArgs) -> Result<Hub, Broken> {
@@ -452,7 +453,7 @@ impl Verb {
                 let ask = v2::ValuesRequest { label: args.key };
                 for v in hub.ask(ask, |c, r| async move { c.labels().values(r).await }).await?.values {
                     let form = forms::Value::from(v);
-                    out.say(&form, || format!("{}  {} sessions", form.value, form.sessions));
+                    out.say(&form, || format!("{}  {} sessions", name(&form.value), form.sessions));
                 }
                 Ok(code::DONE)
             }
@@ -461,7 +462,7 @@ impl Verb {
                 for r in hub.ask(v2::RulesRequest {}, |c, r| async move { c.labels().rules(r).await }).await?.rules {
                     let form = forms::Rule::from(r);
                     let of = form.dir.as_ref().or(form.remote.as_ref()).cloned().unwrap_or_default();
-                    out.say(&form, || format!("{}  {of}  {}", form.id, pairs(&form.labels)));
+                    out.say(&form, || format!("{}  {}  {}", form.id, name(&of), pairs(&form.labels)));
                 }
                 Ok(code::DONE)
             }
@@ -1075,7 +1076,7 @@ async fn node(out: Out, hub: &Hub, args: args::Node, since: Option<i64>) -> Did 
     if args.shells {
         for s in hub.ask(v2::ShellsRequest { node }, |c, r| async move { c.nodes().shells(r).await }).await?.shells {
             let form = forms::Shell::from(s);
-            out.say(&form, || format!("{}  {}", form.id, form.title.as_deref().unwrap_or_default()));
+            out.say(&form, || format!("{}  {}", form.id, name(form.title.as_deref().unwrap_or_default())));
         }
         return Ok(code::DONE);
     }
@@ -1120,21 +1121,21 @@ fn group(by: &str) -> Result<(v2::GroupBy, String), Broken> {
 // ---- lines for a person
 
 fn pairs(labels: &std::collections::BTreeMap<String, String>) -> String {
-    labels.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")
+    labels.iter().map(|(k, v)| name(&format!("{k}={v}"))).collect::<Vec<_>>().join(" ")
 }
 
 fn session_line(s: &forms::Session) -> String {
     let title = s.title.as_ref().or(s.first_prompt.as_ref()).and_then(|t| t.lines().next()).unwrap_or_default();
-    format!("{}  {}  {}  {}  {title}", s.id, s.node, s.state.as_deref().unwrap_or("-"), s.cwd)
+    format!("{}  {}  {}  {}  {}", s.id, s.node, s.state.as_deref().unwrap_or("-"), name(&s.cwd), name(title))
 }
 
 fn node_line(n: &forms::Node) -> String {
     let version = n.version.as_deref().unwrap_or("-");
     let seen = n.last_seen_ms.map(|ms| format!(", seen {}", ago(ms, now_ms()))).unwrap_or_default();
     match n.connected {
-        true => format!("{}  {version}  connected", n.name),
-        false if n.over => format!("{}  {version}  revoked{seen}", n.name),
-        false => format!("{}  {version}  away{seen}", n.name),
+        true => format!("{}  {version}  connected", name(&n.name)),
+        false if n.over => format!("{}  {version}  revoked{seen}", name(&n.name)),
+        false => format!("{}  {version}  away{seen}", name(&n.name)),
     }
 }
 
@@ -1159,7 +1160,7 @@ fn about_text(a: &forms::About) -> String {
         ("you may", Some(can.as_str())),
     ] {
         if let Some(is) = is.filter(|v| !v.is_empty()) {
-            out += &format!("\n{what:<11}{is}");
+            out += &format!("\n{what:<11}{}", name(is));
         }
     }
     out
@@ -1188,7 +1189,7 @@ fn account_line(a: &forms::Account) -> String {
 }
 
 fn group_line(g: &forms::Group) -> String {
-    let name = if g.total { "total" } else { g.key.as_deref().unwrap_or("(none)") };
+    let name = if g.total { "total".into() } else { name(g.key.as_deref().unwrap_or("(none)")) };
     let (active, output) = (span(g.active_ms), amount(g.tokens.output));
     format!("{name:<28} {:>5} {:>6} {active:>9} {output:>7}", g.sessions, g.turns)
 }

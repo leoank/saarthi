@@ -55,7 +55,12 @@ pub async fn connect(mut client: Client, c: Connect) -> Result<i32> {
     if c.list {
         let shells = client.list_shells(ListShellsRequest { node_id }).await?.into_inner().shells;
         for s in shells {
-            println!("{}  {} attached  {}", s.id, s.clients, if s.title.is_empty() { "(no title)" } else { &s.title });
+            println!(
+                "{}  {} attached  {}",
+                s.id,
+                s.clients,
+                if s.title.is_empty() { "(no title)".into() } else { crate::plain::name(&s.title) }
+            );
         }
         return Ok(0);
     }
