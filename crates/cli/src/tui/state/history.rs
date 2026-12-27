@@ -190,10 +190,7 @@ impl State {
         let items: Vec<HistoryItem> = h
             .items
             .iter()
-            .filter(|i| {
-                h.filter.repo.is_empty()
-                    || saarthi_core::lists::session_repo(&i.session.cwd, &i.session.git_branch) == h.filter.repo
-            })
+            .filter(|i| h.filter.repo.is_empty() || saarthi_core::lists::in_repo(&i.session, &h.filter.repo))
             .cloned()
             .collect();
         let now = std::time::SystemTime::now()
@@ -248,9 +245,7 @@ impl State {
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
             }
             2 => values.extend(
-                uniq(infos.iter().map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch)).collect())
-                    .into_iter()
-                    .map(|r| (r.clone(), r)),
+                uniq(infos.iter().map(saarthi_core::lists::repo_of).collect()).into_iter().map(|r| (r.clone(), r)),
             ),
             _ => values.extend(
                 uniq(infos.iter().flat_map(|s| s.labels.iter().map(|(k, v)| format!("{k}={v}"))).collect())

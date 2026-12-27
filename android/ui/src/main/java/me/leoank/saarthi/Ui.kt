@@ -20,9 +20,8 @@ fun SessionInfo.name(): String = cwd.trimEnd('/').substringAfterLast('/').ifEmpt
  *  folder (phase PHS-20261117-f22kxe item 3), with nothing in it that does not show. */
 fun SessionInfo.title(): String = shownName(title.ifBlank { name() })
 
-/** The repository it works in, by its folder's name: a worktree's folder is often named after
- *  its branch (or is `main`), and then the repository is the folder above. */
-fun SessionInfo.repo(): String = uniffi.saarthi_core.sessionRepo(cwd, gitBranch)
+/** The repository it works in, in short: as the hub says it, else by its folder's name. */
+fun SessionInfo.repo(): String = uniffi.saarthi_core.repoName(this)
 
 /** What it works on, as a row of the design has it: `repository:branch`, else its folder. */
 fun SessionInfo.where(): String =

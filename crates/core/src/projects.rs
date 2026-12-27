@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use crate::SessionInfo;
 use crate::format::short_path;
-use crate::lists::session_repo;
+use crate::lists::{repo_of, session_repo};
 
 /// The label's key.
 pub const PROJECT: &str = "project";
@@ -29,16 +29,32 @@ pub struct ProjectChoice {
 #[uniffi::export]
 pub fn likely_project(node_id: &str, cwd: &str, git_branch: &str, sessions: &[SessionInfo]) -> Option<String> {
     let cwd = cwd.trim_end_matches('/');
-    let (path, repo) = (short_path(cwd), session_repo(cwd, git_branch));
+    let path = short_path(cwd);
+    let said = repo_there(node_id, cwd, sessions);
+    let repo = said.clone().unwrap_or_else(|| session_repo(cwd, git_branch));
+    // Two that are known are told by their names, and else a folder's says it.
+    let same = |s: &SessionInfo| match (&said, s.remote.is_empty()) {
+        (Some(_), false) => s.remote == repo,
+        _ => {
+            let last = |name: &str| name.rsplit('/').next().unwrap_or_default().to_string();
+            !repo.is_empty() && last(&repo_of(s)) == last(&repo)
+        }
+    };
     let near = |s: &SessionInfo| match s.cwd.trim_end_matches('/') {
         c if c == cwd && s.node_id == node_id => 3,
         c if short_path(c) == path => 2,
-        c if !repo.is_empty() && session_repo(c, &s.git_branch) == repo => 1,
+        _ if same(s) => 1,
         _ => 0,
     };
     let filed = sessions.iter().filter(|s| !project_of(s).is_empty());
     let nearest = filed.map(|s| ((near(s), s.started_ms), s)).filter(|((near, _), _)| *near > 0);
     nearest.max_by_key(|(k, _)| *k).map(|(_, s)| project_of(s))
+}
+
+/// The repository that a folder is a checkout of, as a session that began there says.
+fn repo_there(node_id: &str, cwd: &str, sessions: &[SessionInfo]) -> Option<String> {
+    let there = |s: &&SessionInfo| s.node_id == node_id && s.cwd.trim_end_matches('/') == cwd && !s.remote.is_empty();
+    sessions.iter().find(there).map(|s| s.remote.clone())
 }
 
 /// The projects to pick from for a session in `cwd` on `node_id`: the likely one first, or where none is,
@@ -57,7 +73,10 @@ pub fn project_choices(
     let mut rest = known.to_vec();
     rest.sort();
     let there: Vec<String> = used.into_iter().map(|(_, p)| p).chain(rest).filter(|p| !p.is_empty()).collect();
-    let first = likely_project(node_id, cwd, git_branch, sessions).unwrap_or_else(|| session_repo(cwd, git_branch));
+    let first = likely_project(node_id, cwd, git_branch, sessions).unwrap_or_else(|| {
+        let there = repo_there(node_id, cwd.trim_end_matches('/'), sessions);
+        there.map_or_else(|| session_repo(cwd, git_branch), |repo| repo.rsplit('/').next().unwrap_or_default().into())
+    });
     let mut seen = HashSet::new();
     std::iter::once(first)
         .filter(|p| !p.is_empty())
@@ -95,6 +114,16 @@ mod tests {
         assert_eq!(likely("other", "/home/ank/w/app").as_deref(), Some("elsewhere"), "the same path under a home");
         assert_eq!(likely("mac", "/srv/app").as_deref(), Some("elsewhere"), "the same repository's last");
         assert_eq!(likely("mac", "/srv/new"), None);
+        // A worktree elsewhere is of what its repository is of, and a folder called alike in another is not.
+        let of = |s: SessionInfo, remote: &str| SessionInfo { remote: remote.into(), ..s };
+        let all = [
+            of(session("mac", "/w/app", 1, "parcel"), "h/some/app"),
+            of(session("mac", "/x/fix-7", 2, ""), "h/some/app"),
+            of(session("mac", "/y/app", 3, ""), "h/their/app"),
+        ];
+        assert_eq!(likely_project("mac", "/x/fix-7", "", &all).as_deref(), Some("parcel"));
+        assert_eq!(likely_project("mac", "/y/app", "", &all), None);
+        assert_eq!(project_choices("mac", "/y/app", "", &all, &[])[0].name, "app");
     }
 
     #[test]

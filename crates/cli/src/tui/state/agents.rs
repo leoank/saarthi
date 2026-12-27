@@ -109,11 +109,8 @@ impl State {
                 values.extend(by.into_iter().map(|l| (l.clone(), saarthi_core::lists::launcher_label(&l, &self.you))));
             }
             2 => {
-                let mut repos: Vec<String> = infos
-                    .iter()
-                    .map(|s| saarthi_core::lists::session_repo(&s.cwd, &s.git_branch))
-                    .filter(|r| !r.is_empty())
-                    .collect();
+                let mut repos: Vec<String> =
+                    infos.iter().map(|s| saarthi_core::lists::repo_of(s)).filter(|r| !r.is_empty()).collect();
                 repos.sort();
                 repos.dedup();
                 values.extend(repos.into_iter().map(|r| (r.clone(), r)));

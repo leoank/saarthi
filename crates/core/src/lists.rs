@@ -55,7 +55,7 @@ pub fn filter_matches(filter: &SessionsFilter, session: &SessionInfo, you: Strin
     if !filter.node_id.is_empty() && session.node_id != filter.node_id {
         return false;
     }
-    if with_repo && !filter.repo.is_empty() && session_repo(&session.cwd, &session.git_branch) != filter.repo {
+    if with_repo && !filter.repo.is_empty() && !in_repo(session, &filter.repo) {
         return false;
     }
     // What a session of one's own started is of one's own doing too: it may be what asks.
@@ -263,9 +263,27 @@ pub fn session_working(session: &SessionInfo) -> bool {
         && (session.busy || !session.agents.is_empty() || session.background_tasks.iter().any(|t| t.running()))
 }
 
-/// The repository a session works in, by its folder's name: a worktree's folder is often
-/// named after its branch (or is `main`), and then the repository is the folder above.
+/// The repository a session is of, to be told from every other: `github.com/some/app`, or where nobody says that its
+/// folder's name.
 #[uniffi::export]
+pub fn repo_of(session: &SessionInfo) -> String {
+    if session.remote.is_empty() { session_repo(&session.cwd, &session.git_branch) } else { session.remote.clone() }
+}
+
+/// The same in short, for a line: `app`.
+#[uniffi::export]
+pub fn repo_name(session: &SessionInfo) -> String {
+    let of = repo_of(session);
+    of.rsplit('/').next().unwrap_or_default().to_string()
+}
+
+/// Whether a filter's repository is a session's; one that was kept from before has the short name.
+pub fn in_repo(session: &SessionInfo, repo: &str) -> bool {
+    repo_of(session) == repo || repo_name(session) == repo
+}
+
+/// The repository that a folder is likely of, by its name: a worktree's folder is often named after its branch (or is
+/// `main`), and then it is the folder above. For a folder that no session has said more of.
 pub fn session_repo(cwd: &str, git_branch: &str) -> String {
     let parts: Vec<&str> = cwd.split('/').filter(|p| !p.is_empty()).collect();
     let folder = parts.last().copied().unwrap_or_default();
@@ -619,6 +637,14 @@ mod tests {
         assert_eq!(session_repo("/w/saarthi/feat-x", "ank/feat-x"), "saarthi");
         assert_eq!(session_repo("/w/saarthi", "main"), "saarthi");
         assert_eq!(session_repo("/w/saarthi/main", ""), "saarthi");
+        // What the hub says goes before what a folder is called.
+        let at = |cwd: &str, remote: &str| SessionInfo { cwd: cwd.into(), remote: remote.into(), ..Default::default() };
+        let (one, other, old) = (at("/w/app", "github.com/some/app"), at("/x/app", "h/their/app"), at("/y/app", ""));
+        assert_eq!([repo_of(&one), repo_of(&other), repo_of(&old)], ["github.com/some/app", "h/their/app", "app"]);
+        assert_eq!([repo_name(&one), repo_name(&other), repo_name(&old)], ["app", "app", "app"]);
+        assert!(
+            in_repo(&one, "github.com/some/app") && !in_repo(&other, "github.com/some/app") && in_repo(&one, "app")
+        );
     }
 
     #[test]

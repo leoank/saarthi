@@ -254,6 +254,8 @@ pub struct SessionInfo {
     pub title: String,
     /// The git branch its transcript names; empty outside a repository.
     pub git_branch: String,
+    /// The repository that it began in, `github.com/some/app`; empty where the hub or the machine does not say.
+    pub remote: String,
     /// The opening of Claude's latest reply, for a preview in a list.
     pub last_reply: String,
     /// The session this one continues (resumed or forked from); empty for none.
@@ -661,6 +663,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         claude_token: unless(LOCAL, s.account),
         title: s.title,
         git_branch: s.branch,
+        remote: s.remote,
         last_reply: refusal(&s.last_reply).map_or(s.last_reply.clone(), str::to_string),
         parent_id: s.parent,
         harness_session: s.harness_session,

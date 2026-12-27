@@ -51,7 +51,7 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
             };
             // What was first typed, else its own title, else its repository; cut to the line.
             let title = [title, sess.title.as_str()].into_iter().find(|t| !t.trim().is_empty()).map(str::to_string);
-            let title = title.unwrap_or_else(|| saarthi_core::lists::session_repo(&sess.cwd, &sess.git_branch));
+            let title = title.unwrap_or_else(|| saarthi_core::lists::repo_name(sess));
             let title = title.lines().next().unwrap_or_default().to_string();
             let marked = h.marked.contains(&(sess.node_id.clone(), sess.id.clone()));
             let name = machine(&sess.node_id);
@@ -70,7 +70,7 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                 ],
                 width - 1,
             );
-            let mut where_ = saarthi_core::lists::session_repo(&sess.cwd, &sess.git_branch);
+            let mut where_ = saarthi_core::lists::repo_name(sess);
             if !sess.git_branch.is_empty() && sess.git_branch != "HEAD" {
                 where_ = format!("{where_}:{}", sess.git_branch);
             }

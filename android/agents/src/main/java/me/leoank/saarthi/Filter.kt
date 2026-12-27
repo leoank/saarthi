@@ -21,6 +21,7 @@ import uniffi.saarthi_core.filterCount
 import uniffi.saarthi_core.filterMatches
 import uniffi.saarthi_core.filterPhrases
 import uniffi.saarthi_core.launcherLabel
+import uniffi.saarthi_core.repoOf
 
 /** This phone, as the filter's launcher; the hub's name for it comes with the first node list. */
 const val FILTER_YOU = "you"
@@ -84,7 +85,7 @@ fun FilterSheet(model: AgentsModel, withRepo: Boolean, dismiss: () -> Unit) = Sh
                 if (apps.isNotEmpty()) Part("app")
                 for (n in apps) choice(n.appName, f.nodeId == n.id, f.copy(nodeId = n.id), n.name, n.name to SealKind.Machine, off = !n.connected)
             }
-            val repos = if (!withRepo) emptyList() else known.map { it.repo() }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
+            val repos = if (!withRepo) emptyList() else known.map { repoOf(it) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
             if (repos.size > 1 || withRepo && f.repo.isNotEmpty()) {
                 Part("repository", "${repos.size}")
                 choice("any repository", f.repo.isEmpty(), f.copy(repo = ""))
