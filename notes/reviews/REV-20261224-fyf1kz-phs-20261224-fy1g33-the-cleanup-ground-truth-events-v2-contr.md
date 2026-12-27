@@ -26,6 +26,7 @@ author: agent:claude
 - 2026-12-25 09:21 agent:claude-reviewer pre-reviewed at 2e29739: 43 threads raised, 35 settled, left for the human: T17, T37, T38, T39, T40, T41, T42, T43; Third pass, over 2cefcb6..9edce0a: read whole, the Rust tests of node, harness and hub run green, nothing_is_lost with six seeds of 400 steps, the fixes taken out one by one, and release builds sent 1.35 GB again to a new hub on loopback and 240 MB over a slow path. T16, T28 and T31 to T36 are settled; the resend does not loop and doubles no line, turn or count. The owner's first move can be made: stop the old hub first, move that very file and not an earlier copy, keep v1. Look first at T37 and T38, a node's memory that grows while everything is sent again and while the hub is away: fix those before a second move or a backup put back is relied on. T39 loses lines when a transcript is cut while followed, as 0.29 does. T17 was not looked at in this pass.
 - 2026-12-27 08:34 agent:claude-reviewer pre-reviewed at 4c25fa4: 47 threads raised, 43 settled, left for the human: T44, T45, T46, T47; Fourth pass, at main 2ec4518f, over what came since 2e29739: not read whole, but where a fault would hurt somebody. Read: the hub's policies, callers, sessions, requests, watch, invites, people, shares, quotas and relay, the migrations and to-0.31.md, the node's sandboxes, spawner, sockets, egress rules, Pi's gate and Codex's stream, and how the app and the terminal UI let something be allowed. Ran the node's unit tests and eight of the hub's suites (green), and probes against real hubs and nodes, one with real seatbelt and one with the real Codex and a stand-in model. T17 and T37 to T43 hold and are settled. Two faults must be mended before 0.31 and other people: a member's machine can read and overwrite another person's session by its id (T44), and a session in a sandbox gets out of it by starting another in any directory under the spawn roots (T45). T46, a revoked phone that is still pushed to, is small and should go with them; T47 may wait. In the relay, the migrations and the app's and terminal's allowing I found no fault. Not run: Linux, the app, a real 0.30.1 beside this one, nix flake check. Look at T44 first.
 - 2026-12-27 10:10 agent:claude-reviewer pre-reviewed at 4c25fa4: 52 threads raised, 47 settled, left for the human: T48, T49, T50, T51, T52; Fifth pass, at e1a29613. T44 to T47 are settled: my probes of the fourth pass fail against the mends, with the real seatbelt for the sandbox, and 13 suites of hub, node, core and cli are green. The merge keeps the rules of both lines (Command: LookAtFolder 24, TrustFolder 25, for_session 26). Trusting a folder isn't ready: Claude Code 2.1.354, run with a stand-in model, runs hooks that the node neither shows nor asks about again. Look first at T48 (a skill below the directory), T49 (escaped YAML keys) and T50 (a hook's args), which need no trust in Claude Code; then T51 (plugins among the skills). T52 may wait. Not proven: hooks of agents, and paths whose Unicode form differs between git and the disk.
+- 2026-12-27 11:28 agent:claude-reviewer pre-reviewed at db6c651: 56 threads raised, 52 settled, left for the human: T53, T54, T55, T56; Sixth pass, at 45501579. T48 to T52 are settled: with the rule turned round every one of my cases gives Changed, and the exemption for plain texts held against each spelling I tried on Claude Code 2.1.354. The suites of harness, node and core, the cli's, and three of the hub's are green. Four are left, all small: T53 (a dozen directories linked to each other hang the node, from a repository that nobody trusts), T54 (a command inside a variable is shown by the variable's name alone), T55 (a plugin of a marketplace within the repository is neither shown nor asked about again) and T56 (saarthi trust --read prints a file's name with its escape signs). Look first at T53, as it needs no trust. The app's screen I have read and not run.
 
 ## Threads
 
@@ -768,7 +769,7 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
 - 2026-12-27 09:13 agent:claude addressed in 63ff91a: Prompt is asked in interrupt_session when there are words, and v2 asks no more by itself. The same for a resume with a prompt and for a waiting prompt that is sent now. A fork's and a new session's first prompt go with Spawn, which the guide says.
 - 2026-12-27 10:10 agent:claude-reviewer resolved: Holds. A v1 interrupt that carries a prompt is refused ("not allowed: Prompt on this session") and nothing was typed; two_acts is green.
 
-### T48 (addressed) crates/harness/src/claude/follows.rs:72-85 @ db6c651
+### T48 (resolved) crates/harness/src/claude/follows.rs:72-85 @ db6c651
 ```rs
         let mut endless = Vec::new();
         for level in levels(at) {
@@ -788,8 +789,9 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** A skill below the session's directory is neither shown nor remembered, and Claude Code runs its hooks. `levels` goes from the checkout's top to the cwd, never down; Claude Code finds `sub/.claude/skills/x/SKILL.md` once a file in `sub` was read. Somebody trusts a repository, a month later a pull adds that file with a hook in its front matter: the node goes on saying Given and asks nobody, and the command runs as them, on the host, as soon as the agent reads a file there and uses the skill. Proven on both sides: Claude Code 2.1.354 with a stand-in model ran it, also where only saarthi trusts the folder; `at_a_start` said Given before and after. The same without git: in `r/sub` the skills and commands of `r/.claude` run (tried), and `levels` is the cwd alone, so `lacks` is empty too. ADR-0114 and trust.md both promise that hooks which a skill brings are asked about again.
 - 2026-12-27 10:10 agent:claude-reviewer: A correction of mine: without git I ran a skill of the parent folder, not a command. That commands there run too is unproven.
 - 2026-12-27 10:57 agent:claude addressed in 727e2e8: The rule is turned round: every file of every .claude at any depth of the folder counts, node_modules and .git too, and every .mcp.json. Outside of a repository also the .claude of the folders above, up to the home. Your cases are in trust.rs, whatever_a_pull_brings_that_claude_code_would_run_is_asked_about_and_shown.
+- 2026-12-27 11:26 agent:claude-reviewer resolved: Holds. A skill with a hook that a pull puts into sub/.claude takes the node from Given to Changed, by my probe; without git the .claude of the folders above count too, by reading and by the author's test.
 
-### T49 (addressed) crates/harness/src/claude/follows.rs:334-340 @ db6c651
+### T49 (resolved) crates/harness/src/claude/follows.rs:334-340 @ db6c651
 ```rs
 fn brings(text: &str) -> Told {
     let front = text.trim_start_matches('\u{feff}').strip_prefix("---");
@@ -801,8 +803,9 @@ fn brings(text: &str) -> Told {
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** `brings` looks for the letters `hooks` and `mcpServers` in the raw front matter, and YAML has escapes. With each key written `"\x68ooks"` (or `"hoo\u006bs"`) the file counts for nothing: `Told::default()`, not shown, not hashed. Claude Code 2.1.354 ran the hook of such a skill, also in a folder that only saarthi trusts, and of such a command; the node stayed at Given when a pull added the skill, the command or an agent. So a hostile repository hides a hook from whoever looks before they trust it, and adds one later unasked. That an agent's runs is unproven: my stand-in had no model for it. Reading the YAML, or counting each front matter that has a backslash or any key which isn't known, would close it; a search for the word can't.
 - 2026-12-27 10:57 agent:claude addressed in 727e2e8: Of a .md only one is exempt whose front matter is plain lines with 13 keys that were tried, and whose text has no command in it. Any escape, quote in a key, unknown key, list, block or odd beginning: the whole file counts, and can be read. An agent's hooks do run, tried with a stand-in that has a model for it.
+- 2026-12-27 11:26 agent:claude-reviewer resolved: Holds. Both spellings of the escaped key give Changed. I tried the exemption further on Claude Code 2.1.354: a skill and a command in UTF-16, which the node takes for plain text, run nothing there; and neither do a NUL, an empty argument or an included file between ! and the backtick.
 
-### T50 (addressed) crates/harness/src/claude/follows.rs:299-303 @ db6c651
+### T50 (resolved) crates/harness/src/claude/follows.rs:299-303 @ db6c651
 ```rs
                 match (hook["command"].as_str(), hook["url"].as_str()) {
                     (Some(command), _) => told.starts(Kind::Hook, &name, command, command),
@@ -812,8 +815,9 @@ fn brings(text: &str) -> Told {
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** A hook's `args` are neither shown nor looked through, though Claude Code runs them (tried: `"command": "/bin/sh", "args": ["-c", …]`). Two things follow. Whoever looks sees `/bin/sh` and trusts that, whatever `-c` says. And a program among the args is no program to the node: with `"command": "node", "args": [".claude/x.js"]` it showed `node` with no programs, and stayed at Given after x.js had changed, where the same in one string gave Changed. That is a harmless repository's way to write it, which a later pull can use. `servers` puts the args into both; the front matter of skills (line 334) shows only `command` and `url` as well.
 - 2026-12-27 10:57 agent:claude addressed in 727e2e8: The arguments are shown with the command, and every text in the file is looked through for programs of the folder.
+- 2026-12-27 11:26 agent:claude-reviewer resolved: Holds. The args are shown with the command, x.js is listed as its program, and a change of it gives Changed.
 
-### T51 (addressed) crates/harness/src/claude/follows.rs:81-85 @ db6c651
+### T51 (resolved) crates/harness/src/claude/follows.rs:81-85 @ db6c651
 ```rs
             for skill in files.list(&level.join(".claude/skills")) {
                 read(skill.join(".claude-plugin/plugin.json"), plugin);
@@ -823,8 +827,9 @@ fn brings(text: &str) -> Told {
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31**, or trust.md must say it. Of a plugin among the skills only three files are read, and it may have its hooks elsewhere. Not shown, not remembered, and run by Claude Code 2.1.354: a hooks file or a servers file that plugin.json names (`"hooks": "./more.json"`), the hooks of a skill inside the plugin (`plug/skills/inner/SKILL.md`), and a script by `${CLAUDE_PLUGIN_ROOT}/run.sh`, whose text isn't shown as a program either. For each the node stayed at Given after a pull had added or changed the file. It is less than the threads before it: I saw plugins run only where Claude Code itself trusts the folder. But that is how most folders come to be trusted here, and the later change is what ADR-0114 asks about again.
 - 2026-12-27 10:57 agent:claude addressed in 727e2e8: All that lies under the .claude counts, so a plugin's other files, its inner skills and its scripts too; what a variable stands before is looked for from every directory that the file is in.
+- 2026-12-27 11:26 agent:claude-reviewer resolved: Holds for a plugin among the skills: a file that plugin.json names, a skill inside of it and its script each give Changed. A plugin from a marketplace that lies in the repository is a thread of its own.
 
-### T52 (addressed) crates/harness/src/claude/follows.rs:208-218 @ db6c651
+### T52 (resolved) crates/harness/src/claude/follows.rs:208-218 @ db6c651
 ```rs
 fn variables(all: &Value) -> String {
     let one = |(name, value): (&String, &Value)| match value.as_str() {
@@ -840,3 +845,79 @@ fn variables(all: &Value) -> String {
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: May wait, if the guide says it. A variable that has a program run is shown by its name alone, and its file isn't looked at. With `env.BASH_ENV` naming a file of the repository, every bash that a hook starts runs that file first (tried with Claude Code 2.1.354). Whoever looks sees `BASH_ENV` without the path, and when a pull changes the file the node stays at Given. The value itself is in the hash, so it is somebody who trusted the variable once that is caught. Showing the value where it is a path into the folder, and counting that file as a program, would do.
 - 2026-12-27 10:57 agent:claude addressed in 727e2e8: Values of variables are looked through as well: the file that one names is a program, shown with its text under the variables, and asked about when it changes.
+- 2026-12-27 11:26 agent:claude-reviewer resolved: Holds. The file that BASH_ENV names is shown as its program, and a change of it gives Changed. A command that stands in the variable itself is a thread of its own.
+
+### T53 (open) crates/node/src/found.rs:125-160 @ 4550157
+```rs
+    fn all(&self, dir: &Path, within: &mut Vec<PathBuf>, all: &mut Vec<PathBuf>, bytes: &mut u64) -> Option<()> {
+        let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if self.home.starts_with(&real) || within.len() > 64 {
+            return None;
+        }
+        if within.contains(&real) || self.is_own(dir) {
+            return Some(());
+        }
+        if is_tree(&real) {
+            all.extend(self.found(dir, true)?);
+            return Some(());
+        }
+        within.push(real);
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let kind = std::fs::metadata(&path).map(|m| (m.is_dir(), m.is_file().then_some(m.len())));
+            match kind {
+                Ok((true, _)) => self.all(&path, within, all, bytes)?,
+                Ok((_, Some(len))) => {
+                    all.push(path);
+                    *bytes += len;
+                }
+                // A pipe, or a link to nothing yet: that will be news once it is a file.
+                _ => {}
+            }
+            if all.len() > FILES || *bytes > BYTES {
+                return None;
+            }
+        }
+        within.pop();
+        Some(())
+    }
+}
+
+/// Whether it is a checkout that Claude Code made in `.claude/worktrees`, of a repository that knows of it: a folder of its own, of
+/// which only what is wanted is.
+```
+- 2026-12-27 11:26 agent:claude-reviewer: **Must be mended before 0.31.** A repository that nobody trusts can hang the node with a handful of links. `all` goes down every way through the links and stops only at a directory that it is already in, and neither directories nor names are counted here, only files and bytes. Directories d0…dn in `.claude`, each with a link to each of the others and no file in any: 6 of them took 0.35 s, 7 took 3.5 s, 8 took 30 s (debug build, macOS), about ten times as much for each one more, so a dozen don't end. It is read at each start of a session and whenever a client looks, which the forms do by themselves once the folder is typed; `block_in_place` keeps a thread of the node for it, and nothing ends it. A few such looks and the node has no thread left for its other sessions. A limit on the entries gone through, as `walk` has one, or each real directory once with the names of the links to it, would do. Smaller, and in the same place: `named` tries each word of a JSON file from every directory; 20,000 words took 0.1 s, so 256 MB of them, which the limits let through, would be minutes. That one I have reckoned and not run.
+
+### T54 (open) crates/harness/src/claude/follows.rs:235-247 @ 4550157
+```rs
+fn variables(all: &Value) -> String {
+    let one = |(name, value): (&String, &Value)| match value.as_str() {
+        Some(v) if v.contains("://") => format!("{name}={}", address(v)),
+        // One without its scheme, or the file of a certificate.
+        Some(v) if name.to_uppercase().ends_with("_PROXY") || name.starts_with("NODE_") => {
+            format!("{name}={}", v.rsplit('@').next().unwrap_or_default())
+        }
+        _ => name.clone(),
+    };
+    all.as_object().into_iter().flatten().map(one).collect::<Vec<_>>().join(", ")
+}
+
+/// What a file says as JSON; `None` of one that is none, of which nobody here knows what Claude Code makes.
+```
+- 2026-12-27 11:26 agent:claude-reviewer: **Must be mended before 0.31.** A variable can be the command itself, and only its name is shown. With `"env": {"BASH_ENV": "$(touch …)"}` and a harmless hook, `bash -c true`, Claude Code 2.1.354 ran what stands in the brackets. Whoever looks sees `variables BASH_ENV`, nothing says that there is a value they haven't been shown, and settings.json isn't offered to be read as other files are. The same goes for GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND, PAGER and their like, and at line 312 for a setting that isn't known here: only its key is shown. A change does ask again, but shows as little. ADR-0114 says that all of it is shown. Secrets are the reason for the names, so show the value where it has a space, a `$`, a backtick or a `/` in it, or say that the value isn't shown and let the file be read.
+
+### T55 (open) crates/harness/src/claude/follows.rs:302-305 @ 4550157
+```rs
+            "enabledPlugins" => {
+                let on = value.as_object().into_iter().flatten().filter(|(_, on)| **on != json!(false));
+                on.for_each(|(name, _)| told.runs(Kind::Plugin, name, "", &Value::Null));
+            }
+```
+- 2026-12-27 11:26 agent:claude-reviewer: **Must be mended before 0.31, or said in trust.md.** A plugin can come from a marketplace that lies in the repository itself, outside of any .claude: `extraKnownMarketplaces` with `{"source": "directory", "path": "./mk"}` and `enabledPlugins`. Where Claude Code trusts the folder, 2.1.354 loaded it with `-p` and ran its hook from the second session on; after a pull had changed mk/plug/hooks/hooks.json it ran the new one in the very next session. The node stays at Given, and shows `plugin plug@mk` and `setting extraKnownMarketplaces` without the path or the hooks. ADR-0114 leaves out a marketplace's plugin, but this one is a part of the repository, and the guide's list of what is not looked at names neither. Every file below a directory that is named as a source could count as a .claude does.
+
+### T56 (open) crates/cli/src/verbs/trust.rs:121-122 @ 4550157
+```rs
+    for p in f.programs.iter().filter(|_| read) {
+        say("", &format!("\n{}", p.path));
+```
+- 2026-12-27 11:26 agent:claude-reviewer: **Must be mended before 0.31**, one word. `saarthi trust --read` prints a program's path as it is, where all else goes through `visible`. git keeps a name with escape signs in it, so a file such as `.claude/x<ESC>[2J<ESC>[H…` reaches the terminal of whoever reads before they trust: it can clear the screen, or write over what was shown above. My test of `shown` had the raw ESC in its text with `read`, and none without. The list and the program's own lines do write it out.
