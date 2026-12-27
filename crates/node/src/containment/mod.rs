@@ -485,7 +485,7 @@ impl Proc {
 pub fn tool_groups(pid: u32) -> Vec<libc::pid_t> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().without_tasks());
     let mut found = vec![Pid::from_u32(pid)];
     let mut i = 0;
     while i < found.len() {

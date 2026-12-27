@@ -24,6 +24,8 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new(home: PathBuf, claude_json: Option<PathBuf>) -> Self {
+        // It would keep a file open for each program of the machine. That it raises how many the node may have stays.
+        sysinfo::set_open_files_limit(0);
         let mut system = System::new();
         // CPU usage is a difference between two refreshes; this is the first.
         system.refresh_cpu_usage();
@@ -42,7 +44,8 @@ impl Sampler {
 
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
-        self.system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+        let names = ProcessRefreshKind::nothing().without_tasks();
+        self.system.refresh_processes_specifics(ProcessesToUpdate::All, true, names);
         put("cpu.util_pct", self.system.global_cpu_usage() as f64);
         put("cpu.load_1m", System::load_average().one);
         put("mem.used_bytes", self.system.used_memory() as f64);
@@ -333,6 +336,18 @@ mod battery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sample_keeps_no_file_of_any_program_open() {
+        let mut sampler = Sampler::new("/".into(), None);
+        sampler.sample();
+        let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
+        let kept: Vec<_> =
+            open.filter_map(|f| std::fs::read_link(f.path()).ok()).filter(|to| to.ends_with("stat")).collect();
+        assert!(kept.is_empty(), "{kept:?}");
+        assert!(sampler.system.processes().contains_key(&sysinfo::get_current_pid().unwrap()));
+    }
 
     #[test]
     fn usage_windows_read_the_two_windows_and_the_fable_week() {
