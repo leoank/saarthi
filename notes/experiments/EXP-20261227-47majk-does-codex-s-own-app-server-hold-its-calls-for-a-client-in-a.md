@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does Codex's own app-server hold its calls for a client in a sandbox of ours
 asks: "started by us without the adapter, does `codex app-server` leave a repository untrusted, ask about every call, fail closed, and run in seatbelt and bubblewrap of ours?"
-found: null
+found: "yes to each on both systems (draft): untrusted by our word a repository does nothing, each command and patch asks, it fails closed, it goes on with records that we begin; a ChatGPT login has no way in that OpenAI offers to others"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded          # planned | active | paused | concluded | abandoned
+outcome: positive           # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261226-k665r3, EXP-20261225-fbbhdp, EXP-20261226-phcx0z]
 created: 2026-12-27
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -61,4 +62,41 @@ A yes or a no to each of a to e, for each system, with what was seen; and the ta
 One a system.
 
 ## Conclusion
-Not yet.
+*A draft, for the owner to approve.* From [[RUN-20261227-4c65jv]] (macOS) and [[RUN-20261227-4c59j2]] (Linux), Codex 0.180.0 with a stand-in for the model and no login.
+
+**What was wrong through ACP was the adapter's. Codex's own protocol does each of the five.** In the strictest mode (Claude Code's column is from its documentation and earlier experiments, Pi's and ACP's from theirs; only the last was run here):
+
+| | Claude Code, `manual` | Pi, by our gate | Codex over ACP | Codex, `app-server`, as we start it |
+|---|---|---|---|---|
+| reads in the directory | unasked | unasked | unasked | **asks**, as it reads by commands |
+| reads outside, `cat` of it | its rules: its file tool asks, some commands do not | asks | **unasked** | asks |
+| a command that prints | some unasked | asks | unasked | asks |
+| writes, in it and outside | asks | asks | asks | asks |
+| a server's tool | asks | asks | asks | asks; one that calls itself read-only does with a setting of ours |
+| input to a program that was allowed | | | not tried | **unasked**, unless its terminals are off, as we have them |
+| a picture anywhere | asks outside | asks | not tried | **unasked**, unless that tool is off, as we have it |
+| a repository nobody trusted | its programs run ([[EXP-20261226-pd5shb]]) | nothing | its server and rules run | **nothing** |
+| the client gone, no answer, a wrong one | does not run | does not run | does not run | does not run |
+| in our seatbelt | works | works | no commands, or none asked about | works, and asks |
+| in our bubblewrap | works | works | not tried | works, and asks |
+
+| | |
+|---|---|
+| P1 | Holds, in a directory below the top too. **The control is the trap**: with nothing said `thread/start` marks the directory as trusted in Codex's configuration file, and the repository's server runs. |
+| P2 | Holds: `AGENTS.md` is not read. |
+| P3 | Holds: fourteen of fourteen, `cat`, `ls` and `echo` too. |
+| P4 | Holds, all three, and each is closed by a setting: `unified_exec_tty` and `view_image` off, `default_tools_approval_mode = "prompt"`. |
+| P5 | Holds, under the subagent's own thread. |
+| P6 | Holds, for commands and patches, by five answers that are none and the client's end. |
+| P7 | Holds: a rule that the session wrote counts at the next start. **Codex's directory has to be cleared at each start, but for its records.** |
+| P8 | **Holds on both.** |
+| P9 | Holds. A model that does not exist is taken without a word, as Pi does. |
+| P10 | Holds, the unsure part too: it goes on with a file of one line that we wrote, with our id, so a session has the id that saarthi gave it. |
+| P11 | Holds for a key. For the tokens of a ChatGPT login the first half holds; but the protocol marks that way *"[UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE"*, which was seen only after the run was written. |
+| P12 | Holds where `kernel.yama.ptrace_scope` is 1. In macOS's sandbox no debugger starts. |
+
+### What follows
+1. The protocol is `codex app-server`, and ACP is not built.
+2. The promise, on both systems: *it runs in a sandbox of ours; in `manual` it asks you before every command and every change; when nobody answers, nothing runs*. More than *asks by its own rules*, but these are Codex's rules all the same: a version may change them, and the tests against the real one have to say so.
+3. `manual` asks about each `cat`. That is safe and slow; `bypassPermissions` in the sandbox asks nothing. What lies between, reading unasked, would be judged by Codex's own guess at a command (*best-effort*, by its schema) or by ours, and is not offered.
+4. An API key goes in on the stream and is in no file, no environment and no argument. A ChatGPT login goes in by its file in the session's reach, or by the way that is marked as not for us: **the owner's to choose**.
