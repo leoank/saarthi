@@ -1,0 +1,64 @@
+---
+id: EXP-20261227-47majk
+type: experiment
+schema_version: 1
+title: Does Codex's own app-server hold its calls for a client in a sandbox of ours
+asks: "started by us without the adapter, does `codex app-server` leave a repository untrusted, ask about every call, fail closed, and run in seatbelt and bubblewrap of ours?"
+found: null
+project: PRJ-0001
+status: active            # planned | active | paused | concluded | abandoned
+outcome: null             # null | positive | negative | inconclusive | infra
+influenced_by: [EXP-20261226-k665r3, EXP-20261225-fbbhdp, EXP-20261226-phcx0z]
+created: 2026-12-27
+author: agent:claude
+protocols: []
+materials: []
+tags: [harness]
+---
+
+## Question
+The owner wants Codex in 0.31, in a sandbox of ours alone and with a clear note that it asks by its own rules. Through ACP it did badly ([[EXP-20261226-k665r3]]): the adapter tells Codex that every directory is trusted, so a repository's servers and
+rules run; it reads everywhere unasked; and its own sandbox cannot be set up inside ours on macOS. How much of that is the adapter's? Codex speaks a protocol of its own to its own clients, `codex app-server`. Started by the node without an adapter:
+
+a. Does the directory stay untrusted, so that a repository's `.codex/config.toml`, rules, hooks and MCP servers do nothing?
+b. In the strictest policy, which calls still run unasked, and can a setting of ours make every one of them ask? Does it fail closed?
+c. Inside our seatbelt and our bubblewrap, with its own sandbox off: does it still ask, and do commands and patches run?
+d. Resume, interrupt, steering, model and effort, token usage, subagents: what the trait needs. Can a session have an id of ours?
+e. Can it work on the machine's own login without that login being in reach of what a session runs?
+
+## Hypothesis and predictions
+Written on 2026-12-27, before `codex app-server` was started for this, from the source of Codex 0.180.0 (the version of the earlier two experiments, `spikes/35-pi/tools.nix`) and its generated schema. The model is the stand-in.
+
+What the source says, and the plan rests on: an approval policy `untrusted` still exists. It is refused in a configuration file, and is what Codex takes by itself for a project that is marked untrusted; the protocol still has the word in `thread/start`. Under it
+`exec_policy.rs` asks about *every command that no rule allows*, with no list of safe ones, whatever the sandbox is, and `safety.rs` about every patch. And `thread/start` with a sandbox that may write marks a directory of which nobody said anything as **trusted**, in its
+configuration file: so ours has to say `untrusted` itself.
+
+- P1 (a). With `projects."<dir>".trust_level = "untrusted"` in our arguments, a repository's `config.toml` (policy *never*, a server), its rules and its hooks do nothing. Also in a directory below the repository's top. **Control**: with nothing said, and the sandbox off, all of it runs, and the
+  configuration file says *trusted* after.
+- P2 (a). `AGENTS.md` of an untrusted directory is not read either. A loss, to be said.
+- P3 (b). With the policy `untrusted` each of the commands of [[EXP-20261226-k665r3]] asks: `echo`, `cat` in it and outside, a command that writes or calls out. So does each patch, in the directory too.
+- P4 (b). Unasked stay: input to a command that was allowed and still runs (`write_stdin`), `view_image` of any file that Codex may read, and an MCP tool that calls itself read-only. The last asks with `default_tools_approval_mode = "prompt"`, and `view_image` is gone with its feature switched off.
+- P5 (b). A subagent's commands ask as the session's own do, with the subagent's thread in the request.
+- P6 (b). It fails closed: the client gone, an error, an answer that is none, a decision that is no word of its: the call does not run.
+- P7 (b). A rule in Codex's own directory that allows a command holds. The session can write one there, by a command that somebody allowed; it counts from the next start on. So the directory's rules have to be out of a session's reach, or not be read.
+- P8 (c). With `danger-full-access`, in our seatbelt and in our bubblewrap, commands and patches run, and ask all the same.
+- P9 (d). `turn/interrupt` ends a turn as `interrupted`, with a question open too, and what was asked does not run. `turn/steer` reaches the model within the turn. `thread/settings/update` or `turn/start` switches model and effort. Usage comes by `thread/tokenUsage/updated`, for each answer of the model.
+- P10 (d). In another process `thread/resume` goes on with a thread. Codex names a thread itself. **Unsure**: that it goes on with a file of records that we begin, with our id in it, as Pi does.
+- P11 (e). An API key given by `account/login/start` with `cli_auth_credentials_store = "ephemeral"` is used, and is in no file. So are the tokens of a ChatGPT login (`chatgptAuthTokens`), for which Codex asks the client again when they are refused.
+- P12 (e). A command does not find it in its environment. On Linux it does not read it out of Codex's memory either (`/proc/<pid>/mem`), by the kernel's rule for processes that are no children of the reader. **Unsure.**
+
+**What the plan rests on**: P1, P3, P6 and P8 on each system. With them the promise is *a sandbox of ours, asks about every command and every change, fails closed*, which is more than the ACP adapter's. If P8 fails on macOS, Linux alone is built.
+
+## Plan
+1. `spikes/46-codex/app.py`: a client of the app-server over stdio, on the stand-in model, `agent.py`'s scratch home and the deeds of `spikes/42-acp-gate`. The client says no, so what happens all the same went unasked; then yes to a few, so that what is seen is not a failure to run.
+2. On macOS inside a seatbelt profile of ours: the node's `base.sb` and the rules that `seatbelt.rs` writes for a session, with one more line for the port of the stand-in. On Linux inside `bwrap` with the arguments of `bubblewrap.rs`, in a virtual machine as `nix/boxes.nix` has one; there the stand-in runs beside it in the box, whose loopback is its own.
+3. A repository's files with each way to say trust; the answers that are none; the client gone; resume; login; the memory.
+
+## Success criteria
+A yes or a no to each of a to e, for each system, with what was seen; and the table of the deeds against Claude Code and Pi, on which ADR-0116 says what is promised.
+
+## Runs
+One a system.
+
+## Conclusion
+Not yet.
