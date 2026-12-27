@@ -208,9 +208,14 @@ pub trait Files {
     /// The files directly in a directory.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
     /// All files, at any depth and through links, of the directories called `whole` in `dir`, and the files called `one` there;
-    /// with `below` also of those in the directories below, of which names alone are read. `None` when there are more than can be
-    /// looked through, or this cannot be told.
-    fn found(&self, _dir: &Path, _whole: &str, _one: &str, _below: bool) -> Option<Vec<PathBuf>> {
+    /// with `below` also of those in the directories below, of which names alone are read. A link to a directory that was gone
+    /// through already is among them as itself. `None` when there are more than can be looked through, or this cannot be told.
+    fn found(&self, _dir: &Path, _whole: &str, _one: &str, _below: bool) -> Option<Lying> {
+        None
+    }
+    /// The files of a directory of the folder, with `kept` only those that git keeps, where that is known; no file where it is no
+    /// such directory. `None` as for [`Files::found`].
+    fn under(&self, _dir: &Path, _kept: bool) -> Option<Lying> {
         None
     }
     /// Whether git keeps a file in the repository that it is in, so that it comes with that; `None` where there is no git. One
@@ -218,6 +223,14 @@ pub trait Files {
     fn tracked(&self, _: &Path) -> Option<bool> {
         Some(true)
     }
+}
+
+/// Where a harness's own lies in a folder.
+#[derive(Debug, Default)]
+pub struct Lying {
+    pub files: Vec<PathBuf>,
+    /// Links to directories whose files are there by another way.
+    pub links: Vec<PathBuf>,
 }
 
 /// No file is there, as for a record read again at the hub.

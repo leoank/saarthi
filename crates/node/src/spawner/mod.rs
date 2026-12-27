@@ -83,7 +83,7 @@ pub struct Spawner {
     /// The question tool its sessions are given (ADR-0061).
     questions: Arc<crate::questions::Questions>,
     /// The folders whose own settings its sessions follow (ADR-0114).
-    trust: Trust,
+    trust: Arc<Trust>,
     /// Requests waiting for their reply, by session and the name the driver gave ([`Self::ask`]).
     answers: Mutex<HashMap<(String, String), oneshot::Sender<Replied>>>,
     /// What takes the hooks of its sandboxed sessions, each on a socket of its own.
@@ -149,13 +149,10 @@ pub struct Contained {
     pub reach: Option<PathBuf>,
 }
 
-/// Goes through a folder, which takes a part of a second in a big one: other sessions go on meanwhile, where there is a thread for
-/// them.
-fn looking<T>(look: impl FnOnce() -> T) -> T {
-    match tokio::runtime::Handle::current().runtime_flavor() {
-        tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(look),
-        _ => look(),
-    }
+/// Looks through a folder where that holds up nobody: it takes a part of a second in a big one, and of one that was made to take long
+/// all the time that it is given ([`crate::found::Budget`]).
+async fn looking<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -> T {
+    tokio::task::spawn_blocking(look).await.expect("a look does not panic")
 }
 
 impl Spawner {
@@ -173,7 +170,7 @@ impl Spawner {
     ) -> Arc<Self> {
         let roots = roots.iter().filter_map(|r| roots::resolve_root(r)).collect();
         let kept = Some(&contained.state_dir).filter(|d| !d.as_os_str().is_empty());
-        let trust = Trust::kept_in(kept.map(|d| d.join("trusted.json")));
+        let trust = Arc::new(Trust::kept_in(kept.map(|d| d.join("trusted.json"))));
         Arc::new(Self {
             claude,
             shell,
@@ -208,11 +205,14 @@ impl Spawner {
     pub async fn folder(&self, harness: &str, cwd: &str, seen: Option<&str>, by: &str) -> Result<v2::Folder, Refusal> {
         let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
         let dir = self.allowed(cwd, false, None).map_err(|e| Refusal::invalid(e.message))?;
-        let config = self.own_config(&*harness);
-        let stands = match seen {
-            Some(seen) => Some(looking(|| self.trust.give(&*harness, &dir, config, seen, by))?),
-            None => looking(|| self.trust.of(&*harness, &dir, config)),
-        };
+        let config = self.own_config(&*harness).to_path_buf();
+        let (trust, at) = (self.trust.clone(), dir.clone());
+        let given = seen.map(|seen| (seen.to_string(), by.to_string()));
+        let stands = looking(move || match given {
+            Some((seen, by)) => trust.give(&*harness, &at, &config, &seen, &by).map(Some),
+            None => Ok(trust.of(&*harness, &at, &config)),
+        })
+        .await?;
         if seen.is_some() {
             tracing::info!(folder = %dir.display(), by, trusted = seen != Some(""), "which folders are trusted has changed");
         }
@@ -383,7 +383,9 @@ impl Spawner {
             None => self.sessions.config_of(&*harness).to_path_buf(),
         };
         // Whose word a session with nobody at a terminal goes by ([`crate::trust`]).
-        let folder = looking(|| self.trust.at_a_start(&*harness, dir, self.own_config(&*harness)));
+        let (trust, of, at) = (self.trust.clone(), harness.clone(), dir.to_path_buf());
+        let own = self.own_config(&*harness).to_path_buf();
+        let folder = looking(move || trust.at_a_start(&*of, &at, &own)).await;
         let alone = folder.as_ref().is_some_and(Stands::alone);
         // Whether our hooks are called is not for a project to say.
         let read = |file: PathBuf| std::fs::read_to_string(file).unwrap_or_default();

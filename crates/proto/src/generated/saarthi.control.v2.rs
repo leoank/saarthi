@@ -7453,7 +7453,8 @@ pub struct Runs {
     /// when a hook runs, what a server is called, which setting
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
-    /// the command or the address; of variables their names, as a value may be a secret
+    /// The command with all that it is given, or the address; variables each on a line, `NAME=value`; a setting's value. `…` is where
+    /// an address had a login or a query. Of a file that is the person's own the variables have no values.
     #[prost(string, tag = "3")]
     pub what: ::prost::alloc::string::String,
     /// that says so, from the folder

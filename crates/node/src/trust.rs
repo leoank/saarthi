@@ -3,22 +3,25 @@
 //! what was there to be seen: each file that has something run is remembered by a hash of what it said, and one that says
 //! something else is asked about again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use saarthi_harness::follows::{Counts, Ground, Kind, Runs, Says};
-use saarthi_harness::{Files, Harness};
+use saarthi_harness::{Files, Harness, Lying};
 use saarthi_proto::control::v2::{self, FolderTrust, RunsKind, Unread};
 use saarthi_proto::event::v2::Unfollowed;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::disk::Disk;
+use crate::found::{Budget, Looked, Names};
 use crate::outbox::now_ms;
 use crate::refusal::Refusal;
+use crate::tracked::Tracked;
 
 /// How many ways of one file are remembered: of as many branches it is not asked about again.
 const KEPT: usize = 32;
@@ -26,6 +29,9 @@ const KEPT: usize = 32;
 /// How much of a program's text is shown, and of all of them.
 const TEXT: usize = 64 << 10;
 const TEXTS: usize = 512 << 10;
+
+/// Why nobody can trust a folder that is not too big.
+const UNREAD: &str = "a file that cannot be read whole";
 
 /// What is remembered, in a file of the node's.
 pub struct Trust {
@@ -66,8 +72,6 @@ impl Given {
 #[derive(Debug, Default)]
 pub struct Stands {
     pub folder: PathBuf,
-    cwd: PathBuf,
-    top: PathBuf,
     pub trust: FolderTrust,
     by: String,
     at_ms: i64,
@@ -81,9 +85,8 @@ pub struct Stands {
     riddle: bool,
     /// That there is no end of it, and why.
     endless: Option<&'static str>,
-    /// The person's home is in it: what a session there goes by is their own anyway.
+    /// The person's home is in it, and it is no repository: what a session there goes by is their own anyway.
     homes: bool,
-    trees: Vec<PathBuf>,
 }
 
 impl Trust {
@@ -128,21 +131,18 @@ impl Trust {
         };
         let above = cwd.ancestors().skip(1).take_while(|dir| open && *dir != home).collect::<Vec<_>>();
         let ground = Ground { cwd: &cwd, top: &top, root: folder, above: &above };
-        let (files, trees) = (Plain { own, home }, crate::fork::trees(&cwd));
+        let (files, trees) = (Plain::new(own, home, top.clone()), crate::fork::trees(&cwd));
         let said = follows.says(&ground, &files);
-        let endless = said.endless;
-        let (says, programs, seen, riddle) = seen(said.files, &ground, &trees);
+        let (says, programs, seen, riddle) = seen(said.files, &ground, &trees, &files.budget);
+        let endless = said.endless.or(files.budget.over().then_some("more in it than can be looked through"));
         let mut stands = Stands {
             folder: folder.clone(),
-            cwd: cwd.clone(),
-            top: top.clone(),
             says,
             programs,
             seen,
             riddle: riddle || endless.is_some(),
             endless,
-            homes: files.home.starts_with(&cwd),
-            trees,
+            homes: files.home.starts_with(&cwd) && crate::fork::checkout(&cwd).is_none(),
             trust: FolderTrust::None,
             ..Default::default()
         };
@@ -155,7 +155,7 @@ impl Trust {
         } else if let Some(g) = known.iter().find(whole).or(known.last()) {
             stands.trust = if whole(&g) { FolderTrust::Given } else { FolderTrust::Changed };
             (stands.by, stands.at_ms) = (g.by.clone(), g.at_ms);
-            for (says, file, new) in &mut stands.says {
+            for Named { says, file, new, .. } in &mut stands.says {
                 *new = says.counts == Counts::Unseen || !stands.seen.iter().filter(|s| s.0 == *file).all(|s| g.has(s));
             }
             for (path, program) in &mut stands.programs {
@@ -164,7 +164,7 @@ impl Trust {
         } else if let Some(place) = follows.trusted(&places, config, &files).filter(|_| !stands.riddle) {
             // For whoever shows it: it was trusted there, and there is something that this is no word on.
             stands.by = harness.id().into();
-            let way = stands.says.iter().any(|(says, ..)| says.way);
+            let way = stands.says.iter().any(|n| n.says.way);
             if !way {
                 (stands.at_ms, stands.trust) = (now_ms(), FolderTrust::Given);
             }
@@ -202,7 +202,7 @@ impl Trust {
             return Err("the folder has changed since it was shown: look at it again".into());
         }
         if !seen.is_empty() && stands.riddle {
-            let why = stands.endless.unwrap_or("a file that cannot be read whole");
+            let why = stands.endless.unwrap_or(UNREAD);
             return Err(format!("nobody can trust it: there is {why}").into());
         }
         {
@@ -243,6 +243,22 @@ impl Trust {
 struct Plain {
     own: PathBuf,
     home: PathBuf,
+    top: PathBuf,
+    /// Of this one look.
+    budget: Budget,
+    been: RefCell<HashSet<(u64, u64)>>,
+    tracked: Tracked,
+}
+
+impl Plain {
+    fn new(own: PathBuf, home: PathBuf, top: PathBuf) -> Self {
+        Self { own, home, top, budget: Budget::new(), been: RefCell::default(), tracked: Tracked::default() }
+    }
+
+    fn looked<'a>(&'a self, whole: &'a str, one: &'a str) -> Looked<'a> {
+        let names = Names { whole, one, own: &self.own, until: self.budget.until };
+        Looked { names, home: &self.home, budget: &self.budget, been: &self.been }
+    }
 }
 
 impl Files for Plain {
@@ -252,12 +268,27 @@ impl Files for Plain {
     fn list(&self, dir: &Path) -> Vec<PathBuf> {
         Disk.list(dir)
     }
-    fn found(&self, dir: &Path, whole: &str, one: &str, below: bool) -> Option<Vec<PathBuf>> {
-        let Self { own, home } = self;
-        crate::found::Looked { whole, one, own, home }.found(dir, below)
+    fn found(&self, dir: &Path, whole: &str, one: &str, below: bool) -> Option<Lying> {
+        self.looked(whole, one).found(dir, below)
+    }
+    fn under(&self, dir: &Path, kept: bool) -> Option<Lying> {
+        self.budget.tries(1)?;
+        let (mut found, looked) = (Lying::default(), self.looked("", ""));
+        // One that a link leads out to is no part of the folder.
+        let Some(real) = dir.canonicalize().ok().filter(|d| d.is_dir() && d.starts_with(&self.top)) else {
+            return Some(found);
+        };
+        let Some(kept) = kept.then(|| self.tracked.below(&real)).flatten() else {
+            looked.all(vec![real], &mut found)?;
+            return Some(found);
+        };
+        let (dirs, files): (Vec<_>, Vec<_>) = kept.into_iter().partition(|path| path.is_dir());
+        files.into_iter().filter(|f| f.is_file()).try_for_each(|file| looked.file(file, &mut found))?;
+        looked.all(dirs, &mut found)?;
+        Some(found)
     }
     fn tracked(&self, file: &Path) -> Option<bool> {
-        crate::tracked::is(file)
+        self.tracked.is(file)
     }
 }
 
@@ -330,18 +361,37 @@ impl Program {
     }
 }
 
-type Named = (Says, String, bool);
+/// A file that says something, by its path from the folder.
+#[derive(Debug)]
+struct Named {
+    says: Says,
+    file: String,
+    new: bool,
+    /// The programs of each of `says.runs`, by their paths.
+    programs: Vec<Vec<String>>,
+}
+
 type Seen = (Vec<Named>, BTreeMap<String, Program>, Vec<(String, String)>, bool);
 
 /// What there is to trust: with each file its path from the folder, the programs that they name by theirs, and by all of these
 /// their hashes; and whether one of them cannot be known.
-fn seen(says: Vec<Says>, at: &Ground, trees: &[PathBuf]) -> Seen {
+fn seen(says: Vec<Says>, at: &Ground, trees: &[PathBuf], budget: &Budget) -> Seen {
     let (mut all, mut programs, mut files, mut riddle) = (Vec::new(), BTreeMap::new(), BTreeSet::new(), false);
+    let mut known = BTreeSet::new();
     for mut one in says {
+        // It is not trusted then, and what there is more of is not looked at.
+        if budget.over() {
+            break;
+        }
         let name = from(&one.file, at, trees);
         match &one.counts {
             Counts::Nothing => {}
             Counts::Text(text) => files.extend(hash(text.as_bytes()).map(|h| (name.clone(), h))),
+            // A link to what is there by another way too.
+            Counts::Whole if one.file.is_dir() => {
+                let to = one.file.canonicalize().unwrap_or_default();
+                files.extend(hash(from(&to, at, trees).as_bytes()).map(|h| (name.clone(), h)));
+            }
             // Also where a link leads out of the folder, and its text is not shown.
             Counts::Whole => match std::fs::File::open(&one.file).ok().and_then(hash) {
                 Some(h) => drop(files.insert((name.clone(), h))),
@@ -349,30 +399,33 @@ fn seen(says: Vec<Says>, at: &Ground, trees: &[PathBuf]) -> Seen {
             },
             Counts::Unseen => riddle = true,
         }
-        let mut its = BTreeSet::new();
-        for run in &one.runs {
-            its.extend(programs_of(run, &one.file, at));
-        }
-        let more: Vec<PathBuf> = named(&one.words, &one.file, at).into_iter().filter(|f| !its.contains(f)).collect();
+        let itself = |r: &Runs| r.kind == Kind::File && r.name.is_empty();
+        let of = |run: &Runs| match itself(run) {
+            true => vec![one.file.clone()],
+            false => named(&run.words, &one.file, at, budget),
+        };
+        let mut its: Vec<Vec<PathBuf>> = one.runs.iter().map(of).collect();
+        known.extend(one.runs.iter().zip(&its).filter(|(r, _)| !itself(r)).flat_map(|(_, p)| p.clone()));
+        let there: BTreeSet<&PathBuf> = its.iter().flatten().collect();
+        let mut more = named(&one.words, &one.file, at, budget);
+        more.retain(|f| !there.contains(f));
         if !more.is_empty() {
-            let words = more.iter().map(|f| f.to_string_lossy().into_owned()).collect();
-            one.runs.push(Runs { kind: Kind::File, name: "also named there".into(), words, ..Default::default() });
+            known.extend(more.clone());
+            one.runs.push(Runs { kind: Kind::File, name: "also named there".into(), ..Default::default() });
+            its.push(more);
         }
-        for file in its.into_iter().chain(more) {
-            let name = from(&file, at, trees);
+        for file in its.iter().flatten() {
+            let name = from(file, at, trees);
             if programs.contains_key(&name) {
                 continue;
             }
-            let lies = file.canonicalize().ok();
-            let program = match &lies {
-                Some(to)
-                    if to.starts_with(at.top)
-                        || to.starts_with(at.root)
-                        || at.above.iter().any(|d| to.starts_with(d)) =>
-                {
-                    Program::read(to)
+            let program = match file.canonicalize().ok() {
+                Some(to) if to.is_dir() => Some(Program::outside(&to)),
+                Some(to) if [at.top, at.root].iter().chain(at.above).any(|d| to.starts_with(d)) => {
+                    // What lies under a `.claude` was reckoned when it was found, and is so twice.
+                    budget.bytes(to.metadata().map_or(0, |m| m.len())).and_then(|()| Program::read(&to))
                 }
-                Some(to) => Some(Program::outside(to)),
+                Some(to) => Some(Program::outside(&to)),
                 None => None,
             };
             match program {
@@ -380,37 +433,24 @@ fn seen(says: Vec<Says>, at: &Ground, trees: &[PathBuf]) -> Seen {
                 None => riddle = true,
             }
         }
-        all.push((one, name, false));
+        let its = its.into_iter().map(|all| all.iter().map(|f| from(f, at, trees)).collect()).collect();
+        all.push(Named { says: one, file: name, new: false, programs: its });
     }
     // One that is said with whatever has it run is not said again as one that nobody knows.
-    let itself = |r: &Runs| r.kind == Kind::File && r.name.is_empty();
-    let known: BTreeSet<PathBuf> = all
-        .iter()
-        .flat_map(|(says, ..): &Named| says.runs.iter().map(move |r| (r, says)))
-        .filter(|(r, _)| !itself(r))
-        .flat_map(|(r, says)| programs_of(r, &says.file, at))
-        .collect();
-    for (says, ..) in &mut all {
+    for Named { says, programs, .. } in &mut all {
         if says.counts == Counts::Whole && known.contains(&says.file) {
             says.runs.clear();
+            programs.clear();
         }
     }
     files.extend(programs.iter().map(|(path, p)| (path.clone(), p.hash.clone())));
     (all, programs, files.into_iter().collect(), riddle)
 }
 
-/// The files that a run names, or for one of which nothing is known but the file, that.
-fn programs_of(run: &Runs, file: &Path, at: &Ground) -> Vec<PathBuf> {
-    match run.kind {
-        Kind::File if run.name.is_empty() => vec![file.to_path_buf()],
-        _ => named(&run.words, file, at),
-    }
-}
-
 /// The files of the folder that words in `file` may be. Nobody here knows what each is taken from, so every place is tried: where
 /// the session is, the checkout, the directories that the file itself is in, and those that another of the words names, as in
 /// `cd tools && ./check`.
-fn named(words: &[String], file: &Path, at: &Ground) -> Vec<PathBuf> {
+fn named(words: &[String], file: &Path, at: &Ground, budget: &Budget) -> Vec<PathBuf> {
     let within = |f: &Path| f.starts_with(at.top) || f.starts_with(at.root);
     let words: BTreeSet<&str> = words.iter().map(String::as_str).collect();
     let mut from: Vec<PathBuf> = [at.cwd, at.top].iter().map(|d| d.to_path_buf()).collect();
@@ -423,16 +463,24 @@ fn named(words: &[String], file: &Path, at: &Ground) -> Vec<PathBuf> {
         near.chain(word.starts_with('/').then(|| word.into())).map(|f| plain(&f)).filter(|f| within(f)).collect()
     };
     let (mut all, mut dirs) = (BTreeSet::new(), BTreeSet::new());
-    for path in words.iter().flat_map(|word| of(word, &from)) {
-        match std::fs::metadata(&path) {
-            Ok(m) if m.is_file() => drop(all.insert(path)),
-            Ok(m) if m.is_dir() && !from.contains(&path) => drop(dirs.insert(path)),
-            _ => {}
+    for word in &words {
+        if budget.tries(from.len()).is_none() {
+            return Vec::new();
+        }
+        for path in of(word, &from) {
+            match std::fs::metadata(&path) {
+                Ok(m) if m.is_file() => drop(all.insert(path)),
+                Ok(m) if m.is_dir() && !from.contains(&path) => drop(dirs.insert(path)),
+                _ => {}
+            }
         }
     }
     let dirs: Vec<PathBuf> = dirs.into_iter().take(16).collect();
-    if !dirs.is_empty() {
-        all.extend(words.iter().flat_map(|word| of(word, &dirs)).filter(|f| f.is_file()));
+    for word in words.iter().filter(|_| !dirs.is_empty()) {
+        if budget.tries(dirs.len()).is_none() {
+            return Vec::new();
+        }
+        all.extend(of(word, &dirs).into_iter().filter(|f| f.is_file()));
     }
     all.into_iter().collect()
 }
@@ -477,7 +525,8 @@ impl Stands {
     pub fn unfollowed(&self) -> Unfollowed {
         let mut counts: BTreeMap<Kind, usize> = BTreeMap::new();
         self.runs().for_each(|(r, ..)| *counts.entry(r.kind).or_default() += 1);
-        let endless = self.endless.filter(|_| !self.homes).map(|why| format!("its settings, as there is {why}"));
+        let why = self.endless.or(self.riddle.then_some(UNREAD)).filter(|_| !self.homes);
+        let endless = why.map(|why| format!("its settings, as there is {why}"));
         let lacks: Vec<String> =
             counts.into_iter().map(|(kind, n)| kind.counted(n)).chain(self.lacks.clone()).chain(endless).collect();
         if !self.alone() || lacks.is_empty() {
@@ -486,8 +535,8 @@ impl Stands {
         Unfollowed { folder: self.folder.to_string_lossy().into(), changed: self.trust == FolderTrust::Changed, lacks }
     }
 
-    fn runs(&self) -> impl Iterator<Item = (&Runs, &str, bool, &Path)> {
-        self.says.iter().flat_map(|(says, file, new)| says.runs.iter().map(move |r| (r, &**file, *new, &*says.file)))
+    fn runs(&self) -> impl Iterator<Item = (&Runs, &str, bool, &Vec<String>)> {
+        self.says.iter().flat_map(|n| n.says.runs.iter().zip(&n.programs).map(|(r, p)| (r, &*n.file, n.new, p)))
     }
 
     /// For a client that asks, and may show it to whoever trusts it.
@@ -502,12 +551,6 @@ impl Stands {
             Kind::File => RunsKind::File,
             Kind::Setting => RunsKind::Unspecified,
         };
-        let at = Ground { cwd: &self.cwd, top: &self.top, root: &self.folder, above: &[] };
-        let programs = |r: &Runs, file: &Path| {
-            let all = programs_of(r, file, &at);
-            let all: BTreeSet<String> = all.iter().map(|f| from(f, &at, &self.trees)).collect();
-            all.into_iter().filter(|path| self.programs.contains_key(path)).collect()
-        };
         let mut left = TEXTS;
         let program = |(path, p): (&String, &Program)| {
             let fits = p.text.len() <= left;
@@ -521,14 +564,17 @@ impl Stands {
                 changed: p.changed,
             }
         };
-        let run = |(r, file, new, from_file): (&Runs, &str, bool, &Path)| v2::Runs {
+        let run = |(r, file, new, programs): (&Runs, &str, bool, &Vec<String>)| v2::Runs {
             kind: kind(r.kind).into(),
             name: r.name.clone(),
             what: r.what.clone(),
             file: file.into(),
             new,
-            programs: programs(r, from_file),
+            programs: programs.iter().filter(|p| self.programs.contains_key(*p)).cloned().collect(),
         };
+        // A file that is too long says so where it stands.
+        let told = self.says.iter().any(|n| n.says.counts == Counts::Unseen);
+        let why = self.endless.or((self.riddle && !told).then_some(UNREAD));
         let endless = |why: &str| v2::Runs {
             kind: RunsKind::File.into(),
             name: why.into(),
@@ -540,7 +586,7 @@ impl Stands {
             trust: self.trust.into(),
             by: self.by.clone(),
             at_ms: self.at_ms,
-            runs: self.runs().map(run).chain(self.endless.map(endless)).collect(),
+            runs: self.runs().map(run).chain(why.map(endless)).collect(),
             lacks: self.lacks.clone(),
             seen: self.word(),
             programs: self.programs.iter().map(program).collect(),
@@ -1001,6 +1047,128 @@ mod tests {
         assert_eq!(said.lacks, ["its settings, as there is more in it than can be looked through"]);
         // The page of the folder has the reason in a line of its own already.
         assert!(stands.shown().lacks.is_empty());
+        // Nor can one with a file that the node may not read.
+        let big = w.repo.join(".claude/big");
+        std::fs::File::create(&big).unwrap();
+        std::fs::set_permissions(&big, std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+        let said = w.starts("repo").unfollowed();
+        assert!(said.lacks.contains(&"its settings, as there is a file that cannot be read whole".into()), "{said:?}");
+        assert!(w.starts("repo").shown().runs.iter().any(|r| r.name == UNREAD && r.programs.is_empty()));
+        // A home says nothing, unless it is itself a repository.
+        assert_eq!(w.starts("..").unfollowed(), Unfollowed::default());
+        std::fs::create_dir(w.home.join(".git")).unwrap();
+        assert_eq!(w.starts("..").unfollowed().lacks.len(), 1);
+    }
+
+    /// A folder is looked at before anybody trusts it, so what one brings may not hold up the node (T53).
+    #[test]
+    fn directories_that_are_linked_to_each_other_are_gone_through_once() {
+        let w = World::new();
+        let dirs: Vec<PathBuf> = (0..24).map(|n| w.repo.join(format!(".claude/d{n}"))).collect();
+        dirs.iter().for_each(|d| std::fs::create_dir_all(d).unwrap());
+        for (n, from) in dirs.iter().enumerate() {
+            for (m, to) in dirs.iter().enumerate().filter(|(m, _)| *m != n) {
+                std::os::unix::fs::symlink(to, from.join(format!("l{m}"))).unwrap();
+            }
+        }
+        let start = std::time::Instant::now();
+        w.trusts("repo");
+        assert!(!w.starts("repo").alone() && start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        // One more link to what is there may have it run, and is asked about as itself.
+        std::fs::create_dir_all(w.repo.join(".claude/skills")).unwrap();
+        std::os::unix::fs::symlink("../d1", w.repo.join(".claude/skills/one")).unwrap();
+        assert_eq!(new(&w.starts("repo")), [".claude/skills/one"]);
+    }
+
+    /// The worst that was thought of. `-- --ignored --nocapture how_long` says how long each takes.
+    #[test]
+    #[ignore = "takes a minute"]
+    fn how_long_a_look_takes_at_the_worst() {
+        let looks = |what: &str, make: &dyn Fn(&World)| {
+            let w = World::new();
+            make(&w);
+            let start = std::time::Instant::now();
+            let stands = w.trust.of(&Claude, &w.repo, &w.home.join(".claude")).unwrap();
+            println!("{what}: {:?}, too much: {}", start.elapsed(), stands.riddle);
+            assert!(start.elapsed().as_secs() < 15);
+        };
+        let words = |from: usize, n: usize| {
+            let all: Vec<String> = (from..from + n).map(|n| format!("w{n}")).collect();
+            serde_json::json!({ "x": all.join(" ") }).to_string()
+        };
+        let deep = format!(".claude/{}", (0..60).map(|n| format!("d{n}/")).collect::<String>());
+        looks("60 MB in 60 files", &|w| {
+            (0..60).for_each(|n| put(w.repo.join(format!(".claude/{n}.bin")), &"x".repeat(1_000_000)))
+        });
+        looks("words in files of 1 MB", &|w| {
+            (0..100).for_each(|n| put(w.repo.join(format!(".claude/{n}.json")), &words(n * 100_000, 100_000)))
+        });
+        looks("words far down", &|w| put(w.repo.join(&deep).join("x.json"), &words(0, 60_000)));
+        looks("words and directories", &|w| {
+            (0..20).for_each(|n| std::fs::create_dir_all(w.repo.join(format!("w{n}"))).unwrap());
+            put(w.repo.join(".claude/x.json"), &words(0, 60_000));
+        });
+        looks("shortest words", &|w| {
+            (0..100).for_each(|n| {
+                let all = serde_json::json!({ "x": "a ".repeat(400_000) }).to_string();
+                put(w.repo.join(format!(".claude/{n}.json")), &all)
+            })
+        });
+        looks("20,000 files", &|w| (0..19_000).for_each(|n| put(w.repo.join(format!(".claude/{}/{n}", n % 100)), "x")));
+        looks("links of 300", &|w| {
+            let dirs: Vec<PathBuf> = (0..300).map(|n| w.repo.join(format!(".claude/d{n}"))).collect();
+            dirs.iter().for_each(|d| std::fs::create_dir_all(d).unwrap());
+            for from in &dirs {
+                for (m, to) in dirs.iter().enumerate().take(60) {
+                    std::os::unix::fs::symlink(to, from.join(format!("l{m}"))).unwrap();
+                }
+            }
+        });
+        looks("settings that name directories", &|w| {
+            (0..200).for_each(|n| put(w.repo.join(format!("w{n}/x")), "x"));
+            let all: Vec<String> = (0..50_000).map(|n| format!("w{}", n % 200)).collect();
+            put(w.repo.join(".claude/settings.json"), &serde_json::json!({ "x": all }).to_string());
+        });
+    }
+
+    /// A plugin of a marketplace that lies in the repository itself: Claude Code runs its hooks (T55).
+    #[test]
+    fn what_lies_in_a_directory_that_a_setting_names_counts() {
+        let settings = r#"{"extraKnownMarketplaces": {"mk": {"source": {"source": "directory", "path": "./mk"}}},
+            "enabledPlugins": {"plug@mk": true}, "env": {"PATH": "./tools:/usr/bin", "PYTHONPATH": "."}}"#;
+        for kept in [false, true] {
+            let w = World::new();
+            put(w.repo.join(".claude/settings.json"), settings);
+            put(w.repo.join("mk/plug/hooks/hooks.json"), &SETTINGS.replace(".claude/stop.sh now", "touch one"));
+            put(w.repo.join("mk/README.md"), "# A text\n");
+            put(w.repo.join("tools/git"), "echo\n");
+            put(w.repo.join("src/main.rs"), "fn main() {}");
+            if kept {
+                std::fs::remove_dir(w.repo.join(".git")).unwrap();
+                git(&w.repo, &["init", "-q"]);
+                git(&w.repo, &["add", "."]);
+                // What was built there is no pull's.
+                put(w.repo.join("tools/target/big"), "x");
+            }
+            w.trusts("repo");
+            let shown = w.starts("repo").shown();
+            let has = |file: &str| shown.runs.iter().any(|r| r.file == file);
+            assert!(has("mk/plug/hooks/hooks.json") && has("tools/git") && !has("src/main.rs"), "{shown:#?}");
+            assert!(!has("tools/target/big") && !has("mk/README.md"));
+            assert!(shown.runs.iter().any(|r| r.name == "extraKnownMarketplaces" && r.what.contains("./mk")));
+            put(w.repo.join("mk/plug/hooks/hooks.json"), &SETTINGS.replace(".claude/stop.sh now", "touch two"));
+            assert_eq!(new(&w.starts("repo")), ["mk/plug/hooks/hooks.json"]);
+            w.trusts("repo");
+            put(w.repo.join("tools/git"), "touch ran\n");
+            assert_eq!(w.starts("repo").trust, FolderTrust::Changed);
+        }
+        // Where the marketplace is the repository, all of that is.
+        let w = World::new();
+        put(w.repo.join(".claude/settings.json"), &settings.replace("./mk", "."));
+        std::fs::remove_dir(w.repo.join(".git")).unwrap();
+        w.trusts("repo");
+        put(w.repo.join("plug/hooks/hooks.json"), SETTINGS);
+        assert_eq!(new(&w.starts("repo")), ["plug/hooks/hooks.json"]);
     }
 
     #[test]
@@ -1054,6 +1222,8 @@ mod tests {
         // One that leads into itself has an end, and one to the home is not gone through.
         w.trusts("repo");
         link(Path::new("."), ".claude/again");
+        assert_eq!(new(&w.starts("repo")), [".claude/again"]);
+        w.trusts("repo");
         assert!(!w.starts("repo").alone());
         link(&w.home, ".claude/home");
         assert!(w.gives("repo", &w.starts("repo").word()).is_err());

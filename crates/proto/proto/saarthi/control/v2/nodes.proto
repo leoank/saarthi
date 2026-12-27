@@ -141,7 +141,9 @@ enum FolderTrust {
 message Runs {
   RunsKind kind = 1;
   string name = 2;              // when a hook runs, what a server is called, which setting
-  string what = 3;              // the command or the address; of variables their names, as a value may be a secret
+  // The command with all that it is given, or the address; variables each on a line, `NAME=value`; a setting's value. `…` is where
+  // an address had a login or a query. Of a file that is the person's own the variables have no values.
+  string what = 3;
   string file = 4;              // that says so, from the folder
   bool new = 5;                 // the file is not as it was trusted
   repeated string programs = 6; // the `path` of each of `Folder.programs` that it names

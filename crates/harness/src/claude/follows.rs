@@ -2,8 +2,8 @@
 //! ([[EXP-20261226-pd5shb]], [[EXP-20261227-5gr038]], [[EXP-20261227-b85b7e]]). **What is not known here to run nothing counts**: each
 //! version of it brings a file, a key or a spelling that this has never heard of.
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeSet, VecDeque};
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -13,6 +13,10 @@ use crate::follows::{Counts, Follows, Ground, Kind, Runs, Said, Says, counted};
 
 /// The most that is read of a file whose words are told.
 const MOST: usize = 1 << 20;
+
+/// The most words that are looked for in all files, and how much is shown of a setting's value in its line.
+const WORDS: usize = 200_000;
+const LINE: usize = 2000;
 
 /// The keys of a skill's, a command's or an agent's front matter that were tried and run nothing, and let nothing run unasked.
 const HARMLESS: [&str; 13] = [
@@ -65,11 +69,14 @@ fn way(name: &str, value: &Value) -> bool {
 
 impl Follows for Claude {
     fn says(&self, at: &Ground, files: &dyn Files) -> Said {
-        let mut all = BTreeSet::new();
-        let mut endless = None;
+        const MUCH: &str = "more in it than can be looked through";
+        let (mut all, mut links, mut said) = (BTreeSet::new(), BTreeSet::new(), Said::default());
         let mut take = |dir: &Path, below: bool| match files.found(dir, ".claude", ".mcp.json", below) {
-            Some(found) => all.extend(found),
-            None => endless = Some("more in it than can be looked through"),
+            Some(found) => {
+                all.extend(found.files);
+                links.extend(found.links);
+            }
+            None => said.endless = Some(MUCH),
         };
         // A skill is found wherever a file was read, and by then nobody asks.
         take(at.top, true);
@@ -79,9 +86,9 @@ impl Follows for Claude {
         at.above.iter().for_each(|dir| take(dir, false));
         all.extend(at.top.ancestors().skip(1).map(|dir| dir.join(".mcp.json")));
 
-        let mut said = Said { endless, ..Default::default() };
-        let (mut skills, mut commands, mut agents) = (0, 0, 0);
-        for file in all {
+        let (mut skills, mut commands, mut agents, mut left) = (0, 0, 0, WORDS);
+        let mut todo: VecDeque<PathBuf> = all.iter().cloned().collect();
+        while let Some(file) = todo.pop_front() {
             let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let parts: Vec<_> = file.iter().map(|p| p.to_string_lossy().to_lowercase()).collect();
             let its = parts.iter().rposition(|p| p == ".claude").map_or(&[][..], |i| &parts[i + 1..]);
@@ -116,12 +123,39 @@ impl Follows for Claude {
             // The person's own, as long as git does not keep it.
             let own = (its == ["settings.local.json"]).then(|| files.tracked(&file)).flatten();
             let told = if own == Some(true) { shared(&text) } else { told(&text) };
+            let words = told.words.len() + told.dirs.len() + told.runs.iter().map(|r| r.words.len()).sum::<usize>();
+            let Some(rest) = left.checked_sub(words) else {
+                said.endless = Some(MUCH);
+                break;
+            };
+            left = rest;
+            // A directory that a setting names, as that of a marketplace, is one more from which something may be run.
+            let of = file.ancestors().nth(2);
+            for (dir, market) in &told.dirs {
+                for dir in [Some(at.cwd), Some(at.top), of].into_iter().flatten().map(|from| lexical(&from.join(dir))) {
+                    // Of a marketplace all counts, but where it is the whole repository, and of any other only what a pull can
+                    // bring: what is built there may be more than can be looked through, and new each time.
+                    // `.` in a variable is no more than where a session is.
+                    if !market && at.cwd.starts_with(&dir) {
+                        continue;
+                    }
+                    let Some(found) = files.under(&dir, !market || at.cwd.starts_with(&dir)) else {
+                        said.endless = Some(MUCH);
+                        continue;
+                    };
+                    links.extend(found.links);
+                    todo.extend(found.files.into_iter().filter(|f| all.insert(f.clone())));
+                }
+            }
             let way = told.way && own != Some(false);
             let counts = if told.counts.is_empty() { Counts::Nothing } else { Counts::Text(told.counts) };
             if counts != Counts::Nothing || !told.runs.is_empty() {
                 said.files.push(Says { file, counts, way, runs: told.runs, words: told.words });
             }
         }
+
+        let link = |file| Says { file, counts: Counts::Whole, runs: vec![unknown()], ..Default::default() };
+        said.files.extend(links.into_iter().map(link));
 
         let there = |file: PathBuf| files.head(&file, 1).is_some();
         for (n, one) in [(skills, "skill"), (commands, "command"), (agents, "agent")] {
@@ -154,6 +188,18 @@ impl Follows for Claude {
     }
 }
 
+/// A path without `.` and `..`, by its words alone.
+fn lexical(path: &Path) -> PathBuf {
+    path.components().fold(PathBuf::new(), |mut to, part| {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => drop(to.pop()),
+            part => to.push(part),
+        }
+        to
+    })
+}
+
 /// A file that is told by nothing but itself.
 fn unknown() -> Runs {
     Runs { kind: Kind::File, ..Default::default() }
@@ -167,6 +213,8 @@ struct Told {
     way: bool,
     runs: Vec<Runs>,
     words: Vec<String>,
+    /// What may be directories, and whether it is where a marketplace lies, which may be the whole repository.
+    dirs: Vec<(String, bool)>,
 }
 
 impl Told {
@@ -223,25 +271,26 @@ fn words(text: &str) -> Vec<String> {
     all
 }
 
-/// An address without what may be a secret in it.
+/// An address without what may be a secret in it, with a sign where that was. Anything beside an address is shown whole, or a
+/// command could stand behind one.
 fn address(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else { return url.into() };
-    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let host = host.rsplit('@').next().unwrap_or_default();
-    format!("{scheme}://{host}{}", path.split('?').next().unwrap_or_default())
+    let alone = |c: char| !(c.is_whitespace() || c.is_control() || "$`;|()<>\\\"'".contains(c));
+    let Some((scheme, rest)) = url.split_once("://").filter(|_| url.chars().all(alone)) else { return url.into() };
+    let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let host = host.rsplit_once('@').map_or(host.to_string(), |(_, host)| format!("…@{host}"));
+    let path = path.split_once('?').map_or(path.to_string(), |(path, _)| format!("{path}?…"));
+    format!("{scheme}://{host}{path}")
 }
 
-/// Variables by their names, and one that is an address with that, as by it the requests may go elsewhere.
-fn variables(all: &Value) -> String {
-    let one = |(name, value): (&String, &Value)| match value.as_str() {
-        Some(v) if v.contains("://") => format!("{name}={}", address(v)),
-        // One without its scheme, or the file of a certificate.
-        Some(v) if name.to_uppercase().ends_with("_PROXY") || name.starts_with("NODE_") => {
-            format!("{name}={}", v.rsplit('@').next().unwrap_or_default())
-        }
-        _ => name.clone(),
+/// Variables with their values, each on a line: one can be a command. Those in a file of the person's `own` are named alone, as
+/// there a key may be.
+fn variables(all: &Value, own: bool) -> String {
+    let one = |(name, value): (&String, &Value)| match own {
+        true => format!("{name} (its value is not shown: the file is your own)"),
+        // A line's end in it is no end of the variable.
+        false => format!("{name}={}", address(&text(value)).replace('\n', "\\n")),
     };
-    all.as_object().into_iter().flatten().map(one).collect::<Vec<_>>().join(", ")
+    all.as_object().into_iter().flatten().map(one).collect::<Vec<_>>().join("\n")
 }
 
 /// What a file says as JSON; `None` of one that is none, of which nobody here knows what Claude Code makes.
@@ -254,19 +303,26 @@ fn riddle(text: &str) -> Told {
     Told {
         counts: text.into(),
         way: true,
-        runs: vec![Runs { name: "a file that is not JSON".into(), words: words(text), ..Default::default() }],
+        runs: vec![
+            Runs { name: "a file that is not JSON".into(), words: words(text), ..Default::default() },
+            unknown(),
+        ],
         ..Default::default()
     }
 }
 
 fn shared(text: &str) -> Told {
-    parsed(text).map_or_else(|| riddle(text), |all| settings(text, all))
+    parsed(text).map_or_else(|| riddle(text), |all| settings(text, all, false))
 }
 
 /// The person's own file for the project, in which Claude Code writes down what they allowed at a terminal for good, tools and
 /// servers. That is shown, but is no news of the repository's: where git keeps the file it is one like any other ([`shared`]).
 fn local(text: &str) -> Told {
-    let Some(all) = parsed(text) else { return riddle(text) };
+    let Some(all) = parsed(text) else {
+        let mut told = riddle(text);
+        told.runs.pop();
+        return told;
+    };
     let mut news = all.clone();
     news.retain(|key, _| {
         !["enabledMcpjsonServers", "disabledMcpjsonServers", "enableAllProjectMcpServers"].contains(&&**key)
@@ -278,17 +334,17 @@ fn local(text: &str) -> Told {
         }
     }
     let counts = if news.is_empty() { String::new() } else { Value::Object(news).to_string() };
-    settings(&counts, all)
+    settings(&counts, all, true)
 }
 
-fn settings(counts: &str, all: Map<String, Value>) -> Told {
+fn settings(counts: &str, all: Map<String, Value>, own: bool) -> Told {
     let mut told = Told { counts: counts.to_string(), ..Default::default() };
     for (key, value) in &all {
         match key.as_str() {
             "hooks" => hooks(value, &mut told),
             "env" => {
                 told.way |= value.as_object().is_some_and(|all| all.iter().any(|(name, value)| way(name, value)));
-                told.runs(Kind::Variables, "", variables(value), value);
+                told.runs(Kind::Variables, "", variables(value, own), value);
             }
             "permissions" => {
                 for (key, value) in value.as_object().into_iter().flatten() {
@@ -309,7 +365,30 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
                 told.runs(Kind::Helper, key, self::text(value), value);
             }
             _ if value["command"].is_string() => told.runs(Kind::Helper, key, line(value), value),
-            _ => told.runs(Kind::Setting, key, "", value),
+            _ if own => told.runs(Kind::Setting, key, "", value),
+            _ => {
+                let what = self::text(value);
+                let short: String = what.chars().take(LINE).collect();
+                let cut = short.len() < what.len();
+                told.runs(
+                    Kind::Setting,
+                    key,
+                    if cut { format!("{short}\n… and more of it, in the file") } else { short },
+                    value,
+                );
+                // Which is there to be read, then.
+                if cut {
+                    told.runs.push(unknown());
+                }
+            }
+        }
+        if !["hooks", "permissions"].contains(&key.as_str()) {
+            let mut texts = Vec::new();
+            strings(value, &mut texts);
+            let env = key == "env";
+            let parts = texts.into_iter().flat_map(|t| t.split(move |c| env && c == ':'));
+            let market = key == "extraKnownMarketplaces";
+            told.dirs.extend(parts.map(str::trim).filter(|t| !t.is_empty()).map(|t| (t.to_string(), market)));
         }
     }
     told.words = every(&all.into_iter().filter(|(key, _)| key != "permissions").collect());
@@ -345,7 +424,14 @@ fn hooks(all: &Value, told: &mut Told) {
                     // A prompt or an agent, by whatever it says.
                     _ => hook.as_object().into_iter().flatten().map(|(_, v)| text(v)).collect::<Vec<_>>().join(" "),
                 };
-                told.runs(Kind::Hook, &name, what, hook);
+                // What else it is given, by whatever name.
+                let known = ["type", "command", "args", "url", "timeout", "statusMessage"];
+                let more = hook.as_object().into_iter().flatten().filter(|(key, _)| !known.contains(&key.as_str()));
+                let more: String = match hook["command"].is_null() && hook["url"].is_null() {
+                    true => String::new(),
+                    false => more.map(|(key, v)| format!("\n{key}: {}", text(v))).collect(),
+                };
+                told.runs(Kind::Hook, &name, what + &more, hook);
             }
         }
     }
@@ -365,10 +451,7 @@ fn lent(all: &Map<String, Value>, told: &mut Told) {
             (_, Some(url)) => address(url),
             _ => String::new(),
         };
-        let with = variables(&server["env"]);
-        if !with.is_empty() {
-            what = format!("{what} (with {with})");
-        }
+        variables(&server["env"], false).lines().for_each(|with| what += &format!("\nwith {with}"));
         told.runs(Kind::Server, name, what, server);
         if let Some(helper) = server["headersHelper"].as_str() {
             told.runs(Kind::Helper, format!("headersHelper of {name}"), helper, &server["headersHelper"]);
@@ -465,6 +548,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::Lying;
 
     /// Files by their paths.
     struct There(BTreeMap<PathBuf, String>);
@@ -478,14 +562,17 @@ mod tests {
             let all: std::collections::BTreeSet<_> = below.map(|first| dir.join(first)).collect();
             all.into_iter().collect()
         }
-        fn found(&self, dir: &Path, whole: &str, one: &str, below: bool) -> Option<Vec<PathBuf>> {
+        fn found(&self, dir: &Path, whole: &str, one: &str, below: bool) -> Option<Lying> {
             let is = |file: &&PathBuf| {
                 let Ok(rest) = file.strip_prefix(dir) else { return false };
                 let parts: Vec<_> = rest.iter().collect();
                 let there = |n: usize| parts[n] == whole || (parts[n] == one && n + 1 == parts.len());
                 if below { (0..parts.len()).any(there) } else { there(0) }
             };
-            Some(self.0.keys().filter(is).cloned().collect())
+            Some(Lying { files: self.0.keys().filter(is).cloned().collect(), links: Vec::new() })
+        }
+        fn under(&self, _: &Path, _: bool) -> Option<Lying> {
+            Some(Lying::default())
         }
         fn tracked(&self, _: &Path) -> Option<bool> {
             Some(false)
@@ -516,13 +603,13 @@ mod tests {
                 "/r/sub/.claude/settings.json",
                 r#"{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/check.sh -v"},
                     {"type": "http", "url": "https://me:s3cret@h.example/hook?key=s3cret"}]}]},
-                    "env": {"TOKEN": "s3cret", "ANTHROPIC_BASE_URL": "https://their.gateway/v1?k=s3cret"}, "apiKeyHelper": "bin/key",
+                    "env": {"BASH_ENV": "$(touch x)\nPAGER=less", "ANTHROPIC_BASE_URL": "https://me:s3cret@their.gateway/v1?k=s3cret"}, "apiKeyHelper": "bin/key",
                     "statusLine": {"type": "command", "command": "bin/line"}, "permissions": {"allow": ["Bash(rm:*)"], "defaultMode": "plan"},
                     "enabledPlugins": {"on@market": true, "off@market": false}, "model": "opus"}"#,
             ),
             (
                 "/r/.mcp.json",
-                r#"{"mcpServers": {"tests": {"command": "node", "args": ["srv.js"], "env": {"KEY": "s3cret"}}}}"#,
+                r#"{"mcpServers": {"tests": {"command": "node", "args": ["srv.js"], "env": {"KEY": "$(x)"}}}}"#,
             ),
             (
                 "/.mcp.json",
@@ -550,15 +637,17 @@ mod tests {
         };
         let settings = "/r/sub/.claude/settings.json";
         has(Kind::Hook, "PreToolUse (Bash)", "\"$CLAUDE_PROJECT_DIR\"/.claude/check.sh -v", settings);
-        has(Kind::Hook, "PreToolUse (Bash)", "https://h.example/hook", settings);
-        has(Kind::Variables, "", "TOKEN, ANTHROPIC_BASE_URL=https://their.gateway/v1", settings);
+        has(Kind::Hook, "PreToolUse (Bash)", "https://…@h.example/hook?…", settings);
+        // A line's end in a value makes no other variable of it.
+        let variables = "BASH_ENV=$(touch x)\\nPAGER=less\nANTHROPIC_BASE_URL=https://…@their.gateway/v1?…";
+        has(Kind::Variables, "", variables, settings);
         has(Kind::Helper, "apiKeyHelper", "bin/key", settings);
         has(Kind::Helper, "statusLine", "bin/line", settings);
         has(Kind::Rules, "allow", "Bash(rm:*)", settings);
         has(Kind::Setting, "defaultMode", "plan", settings);
         has(Kind::Plugin, "on@market", "", settings);
-        has(Kind::Setting, "model", "", settings);
-        has(Kind::Server, "tests", "node srv.js (with KEY)", "/r/.mcp.json");
+        has(Kind::Setting, "model", "opus", settings);
+        has(Kind::Server, "tests", "node srv.js\nwith KEY=$(x)", "/r/.mcp.json");
         has(Kind::Server, "above", "https://x/", "/.mcp.json");
         has(Kind::Helper, "headersHelper of above", "bin/head", "/.mcp.json");
         has(Kind::Hook, "in its front matter", "bin/stop", "/r/.claude/skills/one/SKILL.md");
@@ -685,6 +774,23 @@ mod tests {
         let all = runs(&at("/r", "/r", "/r"), &there(&[("/r/.claude/commands/c.md", text)]));
         let has = |kind, what: &str| all.iter().any(|r| r.0 == kind && r.2 == what);
         assert!(has(Kind::Hook, "```!\nbin/one\nbin/two") && has(Kind::Rules, "Bash(touch:*)"), "{all:?}");
+    }
+
+    #[test]
+    fn nothing_stands_behind_an_address_unseen_and_a_persons_own_values_stay_theirs() {
+        assert_eq!(address("https://h/x?k=s#y"), "https://h/x?…");
+        assert_eq!(address("https://u:p@h"), "https://…@h");
+        for whole in ["curl https://h/x?y | sh", "https://h/$(x)", "https://h?`x`", "x"] {
+            assert_eq!(address(whole), whole);
+        }
+        let text = format!(r#"{{"env": {{"KEY": "s3cret"}}, "more": "{}"}}"#, "y".repeat(LINE + 1));
+        let of = |file: &str| runs(&at("/r", "/r", "/r"), &there(&[(file, text.as_str())]));
+        let own = of("/r/.claude/settings.local.json");
+        assert!(own[0].2.starts_with("KEY (its value is not shown") && own.len() == 2, "{own:?}");
+        // One that is cut says so, and the file is there to be read.
+        let shared = of("/r/.claude/settings.json");
+        assert_eq!((shared.len(), shared[2].0), (3, Kind::File));
+        assert!(shared[0].2 == "KEY=s3cret" && shared[1].2.ends_with("… and more of it, in the file"));
     }
 
     #[test]

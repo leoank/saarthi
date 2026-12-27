@@ -1,66 +1,101 @@
 //! Whether git has a file in its index (ADR-0114): read from that file itself, as git, asked in a repository, runs what the
 //! repository's settings name.
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// The most that is read of an index, some millions of files.
-const MOST: u64 = 512 << 20;
+const MOST: u64 = 256 << 20;
 
-/// Whether `file` is one that git keeps; `None` where there is no git. What cannot be told is one that it does.
-pub fn is(file: &Path) -> Option<bool> {
-    // By its name, and by where links on the way lead to: either may be what is kept.
-    let real = file.canonicalize().ok();
-    let ways = [Some(file), real.as_deref().filter(|r| *r != file)];
-    let told: Vec<bool> = ways.into_iter().flatten().filter_map(by_its_checkout).collect();
-    (!told.is_empty()).then(|| told.contains(&true))
+/// The indexes that were read, each once, by the root of its checkout; `None` of one that is not understood.
+#[derive(Default)]
+pub struct Tracked(RefCell<HashMap<PathBuf, Option<Rc<Index>>>>);
+
+struct Index {
+    names: Vec<String>,
+    /// The same as a disk compares them that takes `A` for `a`.
+    known: HashSet<String>,
 }
 
-fn by_its_checkout(file: &Path) -> Option<bool> {
-    let top = crate::fork::checkout(file.parent()?)?;
-    let index = || {
-        let git = top.join(".git");
-        let dir = match std::fs::read_to_string(&git) {
-            Ok(link) => top.join(link.strip_prefix("gitdir:")?.trim()),
-            Err(_) => git,
+impl Tracked {
+    /// Whether `file` is one that git keeps; `None` where there is no git. What cannot be told is one that it does.
+    pub fn is(&self, file: &Path) -> Option<bool> {
+        // By its name, and by where links on the way lead to: either may be what is kept.
+        let real = file.canonicalize().ok();
+        let ways = [Some(file), real.as_deref().filter(|r| *r != file)];
+        let told: Vec<bool> = ways.into_iter().flatten().filter_map(|f| self.by_its_checkout(f)).collect();
+        (!told.is_empty()).then(|| told.contains(&true))
+    }
+
+    /// What git keeps in `dir`, which is by its real path; `None` where that is not known, or it keeps nothing yet.
+    pub fn below(&self, dir: &Path) -> Option<Vec<PathBuf>> {
+        let top = crate::fork::checkout(dir)?;
+        let index = self.index(top).filter(|i| !i.names.is_empty())?;
+        // Of other signs a disk may have another form than git, and then it is asked itself.
+        let at = dir.strip_prefix(top).ok()?.to_str().filter(|at| at.is_ascii())?.to_uppercase();
+        let below =
+            |name: &&String| at.is_empty() || name.to_uppercase().strip_prefix(&at).is_some_and(|n| n.starts_with('/'));
+        Some(index.names.iter().filter(below).map(|name| top.join(name)).collect())
+    }
+
+    fn by_its_checkout(&self, file: &Path) -> Option<bool> {
+        let top = crate::fork::checkout(file.parent()?)?;
+        let has = || {
+            let index = self.index(top)?;
+            let path = file.strip_prefix(top).ok()?.to_str()?;
+            // Itself, or what it goes through: a link, a submodule or a directory that is folded up.
+            let parts = path.match_indices('/').map(|(i, _)| &path[..i]).chain([path]);
+            if parts.into_iter().any(|p| index.known.contains(&p.to_uppercase())) {
+                return Some(true);
+            }
+            // A name of other signs than these the disk may take for this one, so it is asked: whatever is the same there is.
+            let id = |f: &Path| f.metadata().ok().map(|m| (m.dev(), m.ino()));
+            let its: Vec<_> = file.ancestors().take_while(|dir| *dir != top).filter_map(id).collect();
+            let mut odd = index.names.iter().filter(|name| !name.is_ascii());
+            Some(odd.any(|name| id(&top.join(name)).is_some_and(|id| its.contains(&id))))
         };
-        let index = match std::fs::File::open(dir.join("index")) {
-            // Nothing was ever put into it. Without its directory nobody knows.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir.is_dir() => return Some(false),
-            index => index.ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))?,
-        };
-        let mut all = Vec::new();
-        index.take(MOST).read_to_end(&mut all).ok()?;
-        let path = file.strip_prefix(top).ok()?.to_str()?;
-        // A name of other signs than these the disk may take for this one, so it is asked: whatever is the same there is.
-        let id = |f: &Path| f.metadata().ok().map(|m| (m.dev(), m.ino()));
-        let its: Vec<_> = file.ancestors().take_while(|dir| *dir != top).filter_map(id).collect();
-        let is = |name: &str| id(&top.join(name)).is_some_and(|id| its.contains(&id));
-        // With the hashes of the usual length, or of the other that a repository can have.
-        has(&all, path, 20, &is).or_else(|| has(&all, path, 32, &is))
+        Some(has().unwrap_or(true))
+    }
+
+    fn index(&self, top: &Path) -> Option<Rc<Index>> {
+        self.0.borrow_mut().entry(top.to_path_buf()).or_insert_with(|| read(top).map(Rc::new)).clone()
+    }
+}
+
+fn read(top: &Path) -> Option<Index> {
+    let git = top.join(".git");
+    let dir = match std::fs::read_to_string(&git) {
+        Ok(link) => top.join(link.strip_prefix("gitdir:")?.trim()),
+        Err(_) => git,
     };
-    Some(index().unwrap_or(true))
+    let names = match std::fs::File::open(dir.join("index")) {
+        // Nothing was ever put into it. Without its directory nobody knows.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir.is_dir() => Vec::new(),
+        index => {
+            let index = index.ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()))?;
+            let mut all = Vec::new();
+            index.take(MOST).read_to_end(&mut all).ok()?;
+            // With the hashes of the usual length, or of the other that a repository can have.
+            names(&all, 20).or_else(|| names(&all, 32))?
+        }
+    };
+    let known = names.iter().map(|name| name.to_uppercase()).collect();
+    Some(Index { names, known })
 }
 
-/// Whether an index has a path, or something that the path goes through, as a link, a submodule or a directory that is folded
-/// up; `is` says it of a name that the disk alone knows how to compare; `None` of one that is not understood from its first byte to its last.
-fn has(index: &[u8], path: &str, hash: usize, is: &dyn Fn(&str) -> bool) -> Option<bool> {
+/// The names in an index; `None` of one that is not understood from its first byte to its last.
+fn names(index: &[u8], hash: usize) -> Option<Vec<String>> {
     let number = |at: usize| Some(u32::from_be_bytes(index.get(at..at + 4)?.try_into().ok()?));
     let end = index.len().checked_sub(hash)?;
     let version = number(4)?;
     if index.get(..4)? != b"DIRC" || !(2..=4).contains(&version) {
         return None;
     }
-    // A disk that takes `A` for `a` finds a file by another name than the one that is kept.
-    let same = |a: &str, b: &str| a == b || a.to_uppercase() == b.to_uppercase();
-    let goes_by = |name: &str| {
-        let name = name.trim_end_matches('/');
-        same(name, path)
-            || (!name.is_ascii() && is(name))
-            || path.match_indices('/').any(|(i, _)| same(name, &path[..i]))
-    };
-    let (mut at, mut found, mut name) = (12, false, Vec::new());
+    let (mut at, mut found, mut name, mut most) = (12, Vec::new(), Vec::new(), MOST as usize);
     for _ in 0..number(8)? {
         let start = at;
         let flags = at + 40 + hash;
@@ -88,7 +123,9 @@ fn has(index: &[u8], path: &str, hash: usize, is: &dyn Fn(&str) -> bool) -> Opti
             // Up to eight bytes of nothing, so that the next begins on eight.
             at = start + (at - 1 - start + 8) / 8 * 8;
         }
-        found |= goes_by(&String::from_utf8_lossy(&name));
+        // An index can be made to say one long name in few bytes, a million times.
+        most = most.checked_sub(name.len())?;
+        found.push(String::from_utf8_lossy(&name).trim_end_matches('/').to_string());
     }
     while at < end {
         // The rest of it is in another file.
@@ -103,6 +140,10 @@ fn has(index: &[u8], path: &str, hash: usize, is: &dyn Fn(&str) -> bool) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn is(file: &Path) -> Option<bool> {
+        Tracked::default().is(file)
+    }
 
     fn git(dir: &Path, args: &[&str]) {
         let mut git = std::process::Command::new("git");
