@@ -4039,6 +4039,10 @@ pub struct Session {
     /// whom it is for
     #[prost(string, tag = "31")]
     pub person: ::prost::alloc::string::String,
+    /// Absent when it follows its folder. `Nodes.LookAtFolder` has what that would run, and a start after `Nodes.TrustFolder`
+    /// follows it.
+    #[prost(message, optional, tag = "34")]
+    pub unfollowed: ::core::option::Option<super::super::event::v2::Unfollowed>,
     #[prost(message, optional, tag = "30")]
     pub waits: ::core::option::Option<session::Turns>,
     /// Of one that a session started: what that one was called as this was told, empty where it is deleted or not this
@@ -7393,6 +7397,97 @@ pub struct SetNodeResponse {
     pub note: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookAtFolderRequest {
+    #[prost(string, tag = "1")]
+    pub node: ::prost::alloc::string::String,
+    /// where a session is, or is to start: under one of the node's spawn roots
+    #[prost(string, tag = "2")]
+    pub cwd: ::prost::alloc::string::String,
+    /// empty: the node's first
+    #[prost(string, tag = "3")]
+    pub harness: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrustFolderRequest {
+    #[prost(string, tag = "1")]
+    pub node: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub cwd: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub harness: ::prost::alloc::string::String,
+    /// `Folder.seen` as it was shown to whoever trusts it: when it is another by now, that is FAILED_PRECONDITION, and nothing
+    /// is trusted. Empty: it is not trusted any more, also where the harness itself has it as trusted.
+    #[prost(string, tag = "4")]
+    pub seen: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Folder {
+    /// what is trusted: the repository's root, or the directory itself outside of one
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(enumeration = "FolderTrust", tag = "2")]
+    pub trust: i32,
+    /// who trusted it: `client:phone`, or the harness, `claude-code`, where it was trusted in that
+    #[prost(string, tag = "3")]
+    pub by: ::prost::alloc::string::String,
+    #[prost(int64, tag = "4")]
+    pub at_ms: i64,
+    /// what a session would run or be told by it, were it trusted; empty: nothing
+    #[prost(message, repeated, tag = "5")]
+    pub runs: ::prost::alloc::vec::Vec<Runs>,
+    /// beside those, what a session does not have until then: `3 skills`, `CLAUDE.local.md`
+    #[prost(string, repeated, tag = "6")]
+    pub lacks: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// of all that, for `TrustFolder`
+    #[prost(string, tag = "7")]
+    pub seen: ::prost::alloc::string::String,
+    /// the files of the folder that `runs` names, as they were read for `seen`, each once
+    #[prost(message, repeated, tag = "8")]
+    pub programs: ::prost::alloc::vec::Vec<Program>,
+}
+/// One thing that a folder has a session run, or go by.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Runs {
+    #[prost(enumeration = "RunsKind", tag = "1")]
+    pub kind: i32,
+    /// when a hook runs, what a server is called, which setting
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// the command or the address; of variables their names, as a value may be a secret
+    #[prost(string, tag = "3")]
+    pub what: ::prost::alloc::string::String,
+    /// that says so, from the folder
+    #[prost(string, tag = "4")]
+    pub file: ::prost::alloc::string::String,
+    /// the file is not as it was trusted
+    #[prost(bool, tag = "5")]
+    pub new: bool,
+    /// the `path` of each of `Folder.programs` that it names
+    #[prost(string, repeated, tag = "6")]
+    pub programs: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Not here is what such a program calls or reads in its turn, nor one from outside of the folder.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Program {
+    /// from the folder
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// A stranger's, as it is: control characters and the like are for a client to make visible. At most 64 KiB, and 512 KiB
+    /// in an answer.
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// of the whole file, however much of it is here
+    #[prost(uint32, tag = "3")]
+    pub lines: u32,
+    #[prost(uint64, tag = "4")]
+    pub bytes: u64,
+    #[prost(enumeration = "Unread", tag = "5")]
+    pub unread: i32,
+    /// the folder was trusted, and this is new or not as it was then
+    #[prost(bool, tag = "6")]
+    pub changed: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ShellsRequest {
     #[prost(string, tag = "1")]
     pub node: ::prost::alloc::string::String,
@@ -7598,6 +7693,8 @@ pub enum NodeAct {
     Service = 3,
     KeepAwake = 4,
     SetAccount = 5,
+    /// LookAtFolder, TrustFolder
+    Trust = 6,
 }
 impl NodeAct {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -7612,6 +7709,7 @@ impl NodeAct {
             Self::Service => "NODE_ACT_SERVICE",
             Self::KeepAwake => "NODE_ACT_KEEP_AWAKE",
             Self::SetAccount => "NODE_ACT_SET_ACCOUNT",
+            Self::Trust => "NODE_ACT_TRUST",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7623,6 +7721,125 @@ impl NodeAct {
             "NODE_ACT_SERVICE" => Some(Self::Service),
             "NODE_ACT_KEEP_AWAKE" => Some(Self::KeepAwake),
             "NODE_ACT_SET_ACCOUNT" => Some(Self::SetAccount),
+            "NODE_ACT_TRUST" => Some(Self::Trust),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FolderTrust {
+    /// there is nothing to trust: the harness follows no folder
+    Unspecified = 0,
+    /// With `by` naming the harness: it was trusted in that, but says where the requests go or with which key, and that has to be
+    /// seen here first.
+    None = 1,
+    /// it was trusted, before what is new of `runs` or changed of `programs`
+    Changed = 2,
+    Given = 3,
+}
+impl FolderTrust {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "FOLDER_TRUST_UNSPECIFIED",
+            Self::None => "FOLDER_TRUST_NONE",
+            Self::Changed => "FOLDER_TRUST_CHANGED",
+            Self::Given => "FOLDER_TRUST_GIVEN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "FOLDER_TRUST_UNSPECIFIED" => Some(Self::Unspecified),
+            "FOLDER_TRUST_NONE" => Some(Self::None),
+            "FOLDER_TRUST_CHANGED" => Some(Self::Changed),
+            "FOLDER_TRUST_GIVEN" => Some(Self::Given),
+            _ => None,
+        }
+    }
+}
+/// Why the text is not all there. What is trusted is the whole file in any case.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Unread {
+    /// it is
+    Unspecified = 0,
+    /// only its beginning, or nothing where the answer is full
+    Cut = 1,
+    Binary = 2,
+    /// a link out of the folder: where it leads to is trusted, and what is there is not read
+    LeadsOut = 3,
+}
+impl Unread {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "UNREAD_UNSPECIFIED",
+            Self::Cut => "UNREAD_CUT",
+            Self::Binary => "UNREAD_BINARY",
+            Self::LeadsOut => "UNREAD_LEADS_OUT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "UNREAD_UNSPECIFIED" => Some(Self::Unspecified),
+            "UNREAD_CUT" => Some(Self::Cut),
+            "UNREAD_BINARY" => Some(Self::Binary),
+            "UNREAD_LEADS_OUT" => Some(Self::LeadsOut),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RunsKind {
+    /// a setting that runs nothing by itself
+    Unspecified = 0,
+    /// may answer for the person, too
+    Hook = 1,
+    Server = 2,
+    /// a command that gives a key or a header
+    Helper = 3,
+    /// for the session and all that it runs
+    Variables = 4,
+    /// tools that run without asking
+    Rules = 5,
+    Plugin = 6,
+}
+impl RunsKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "RUNS_KIND_UNSPECIFIED",
+            Self::Hook => "RUNS_KIND_HOOK",
+            Self::Server => "RUNS_KIND_SERVER",
+            Self::Helper => "RUNS_KIND_HELPER",
+            Self::Variables => "RUNS_KIND_VARIABLES",
+            Self::Rules => "RUNS_KIND_RULES",
+            Self::Plugin => "RUNS_KIND_PLUGIN",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "RUNS_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "RUNS_KIND_HOOK" => Some(Self::Hook),
+            "RUNS_KIND_SERVER" => Some(Self::Server),
+            "RUNS_KIND_HELPER" => Some(Self::Helper),
+            "RUNS_KIND_VARIABLES" => Some(Self::Variables),
+            "RUNS_KIND_RULES" => Some(Self::Rules),
+            "RUNS_KIND_PLUGIN" => Some(Self::Plugin),
             _ => None,
         }
     }
@@ -7787,6 +8004,50 @@ pub mod nodes_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Nodes", "Set"));
             self.inner.unary(req, path, codec).await
         }
+        /// What a folder there would run by its own settings, and whether that is trusted (ADR-0114). Both are its machine's
+        /// person's and an admin's: no app's, no session's, and no machine's client's.
+        pub async fn look_at_folder(
+            &mut self,
+            request: impl tonic::IntoRequest<super::LookAtFolderRequest>,
+        ) -> std::result::Result<tonic::Response<super::Folder>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Nodes/LookAtFolder",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Nodes", "LookAtFolder"));
+            self.inner.unary(req, path, codec).await
+        }
+        pub async fn trust_folder(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TrustFolderRequest>,
+        ) -> std::result::Result<tonic::Response<super::Folder>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Nodes/TrustFolder",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Nodes", "TrustFolder"));
+            self.inner.unary(req, path, codec).await
+        }
         /// The shells its holder keeps (ADR-0078).
         pub async fn shells(
             &mut self,
@@ -7937,6 +8198,16 @@ pub mod nodes_server {
             &self,
             request: tonic::Request<super::SetNodeRequest>,
         ) -> std::result::Result<tonic::Response<super::SetNodeResponse>, tonic::Status>;
+        /// What a folder there would run by its own settings, and whether that is trusted (ADR-0114). Both are its machine's
+        /// person's and an admin's: no app's, no session's, and no machine's client's.
+        async fn look_at_folder(
+            &self,
+            request: tonic::Request<super::LookAtFolderRequest>,
+        ) -> std::result::Result<tonic::Response<super::Folder>, tonic::Status>;
+        async fn trust_folder(
+            &self,
+            request: tonic::Request<super::TrustFolderRequest>,
+        ) -> std::result::Result<tonic::Response<super::Folder>, tonic::Status>;
         /// The shells its holder keeps (ADR-0078).
         async fn shells(
             &self,
@@ -8172,6 +8443,94 @@ pub mod nodes_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Nodes/LookAtFolder" => {
+                    #[allow(non_camel_case_types)]
+                    struct LookAtFolderSvc<T: Nodes>(pub Arc<T>);
+                    impl<
+                        T: Nodes,
+                    > tonic::server::UnaryService<super::LookAtFolderRequest>
+                    for LookAtFolderSvc<T> {
+                        type Response = super::Folder;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::LookAtFolderRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Nodes>::look_at_folder(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = LookAtFolderSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Nodes/TrustFolder" => {
+                    #[allow(non_camel_case_types)]
+                    struct TrustFolderSvc<T: Nodes>(pub Arc<T>);
+                    impl<T: Nodes> tonic::server::UnaryService<super::TrustFolderRequest>
+                    for TrustFolderSvc<T> {
+                        type Response = super::Folder;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TrustFolderRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Nodes>::trust_folder(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TrustFolderSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

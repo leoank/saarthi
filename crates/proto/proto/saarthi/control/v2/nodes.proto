@@ -9,6 +9,10 @@ service Nodes {
   rpc List(ListNodesRequest) returns (ListNodesResponse);
   rpc Health(HealthRequest) returns (HealthResponse);
   rpc Set(SetNodeRequest) returns (SetNodeResponse);
+  // What a folder there would run by its own settings, and whether that is trusted (ADR-0114). Both are its machine's
+  // person's and an admin's: no app's, no session's, and no machine's client's.
+  rpc LookAtFolder(LookAtFolderRequest) returns (Folder);
+  rpc TrustFolder(TrustFolderRequest) returns (Folder);
   // The shells its holder keeps (ADR-0078).
   rpc Shells(ShellsRequest) returns (ShellsResponse);
   rpc KillShell(KillShellRequest) returns (KillShellResponse);
@@ -26,6 +30,7 @@ enum NodeAct {
   NODE_ACT_SERVICE = 3;
   NODE_ACT_KEEP_AWAKE = 4;
   NODE_ACT_SET_ACCOUNT = 5;
+  NODE_ACT_TRUST = 6;           // LookAtFolder, TrustFolder
 }
 
 message Node {
@@ -95,6 +100,81 @@ message SetNodeRequest {
 
 message SetNodeResponse {
   string note = 1;
+}
+
+message LookAtFolderRequest {
+  string node = 1;
+  string cwd = 2;               // where a session is, or is to start: under one of the node's spawn roots
+  string harness = 3;           // empty: the node's first
+}
+
+message TrustFolderRequest {
+  string node = 1;
+  string cwd = 2;
+  string harness = 3;
+  // `Folder.seen` as it was shown to whoever trusts it: when it is another by now, that is FAILED_PRECONDITION, and nothing
+  // is trusted. Empty: it is not trusted any more, also where the harness itself has it as trusted.
+  string seen = 4;
+}
+
+message Folder {
+  string folder = 1;            // what is trusted: the repository's root, or the directory itself outside of one
+  FolderTrust trust = 2;
+  string by = 3;                // who trusted it: `client:phone`, or the harness, `claude-code`, where it was trusted in that
+  int64 at_ms = 4;
+  repeated Runs runs = 5;       // what a session would run or be told by it, were it trusted; empty: nothing
+  repeated string lacks = 6;    // beside those, what a session does not have until then: `3 skills`, `CLAUDE.local.md`
+  string seen = 7;              // of all that, for `TrustFolder`
+  repeated Program programs = 8; // the files of the folder that `runs` names, as they were read for `seen`, each once
+}
+
+enum FolderTrust {
+  FOLDER_TRUST_UNSPECIFIED = 0; // there is nothing to trust: the harness follows no folder
+  // With `by` naming the harness: it was trusted in that, but says where the requests go or with which key, and that has to be
+  // seen here first.
+  FOLDER_TRUST_NONE = 1;
+  FOLDER_TRUST_CHANGED = 2;     // it was trusted, before what is new of `runs` or changed of `programs`
+  FOLDER_TRUST_GIVEN = 3;
+}
+
+// One thing that a folder has a session run, or go by.
+message Runs {
+  RunsKind kind = 1;
+  string name = 2;              // when a hook runs, what a server is called, which setting
+  string what = 3;              // the command or the address; of variables their names, as a value may be a secret
+  string file = 4;              // that says so, from the folder
+  bool new = 5;                 // the file is not as it was trusted
+  repeated string programs = 6; // the `path` of each of `Folder.programs` that it names
+}
+
+// Not here is what such a program calls or reads in its turn, nor one from outside of the folder.
+message Program {
+  string path = 1;              // from the folder
+  // A stranger's, as it is: control characters and the like are for a client to make visible. At most 64 KiB, and 512 KiB
+  // in an answer.
+  string text = 2;
+  uint32 lines = 3;             // of the whole file, however much of it is here
+  uint64 bytes = 4;
+  Unread unread = 5;
+  bool changed = 6;             // the folder was trusted, and this is new or not as it was then
+}
+
+// Why the text is not all there. What is trusted is the whole file in any case.
+enum Unread {
+  UNREAD_UNSPECIFIED = 0;       // it is
+  UNREAD_CUT = 1;               // only its beginning, or nothing where the answer is full
+  UNREAD_BINARY = 2;
+  UNREAD_LEADS_OUT = 3;         // a link out of the folder: where it leads to is trusted, and what is there is not read
+}
+
+enum RunsKind {
+  RUNS_KIND_UNSPECIFIED = 0;    // a setting that runs nothing by itself
+  RUNS_KIND_HOOK = 1;           // may answer for the person, too
+  RUNS_KIND_SERVER = 2;
+  RUNS_KIND_HELPER = 3;         // a command that gives a key or a header
+  RUNS_KIND_VARIABLES = 4;      // for the session and all that it runs
+  RUNS_KIND_RULES = 5;          // tools that run without asking
+  RUNS_KIND_PLUGIN = 6;
 }
 
 message ShellsRequest {

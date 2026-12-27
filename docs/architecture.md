@@ -134,9 +134,15 @@ model, chooses the session's id, refuses it where a quota of the account is used
 The node takes a directory under one of its spawn roots, by canonical path, and makes a
 missing one when asked. A spawned session gets the node's hooks with `--settings`, which goes before a project's own
 settings: `disableAllHooks` and `allowedHttpHookUrls` of a project do not keep them from being called (`claude/held.rs`), and the person's own `disableAllHooks`
-is left as it is and told in the session. One under the machine's own login is started by `saarthi-node hold <file> -- claude …` (`held.rs`), from within the login shell: it repeats the person's own address, proxies and certificates of the API
-in the file that `--settings` names, or that there are none, and the file is the user's alone and goes with the session, as a project's `env` would else send the credential elsewhere ([[EXP-20261226-pd5shb]]). It does not where `.claude.json` has the folder as trusted. So its
+is left as it is and told in the session. So its
 requests reach the node whatever the user's settings say ([[EXP-20261106-qt94y4]], ADR-0037).
+
+**Whose settings it goes by** (ADR-0114, `trust.rs`). Claude Code asks at a terminal whether a folder is trusted, and without one follows the repository's hooks,
+servers and variables unasked ([[EXP-20261226-pd5shb]]). So at each start, resume and fork the node looks at what the folder has run, by its harness's `Follows`: the files that say
+so, and those of the folder that their commands name. Where a person trusted all of it, it follows; else Claude Code is started with `--setting-sources user`, and `--add-dir` for
+`CLAUDE.md` and the rules ([[EXP-20261227-5gr038]]), and the session has `State.unfollowed` and a notice. The trust is the machine's, `trusted.json` in the state directory: a folder, a harness, who and when, and of
+each file up to 32 hashes, so that branches ask nothing. A folder that Claude Code has as trusted (`.claude.json`, read and never written) is taken in as it is at its first start, unless its settings name where the requests go or a key. `Nodes.LookAtFolder` shows what a folder would run, with the text of its programs from the read that is hashed, and
+`Nodes.TrustFolder` trusts what was `seen` there, or takes it back; both ask for `TrustFolder`, which is a person's and is in the schema for no app and no session. A harness that goes by nothing of a folder, as Pi, has no `Follows`.
 
 **Requests** (ADR-0013). A PermissionRequest hook blocks Claude Code until it is answered, and
 the dialog is on the terminal at the same time. The node holds the hook, reports a

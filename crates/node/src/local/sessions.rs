@@ -91,6 +91,7 @@ impl Local {
             SessionStatus::Unspecified => State::Unspecified,
         };
         let caps = s.caps.clone().unwrap_or_default();
+        let spawned = s.launch() == Launch::Spawned;
         let how = self.parts.sessions.begun().get(own).map(|k| k.how).unwrap_or_default();
         Session {
             id: outbox.ids().id(own),
@@ -124,6 +125,8 @@ impl Local {
             tasks: s.background_tasks.into_iter().map(task).collect(),
             suggestion: s.prompt_suggestion,
             agents: s.agents,
+            // Gone on with at a terminal, its person was asked there.
+            unfollowed: Some(shown.unfollowed).filter(|u| spawned && !u.folder.is_empty()),
             ..Default::default()
         }
     }

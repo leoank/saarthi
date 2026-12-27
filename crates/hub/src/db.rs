@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use saarthi_proto::control::v2::{Bounds, Cursor, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
-use saarthi_proto::event::v2::{Caps, CloseReason, RequestClosed, RequestKind, Spent};
+use saarthi_proto::event::v2::{self, Caps, CloseReason, RequestClosed, RequestKind, Spent, Unfollowed};
 use saarthi_proto::prost::Message;
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteRow};
@@ -1098,6 +1098,8 @@ pub struct Known {
     pub last_turn: Option<LastTurn>,
     pub held: Held,
     pub spent: Vec<Spent>,
+    /// What it does not follow of its folder.
+    pub unfollowed: Option<Unfollowed>,
     /// The session that started it, where one did and is there still.
     pub starter: Option<Box<Session>>,
 }
@@ -1133,6 +1135,7 @@ fn known_from(r: &SqliteRow) -> Known {
             lent: serde_json::from_str(r.get("lent")).unwrap_or_default(),
         },
         spent: spent(r.get("usage")),
+        unfollowed: v2::State::decode(r.get::<&[u8], _>("state")).ok().and_then(|s| s.unfollowed),
         starter: None,
     }
 }

@@ -9,6 +9,7 @@ use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer,
 mod agents;
 mod defaults;
 pub mod facts;
+mod follows;
 pub mod held;
 pub mod hooks;
 mod keys;
@@ -121,6 +122,11 @@ impl Harness for Claude {
         let mut add = |more: &[&str]| args.extend(more.iter().map(|a| a.to_string()));
         if let Some(settings) = l.settings {
             add(&["--settings", settings]);
+        }
+        // What the folder tells the agent is read all the same: it runs nothing ([[EXP-20261227-5gr038]]).
+        if l.alone {
+            add(&["--setting-sources", "user", "--add-dir", l.cwd]);
+            env.push(("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD".into(), "1".into()));
         }
         match l.mode {
             "" if l.proxied => add(&["--permission-mode", "auto"]),
@@ -274,6 +280,10 @@ impl Harness for Claude {
     }
 
     fn observer(&self) -> Option<&dyn Observer> {
+        Some(self)
+    }
+
+    fn follows(&self) -> Option<&dyn crate::follows::Follows> {
         Some(self)
     }
 

@@ -15,6 +15,7 @@ use serde_json::Value;
 pub mod claude;
 pub mod codex;
 pub mod fact;
+pub mod follows;
 pub mod pi;
 pub mod turns;
 pub mod wire;
@@ -145,6 +146,11 @@ pub trait Harness: Send + Sync + 'static {
     /// Sessions the node did not start; `None` when they cannot be seen.
     fn observer(&self) -> Option<&dyn Observer>;
 
+    /// What it goes by of the folder it is started in; `None` when that is nothing, and nobody has to trust it.
+    fn follows(&self) -> Option<&dyn follows::Follows> {
+        None
+    }
+
     /// A session at a terminal under `saarthi run`; `None` when no keys are known for it.
     fn terminal(&self) -> Option<&dyn Terminal>;
 }
@@ -201,6 +207,11 @@ pub trait Files {
     fn head(&self, path: &Path, max: usize) -> Option<String>;
     /// The files directly in a directory.
     fn list(&self, dir: &Path) -> Vec<PathBuf>;
+    /// Whether git keeps a file in the repository that it is in, so that it comes with that; `None` where there is no git. One
+    /// of which that is not known is kept.
+    fn tracked(&self, _: &Path) -> Option<bool> {
+        Some(true)
+    }
 }
 
 /// No file is there, as for a record read again at the hub.
@@ -234,6 +245,8 @@ pub struct Launch<'a> {
     pub ask: Option<AskTool<'a>>,
     /// Its API requests go through the node, so it cannot read its account's settings.
     pub proxied: bool,
+    /// Nobody trusted the folder it is started in: it goes by its person's own settings and by none of that's (ADR-0114).
+    pub alone: bool,
     /// What it is told beside the harness's own prompt and the node's.
     pub prompt: &'a str,
     /// Tools that run without asking, each as the harness writes such a rule, and tools that never do.

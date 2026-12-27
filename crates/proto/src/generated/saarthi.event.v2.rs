@@ -377,6 +377,24 @@ pub struct State {
     /// ahead of its last events.
     #[prost(int64, optional, tag = "9")]
     pub ended_ms: ::core::option::Option<i64>,
+    /// At each start by a node; with no folder, it follows all that there is.
+    #[prost(message, optional, tag = "10")]
+    pub unfollowed: ::core::option::Option<Unfollowed>,
+}
+/// That a session goes by its person's settings alone, as nobody trusted the folder it is in (ADR-0114).
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Unfollowed {
+    /// what there is to trust: a repository's root, or the directory itself
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    /// it was trusted, and something that it would run is new or says something else
+    #[prost(bool, tag = "2")]
+    pub changed: bool,
+    /// for a person, what there is and is not followed: `2 hooks`, `1 server`
+    #[prost(string, repeated, tag = "3")]
+    pub lacks: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]

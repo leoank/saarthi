@@ -946,6 +946,49 @@ mod tests {
         }
     }
 
+    /// Whoever trusts a folder has programs of it run as its machine's person (ADR-0114): so nobody does it for them, whatever
+    /// the policies permit.
+    #[test]
+    fn a_folder_is_trusted_by_its_machines_person_alone() {
+        let all = r#"@id("all") permit (principal, action, resource);"#;
+        for policies in [DEFAULT_POLICIES, all] {
+            let a = Authz::new(policies, ["phone"], ["work"]).unwrap();
+            for (name, role) in [("ana", "member"), ("ben", "member"), ("mo", "monitor")] {
+                a.set_person(name, role).unwrap();
+                a.set_client(&format!("{name}s"), name, false).unwrap();
+            }
+            a.set_client("box", "owner", true).unwrap();
+            a.set_node("n1", &[]).unwrap();
+            let grant = crate::apps::May {
+                nodes: vec!["n1".into()],
+                terminal: true,
+                bounds: true,
+                extras: true,
+                ..Default::default()
+            };
+            a.set_app("a1", "owner", &grant, true).unwrap();
+            let may = |who: &Who| a.check(who, "TrustFolder", Res::Node("n1"), json!({})).map_err(|e| e.code());
+            may(&who("phone")).unwrap();
+            may(&Who::Person("owner".into())).unwrap();
+            let app = Who::App { id: "a1".into(), person: "owner".into(), token: String::new() };
+            let session = Who::Session {
+                id: "s1".into(),
+                node: "n1".into(),
+                person: "owner".into(),
+                app: None,
+                first: "client:phone".into(),
+            };
+            for never in [&app, &session, &who("box"), &Who::Socket] {
+                assert_eq!(may(never), Err(tonic::Code::PermissionDenied), "{never:?}");
+            }
+            if policies == DEFAULT_POLICIES {
+                for other in ["ana", "mo"] {
+                    assert_eq!(may(&Who::client(&format!("{other}s"), other)), Err(tonic::Code::PermissionDenied));
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_principal_the_hub_does_not_know_is_refused() {
         let a = authz();

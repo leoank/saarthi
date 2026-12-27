@@ -9,7 +9,7 @@ use saarthi_harness::fact::{Body as Said, Fact, Role};
 use saarthi_harness::wire::{PROMPT_CHARS, REPLY_CHARS, opening};
 use saarthi_proto::control::v2::{Cursor, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, PendingClosed, PendingRequest};
-use saarthi_proto::event::v2::{Event, Queue, State, Turn, fact::Body};
+use saarthi_proto::event::v2::{Event, Queue, State, Turn, Unfollowed, fact::Body};
 use tokio::sync::broadcast;
 
 /// How many turns of a session are kept. Whoever waits for one names the turn before it.
@@ -38,6 +38,7 @@ pub struct Shown {
     pub last_reply: String,
     pub last_turn: Option<LastTurn>,
     pub queue: Option<Queue>,
+    pub unfollowed: Unfollowed,
     /// Nothing more comes of it.
     pub over: bool,
 }
@@ -227,6 +228,9 @@ impl Shown {
             if let Some(new) = new {
                 is.clone_from(new);
             }
+        }
+        if let Some(new) = &state.unfollowed {
+            self.unfollowed.clone_from(new);
         }
         if state.queue.is_some() {
             self.queue.clone_from(&state.queue);

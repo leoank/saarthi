@@ -128,6 +128,12 @@ when {
    else true)
 };
 
+// What a folder on their machine has a session run there. Whoever it is shared with starts sessions on it, and its owner's
+// would follow what they trusted.
+@id("member-trust")
+permit (principal, action == Saarthi::Action::"TrustFolder", resource is Saarthi::Node)
+when { principal in resource.owner };
+
 // A person adds and revokes their own devices and apps.
 @id("member-clients")
 permit (principal, action == Saarthi::Action::"ManageClients", resource is Saarthi::Person)

@@ -120,6 +120,9 @@ message Session {
   repeated saarthi.event.v2.Agent agents = 29;
   // Absent unless a request of its waits for its turn at a quota (ADR-0111). It is BUSY then, and goes on by itself.
   string person = 31;           // whom it is for
+  // Absent when it follows its folder. `Nodes.LookAtFolder` has what that would run, and a start after `Nodes.TrustFolder`
+  // follows it.
+  saarthi.event.v2.Unfollowed unfollowed = 34;
   Turns waits = 30;
   // Of one that a session started: what that one was called as this was told, empty where it is deleted or not this
   // caller's to see; and who launched the first of their line, `client:phone`, which is `launched_by` for any other.
