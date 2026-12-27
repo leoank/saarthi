@@ -698,14 +698,15 @@ impl Quotas {
         Ok(out)
     }
 
-    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id.
+    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id. One that only warns holds nobody
+    /// but the person whose it is.
     pub async fn held(&self, account: &str) -> Result<HashMap<String, Vec<String>>> {
         let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let quotas = counted.get(account).map(|c| c.quotas.as_slice()).unwrap_or_default();
         let held = |q: &Quota| {
             let apps = |s: &Spender| Some(s.launched_by.clone()).filter(|by| by.starts_with("app:"));
-            let its = all.all.values().filter(|s| q.whom.counts(s));
+            let its = all.all.values().filter(|s| !q.warns && q.whom.counts(s));
             let mut people: Vec<_> = its.flat_map(|s| [Some(s.person.clone()), apps(s)]).flatten().collect();
             // Its first request may have named no session.
             people.extend(if let Whom::Person(name) = &q.whom { Some(name.clone()) } else { None });

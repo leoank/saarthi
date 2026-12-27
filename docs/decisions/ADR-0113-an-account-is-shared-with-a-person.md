@@ -36,7 +36,7 @@ schema, so that no machine's client has it, and neither an app nor a session is 
 - that it is there, whose it is, of which kind, which model its sessions begin with, until when it is good, and how full its windows are;
 - the quotas that hold them: their own as a person, and those by a label or a client that a session of theirs is counted by, or a new one without labels would be. Of each: how much is used of it, and how much of that by them (`Quota.yours`), so that the rest is one number. Not who set it;
 - whose a window was (`UsedBy`), as their own projects and one number for all else: what others used, what no session did and what was used elsewhere are not told apart;
-- no other quota, and not that there is one;
+- no other quota, and not that there is one. One that only warns is another, unless it is their own: it refuses them nothing, so it is for its owner to know of (2026-12-27);
 - alerts for the quotas that hold them, and for a window that is wholly used up. None that it fills, and none of its token.
 
 Its owner and an admin see with whom it is shared (`Account.shared_with`), and all of its quotas.

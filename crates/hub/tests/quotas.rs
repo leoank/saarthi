@@ -803,8 +803,41 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
     let secret = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: Some("secret".into()) });
     rig.set_as("", secret, 1e6).await;
     let of_ana = rig.set_as("", quota::Whom::Person("ana".into()), 1e6).await;
-    let without = quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
-    rig.set_as("", without, 1e6).await;
+    let without = || quota::Whom::Label(quota::OfLabel { key: "project".into(), value: None });
+    rig.set_as("", without(), 1e6).await;
+    // One that only warns refuses her nothing: it is the owner's to know of, unless it is her own.
+    let warns = async |whom: quota::Whom, most: f64| {
+        let quota = Quota {
+            account: "work".into(),
+            whom: Some(whom),
+            period: quota::Period::Month.into(),
+            most,
+            only_warns: true,
+            ..Default::default()
+        };
+        let set = SetQuotaRequest { quota: Some(quota) };
+        owner.ask(set, |c, r| async move { c.quotas().set(r).await }).await.unwrap().id
+    };
+    let only_warns = warns(without(), 100.0).await;
+    let her_own = warns(quota::Whom::Person("ana".into()), 9e9).await;
+    let seen = |all: &[Quota]| (all.iter().any(|q| q.id == only_warns), all.iter().any(|q| q.id == her_own));
+    assert_eq!(seen(&quotas(&owner).await), (true, true));
+    assert_eq!(seen(&quotas(&ana).await), (false, true));
+    let r = RemoveQuotaRequest { id: her_own.clone() };
+    owner.ask(r, |c, r| async move { c.quotas().remove(r).await }).await.unwrap();
+    // Nor does a notification tell her: what is said to each is kept till the end.
+    let hears = async |by: &saarthi_client::Hub| {
+        let mut from = by.calls().unwrap().notifications().subscribe(SubscribeRequest {}).await.unwrap().into_inner();
+        let all = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let keep = all.clone();
+        tokio::spawn(async move {
+            while let Ok(Some(said)) = from.message().await {
+                keep.lock().unwrap().push_str(&said.push_json);
+            }
+        });
+        all
+    };
+    let (owner_heard, ana_heard) = (hears(&owner).await, hears(&ana).await);
     let before = rig.used(&of_ana.id).await;
     hers("s_hers", 100).await;
     there(200).await;
@@ -822,7 +855,14 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
         (before + 1504.0, before + 1504.0, false, "")
     );
     assert!(seen[1].used - seen[1].yours >= 10_001.0 - 1000.0, "{seen:?}");
-    assert_eq!(quotas(&owner).await.len(), 3);
+    assert_eq!(quotas(&owner).await.len(), 4);
+    for _ in 0..100 {
+        if owner_heard.lock().unwrap().contains(&only_warns) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(owner_heard.lock().unwrap().contains("sessions without a project: a quota is used up"));
 
     // Up to its end and no further, and nobody else with her.
     let most = before + 1504.0 + 1001.0;
@@ -831,6 +871,9 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
     refused(hers("s_hers", 1).await, "ana has used their");
     refused(hers("", 1).await, "ana has used their");
     assert_eq!(relayed(&addr, "work", "s_owner", 1, 0).await.0, 200);
+
+    let said = ana_heard.lock().unwrap().clone();
+    assert!(said.contains(&of_ana.id) && !said.contains(&only_warns), "{said}");
 
     // It ends while an answer is written, and another waits for its turn behind it: that one is written to its end, and
     // nothing after it.
