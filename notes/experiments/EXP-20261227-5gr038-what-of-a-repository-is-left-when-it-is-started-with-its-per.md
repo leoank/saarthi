@@ -36,6 +36,11 @@ Written on 2026-12-27 before any was run; Claude Code's own pages (permissions, 
 - H5. Yes: `@../outside.md` is read with `-p`, as there is nobody to ask. It is text to the model and no program, and the agent could read the file by itself.
 - H6. A rule with `paths` is not read from an added directory, and `AGENTS.md` is not either.
 
+### Before the second round
+What a trust remembers has to be found as Claude Code finds it, or a hook hides where nobody looks.
+
+- H7. A skill is `.claude/skills/<name>/SKILL.md` and nowhere deeper; commands and agents are found at any depth, eight directories down too.
+
 ## Plan
 `spikes/44-repository/follow.py`, on the pieces of `tap.py`: the installed program, a home and a config directory of its own, the model that stands in, this machine alone in reach and no keychain. Each case beside one as today, in which the same files do run, so that the rig would show it.
 
