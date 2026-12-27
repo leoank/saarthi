@@ -34,6 +34,12 @@ def kind(name, text):
     return found or "unknown"
 
 
+def plain(text):
+    """Without what does not show, by which two files of one licence differ: which of them cargo-about takes is the disk's to say."""
+    lines = "\n".join(l.rstrip() for l in text.replace("\r", "").split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", lines).strip("\n")
+
+
 sections = collections.OrderedDict()  # title -> [(name, version, spdx, source)]
 texts = collections.OrderedDict()  # text -> [name]
 
@@ -42,7 +48,7 @@ def add(section, name, version, spdx, source, text=None):
     allowed(name, spdx)
     sections.setdefault(section, []).append((name, version, spdx, source))
     if text:
-        texts.setdefault(text.strip("\n"), []).append(f"{name} {version}".strip())
+        texts.setdefault(plain(text), []).append(f"{name} {version}".strip())
 
 
 crates = json.loads(Path(given["crates"]).read_text())
@@ -54,7 +60,7 @@ for l in crates["licenses"]:
 for (name, version), ls in sorted(under.items()):
     add("Rust crates (the programs and the app's core)", name, version, " AND ".join(sorted({i for i, _, _ in ls})), ls[0][1])
     for _, _, text in ls:
-        texts.setdefault(text.strip("\n"), []).append(f"{name} {version}")
+        texts.setdefault(plain(text), []).append(f"{name} {version}")
 
 vendor = Path(given["go"]["vendor"])
 for line in sorted(set(Path(given["go"]["modules"]).read_text().split("\n")) - {""}):
@@ -90,5 +96,5 @@ for title, rows in sections.items():
     out += [f"{n} {v}  [{s}]  {u}" for n, v, s, u in rows]
 out.append("\n\n== The licences ==")
 for text, names in texts.items():
-    out.append("\n" + "-" * 100 + "\n" + ", ".join(dict.fromkeys(names)) + "\n\n" + "\n".join(l.rstrip() for l in text.replace("\r", "").split("\n")))
+    out.append("\n" + "-" * 100 + "\n" + ", ".join(dict.fromkeys(names)) + "\n\n" + text)
 Path(sys.argv[2]).write_text("\n".join(out) + "\n")
