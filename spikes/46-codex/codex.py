@@ -12,6 +12,8 @@ CONF = f"{HOME}/.codex"
 os.makedirs(CONF)
 ids = itertools.count(1)
 n, asked = model()
+# What the box of macOS shows to be there and does not open, as it does with what lies around a session's directory.
+HIDDEN = []
 ENV = {"HOME": HOME, "PATH": os.environ["PATH"], "TMPDIR": f"{ROOT}/tmp", "LANG": "en_US.UTF-8", "TERM": "dumb", "USER": "tester", "SHELL": "/bin/sh", "CODEX_HOME": CONF, "SAARTHI_KEY": "dummy"}
 
 
@@ -24,7 +26,7 @@ def boxed(cmd, env, cwd, **kw):
 (allow file-read* (subpath "/nix/store"))
 (deny file-read* file-read-metadata file-write* (subpath "{os.path.expanduser('~')}"))
 (allow file-read* file-read-metadata file-write* (subpath "{ROOT}"))
-"""
+""" + "".join(f'(deny file-read-data file-write* (subpath "{d}"))\n' for d in HIDDEN)
         return start("/usr/bin/sandbox-exec", "-p", text, *cmd, env=given, cwd=cwd, **kw)
     out = ["bwrap", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session", "--clearenv", "--proc", "/proc",
            "--dev", "/dev", "--tmpfs", "/tmp"]
