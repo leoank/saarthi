@@ -66,6 +66,8 @@ A quota counts a session that *either* reading puts under it. So a member labels
 
 **11. Old and new side by side.** A node of 0.31 says no home and no repository: `~` is then what the path itself shows (`/home/<name>`, `/Users/<name>`, `/root`), and a rule by repository does not reach its sessions. Control v1 lists and sets whole directories for everybody, and is told of no other rule. A client of 0.31 on v2 shows what it is given, as the fields are not new.
 
+**The owner's word**, of 2026-12-27. Two of these were put to them, each with a pick: that a member's own label never takes a session out of a project's quota (6), and that a member may make and see rules for their own sessions alone (5 and 8). "Go with your picks." Both are settled; the record as a whole is still theirs to accept.
+
 ## Alternatives considered
 - **Refusing a label that leaves a quota.** Then *sessions without a project: 5%* would keep a member from ever filing a session, and starting one anew under a label would go round it.
 - **Quotas by the admin's reading alone**: a project that a member names could have no quota.
