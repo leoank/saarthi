@@ -103,6 +103,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::ACCOUNTS), "run under", lines, 60, h);
         }
+        Mode::Trust => super::trust::trust_overlay(f, s, now_ms),
         Mode::GoOn(g) => {
             let lines = choices(g.ways.iter().map(|w| g.says(w)), g.at, inside(f, 60));
             let h = lines.len() as u16 + 1;

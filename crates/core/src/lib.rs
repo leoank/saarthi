@@ -9,6 +9,7 @@ pub mod conversation;
 mod demo;
 pub mod draft;
 mod error;
+pub mod folders;
 pub mod format;
 pub mod harnesses;
 mod hub;
@@ -35,6 +36,10 @@ pub use conversation::{
 };
 pub use demo::{Demo, demo};
 pub use error::CoreError;
+pub use folders::{
+    FolderInfo, FolderLine, FolderLineKind, FolderProgram, FolderRuns, FolderTrust, Loud, RunsKind, Trusted,
+    Unfollowed, Unread,
+};
 pub use harnesses::HarnessInfo;
 pub use hub::Hub;
 pub use join::{InviteInfo, JoinError, JoinKind, JoinLink, JoinedHub};

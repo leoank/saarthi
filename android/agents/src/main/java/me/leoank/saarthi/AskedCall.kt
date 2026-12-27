@@ -66,7 +66,7 @@ private fun SandboxOff() = Lines(Modifier.padding(top = 7.dp).wash(paint.badWash
 }
 
 @Composable
-private fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>, digits: Int) {
+internal fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>, digits: Int) {
     val p = paint
     val begins = before?.kind != l.kind
     when (l.kind) {
@@ -107,17 +107,17 @@ private fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>, 
 }
 
 /** Whether the last of it is in view, all of it: nothing that was not laid out yet counts. */
-private fun LazyListState.end(): Boolean = layoutInfo.run {
+internal fun LazyListState.end(): Boolean = layoutInfo.run {
     val last = visibleItemsInfo.lastOrNull() ?: return false
     viewportSize.height > 0 && last.index == totalItemsCount - 1 && last.offset + last.size <= viewportEndOffset + 1
 }
 
 /** The last that is wholly in view, or -1. */
-private fun LazyListState.seen(): Int = layoutInfo.run { visibleItemsInfo.lastOrNull { it.offset + it.size <= viewportEndOffset + 1 }?.index ?: -1 }
+internal fun LazyListState.seen(): Int = layoutInfo.run { visibleItemsInfo.lastOrNull { it.offset + it.size <= viewportEndOffset + 1 }?.index ?: -1 }
 
 /** A bar at the edge that says where in it one is, where there is more than is in view. */
 @Composable
-private fun Modifier.place(list: LazyListState): Modifier {
+internal fun Modifier.place(list: LazyListState): Modifier {
     val p = paint
     return drawWithContent {
         drawContent()

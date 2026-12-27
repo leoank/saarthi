@@ -3,6 +3,7 @@
 use saarthi_core::RefusedTurn;
 
 use super::drafts::DraftKey;
+use super::trust::Place;
 
 impl Action {
     /// The prompt it sends, and whose draft that is; a fork's is under the session it forks.
@@ -124,6 +125,14 @@ pub enum Action {
         text: String,
         most: Option<f64>,
         account: Option<String>,
+    },
+    /// What a folder would have a session run; and to trust it as it was seen, or with nothing seen no more.
+    LookAtFolder {
+        at: Place,
+    },
+    TrustFolder {
+        at: Place,
+        seen: String,
     },
     RaiseQuota {
         quota: String,

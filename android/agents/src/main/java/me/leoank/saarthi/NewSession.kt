@@ -167,6 +167,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val account = if (itsOwn) "" else c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
     val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (itsOwn) "default" else if (account.isNotEmpty()) "auto" else "as set there" }
     var choosing by remember { mutableStateOf<Choosing?>(null) }
+    var trusting by remember { mutableStateOf(false) }
     // The account's models from the hub, newest first (ADR-0093).
     LaunchedEffect(Unit) { conn.loadModels() }
     val llms = conn.modelChoices(account)
@@ -182,6 +183,10 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (agents.size > 1) Pick("tool", "agent", harnessWord(agent?.name.orEmpty())) { choosing = Choosing.Agent }
         else if (agents.isNotEmpty()) Stands("tool", "agent", harnessWord(agents.first().name))
         Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
+        val place = FolderAt(node.id, c.cwd, agent?.name.orEmpty())
+        LaunchedEffect(place, node.connected) { delay(300); model.lookAt(place) }
+        FolderStands(model, place) { trusting = true }
+        if (trusting) TrustSheet(model, place, profile?.name?.takeIf { profile.sandboxed }.orEmpty()) { trusting = false }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
         else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }

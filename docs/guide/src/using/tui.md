@@ -201,6 +201,13 @@ tmux. Everywhere else the headings are English alone.
 `NO_COLOR` set it uses none, and weight, dimness and the signs say the same. If the colours are pale or wrong inside tmux
 or over ssh, `COLORTERM=truecolor` is most often what is missing.
 
+## A folder's own settings
+
+A session goes without the hooks, servers and variables that its folder brings [until you trust it](sessions.md#a-folders-own-settings). Its preview says so, and a line above the box of an open one. `T`, or Ctrl-S in an open session and in the form of a
+new one, shows all that they would run: PgDn goes on, `r` reads the programs, `1` leaves it out and `2` trusts it once the end was in view.
+
+**On a machine that joined with `saarthi join` it cannot be done here**, as an agent there could type it too. Do it on your phone, or in `claude` itself in a terminal there.
+
 ## Projects
 
 Every session should be of a [project](statistics.md#labels), so that history and statistics can
@@ -296,6 +303,7 @@ at once.
 | | `a` | the account it starts sessions under |
 | Accounts | `e` | when the token expires: `YYYY-MM-DD`, or `clear` |
 | | `m` | the model its sessions start on |
+| Agents, an open session, a new one | `T`, Ctrl-S | what the folder's own settings would run, and to trust them |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
 | | `n` | start a session: machine, directory (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |

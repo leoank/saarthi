@@ -291,6 +291,7 @@ impl State {
             }
             Key::Char('i') => (Mode::Normal, self.interrupt(node, session)),
             Key::Char('x') => (Mode::ConfirmKill { node, session }, None),
+            Key::Char('T') => self.trust_of(node, &session),
             Key::Char('L') => (self.labels_input(node, session), None),
             Key::Char('P') => (self.ask_project(vec![(node, session)]), None),
             Key::Char('a') | Key::Char('d') => {

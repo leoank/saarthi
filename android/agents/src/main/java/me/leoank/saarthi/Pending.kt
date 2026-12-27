@@ -137,7 +137,7 @@ internal fun Asked(text: String, first: Boolean, niche: Boolean, about: String =
 /** One answer of the list: its number, which is what one would type in a terminal, and under it
  *  what it means. Chosen, it has the crimson leaf. */
 @Composable
-private fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun Answer(number: Int, label: String, meaning: String, note: String = "", chosen: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val p = paint
     val more = meaning.isNotBlank()
     Lines(Modifier.press(enabled = enabled, onClick = onClick).semantics { selected = chosen }, foot = if (more) 11.dp else 19.dp, hang = true) {
