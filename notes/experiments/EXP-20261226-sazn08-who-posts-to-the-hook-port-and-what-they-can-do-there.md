@@ -40,6 +40,13 @@ Written on 2026-12-26 before any was run; 1 from the code.
 1. `crates/hub/tests/hook_port.rs`, on the code as it is: posts as a stranger would, to a node and a hub of its own.
 2. `spikes/45-hook-port`: who is at the other end, on macOS and in a Linux machine of the flake's; the installed Claude Code posting to a listener that writes down what it is sent, in a home of its own with the model that stands in.
 
+### Before the second round
+The node looks when a request has come. A program that posts and is gone by then, as a `SessionEnd` at Claude Code's end or a hook that somebody runs with `curl … &`, is refused since. How many are lost, and does it help to look when the connection is taken?
+
+- H9. Of 200 programs that post and exit without reading the answer, looked at with the request, more than half are refused on either system; beside a load nearly all.
+- H10. Looked at when the connection is taken, most are heard, and beside a load still not all: the program needs no more than its connection to be there to be gone.
+- H11. macOS keeps the user of a socket whose program is gone in the list that `netstat` reads, seen in the first round: by that none is lost. Linux forgets it (0, for root) in kernels before 6.17 and keeps it since, as `sk_uid`; so there it is the kernel's age that counts.
+
 ## Success criteria
 Each of H1 to H3 seen at the hub's end or not; for H5 and H6 a connection of another user told from one of ours, with its time; for H7 the raw request.
 
