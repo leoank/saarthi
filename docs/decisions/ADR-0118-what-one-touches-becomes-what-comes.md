@@ -6,7 +6,7 @@ Amends: ADR-0102
 
 ## Context
 ADR-0102 left motion open but for the wheel that turns. The app cut from page to page and from section to section, a sheet slid up from below as Material has it, and nothing was
-felt. Of two answers, both drawn moving beside that, the owner chose *carried*: *"For motion, go with A"* ([the round](../design/history.md#motion-and-the-one-mark)).
+felt. Of two answers, both drawn moving beside that, the owner chose *carried*: *"For motion, go with A"* (`docs/design/history.md`, *Motion, and the one mark*).
 
 ## Decision
 **1. Three things travel, and nothing else.** A session's title between its row and its page's head. The upper border of the pane at the foot, which is the area over the tabs, a session's pane and a sheet in turn: it goes
