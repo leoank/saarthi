@@ -867,14 +867,16 @@ fn what_changed_is_first_and_its_program_can_be_read() {
     assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
 }
 
-/// A client that may not trust there is told so, and asks for nothing.
+/// Why a folder cannot be seen stands in its place: that this client may not, or that the hub is older.
 #[test]
 fn who_may_not_trust_a_folder_is_told() {
+    use crate::tui::state::Action;
     let mut s = sample();
     while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
         s.key(Key::Down);
     }
-    assert_eq!(s.key(Key::Char('T')), None);
+    let Some(Action::LookAtFolder { at }) = s.key(Key::Char('T')) else { panic!("{:?}", s.mode()) };
+    s.folder_arrived(at, Err(saarthi_core::folders::MAY_NOT_TRUST.into()), None);
     let screen = text(&s, 100, 30);
     assert!(screen.contains("machine's own client never may") && screen.contains("on your phone"), "{screen}");
     s.key(Key::Esc);
