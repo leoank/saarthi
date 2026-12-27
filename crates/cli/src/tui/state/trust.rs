@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use saarthi_core::folders::folder_says;
+use saarthi_core::folders::{folder_can_be_trusted, folder_says};
 use saarthi_core::{FolderInfo, FolderTrust, NodeInfo};
 
 use super::{Action, Key, Mode, NewForm, State, screen::Asked};
@@ -166,6 +166,9 @@ impl State {
         let no = matches!(key, Key::Esc | Key::Char('1' | 'q')) || key == Key::Enter && v.choice == 0;
         match key {
             _ if no => return leave(v),
+            // There is no other answer.
+            _ if (yes || matches!(key, Key::Up | Key::Down | Key::Tab | Key::BackTab))
+                && !folder_can_be_trusted(&f) => {}
             _ if yes && given && !v.sure => (v.sure, v.choice) = (true, 1),
             _ if yes && given => {
                 let at = v.at.clone();

@@ -867,6 +867,34 @@ fn what_changed_is_first_and_its_program_can_be_read() {
     assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
 }
 
+/// Of a folder that nobody can trust it is said why, and no key trusts it.
+#[test]
+fn a_folder_that_nobody_can_trust_is_only_left_out() {
+    use crate::tui::state::Action;
+    let mut s = sample();
+    while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
+        s.key(Key::Down);
+    }
+    let Some(Action::LookAtFolder { at }) = s.key(Key::Char('T')) else { panic!("{:?}", s.mode()) };
+    let why = saarthi_core::FolderRuns {
+        kind: saarthi_core::RunsKind::File,
+        name: "more in it than can be looked through".into(),
+        ..Default::default()
+    };
+    let folder = saarthi_core::FolderInfo {
+        folder: "/home/ank/work/tally".into(),
+        trust: saarthi_core::FolderTrust::Nobody,
+        runs: vec![why],
+        ..Default::default()
+    };
+    s.folder_arrived(at, Ok((folder, false)), None);
+    let screen = text(&s, 100, 30);
+    assert!(screen.contains("Nobody can trust this folder: there is more in it"), "{screen}");
+    assert!(screen.contains("Leave it out") && !screen.contains("Trust it"), "{screen}");
+    assert_eq!((s.key(Key::Down), s.key(Key::Char('2'))), (None, None));
+    assert_eq!((s.key(Key::Enter), s.mode()), (None, &Mode::Normal));
+}
+
 /// Why a folder cannot be seen stands in its place: that this client may not, or that the hub is older.
 #[test]
 fn who_may_not_trust_a_folder_is_told() {
