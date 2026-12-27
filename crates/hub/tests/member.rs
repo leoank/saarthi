@@ -409,6 +409,10 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
     say!("Nodes.Set", c.nodes().set(SetNodeRequest { node: node(), change: awake }));
     let usual = Some(set_node_request::Change::Account(of.account.clone()));
     say!("Nodes.Set account", c.nodes().set(SetNodeRequest { node: "anabox".into(), change: usual }));
+    let look = LookAtFolderRequest { node: node(), cwd: of.cwd.clone(), ..Default::default() };
+    say!("Nodes.LookAtFolder", c.nodes().look_at_folder(look));
+    let trust = TrustFolderRequest { node: node(), cwd: of.cwd.clone(), ..Default::default() };
+    say!("Nodes.TrustFolder", c.nodes().trust_folder(trust));
     say!("Nodes.Shells", c.nodes().shells(ShellsRequest { node: node() }));
     say!("Nodes.KillShell", c.nodes().kill_shell(KillShellRequest { node: node(), shell: "1".into() }));
     let open = terminal_up::Open { node: node(), shell: "none".into(), ..Default::default() };
@@ -779,6 +783,14 @@ async fn an_app_is_held_to_its_grant_and_to_its_owner() {
     let on = || saarthi_client::On::node("anabox").dir(h.dir.join("ana/work/app").to_string_lossy());
     let mut s = app.start(on()).account("anas").prompt("notes").await.unwrap();
     s.wait().await.unwrap();
+    // What a folder of hers has run is hers to trust, and to see.
+    let folder = || h.dir.join("ana/work/app").to_string_lossy().into_owned();
+    let look = LookAtFolderRequest { node: "anabox".into(), cwd: folder(), ..Default::default() };
+    let shown = h.ana.ask(look.clone(), |c, r| async move { c.nodes().look_at_folder(r).await }).await.unwrap();
+    let trust = TrustFolderRequest { node: "anabox".into(), cwd: folder(), seen: shown.seen, ..Default::default() };
+    refused(app.ask(look, |c, r| async move { c.nodes().look_at_folder(r).await }).await.unwrap_err());
+    refused(app.act(trust.clone(), |c, r| async move { c.nodes().trust_folder(r).await }).await.unwrap_err());
+    h.ana.act(trust, |c, r| async move { c.nodes().trust_folder(r).await }).await.unwrap();
     // It has that one and none of hers; she has both, and it goes by its id.
     let list = async |hub: &saarthi_client::Hub| {
         let all =

@@ -300,7 +300,23 @@ message Command {
     ReadMemory read_memory = 19;
     Fork fork = 20;
     AnswerQuestion answer_question = 21;
+    LookAtFolder look_at_folder = 24;
+    TrustFolder trust_folder = 25;
   }
+}
+
+// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
+message LookAtFolder {
+  string cwd = 1;
+  string harness = 2;           // empty: the node's first
+}
+
+// Trusts what was `seen` there, or with nothing seen takes trust back. `Command.by` is who does. The answer is as for
+// `LookAtFolder`.
+message TrustFolder {
+  string cwd = 1;
+  string harness = 2;
+  string seen = 3;
 }
 
 // Answers a session's open AskUserQuestion (phase PHS-20261214-rk9bm8 item 27): through the
@@ -538,4 +554,5 @@ message CommandResult {
   // Of what was started or prompted: which session it was about. Asked for the same before by another, as at the
   // machine itself, it is that one's and not the command's.
   string session_id = 19;
+  saarthi.control.v2.Folder folder = 20; // LookAtFolder and TrustFolder only
 }

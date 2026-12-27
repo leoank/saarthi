@@ -270,6 +270,15 @@ impl nodes_server::Nodes for Local {
         Err(away("a machine's settings are the hub's"))
     }
 
+    // Whoever asks here may be any program of the machine's user, an agent too, and a folder is a person's to trust.
+    async fn look_at_folder(&self, _: Request<LookAtFolderRequest>) -> Answer<Folder> {
+        Err(away("a folder is trusted through it, or in the harness at a terminal"))
+    }
+
+    async fn trust_folder(&self, _: Request<TrustFolderRequest>) -> Answer<Folder> {
+        Err(away("a folder is trusted through it, or in the harness at a terminal"))
+    }
+
     async fn shells(&self, _: Request<ShellsRequest>) -> Answer<ShellsResponse> {
         Err(away("shells are reached through it"))
     }

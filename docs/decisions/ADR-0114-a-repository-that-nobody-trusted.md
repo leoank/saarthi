@@ -35,7 +35,7 @@ The owner chose 3 to 6 on 2026-12-27, among following a repository always, never
 **5. Trust is of what was seen.** The node remembers, for each of the files by which a repository runs something, a hash of what it said. **One that is new or says something else is asked about again**, and until then the folder is as one that was never trusted. One that was seen before is not, so going back and forth between branches asks nothing, and neither does taking a file away.
 - The files, from the session's directory: `.claude/settings.json`; `.claude/settings.local.json`, and the one of the repository's root; every `.mcp.json` from there up; skills, commands and agents that bring hooks or servers of their own; the plugins among the skills.
 - **Also the programs of the repository that those name**, `.claude/hooks/check.sh`, when the name is a file there: else a pull could change what runs and not what is said.
-- **Not the rules for tools in `settings.local.json`**: Claude Code writes them there itself, each time that somebody at a terminal says *don't ask again*, and each would be a question on the phone. A repository that commits that file, once trusted, can so add rules unasked. Its hooks and the rest of it are remembered.
+- **Not the rules for tools in `settings.local.json`, nor the servers approved there**: they are shown, but Claude Code writes them there itself, each time that somebody at a terminal says *don't ask again*, and each would be a question on the phone. A repository that commits that file, once trusted, can so add rules unasked. Its hooks and the rest of it are remembered.
 - Not what those programs read or call in their turn, what `npm run` finds, nor a marketplace's plugin.
 - For a folder that Claude Code trusts, what is there at the first start of a session by the node is what was trusted; from then on it is asked about like any other, which Claude Code itself does not do.
 - Who trusts names what they saw, and the node refuses when it is not that any more.
@@ -61,6 +61,7 @@ On the host this is a guard rail and no wall: a session there is the person, and
 - **A sandbox for whatever is not trusted.** The better wall, and wants a profile that a machine may not have. With one the first point is bounded and the other three are not.
 
 ## Consequences
+- What cannot be read whole can be trusted by nobody: a file of more than a megabyte, or more than 20,000 files among commands or agents. Else a hook could hide where nobody saw it.
 - A first session in a repository that was only ever opened from the phone has less than before, until somebody trusts it. That is the question a terminal would have asked. An app that starts sessions in folders of its own making has the same, and lends them what they need.
 - Trusted by saarthi and not by Claude Code, a repository's rules that allow tools, its plugins and its agents' own hooks and servers still wait: Claude Code goes by its own word for those. The guide says so.
 - In a trusted repository its hooks may answer for the person, and the guide says so.

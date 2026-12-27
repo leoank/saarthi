@@ -156,6 +156,8 @@ impl Hub {
             tasks: s.background_tasks.into_iter().map(task).collect(),
             suggestion: s.prompt_suggestion,
             agents: s.agents,
+            // Gone on with at a terminal, its person was asked there.
+            unfollowed: k.unfollowed.filter(|u| origin == saarthi_harness::Origin::Spawned && !u.folder.is_empty()),
         }
     }
 

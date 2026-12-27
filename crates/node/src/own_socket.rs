@@ -497,6 +497,9 @@ mod tests {
         "v2.Hub/Invited",
         "v2.Hub/Redeem",
         "v2.Accounts/Share",
+        // Its client may not either (ADR-0114).
+        "v2.Nodes/LookAtFolder",
+        "v2.Nodes/TrustFolder",
         "v2.Quotas/Set",
         "v2.Quotas/Remove",
         "v2.Labels/SetRule",

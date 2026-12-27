@@ -2,7 +2,9 @@
 
 use saarthi_proto::control::v1::{Node, Update, update};
 use saarthi_proto::event::v1::HealthSample;
-use saarthi_proto::node::v2::{CommandResult, KillShell, ListShells, SetKeepAwake, command::Action};
+use saarthi_proto::node::v2::{
+    CommandResult, KillShell, ListShells, LookAtFolder, SetKeepAwake, TrustFolder, command::Action,
+};
 use serde_json::json;
 use tonic::Status;
 
@@ -69,6 +71,25 @@ impl Hub {
     pub(crate) async fn keep_awake(&self, client: &Who, node: &str, on: bool) -> Result<CommandResult, Status> {
         self.authz.check(client, "SetKeepAwake", Res::Node(node), json!({}))?;
         self.ask(node, "", Action::SetKeepAwake(SetKeepAwake { on })).await
+    }
+
+    /// What a directory on a node would have a session run, and how it is trusted; with `seen`, once that is trusted, or with an
+    /// empty one is not any more (ADR-0114). To look is the right to trust: it shows what is in the files of whoever's machine
+    /// it is.
+    pub(crate) async fn folder(
+        &self,
+        client: &Who,
+        node: &str,
+        (cwd, harness): (String, String),
+        seen: Option<String>,
+    ) -> Result<CommandResult, Status> {
+        self.authz.check(client, "TrustFolder", Res::Node(node), json!({}))?;
+        let action = match seen {
+            Some(seen) => Action::TrustFolder(TrustFolder { cwd, harness, seen }),
+            None => Action::LookAtFolder(LookAtFolder { cwd, harness }),
+        };
+        let result = self.away(node, self.live.decide(node, "", action, &client.launcher()).await).await?;
+        self.by_its_name(node, result).await
     }
 
     pub(crate) async fn shells(&self, client: &Who, node: &str) -> Result<CommandResult, Status> {

@@ -106,6 +106,10 @@ namespace Saarthi {
   // No account: back to the node's own login.
   action SetDefaultAccount in ["manage"]
     appliesTo { principal: [Person, Client, App], resource: [Node], context: { account?: Account } };
+  // To see what a folder there would have a session run, and to have it followed from then on (ADR-0114): a person's to say.
+  // No app is ever asked this, and no session.
+  action TrustFolder in ["manage"]
+    appliesTo { principal: [Person, Client], resource: [Node] };
   // A person's own clients and apps (onboarding a device, adding an app).
   action ManageClients in ["manage"]
     appliesTo { principal: [Person, Client], resource: [Person] };

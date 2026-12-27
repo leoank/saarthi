@@ -646,6 +646,7 @@ pub(crate) async fn act(
     let mut output = (String::new(), false);
     let mut wanted = None;
     let mut carried = Carried::default();
+    let mut folder = None;
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
@@ -782,6 +783,16 @@ pub(crate) async fn act(
             tracing::info!(on = k.on, "keep-awake switched from a client");
             Ok(String::new())
         }
+        Some(command::Action::LookAtFolder(f)) => spawner.folder(&f.harness, &f.cwd, None, &cmd.by).await.map(|f| {
+            folder = Some(f);
+            String::new()
+        }),
+        Some(command::Action::TrustFolder(f)) => {
+            spawner.folder(&f.harness, &f.cwd, Some(&f.seen), &cmd.by).await.map(|f| {
+                folder = Some(f);
+                String::new()
+            })
+        }
         Some(command::Action::Probe(_)) => Err("a probe is run apart".into()),
         Some(command::Action::ListShells(_)) | Some(command::Action::KillShell(_)) if holder.is_none() => {
             Err(Refusal::unsupported("terminal", "this node offers no terminal: it runs without --terminal"))
@@ -833,6 +844,7 @@ pub(crate) async fn act(
         standing: Some(wanted.standing),
         memory_added: carried.added,
         memory_kept: carried.kept,
+        folder,
         ..Default::default()
     };
     match refusal {

@@ -99,10 +99,8 @@ profile's token), as `claude -p` with its input and output owned by the node, so
   without the tool. The node gives the session its hooks itself, so this works even if
   your `~/.claude/settings.json` has lost them, or the project's settings turn hooks off. If your own turn them all off
   (`disableAllHooks`) that stands: what the session would ask about is refused, and it says so at its beginning;
-- **it runs what the project's own settings name, and asks nobody first**: hooks and helpers in `.claude/settings.json`, the servers of `.mcp.json`. At a terminal Claude Code asks whether you trust the folder; without one it does not. So start a
-  session on the host only in a repository that you would run a script of;
-- under the machine's own login its requests go where you have them go (your settings, your proxy), and not where the project's settings say, unless you
-  trusted the folder in Claude Code. That keeps the login from an address that a repository names, and from nothing that it runs;
+- **it goes by your own settings alone until you trust the folder**: without the project's hooks, servers, skills and variables, which it says at its start. `CLAUDE.md` is read. A folder that you trust in Claude Code is trusted here;
+  when what it runs changes you are [asked again](../setup/trust.md#trusting-a-folder);
 - it asks you its questions as any session does, over the prompt: AskUserQuestion does
   not exist in that mode, so the node gives the session a question tool of its own that
   waits for your answer (in a sandbox profile it has none, and asks in its messages);

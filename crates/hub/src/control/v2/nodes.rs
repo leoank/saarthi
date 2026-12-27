@@ -41,6 +41,7 @@ impl Hub {
             (NodeAct::Shell, terminal && allows("Terminal", json!({}))),
             (NodeAct::Service, !services.is_empty() && allows("ServiceRequest", json!({}))),
             (NodeAct::KeepAwake, connected && allows("SetKeepAwake", json!({}))),
+            (NodeAct::Trust, !spawn_roots.is_empty() && allows("TrustFolder", json!({}))),
             (NodeAct::SetAccount, allows("SetDefaultAccount", account_context(&row.default_account))),
         ];
         let profile = |p: saarthi_proto::event::v1::LaunchProfile| Profile {
@@ -134,6 +135,22 @@ impl Nodes for Hub {
             None => return Err(Status::invalid_argument("nothing to set")),
         };
         Ok(Response::new(SetNodeResponse { note }))
+    }
+
+    async fn look_at_folder(&self, request: Request<LookAtFolderRequest>) -> Result<Response<Folder>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.node_called(&client, &r.node).await?;
+        let folder = done(self.folder(&client, &node, (r.cwd, r.harness), None).await)?.folder;
+        Ok(Response::new(folder.unwrap_or_default()))
+    }
+
+    async fn trust_folder(&self, request: Request<TrustFolderRequest>) -> Result<Response<Folder>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        let node = self.node_called(&client, &r.node).await?;
+        let folder = done(self.folder(&client, &node, (r.cwd, r.harness), Some(r.seen)).await)?.folder;
+        Ok(Response::new(folder.unwrap_or_default()))
     }
 
     async fn shells(&self, request: Request<ShellsRequest>) -> Result<Response<ShellsResponse>, Status> {

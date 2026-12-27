@@ -22,6 +22,8 @@ So upgrade a machine when its headless sessions are idle.
   `member-share`, `session-…` and `app-…` if you want what they are for, from [`default.cedar`](https://github.com/leoank/saarthi/blob/main/crates/hub/src/authz/default.cedar).
 - **Variables in a node's service**, if you set any for your sessions. They no longer get [what the daemon was started with](node.md#starting-sessions-from-the-app). What they need goes into your login shell's
   profile, or into a launch profile's `env`.
+- **Folders that you never opened in Claude Code at a terminal.** Sessions that a client starts there no longer follow the project's own settings, hooks, servers and skills
+  [until you trust the folder](trust.md#trusting-a-folder). Start `claude` in it once and say yes. A `--policies` file of your own needs `member-trust` from `default.cedar` for people who are no admins.
 - **A tool that is on the service's `PATH` alone.** It is the login shell's that counts, for `claude` too.
 - **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on.
 

@@ -14,6 +14,7 @@ use serde_json::Value;
 
 pub mod claude;
 pub mod fact;
+pub mod follows;
 pub mod pi;
 pub mod turns;
 pub mod wire;
@@ -128,6 +129,11 @@ pub trait Harness: Send + Sync + 'static {
     /// Sessions the node did not start; `None` when they cannot be seen.
     fn observer(&self) -> Option<&dyn Observer>;
 
+    /// What it goes by of the folder it is started in; `None` when that is nothing, and nobody has to trust it.
+    fn follows(&self) -> Option<&dyn follows::Follows> {
+        None
+    }
+
     /// A session at a terminal under `saarthi run`; `None` when no keys are known for it.
     fn terminal(&self) -> Option<&dyn Terminal>;
 }
@@ -217,6 +223,8 @@ pub struct Launch<'a> {
     pub ask: Option<AskTool<'a>>,
     /// Its API requests go through the node, so it cannot read its account's settings.
     pub proxied: bool,
+    /// Nobody trusted the folder it is started in: it goes by its person's own settings and by none of that's (ADR-0114).
+    pub alone: bool,
     /// What it is told beside the harness's own prompt and the node's.
     pub prompt: &'a str,
     /// Tools that run without asking, each as the harness writes such a rule, and tools that never do.
