@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -163,7 +164,7 @@ internal fun PromptBar(
     // still be put in.
     val tools: @Composable () -> Unit = {
         Row {
-            if (attachPhotos != null && !answering && !outgoing && !dictation.listening) GlyphButton("photo", "Add a photo", before = 24.dp, after = if (dictation.available) 7.dp else Guide.Right) { attaching = true }
+            if (attachPhotos != null && !answering && !outgoing && !dictation.listening) GlyphButton("photo", "Add a photo", before = 24.dp, after = if (dictation.available) 11.dp else Guide.Right) { attaching = true }
             if (dictation.available && !outgoing) MicButton(dictation.listening, ::micDown, dictation::lift)
         }
     }
@@ -315,7 +316,8 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     }
     // A tap shows a long command whole: while it runs it stands nowhere else.
     var whole by remember(doing) { mutableStateOf(false) }
-    Lines(Modifier.press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
+    // Over the prompt's line, which *stop* reaches into.
+    Lines(Modifier.zIndex(1f).press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
         ButtonLine(
             Modifier.step(35.dp),
             sign = { SignMark(Sign.Works) },
@@ -353,7 +355,7 @@ private fun MicButton(listening: Boolean, down: () -> Boolean, up: (Long) -> Uni
                     up(last - start)
                 }
             }
-            .padding(start = 8.dp, end = Guide.Right),
+            .padding(start = 12.dp, end = Guide.Right),
     ) { if (listening) Glyph("stop", paint.text) else Glyph("mic") }
 }
 

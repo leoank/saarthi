@@ -85,7 +85,7 @@ fun SettingsScreen(
         } else Column(Modifier.fillMaxSize()) {
             head()
             Row(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 12.dp), on = t == part) { part = t }
+                for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 14.dp), on = t == part) { part = t }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { body() }
         }

@@ -289,7 +289,7 @@ fun Writing(
 /** A quiet word to touch; of several, the one that is [on] is bright. */
 @Composable
 fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
-    Words(word, modifier.press(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
+    Words(word, modifier.reach(label, onClick = onClick), color = if (on) paint.text else paint.textDim, strong = on)
 
 /** What does something on a page: a word behind the prompt's chevron (docs/design, *Buttons*), pink where it cannot be
  *  undone. Pressed it lies on a ground of 34 in a target of 48; what is not [enabled] is dim. */
@@ -377,8 +377,8 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
 @Composable
 fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: SealKind = SealKind.Machine, onClick: () -> Unit) {
     val p = paint
-    Lines(Modifier.press("Change it", onClick = onClick), foot = 15.dp) {
-        Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = {
+    Lines(Modifier.press("Change it", onClick = onClick), foot = 19.dp) {
+        Line(Modifier.step(29.dp), sign = { GlyphSign(icon) }, end = {
             Row {
                 if (seal != null) Seal(seal, 18.dp, Modifier.beside().alignByBaseline(), kind = kind)
                 Words(shownName(value), Modifier.padding(start = 8.dp).alignByBaseline())
@@ -390,8 +390,8 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: 
 
 /** A line among those of [Pick] that says what is so, with nothing to choose. */
 @Composable
-fun Stands(icon: String, name: String, value: String) = Lines(foot = 15.dp) {
-    Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) }
+fun Stands(icon: String, name: String, value: String) = Lines(foot = 19.dp) {
+    Line(Modifier.step(29.dp), sign = { GlyphSign(icon) }, end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) }
 }
 
 /** A setting that is on or off, and is switched by a tap: a word, and what it is. [why] only where the word does
@@ -414,7 +414,7 @@ fun Fact(name: String, value: String) = Lines(foot = 11.dp) { Line(Modifier.step
 @Composable
 fun Told(name: String, value: String, bad: Boolean = false, change: (() -> Unit)? = null) {
     if (value.isBlank()) return
-    Row((if (change != null) Modifier.press("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
+    Row((if (change != null) Modifier.reach("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
         Words(name, Modifier.width(96.dp * grown), color = paint.textDim, lines = 2)
         Words(shownName(value), Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
     }

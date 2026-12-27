@@ -78,7 +78,7 @@ fun KeyBarRow(keys: List<BarKey>, held: Set<String>, press: (BarKey) -> Unit) {
         }.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        for (k in keys) Box(Modifier.fillMaxHeight().widthIn(min = 42.dp).press(k.name, enabled = true) { press(k) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        for (k in keys) Box(Modifier.fillMaxHeight().widthIn(min = 48.dp).press(k.name, enabled = true) { press(k) }.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
             Words(k.label.lowercase().replace("^c", "^C"), color = if (k.id in held) p.text else p.textSoft, strong = k.id in held)
         }
     }

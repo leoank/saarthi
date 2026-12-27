@@ -300,7 +300,7 @@ private fun Names(questions: List<Question>, names: List<String>, reply: Reply, 
             val show = remember { BringIntoViewRequester() }
             if (one) LaunchedEffect(here) { if (here) show.bringIntoView() }
             Row(
-                Modifier.height(40.dp * grown).bringIntoViewRequester(show).press("Go to it") { go(i) }.padding(end = if (one) 24.dp else 0.dp).semantics(mergeDescendants = true) { selected = here; stateDescription = if (done) "answered" else "still open" },
+                Modifier.height(48.dp * grown).bringIntoViewRequester(show).press("Go to it") { go(i) }.padding(end = if (one) 24.dp else 0.dp).semantics(mergeDescendants = true) { selected = here; stateDescription = if (done) "answered" else "still open" },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Words(if (done) "✓" else "·", Modifier.width(14.dp * grown).clearAndSetSemantics {}, color = if (done) p.text else p.textDim, strong = done)

@@ -117,7 +117,7 @@ internal fun QuotaOfNew(conn: Connection, q: QuotaInfo, other: ClaudeTokenInfo?,
     val p = paint
     var raising by remember { mutableStateOf(false) }
     if (quotaState(q) != QuotaState.SPENT) {
-        Lines(hang = true, foot = 9.dp) { Line(Modifier.step(16.dp)) { Words(shownName(quotaLeft(q)), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
+        Lines(hang = true, foot = 13.dp) { Line(Modifier.step(16.dp)) { Words(shownName(quotaLeft(q)), color = if (quotaState(q) == QuotaState.QUIET) p.textDim else p.attention, lines = 2) } }
         return
     }
     Lines(hang = true, foot = 11.dp) {

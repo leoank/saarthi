@@ -201,7 +201,7 @@ internal fun FolderStands(model: AgentsModel, at: FolderAt, look: () -> Unit) {
     val says = folderSays(f)
     if (says.isEmpty()) return
     val color = if (f.trust == FolderTrust.CHANGED) paint.attention else paint.textSoft
-    Lines(Modifier.press("What the folder would run", onClick = look), foot = 15.dp, hang = true) {
-        Line(Modifier.step(9.dp), end = { Glyph("next", paint.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(says, color = color, lines = 2) }
+    Lines(Modifier.press("What the folder would run", onClick = look), foot = 19.dp, hang = true) {
+        Line(Modifier.step(29.dp), end = { Glyph("next", paint.textDim, Modifier.padding(end = Guide.Bearing).beside()) }) { Words(says, color = color, lines = 2) }
     }
 }

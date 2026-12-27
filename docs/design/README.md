@@ -207,8 +207,8 @@ Three details that made the difference between "precise" and "cheap":
   their box.
 - A leaf or a wheel is centred by its drawn bounds too.
 
-A target to touch is at least 48 by 48, also where the drawing is small. Rows are 72, the
-new-session line 56, each half of the controls line 48.
+A target to touch is at least 48 by 48, also where the drawing is small: then the touch reaches further than what is drawn (`Modifier.reach`). Rows are 72, the
+new-session line 56, each half of the controls line 48, and so is a line of a form.
 
 ## The headline
 

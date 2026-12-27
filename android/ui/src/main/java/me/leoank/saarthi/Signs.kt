@@ -143,7 +143,7 @@ fun GlyphSign(name: String, color: Color = paint.textSoft) {
 /** An icon to touch, at the right end of a line: its ink ends [after] before the target's edge,
  *  and the target is 48 high however small the drawing is. */
 @Composable
-fun GlyphButton(name: String, label: String, color: Color = paint.textSoft, before: Dp = 8.dp, after: Dp = Guide.Right, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun GlyphButton(name: String, label: String, color: Color = paint.textSoft, before: Dp = 15.dp, after: Dp = Guide.Right, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(modifier.press(enabled = enabled, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.CenterStart) {
         Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(before))

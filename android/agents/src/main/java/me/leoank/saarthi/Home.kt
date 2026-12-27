@@ -220,7 +220,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         else -> (when (live) { 0 -> "no sessions, "; 1 -> "1 session, "; else -> "all $live sessions, " }) + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
     }
     Box {
-        Lines(Modifier.press("Choose what is shown") { if (down) openSettings() else open = true }, foot = 13.dp) {
+        Lines(Modifier.reach("Choose what is shown", below = true) { if (down) openSettings() else open = true }, foot = 13.dp) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("sift", p.textDim) }, end = { Glyph(if (down) "next" else "down", p.textDim, Modifier.padding(end = Guide.Bearing).alpha(if (filtered) 0f else 1f).beside()) }) {
                 Words(text, color = if (down) p.bad else if (filtered) p.text else p.textSoft, lines = 2)
             }

@@ -124,12 +124,12 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         PageHead("history", Pane.History, back)
         Box {
             val filtered = model.filter.count(withRepo = false) > 0
-            Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 13.dp) {
-                Line(Modifier.step(23.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
+            Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 19.dp) {
+                Line(Modifier.step(29.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
                     Words(if (filtered) filterSummary(model, withRepo = false).joinToString(", ") else "all sessions", color = if (filtered) p.text else p.textSoft)
                 }
             }
-            if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
+            if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(state = projects.list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {

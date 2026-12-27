@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.saarthi_core.NodeInfo
@@ -171,8 +172,10 @@ fun HealthScreen(
         LazyColumn(Modifier.fillMaxSize().padding(top = 50.dp * grown), contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp)) {
             item(key = "itself") { Itself(node, latest) }
             item(key = "load") {
-                Headline(Pane.Load, Modifier.padding(top = 36.dp), end = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Its hours reach into the first chart.
+                Headline(Pane.Load, Modifier.zIndex(1f).padding(top = 36.dp), end = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(31.dp)) {
+                        // 48 or more from the middle of one to the next one's.
                         ranges.forEachIndexed { i, (name, _) -> Quiet(name, "The last $name", Modifier.padding(vertical = 8.dp), on = i == range) { range = i } }
                     }
                 })
@@ -192,8 +195,8 @@ fun HealthScreen(
                 item(key = "sessions") { Headline(Pane.Sessions, Modifier.padding(top = 47.dp, bottom = 10.dp), note = "${sessions.size}") }
                 items(sessions.sortedByDescending { it.startedMs }, key = { "s" + it.id }) { s ->
                     val waits = conn.pending.any { it.nodeId == s.nodeId && it.sessionId == s.id }
-                    Lines(Modifier.press("Open the session") { openSession(s) }, foot = 15.dp) {
-                        Line(Modifier.step(25.dp), sign = { SignMark(if (waits) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready) }, end = { Words(shortAge(s.startedMs), color = p.textDim) }) { Words(s.title(), Modifier.titleOf(pageOf(s.nodeId, s.id))) }
+                    Lines(Modifier.press("Open the session") { openSession(s) }, foot = 19.dp) {
+                        Line(Modifier.step(29.dp), sign = { SignMark(if (waits) Sign.NeedsYou else if (sessionWorking(s)) Sign.Works else Sign.Ready) }, end = { Words(shortAge(s.startedMs), color = p.textDim) }) { Words(s.title(), Modifier.titleOf(pageOf(s.nodeId, s.id))) }
                     }
                 }
             }
