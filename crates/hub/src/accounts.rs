@@ -271,6 +271,13 @@ pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &
     hub.live.tell(crate::live::News::Rights);
     tracing::info!(account = %name, %person, %ends, %by, "sharing changed");
     if ends {
+        // How much of it was theirs goes with it: only once the policies have heard, as what waits at the limit is let go by
+        // this, and has to be refused then.
+        for q in hub.db.quotas().await.map_err(internal)? {
+            if q.account == name && matches!(&q.whom, Whom::Person(p) if p == person) {
+                hub.quotas.remove(&q.id).await.map_err(internal)?;
+            }
+        }
         say_shared_no_more(hub, name, &[person.into()]).await;
     } else if tell_first {
         // A quota is set before the account is shared, so what they may use is known.

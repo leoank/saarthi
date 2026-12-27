@@ -1838,7 +1838,6 @@ function wire() {
     const stays = n ? ` The ${n === 1 ? "session stays, and can" : `${n} sessions stay, and can`} go on under another account.` : "";
     askHere($("share-ends").parentElement, `Share ${q.account} no more with ${q.person}? What is just being written is finished, and the next request is refused.${stays}`, "share no more", "ending it", "keep it shared", async () => {
       await call("POST", `/api/accounts/${encodeURIComponent(q.account)}/share`, { person: q.person, ends: true });
-      if (q.id) await call("DELETE", `/api/quotas/${encodeURIComponent(q.id)}`);
       await load();
       $("dlg-share").close();
       toast(`${q.account} is shared with ${q.person} no more.`);

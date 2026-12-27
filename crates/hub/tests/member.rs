@@ -1418,7 +1418,16 @@ async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
         (&push["kind"], &push["account"], &push["session_id"]),
         (&json!("sharing"), &json!("osprey"), &json!(id))
     );
-    // And that it is again, with what she may use of it, said once however often it is shared.
+    // Her limit went with it, so it is set again. And that it is shared again, with what she may use of it, is said once,
+    // however often it is shared.
+    let left = h.asks(&h.owner, async |c| c.quotas().list(ListQuotasRequest {}).await).await.unwrap().quotas;
+    let whom = |q: &Quota| q.whom.clone().unwrap();
+    assert!(left.iter().all(|q| whom(q) != quota::Whom::Person("ana".into())), "{left:?}");
+    assert!(left.iter().any(|q| whom(q) == quota::Whom::Person("bittern".into())), "nobody else's goes: {left:?}");
+    let whom = Some(quota::Whom::Person("ana".into()));
+    let q =
+        Quota { account: "osprey".into(), whom, period: quota::Period::Day.into(), most: 5e6, ..Default::default() };
+    h.asks(&h.owner, async |c| c.quotas().set(SetQuotaRequest { quota: Some(q) }).await).await.unwrap();
     h.shares("ana", false).await;
     let push = pushed(&mut hears).await;
     assert_eq!(push["title"], "owner shares osprey with you");

@@ -59,7 +59,7 @@ She invites it on the page, *clients*, *invite a phone or a laptop*, and points 
 
 ## When she goes
 
-- **The account alone**: `saarthi ctl share work ana --end`. Her next request under it is refused, whatever it is at.
+- **The account alone**: `saarthi ctl share work ana --end`. Her next request under it is refused, whatever it is at, and her limit on it is removed.
 - **Altogether**: the page, *people*, her row, *offboard*; or `saarthi ctl admin offboard ana --yes`. Her passkeys, clients, machines and apps stop at once, and what was shared with her or was hers. What ran on her laptop is over on your
   record. There it may run on, under its own login: `saarthi` on it says *the hub knows this machine no more*, and it is hers.
 - Her machines are no more among yours that are away: `saarthi ls nodes --all` has them, and on the page *show revoked*.

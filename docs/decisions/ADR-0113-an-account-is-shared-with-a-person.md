@@ -52,7 +52,7 @@ Its owner and an admin see with whom it is shared (`Account.shared_with`), and a
 **8. Who is told.** The person, by a notification, that an account is shared with them and how much of it is theirs: a client sets the quota first, so the hub knows it. At the end, only if a session of theirs is under the account, as nothing else changes for them then; by *share no more*, as the account is
 revoked, and as its owner leaves. Said once: an account that is shared already is shared again in silence. Its owner and an admin hear neither.
 - Decided by the owner on 2026-12-27, with the rest of what the screens show: they see how full it is, their own part and everybody else's as one number, and whoever owns an account shares it.
-- **A quota that was a person's stays when the sharing ends.** The page removes it with it; `saarthi ctl share --end` leaves it, and `remove-quota` takes it.
+- **How much was theirs ends with it.** The hub removes that person's quotas on the account as the sharing ends, whoever ends it and by which client. Shared again, a limit is set again.
 
 ## Alternatives considered
 - **Ending the sessions when the sharing ends**: loses work that could go on under another account.

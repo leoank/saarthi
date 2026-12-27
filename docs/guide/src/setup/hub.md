@@ -184,7 +184,7 @@ An admin can do the same, and a client of your own:
 $ saarthi ctl set-quota work --person ana --percent 20       # first how much, if it is not to be all
 $ saarthi ctl share work ana
 work is shared with ana
-$ saarthi ctl share work ana --end
+$ saarthi ctl share work ana --end                          # her limit on it goes too
 ```
 
 - **They spend it** on their machines, and so do their apps and agents. They change nothing of it and share it no further.
@@ -192,7 +192,7 @@ $ saarthi ctl share work ana --end
   theirs. Of what others do under it they see nothing but that the rest is used. They hear of it when a window is used up, or a quota of theirs is nearly or wholly.
 - **In the app and the terminal** the account has your name beside it, *yours* with a bar that is full at their limit, and under it how much of the account is used in all and how much of that by others. In your own app a line for each person says how much they have.
 - **They are told** by a notification that you share it with them, and how much of it is theirs. When it ends they are told only while a session of theirs is under it, as that one stops at its next request.
-- **To end it holds from their next request**, on whatever machine. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
+- **To end it holds from their next request**, on whatever machine, and their limit on the account is removed with it, wherever you end it. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
   can go on under another account: the app offers one under the refused turn and sends the prompt again with it, the terminal by `ctrl-r`. The same happens when you offboard them, and to everybody when the account is revoked.
 - Who shares learns whether there is a person of that name on the hub. The page shows the names to admins alone; anybody else writes one.
 - How much somebody has used is counted while the account has a quota, any one. Without one their line says only that they may use all of it.

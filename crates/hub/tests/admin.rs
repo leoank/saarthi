@@ -660,7 +660,8 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     assert_eq!(ana.post(hers, json!({"person": "owner"})).await.0, StatusCode::OK);
     assert_eq!(ana.post(hers, json!({"person": "owner", "ends": true})).await.0, StatusCode::OK);
     let limit = format!("/api/quotas/{}", limit["id"].as_str().unwrap());
-    assert_eq!(ana.call(reqwest::Method::DELETE, &limit, None).await.0, StatusCode::OK);
+    let gone = ana.call(reqwest::Method::DELETE, &limit, None).await.0;
+    assert_eq!(gone, StatusCode::NOT_FOUND, "it went with the sharing");
     let of = |q: &Value| format!("/api/quotas/{}", q["id"].as_str().unwrap());
     let more = set(&others, json!({"id": of_ana["id"], "person": "ana", "most": 9e9}));
     assert_eq!(ana.post("/api/quotas", more).await.0, StatusCode::FORBIDDEN);
