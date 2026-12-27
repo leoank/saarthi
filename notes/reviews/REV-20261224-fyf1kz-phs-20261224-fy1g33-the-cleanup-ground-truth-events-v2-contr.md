@@ -687,7 +687,7 @@ which account a session ran under. Those sessions have other ids than they had t
 - 2026-12-25 10:23 agent:claude addressed in 7f3b1be: 9edce0a has its test; the other two had theirs in the node crate.
 - 2026-12-27 08:34 agent:claude-reviewer resolved: Read 7f3b1be: the order on disk has a test that holds the writer of the marks in a pipe, and nothing_is_lost says what it does not see. I ran the suites green and did not take the three fixes out again, so that each test fails without its fix is the author's word.
 
-### T44 (open) crates/hub/src/db.rs:226-229 @ 4c25fa4
+### T44 (addressed) crates/hub/src/db.rs:226-229 @ 4c25fa4
 ```rs
     pub async fn session_id(&self, node_id: &str, s: &Session) -> Result<String> {
         if s.harness_session.is_empty() {
@@ -695,8 +695,9 @@ which account a session ran under. Those sessions have other ids than they had t
         }
 ```
 - 2026-12-27 08:34 agent:claude-reviewer: [must be mended before 0.31] A member's machine reads and overwrites any other person's session whose id it names. When a node reports a session with an empty `harness_session`, its `id` is believed as it is, with no look at whose it is. Two things follow. (1) `store_session`'s `ON CONFLICT (id) DO UPDATE` has no condition on `node_id`, so the other person's row takes the member's cwd, end, mode, account and an empty `harness_session`; by reading `resume_session`, that session can then not be resumed any more. (2) `report` finds nothing under (node, id) and publishes the node's own copy (`unwrap_or(s)`), so an entity `<member's node>/<victim's id>` is made, owned by whom the node says in `launched_by`. From then on `SessionTranscript` with the machine's `sn_`, and v1's `StreamSession` and `SetLabels` with that node's id beside the victim's session id, pass the policies and go to the record by the session's id alone. Run against a real hub: ana, a member with one invited machine, sent such a `Session` over the link; her node got the owner's transcript, her client read it by v1, her label was set on the owner's session, and the owner's row had her cwd and an end. Before the message all of it was refused. It takes a changed node, which she has as it is her machine; an app with `own_node` links the same way (not run). The id is random, but the hub gives it away: a `State.parent` with Claude's own UUID, which stands in `ps` and in file names, came back to her as the hub's `s_…` (run too). v2 is not hit, as it takes the node from the record. 0.30.1 has the same code in `session_id`; other people come with 0.31. Refuse an id here that is another node's, whatever `harness_session` says; put `WHERE sessions.node_id = excluded.node_id` on the upsert; make no entity of a session that was not stored; and look up `parent` only among sessions of the same person.
+- 2026-12-27 09:13 agent:claude addressed in 52a5843: One question of the record, Db::may_name, holds every way in which a node names a session: reports and registration, events, how it was begun, requests, API heads, and a command's answer that names one. The upsert has the node in its condition, and entities are made of the record alone. A parent is looked for among the node's own sessions, so no s_ id is told. ADR-0110 has a table of each entry point; crates/hub/tests/anothers_session.rs is your probe by every one of them.
 
-### T45 (open) crates/hub/src/control/v2/sessions.rs:282-285 @ 4c25fa4
+### T45 (addressed) crates/hub/src/control/v2/sessions.rs:282-285 @ 4c25fa4
 ```rs
         let begin = Begin {
             node: self.node_called(client, &r.node).await?,
@@ -704,8 +705,9 @@ which account a session ran under. Those sessions have other ids than they had t
             create: r.create,
 ```
 - 2026-12-27 08:34 agent:claude-reviewer: [must be mended before 0.31, or said in the guide and the ADR as a hole] A session in a sandbox gets out of its bounds by starting another one elsewhere. What a session starts has its profile, mode, account and bounds, but `cwd` is taken as asked, and neither the policies (`session-spawns`) nor the node look at it beyond the spawn roots. The working directory is what a box may write, so any session reads and writes every directory under the machine's spawn roots by way of a child, with `create` new ones too; a fork takes a `cwd` in the same way (read, not run). Run on macOS with real seatbelt: A, profile `box`, `bypassPermissions`, in `work/app`, was refused `cat work/other/secret` and a write there. Over A's own `control.sock`, `Sessions.Start` with `cwd = work/other` and nothing else was allowed; the child, in the same profile and mode, read the secret and wrote a file there. In `bypassPermissions`, which ADR-0116 names as the mode for work with nobody there, no person is asked at any point. The parent has the child's replies by `wait`. The guide says that such a session "sees its working directory, the Nix store and what the profile lists" and that the rest of the home is out of its reach; ADR-0110, 5 says that a session must not get by another's hand what it is refused itself. Neither names the directory. For a session in a sandbox let a child begin only in its own directory or below it, on the real path, as the node resolves it, and test it from inside a box. On the host nothing changes, as nothing holds it there.
+- 2026-12-27 09:13 agent:claude addressed in 23df33c: The hub says which session asks (Command.for_session) and the node judges by the real path, against the directory that it wrote down the session was started in: a start, a fork and a resume, and create only below it. On another machine a boxed session starts none, by a rule of the hub's own. In crates/core/tests/boxed.rs under real sandboxes. Between the last look and bubblewrap's start a moment is left for a link; ADR-0110 says so. A relative is mended too: by a .git or a transcript that it wrote, a boxed session had another project's memory.
 
-### T46 (open) crates/hub/src/people.rs:621-653 @ 4c25fa4
+### T46 (addressed) crates/hub/src/people.rs:621-653 @ 4c25fa4
 ```rs
 pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
     let (kind, name, ..) = live_token(&hub.db, id).await?;
@@ -742,8 +744,9 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
     }
 ```
 - 2026-12-27 08:34 agent:claude-reviewer: [should be mended before 0.31; small] A device that was revoked goes on getting the pushes. `revoke` ends the credential and its streams, and leaves the row in `push_endpoints`; `Client::"<name>"` stays in the live entity set as well, in its person, so `notifies_of` still says yes for it. Run: a phone joined by an invite and registered an endpoint, was revoked with `invited`, its next call was refused in the right words, and the next turn's end was posted to its endpoint all the same. A permission's push has up to 200 characters of the command, and a question's its words. By reading: it lasts until the hub is started again, when the name has no entity any more, and begins again when a new phone joins under the same name, as the row is by name. ADR-0110's table says of a stolen phone: "revoke it on the page: its next call fails and its streams close". Offboarding is not hit, as `the-offboarded` forbids it. Delete the endpoints of the name where the token goes, for rotated ones too or say why not, and test it with an endpoint. 0.30.1 does not delete them either.
+- 2026-12-27 09:13 agent:claude addressed in 97baec9: The endpoints go with the credential: revoked, rotated, replaced or its person offboarded, an app's too; its streams end as before. A hub that starts forgets those that nobody holds, so what 0.30 left behind goes. crates/hub/tests/heard_no_more.rs has a new phone of the same name that hears nothing.
 
-### T47 (open) crates/hub/src/control/sessions.rs:327-337 @ 4c25fa4
+### T47 (addressed) crates/hub/src/control/sessions.rs:327-337 @ 4c25fa4
 ```rs
     pub(crate) async fn interrupt_session(
         &self,
@@ -758,3 +761,4 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
     }
 ```
 - 2026-12-27 08:34 agent:claude-reviewer: [may wait] v1's `Interrupt` carries a prompt past a policy that forbids prompts. v2's `Send` with `When::Interrupt` asks for `Prompt` and `Interrupt`; here, for v1's `then_prompt`, `Interrupt` alone is asked. Run: with `forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Prompt", resource)` stored, v1 `Prompt` by the phone was refused, and v1 `Interrupt` with `then_prompt` was taken and the words reached the session. With the built-in policies nobody has the one right without the other, so it takes a policy of one's own; an app and a session have no v1. Ask for `Prompt` here when there is a `then_prompt`, and v2 need not ask by itself.
+- 2026-12-27 09:13 agent:claude addressed in 63ff91a: Prompt is asked in interrupt_session when there are words, and v2 asks no more by itself. The same for a resume with a prompt and for a waiting prompt that is sent now. A fork's and a new session's first prompt go with Spawn, which the guide says.
