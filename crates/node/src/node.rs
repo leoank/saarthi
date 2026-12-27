@@ -783,6 +783,7 @@ mod tests {
         Node::start(options(&state)).await.unwrap().stop().await;
         assert_eq!(mode(&state), 0o700);
         // The machine's own of before too; an app's that was there is as the app has it.
+        #[cfg(feature = "daemon")]
         for (machine, is) in [(Some(crate::machine::Machine::of(dir.path())), 0o700), (None, 0o755)] {
             std::fs::set_permissions(&state, PermissionsExt::from_mode(0o755)).unwrap();
             Node::start(Options { machine, ..options(&state) }).await.unwrap().stop().await;
