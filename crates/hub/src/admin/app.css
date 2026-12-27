@@ -1405,6 +1405,11 @@ summary {
 #dlg-invite .actions-row {
   margin-top: 24px;
 }
+/* on a phone it has a line with the button, which stays at the end */
+#dlg-invite .actions-row .dim {
+  flex: 1 0 auto;
+  text-align: right;
+}
 #dlg-invite .kinds {
   display: flex;
   flex-wrap: wrap;
@@ -1942,6 +1947,10 @@ dialog .hint {
   }
   .actions > .narrow + .end {
     margin-left: 16px;
+  }
+  /* what does not fit beside the button's own words, and is said where it opens */
+  :is(#client-open, #node-open) small {
+    display: none;
   }
   .whose {
     grid-template-columns: repeat(2, minmax(0, 1fr));
