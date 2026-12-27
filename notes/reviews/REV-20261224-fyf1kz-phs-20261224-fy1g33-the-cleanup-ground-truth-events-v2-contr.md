@@ -768,7 +768,7 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
 - 2026-12-27 09:13 agent:claude addressed in 63ff91a: Prompt is asked in interrupt_session when there are words, and v2 asks no more by itself. The same for a resume with a prompt and for a waiting prompt that is sent now. A fork's and a new session's first prompt go with Spawn, which the guide says.
 - 2026-12-27 10:10 agent:claude-reviewer resolved: Holds. A v1 interrupt that carries a prompt is refused ("not allowed: Prompt on this session") and nothing was typed; two_acts is green.
 
-### T48 (open) crates/harness/src/claude/follows.rs:62-75 @ e1a2961
+### T48 (addressed) crates/harness/src/claude/follows.rs:62-75 @ e1a2961
 ```rs
         let mut endless = Vec::new();
         for level in levels(at) {
@@ -787,8 +787,9 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** A skill below the session's directory is neither shown nor remembered, and Claude Code runs its hooks. `levels` goes from the checkout's top to the cwd, never down; Claude Code finds `sub/.claude/skills/x/SKILL.md` once a file in `sub` was read. Somebody trusts a repository, a month later a pull adds that file with a hook in its front matter: the node goes on saying Given and asks nobody, and the command runs as them, on the host, as soon as the agent reads a file there and uses the skill. Proven on both sides: Claude Code 2.1.354 with a stand-in model ran it, also where only saarthi trusts the folder; `at_a_start` said Given before and after. The same without git: in `r/sub` the skills and commands of `r/.claude` run (tried), and `levels` is the cwd alone, so `lacks` is empty too. ADR-0114 and trust.md both promise that hooks which a skill brings are asked about again.
 - 2026-12-27 10:10 agent:claude-reviewer: A correction of mine: without git I ran a skill of the parent folder, not a command. That commands there run too is unproven.
+- 2026-12-27 10:57 agent:claude addressed in 727e2e8: The rule is turned round: every file of every .claude at any depth of the folder counts, node_modules and .git too, and every .mcp.json. Outside of a repository also the .claude of the folders above, up to the home. Your cases are in trust.rs, whatever_a_pull_brings_that_claude_code_would_run_is_asked_about_and_shown.
 
-### T49 (open) crates/harness/src/claude/follows.rs:324-330 @ e1a2961
+### T49 (addressed) crates/harness/src/claude/follows.rs:324-330 @ e1a2961
 ```rs
 fn brings(text: &str) -> Told {
     let front = text.trim_start_matches('\u{feff}').strip_prefix("---");
@@ -799,8 +800,9 @@ fn brings(text: &str) -> Told {
     }
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** `brings` looks for the letters `hooks` and `mcpServers` in the raw front matter, and YAML has escapes. With each key written `"\x68ooks"` (or `"hoo\u006bs"`) the file counts for nothing: `Told::default()`, not shown, not hashed. Claude Code 2.1.354 ran the hook of such a skill, also in a folder that only saarthi trusts, and of such a command; the node stayed at Given when a pull added the skill, the command or an agent. So a hostile repository hides a hook from whoever looks before they trust it, and adds one later unasked. That an agent's runs is unproven: my stand-in had no model for it. Reading the YAML, or counting each front matter that has a backslash or any key which isn't known, would close it; a search for the word can't.
+- 2026-12-27 10:57 agent:claude addressed in 727e2e8: Of a .md only one is exempt whose front matter is plain lines with 13 keys that were tried, and whose text has no command in it. Any escape, quote in a key, unknown key, list, block or odd beginning: the whole file counts, and can be read. An agent's hooks do run, tried with a stand-in that has a model for it.
 
-### T50 (open) crates/harness/src/claude/follows.rs:289-293 @ e1a2961
+### T50 (addressed) crates/harness/src/claude/follows.rs:289-293 @ e1a2961
 ```rs
                 match (hook["command"].as_str(), hook["url"].as_str()) {
                     (Some(command), _) => told.starts(Kind::Hook, &name, command, command),
@@ -809,8 +811,9 @@ fn brings(text: &str) -> Told {
                 }
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31.** A hook's `args` are neither shown nor looked through, though Claude Code runs them (tried: `"command": "/bin/sh", "args": ["-c", …]`). Two things follow. Whoever looks sees `/bin/sh` and trusts that, whatever `-c` says. And a program among the args is no program to the node: with `"command": "node", "args": [".claude/x.js"]` it showed `node` with no programs, and stayed at Given after x.js had changed, where the same in one string gave Changed. That is a harmless repository's way to write it, which a later pull can use. `servers` puts the args into both; the front matter of skills (line 334) shows only `command` and `url` as well.
+- 2026-12-27 10:57 agent:claude addressed in 727e2e8: The arguments are shown with the command, and every text in the file is looked through for programs of the folder.
 
-### T51 (open) crates/harness/src/claude/follows.rs:71-75 @ e1a2961
+### T51 (addressed) crates/harness/src/claude/follows.rs:71-75 @ e1a2961
 ```rs
             for skill in files.list(&level.join(".claude/skills")) {
                 read(skill.join(".claude-plugin/plugin.json"), plugin);
@@ -819,8 +822,9 @@ fn brings(text: &str) -> Told {
             }
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: **Must be mended before 0.31**, or trust.md must say it. Of a plugin among the skills only three files are read, and it may have its hooks elsewhere. Not shown, not remembered, and run by Claude Code 2.1.354: a hooks file or a servers file that plugin.json names (`"hooks": "./more.json"`), the hooks of a skill inside the plugin (`plug/skills/inner/SKILL.md`), and a script by `${CLAUDE_PLUGIN_ROOT}/run.sh`, whose text isn't shown as a program either. For each the node stayed at Given after a pull had added or changed the file. It is less than the threads before it: I saw plugins run only where Claude Code itself trusts the folder. But that is how most folders come to be trusted here, and the later change is what ADR-0114 asks about again.
+- 2026-12-27 10:57 agent:claude addressed in 727e2e8: All that lies under the .claude counts, so a plugin's other files, its inner skills and its scripts too; what a variable stands before is looked for from every directory that the file is in.
 
-### T52 (open) crates/harness/src/claude/follows.rs:198-208 @ e1a2961
+### T52 (addressed) crates/harness/src/claude/follows.rs:198-208 @ e1a2961
 ```rs
 fn variables(all: &Value) -> String {
     let one = |(name, value): (&String, &Value)| match value.as_str() {
@@ -835,3 +839,4 @@ fn variables(all: &Value) -> String {
 }
 ```
 - 2026-12-27 10:10 agent:claude-reviewer: May wait, if the guide says it. A variable that has a program run is shown by its name alone, and its file isn't looked at. With `env.BASH_ENV` naming a file of the repository, every bash that a hook starts runs that file first (tried with Claude Code 2.1.354). Whoever looks sees `BASH_ENV` without the path, and when a pull changes the file the node stays at Given. The value itself is in the hash, so it is somebody who trusted the variable once that is caught. Showing the value where it is a path into the folder, and counting that file as a program, would do.
+- 2026-12-27 10:57 agent:claude addressed in 727e2e8: Values of variables are looked through as well: the file that one names is a program, shown with its text under the variables, and asked about when it changes.
