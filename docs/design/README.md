@@ -716,8 +716,11 @@ every badge and button. The owner chose its list, its buttons and its settings i
 - **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under
   it is the rest, and what can be done.
 - **An account's quotas** stand in its opened row, when it has any: the week as one bar of the whole window, cut into the projects that it went to, the most first, each
-  named under it with its percent. What is no project's is named as what it is, in `rule-strong`: *elsewhere*, *no session the hub knows*, *sessions you do not see*. Under it each quota on a
+  named under it with its percent. What is no project's is named as what it is, in `rule-strong`: *elsewhere*, *no session the hub knows*, *others*. Under it each quota on a
   line, the nearest to its end first, with a bar that is full at its own limit and a mark there: `run`, from four fifths on `attention`, used up `bad` with a cross and the word.
+- **An account that is shared** has a line for each person between the week and the quotas: their seal, a bar that is full at their limit, and how many sessions of theirs run under it now. Who may use all of it has no end, so their line is dotted, the whole
+  week. *share it* asks with whom and how much in one step, and says in a sentence what that allows and what the other sees; *change* has the end of it at the left. The other person sees whose it is where the owner sees a seal,
+  how much of their part they have used, and everybody else as one plain part of the week. No text says *her* or *his*: the hub does not know.
 - **An invite's code stands there at once** (`dlg-invite`): the code at the left, dark on light in every theme as a camera wants it; at the right how long it is good, over a line that runs down and
   is in `attention` in the last minute, the link, and in lines what can be changed: for whom, its name, how long. A change makes a new code and ends the one before. A machine's name has to be known first, so
   a dashed square waits for it where the code will be. Whoever takes it stands in the code's place, with their seal, without a touch. Closed, an invite that nobody took is withdrawn; *leave it open* keeps it.
