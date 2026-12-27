@@ -55,6 +55,20 @@ configuration file: so ours has to say `untrusted` itself.
 2. On macOS inside a seatbelt profile of ours: the node's `base.sb` and the rules that `seatbelt.rs` writes for a session, with one more line for the port of the stand-in. On Linux inside `bwrap` with the arguments of `bubblewrap.rs`, in a virtual machine as `nix/boxes.nix` has one; there the stand-in runs beside it in the box, whose loopback is its own.
 3. A repository's files with each way to say trust; the answers that are none; the client gone; resume; login; the memory.
 
+### A further round: which directory is it that is not trusted
+Written on 2026-12-27 after the harness was built, before this was run. The harness says `untrusted` for the session's directory alone. The source looks a trust up by *each directory* that has a `.codex`, from the project's top down to the session's own: by its own path, then by the project's top, then by the main checkout's;
+each as it is given and with its links followed. The two runs so far had nobody's trust but ours in the configuration. A person who uses Codex in a repository has it there as trusted, and a profile may name that `config.toml`.
+
+Six places, each with a `.codex` that has a server, a rule that allows `touch`, and a hook, each of which leaves a mark: a folder within the repository, with one more `.codex` on the way; a git worktree whose main checkout is elsewhere; a directory by a link; `/tmp` for `/private/tmp`; a directory whose parent has a `.codex` and is in no git. At the start, and gone on with.
+
+- P13. With no trust of the person's, *the directory alone* holds in all of them, and Codex writes none down.
+- P14. **With the repository, or its main checkout, trusted in the person's own `config.toml` it does not**: in a folder within it, and by the main checkout in the worktree, the server runs and the rule lets a command go unasked. In the parent without git nothing of the parent's is looked at, as the project's top is the directory itself.
+- P15. With `untrusted` said for the directory **and every one above it** it holds in all, whatever the person trusts, as the first look at each directory finds our word.
+- P16. The same when it is gone on with.
+- P17. A hook runs only where its own hash is trusted besides, so it leaves no mark even in the control, unless Codex is told to pass over that.
+
+`spikes/46-codex/trust.py`, in seatbelt here and in bubblewrap in the virtual machine.
+
 ## Success criteria
 A yes or a no to each of a to e, for each system, with what was seen; and the table of the deeds against Claude Code and Pi, on which ADR-0116 says what is promised.
 
