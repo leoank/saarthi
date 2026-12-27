@@ -204,7 +204,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
     // be about to be told of.
     let failed = |e: anyhow::Error| Status::internal(format!("{e:#}"));
     let known = hub.db.launched_by(&head.session).await.map_err(failed)?;
-    if known.as_ref().is_some_and(|(of, _)| *of != node_id) {
+    if !head.session.is_empty() && !hub.db.may_name(&node_id, &head.session).await.map_err(failed)? {
         tracing::warn!(%node, session = %head.session, "refused a Claude API request in another node's session");
         return Err(Status::permission_denied("that session is not this node's"));
     }

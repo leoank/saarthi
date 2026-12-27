@@ -196,8 +196,7 @@ impl Hub {
             ..begun
         };
         self.db.store_session(node, &over).await.map_err(internal)?;
-        let stored = self.db.session(node, id).await.map_err(internal)?.unwrap_or(over);
-        publish_session(self, node, stored).await.map_err(internal)
+        publish_session(self, node, id).await.map_err(internal)
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.

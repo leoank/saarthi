@@ -400,8 +400,7 @@ async fn serve_node(
     }
     hub.show_node(&node_id).await?;
     for s in register.sessions.into_iter().chain(gone_sessions) {
-        let s = db.session(&node_id, &s.id).await?.unwrap_or(s);
-        publish_session(hub, &node_id, s).await?;
+        publish_session(hub, &node_id, &s.id).await?;
     }
     for request in register.pending {
         asked(hub, &node_id, name, request).await?;
@@ -452,7 +451,7 @@ async fn serve_link(
                 next = more_events(inbound, &mut events);
                 store(hub, node_id, going, events, renamed, tx).await?;
             }
-            Some(Body::CommandResult(r)) => hub.live.finish(r).await,
+            Some(Body::CommandResult(r)) => hub.live.finish(node_id, r).await,
             Some(Body::Register(_)) => bail!("registered twice on one stream"),
             Some(other) => {
                 passed_over(report(hub, node_id, name, other, renamed, tx).await, "what a node reported", name)?;
@@ -479,9 +478,7 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
             if db.store_session(node_id, &s).await? {
                 hub.notifier.ended(name, node_id, &s);
             }
-            // As stored: the node's copy lacks what the hub keeps of it, such as its title.
-            let s = db.session(node_id, &s.id).await?.unwrap_or(s);
-            publish_session(hub, node_id, s).await?;
+            publish_session(hub, node_id, &s.id).await?;
         }
         Body::Health(h) => {
             db.store_health(node_id, &h).await?;
@@ -502,10 +499,12 @@ async fn report(hub: &Hub, node_id: &str, name: &str, what: Body, renamed: &mut 
             if let Some(p) = db.open_pending(node_id, &c.pending_id).await? {
                 closed(hub, node_id, &p.session_id, &c).await?;
             }
-            publish(
-                hub,
-                update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
-            );
+            if db.request(&c.pending_id).await?.is_some_and(|r| r.node == node_id) {
+                publish(
+                    hub,
+                    update::Body::PendingClosed(PendingClosedOnNode { node_id: node_id.to_string(), closed: Some(c) }),
+                );
+            }
         }
         // Taken where they come.
         Body::Event(_) | Body::Register(_) | Body::CommandResult(_) => {}
@@ -607,10 +606,8 @@ async fn begun_there(hub: &Hub, node_id: &str, id: &str, begun: &node::Begun) ->
     };
     let held = crate::db::Held { bounds: bounds.unwrap_or_default(), lent };
     let how = Session { profile, permission_mode, ..Default::default() };
-    if hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await?
-        && let Some(session) = hub.db.session(node_id, id).await?
-    {
-        publish_session(hub, node_id, session).await?;
+    if hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await? {
+        publish_session(hub, node_id, id).await?;
     }
     Ok(())
 }
@@ -640,10 +637,8 @@ pub(crate) async fn tell(hub: &Hub, s: Stored) -> Result<()> {
     if let Some(windows) = s.windows() {
         token_usage(hub, node_id, id, windows, s.event.time_ms).await?;
     }
-    if s.shown
-        && let Some(session) = hub.db.session(node_id, id).await?
-    {
-        publish_session(hub, node_id, session).await?;
+    if s.shown {
+        publish_session(hub, node_id, id).await?;
     }
     Ok(())
 }
@@ -685,7 +680,7 @@ pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>,
         if was.as_ref().is_some_and(|w| silent.iter().any(|a| !w.contains(a))) {
             let mut agents = hub.db.agents(&id).await?;
             agents.retain(|a| silent.contains(&a.id));
-            if let Some(session) = hub.db.session(&node_id, &id).await? {
+            if hub.db.session(&node_id, &id).await?.is_some() {
                 let event = v2::Event { session: id.clone(), ..Default::default() };
                 hub.live.publish_event(Arc::new(Stored {
                     node_id: node_id.clone(),
@@ -693,7 +688,7 @@ pub async fn tell_of_silence(hub: &Hub, said: &mut HashMap<String, Vec<String>>,
                     agents,
                     ..Default::default()
                 }));
-                publish_session(hub, &node_id, session).await?;
+                publish_session(hub, &node_id, &id).await?;
             }
         }
         are.insert(id, silent);
@@ -762,9 +757,10 @@ fn publish(hub: &Hub, body: update::Body) {
     hub.live.publish(Update { body: Some(body) });
 }
 
-/// A session to the clients watching, with its reply preview.
-pub(crate) async fn publish_session(hub: &Hub, node_id: &str, mut session: Session) -> Result<()> {
-    session.node_id = node_id.to_string();
+/// A session to the clients watching, with its reply preview: as the record has it, and never as its node says it, as the
+/// policies go by this. One that is not that node's there is none.
+pub(crate) async fn publish_session(hub: &Hub, node_id: &str, id: &str) -> Result<()> {
+    let Some(session) = hub.db.session(node_id, id).await? else { return Ok(()) };
     // Into the entity set before any watcher is asked whether it may see it.
     hub.authz.set_session(node_id, &session)?;
     publish(hub, update::Body::Session(session));

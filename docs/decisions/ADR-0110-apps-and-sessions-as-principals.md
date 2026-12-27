@@ -148,6 +148,28 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - An agent that was told no more than `not allowed: Spawn on this node` took it for a matter of accounts, and asked its person for another login. The refusals say now what a session may, and how many live.
 - A hub of 0.30 knows no session as a caller: the node says so, and nothing is done by the machine's client instead. A session of a node of 0.30, or under a `saarthi run` of that time, has no socket and calls as before.
 
+**What a machine may say (2026-12-27).** A machine's node is a program that its person can change, and people beside the owner have machines. So **a node speaks of its own sessions alone**: of one that the record has as that node's (a session, one that it was asked to start, one deleted), or as nobody's yet. That is one question, `may_name` in `db.rs`, asked with the message at hand and not once for a link. A review found that a node which reported a session by its bare id took over another person's, and read it.
+
+| Where a node names a session | What holds it |
+|---|---|
+| `Session`, and `Register.sessions` | `Db::session_id` asks `may_name`. One with its harness's id is given another id, as where a state directory was copied to a second machine; one without cannot be told of that and is refused. The upsert has the node in its condition |
+| what the policies know of a session | `publish_session` takes an id and reads the record by node and id. What the node says of a session (its launcher too) makes no entity |
+| `Arrival`: events, records | `Batch::open` asks `may_name`; left out, and the link goes on |
+| `Arrival.begun`: who started it, labels, bounds | `Db::begun_there` asks `may_name` |
+| `PendingRequest`, `Register.pending` | a fact of its session, so as an event; who listens is told of what was stored alone |
+| `PendingClosed`, `Register.closed` | found by node and id; nobody is told that another node's is closed |
+| `State.parent` | looked for among the node's own sessions. Of any other the harness's id stays as it was said, so that no `s_…` is learned by it |
+| `CommandResult.command_id` | taken from the node that was asked alone |
+| `CommandResult.session_id`: made for this call before | `may_name`; the start fails |
+| `ClaudeApiHead.session`: whom an answer is counted for | `may_name`, or none |
+| `SessionTranscript` | the entity, which is there by the record alone. A fork is its node's before that is asked for it, and what it inherits is all that a node reads of another's |
+| `TunnelUp.id` | the node that was asked to dial it (ADR-0057) |
+| `saarthi-session`, beside a machine's credential | a session that lives, on the machine whose credential it is (4) |
+| `Session.account`, `AccountRequest` | an account that the node may use (ADR-0113) |
+| shells, services, memory, uploads | named within one node, by which they are asked for; a file of a fork's memory is a plain name to the node that takes it (ADR-0087) |
+
+Between nodes a session still moves as it did: a fork has an id of its own and is written down for its node first; a copied state directory gets ids of its own; one deleted stays deleted. A transcript that somebody copied by hand to another machine and forks there no longer shows which session it came from, though both be the same person's.
+
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 
 **What the owner might decide otherwise**, and was not asked: that a session has its socket only when its start asks for it, and not always; that an app's sessions may be prompted by its owner, which they may here.

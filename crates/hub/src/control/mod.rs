@@ -90,6 +90,12 @@ impl Hub {
         within: Duration,
     ) -> Result<CommandResult, Status> {
         let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within).await;
+        if let Ok(result) = &asked
+            && !self.db.may_name(node, &result.session_id).await.map_err(internal)?
+        {
+            tracing::warn!(%node, session = %result.session_id, "a node answers with another node's session");
+            return Err(Status::permission_denied("the machine answers with a session that is another machine's"));
+        }
         by.heard(&asked);
         let result = self.away(node, asked).await?;
         self.by_its_name(node, result).await

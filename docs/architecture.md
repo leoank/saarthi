@@ -223,7 +223,8 @@ away included. The harness's own id is an attribute (`Session.harness_session`).
 session goes by its harness's id, as its files and hooks do, and the link translates both ways
 (`ids.rs`, which keeps them in `session-ids` in the state directory). The hub takes a node's id as
 it is, unless it knows the harness's session under another: then the node lost its state, and is told
-the right one as it registers or as it reports the session.
+the right one as it registers or as it reports the session. An id that the record has as another node's it
+takes from no message (`Db::may_name`; the table in ADR-0110 has each): a node speaks of its own sessions alone.
 
 **Ending.** The node sees a spawned process exit, a pid leave the registry, or a SessionEnd
 hook. When a node registers, the hub ends every session it has as live that the node does not

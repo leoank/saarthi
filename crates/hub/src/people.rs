@@ -321,7 +321,7 @@ async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
                 for s in hub.db.end_turns(&node, &session.id, now_ms()).await? {
                     crate::node_service::tell(hub, s).await?;
                 }
-                crate::node_service::publish_session(hub, &node, session).await?;
+                crate::node_service::publish_session(hub, &node, &session.id).await?;
             }
             // One that was away already has no link that ends.
             hub.show_node(&node).await?;
