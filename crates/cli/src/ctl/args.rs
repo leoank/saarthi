@@ -156,7 +156,7 @@ pub enum Ctl {
         account: AccountChoice,
     },
     /// Label a session, any session, live or ended (ADR-0088): `key=value` to set, `--remove
-    /// key` to take one off; prints its labels after.
+    /// key` to take one off, which no rule gives it again; prints its labels after.
     Label {
         node: String,
         session_id: String,
@@ -165,17 +165,17 @@ pub enum Ctl {
         #[arg(long)]
         remove: Vec<String>,
     },
-    /// The rules that label every session under a directory (ADR-0088).
+    /// The rules that label everybody's sessions under a directory (ADR-0088). `saarthi rules` has the others too.
     LabelRules,
-    /// Set a rule: every session in `dir` or under it gets these labels, unless it has the key
-    /// already; the sessions the hub holds there now too. An admin's.
+    /// Set a rule: every session in `dir` or under it gets these labels, unless somebody
+    /// set the key; the sessions the hub holds there now too. An admin's. `saarthi rule` has more to go by.
     LabelRule {
         id: String,
         dir: String,
         #[arg(value_parser = label, required = true)]
         labels: Vec<(String, String)>,
     },
-    /// Remove a rule; the labels it gave stay.
+    /// Remove a rule, and with it the labels that it gave.
     DeleteLabelRule { id: String },
     /// Usage and time over a period, grouped (ADR-0088): tokens by kind with the accounts and
     /// models that used them, sessions, turns (prompt to last answer), the time they took,

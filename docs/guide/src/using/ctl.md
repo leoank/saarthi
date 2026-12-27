@@ -51,6 +51,7 @@ win over the file.
 > | `keep-awake`, `default-account` `<node>` | `node <node> --keep-awake`, `--account` |
 > | `stats --by <group>` | `stats --group <group>` |
 > | `accounts`, `quotas`, `label-rules` | `accounts`, `quotas`, `rules` |
+> | `label-rule <id> <dir> key=value`, `delete-label-rule <id>` | `rule <id> key=value --dir <dir> --everyone`, `rule <id> --remove` |
 
 Commands that act on something take the node by name or by id, and the request or
 session by its id, as the listings print them.

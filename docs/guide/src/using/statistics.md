@@ -10,29 +10,40 @@ A label is a `key=value` pair on a session, such as `project=saarthi` or `job=12
 session can have up to 16. They come from three places:
 
 - **An app** sets them when it starts a session (see [Apps](../building/apps.md)).
-- **A rule** gives them by folder: every session in a folder, or anywhere under it, gets
-  the rule's labels for the keys it does not have yet. A rule labels the sessions already
-  recorded there when it is set, and each new one as it arrives, wherever it was started:
-  the app, `ctl`, a terminal, `saarthi run`.
+- **A rule** gives them by where a session began: in a folder or anywhere below it, or in a checkout of a repository. It labels the sessions
+  already recorded there when it is set, and each new one as it arrives, wherever it was started: the app, a terminal, `saarthi run`.
 - **You**, on any session, live or ended: *Labels* on *About this session* in the app, `L`
-  on a session in the terminal app, or `saarthi ctl label`. A label you set wins over a
-  rule's. The terminal app asks for the `project` of a session that has none
+  on a session in the terminal app, or `saarthi label`. The terminal app asks for the `project` of a session that has none
   ([Projects](tui.md#projects)).
 
 ```console
-$ saarthi ctl label-rule saarthi ~/workspace/repos/leoank/saarthi project=saarthi
-labelled 212 sessions already there
-saarthi  /Users/ank/workspace/repos/leoank/saarthi  project=saarthi
-$ saarthi ctl label-rule saarthi-linux /home/ank/workspace/saarthi project=saarthi
-$ saarthi ctl label laptop <session id> project=yajna -job    # set one, take one off
-$ saarthi ctl label-rules                                     # the rules
-$ saarthi ctl delete-label-rule saarthi-linux                 # its labels stay
+$ saarthi label s_4f1c2a project=yajna --remove job          # set one, take one off
+s_4f1c2a  project=yajna (client:ctl)
+$ saarthi rule app project=app --remote github.com/me/app --dry-run
+app: 212 sessions gain or change a label, 3 lose one (it is not set)
+$ saarthi rule app project=app --remote github.com/me/app
+$ saarthi rule work project=misc --dir '~/work'               # in quotes, or your shell writes this machine's home
+$ saarthi rules
+work  ~/work  project=misc  ana's
+app  github.com/me/app  project=app  ana's
+$ saarthi rule work --remove                                  # and the labels that it gave
 ```
 
-A rule's folder is a path on the machine the session ran on, so one project checked out
-in different places needs a rule for each. Setting rules is for the hub's admins, since
-they label everyone's sessions. Labels show in a session's About sheet, and the sessions
-list filters by them.
+### Rules
+
+- **A folder** is a whole path, on each machine that has it, or begins with `~`, which is the home of the user on each machine. **A repository** is the host and the
+  path of its address, without `https://` and `.git`: `github.com/me/app`, or `github.com/me` for all that are below. With `--node` a rule is for one machine.
+- **Where a session began counts**, and no `cd` after that. Which repository that was, its machine reads in git's own files (the address of `origin`, or of the only remote that there is), and
+  tells the name alone: a password in the address stays where it is. A machine whose node is older than 0.32 does not tell it, and a rule by repository does not reach its sessions.
+- **What somebody set by hand stays**, whatever a rule says, and what they took off is not given again. Change a rule or remove it, and exactly
+  what it gave changes with it. `--dry-run` says before how many sessions that is.
+- **When several fit**, one's own go before everybody's; then a folder within the checkout, the repository, and a folder above it; then the longer. So a repository is filed as itself though all of `~/work` is `misc`.
+- **A rule is for your own sessions.** Nobody else sees it or is labelled by it. An admin can make one for everybody (`--everyone`), or for somebody (`--person ana`), and sees all. Where such a rule
+  labels a session of yours you see the label, and that a rule gave it.
+
+`saarthi about <session>` and `--json` say of each label who set it. `saarthi ctl label-rule` and `label-rules` stay as they were: an admin's, for everybody, by a whole path.
+Labels show in a session's About sheet, and the sessions list filters by them.
+A [quota](../setup/hub.md#quotas) can go by a label: what you set on your own sessions brings them under one, and out of none that is another's.
 
 ## Statistics
 

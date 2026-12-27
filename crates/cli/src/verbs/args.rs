@@ -92,8 +92,11 @@ pub enum Verb {
     Quotas(With<Nothing>),
     /// What a label is set to, `project` when none is named.
     Labels(With<Labels>),
-    /// The rules that label sessions by their directory.
+    /// The rules that label sessions by the directory or the repository that they began in.
     Rules(With<Nothing>),
+    /// Set a rule for your own sessions, or with `--everyone` for all, or `--remove` one; those that are there gain and lose
+    /// labels by it too, but for what somebody set by hand.
+    Rule(With<Rule>),
     /// One node: how it is, or change it.
     Node(With<Node>),
     /// What a folder's own settings would have a session run, and to trust them.
@@ -491,6 +494,38 @@ pub struct Models {
 pub struct Labels {
     #[arg(default_value = "project")]
     pub key: String,
+}
+
+#[derive(Args)]
+#[command(group = clap::ArgGroup::new("what").args(["dir", "remote", "remove"]).required(true))]
+pub struct Rule {
+    /// Its name: another by the same is in its place after.
+    #[arg(value_parser = id)]
+    pub id: String,
+    /// What the sessions are labelled with, `key=value`.
+    #[arg(value_parser = label, required_unless_present = "remove")]
+    pub labels: Vec<(String, String)>,
+    /// Those that began in this directory of any machine, or below it. `'~/work'`, in quotes, is in the home of each.
+    #[arg(long)]
+    pub dir: Option<String>,
+    /// Those that began in a checkout of this repository, `github.com/some/app`, or of any below that name.
+    #[arg(long)]
+    pub remote: Option<String>,
+    /// On this node alone.
+    #[arg(long, value_parser = id)]
+    pub node: Option<String>,
+    /// Everybody's sessions, which an admin may.
+    #[arg(long, conflicts_with = "person")]
+    pub everyone: bool,
+    /// This person's sessions, which an admin may.
+    #[arg(long, value_parser = id)]
+    pub person: Option<String>,
+    /// Only say how many sessions gain and lose labels.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Take the rule away, and with it the labels that it gave.
+    #[arg(long, conflicts_with_all = ["labels", "node", "everyone", "person", "dry_run"])]
+    pub remove: bool,
 }
 
 #[derive(Args)]
