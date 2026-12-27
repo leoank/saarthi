@@ -63,5 +63,7 @@ Draft, on [[RUN-20261227-5hjtet]]. Claude Code 2.1.354, macOS, a model that stan
 
 7. A skill was found as `skills/<name>/SKILL.md` and no deeper; commands and agents up to nine directories down (H7, [[RUN-20261227-6cbdge]]).
 
+8. As the node starts it ([[RUN-20261227-76r4y8]]): on the host and in both sandboxes the hook and the server of a repository did not run before the folder was trusted, and did after.
+
 So a trust has to remember, for a session's directory: its two settings files, the root's local one, every `.mcp.json` from there up, and what skills, agents and plugins of the repository bring of hooks and servers.
 Not tried: Linux; a login; hooks of a skill that is used; a marketplace that is not a directory.
