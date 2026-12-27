@@ -93,10 +93,10 @@ One a system.
 | P9 | Holds. A model that does not exist is taken without a word, as Pi does. |
 | P10 | Holds, the unsure part too: it goes on with a file of one line that we wrote, with our id, so a session has the id that saarthi gave it. |
 | P11 | Holds for a key. For the tokens of a ChatGPT login the first half holds; but the protocol marks that way *"[UNSTABLE] FOR OPENAI INTERNAL USE ONLY - DO NOT USE"*, which was seen only after the run was written. |
-| P12 | Holds where `kernel.yama.ptrace_scope` is 1. In macOS's sandbox no debugger starts. |
+| P12 | Holds where `kernel.yama.ptrace_scope` is 1. **Where it is 0 it fails**: a command that was allowed found the key in Codex's memory ([[RUN-20261227-50raf3]]). In macOS's sandbox no debugger starts. |
 
 ### What follows
 1. The protocol is `codex app-server`, and ACP is not built.
 2. The promise, on both systems: *it runs in a sandbox of ours; in `manual` it asks you before every command and every change; when nobody answers, nothing runs*. More than *asks by its own rules*, but these are Codex's rules all the same: a version may change them, and the tests against the real one have to say so.
 3. `manual` asks about each `cat`. That is safe and slow; `bypassPermissions` in the sandbox asks nothing. What lies between, reading unasked, would be judged by Codex's own guess at a command (*best-effort*, by its schema) or by ours, and is not offered.
-4. An API key goes in on the stream and is in no file, no environment and no argument. A ChatGPT login goes in by its file in the session's reach, or by the way that is marked as not for us: **the owner's to choose**.
+4. An API key goes in on the stream and is in no file, no environment and no argument; where `ptrace_scope` is 0 a command can still read it from memory, and the session has to say so. A ChatGPT login is left out, by the owner's word of 2026-12-27: "I use chatgpt login. we can wait untill hub can hold openai accounts." What that takes is asked in ADR-0116.
