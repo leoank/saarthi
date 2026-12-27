@@ -1171,6 +1171,30 @@ mod tests {
         assert_eq!(new(&w.starts("repo")), ["plug/hooks/hooks.json"]);
     }
 
+    /// Without git nobody can tell whose the file is: an archive may have brought it, so all that it says is shown (T54).
+    #[test]
+    fn a_local_file_is_called_the_persons_own_only_where_git_does_not_have_it() {
+        let w = World::new();
+        let file = w.repo.join(".claude/settings.local.json");
+        put(file.clone(), r#"{"env": {"BASH_ENV": "$(touch ran)"}, "odd": "touch y"}"#);
+        let what = || w.starts("repo").shown().runs.into_iter().map(|r| r.what).collect::<Vec<_>>().join("|");
+        std::fs::remove_dir(w.repo.join(".git")).unwrap();
+        assert!(what().contains("BASH_ENV=$(touch ran)") && what().contains("touch y"), "{}", what());
+        git(&w.repo, &["init", "-q"]);
+        git(&w.repo, &["add", ".claude/settings.json"]);
+        assert!(!what().contains("touch"), "{}", what());
+        git(&w.repo, &["add", "-f", ".claude/settings.local.json"]);
+        assert!(what().contains("BASH_ENV=$(touch ran)"));
+        // One that is no JSON can be read, unless it is theirs.
+        put(file, "no json");
+        let read = || w.starts("repo").shown().programs.iter().any(|p| p.text == "no json");
+        assert!(read());
+        std::fs::remove_dir_all(w.repo.join(".git")).unwrap();
+        assert!(read());
+        git(&w.repo, &["init", "-q"]);
+        assert!(!read());
+    }
+
     #[test]
     fn a_worktree_in_the_repository_is_no_news_and_what_is_new_in_it_is() {
         let w = World::new();

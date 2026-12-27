@@ -86,6 +86,7 @@ impl Follows for Claude {
         at.above.iter().for_each(|dir| take(dir, false));
         all.extend(at.top.ancestors().skip(1).map(|dir| dir.join(".mcp.json")));
 
+        let mut gone = BTreeSet::new();
         let (mut skills, mut commands, mut agents, mut left) = (0, 0, 0, WORDS);
         let mut todo: VecDeque<PathBuf> = all.iter().cloned().collect();
         while let Some(file) = todo.pop_front() {
@@ -104,7 +105,7 @@ impl Follows for Claude {
             }
             let told: fn(&str) -> Told = match its {
                 [_] if name == "settings.json" => shared,
-                [_] if name == "settings.local.json" => local,
+                [_] if name == "settings.local.json" => unsure,
                 _ if name == ".mcp.json" => servers,
                 _ if name.ends_with(".md") => prose,
                 _ if name.ends_with(".json") => data,
@@ -122,7 +123,11 @@ impl Follows for Claude {
             }
             // The person's own, as long as git does not keep it.
             let own = (its == ["settings.local.json"]).then(|| files.tracked(&file)).flatten();
-            let told = if own == Some(true) { shared(&text) } else { told(&text) };
+            let told = match own {
+                Some(true) => shared(&text),
+                Some(false) => local(&text, true),
+                None => told(&text),
+            };
             let words = told.words.len() + told.dirs.len() + told.runs.iter().map(|r| r.words.len()).sum::<usize>();
             let Some(rest) = left.checked_sub(words) else {
                 said.endless = Some(MUCH);
@@ -133,6 +138,10 @@ impl Follows for Claude {
             let of = file.ancestors().nth(2);
             for (dir, market) in &told.dirs {
                 for dir in [Some(at.cwd), Some(at.top), of].into_iter().flatten().map(|from| lexical(&from.join(dir))) {
+                    // Each once: by most ways it is the same.
+                    if !gone.insert((dir.clone(), *market)) {
+                        continue;
+                    }
                     // Of a marketplace all counts, but where it is the whole repository, and of any other only what a pull can
                     // bring: what is built there may be more than can be looked through, and new each time.
                     // `.` in a variable is no more than where a session is.
@@ -286,7 +295,7 @@ fn address(url: &str) -> String {
 /// there a key may be.
 fn variables(all: &Value, own: bool) -> String {
     let one = |(name, value): (&String, &Value)| match own {
-        true => format!("{name} (its value is not shown: the file is your own)"),
+        true => format!("{name} (its value is not shown: git does not have the file, so it is taken for yours)"),
         // A line's end in it is no end of the variable.
         false => format!("{name}={}", address(&text(value)).replace('\n', "\\n")),
     };
@@ -317,10 +326,13 @@ fn shared(text: &str) -> Told {
 
 /// The person's own file for the project, in which Claude Code writes down what they allowed at a terminal for good, tools and
 /// servers. That is shown, but is no news of the repository's: where git keeps the file it is one like any other ([`shared`]).
-fn local(text: &str) -> Told {
+/// Only where git says that it does not have it is it called theirs (`own`), and what it says held back.
+fn local(text: &str, own: bool) -> Told {
     let Some(all) = parsed(text) else {
         let mut told = riddle(text);
-        told.runs.pop();
+        if own {
+            told.runs.pop();
+        }
         return told;
     };
     let mut news = all.clone();
@@ -334,7 +346,12 @@ fn local(text: &str) -> Told {
         }
     }
     let counts = if news.is_empty() { String::new() } else { Value::Object(news).to_string() };
-    settings(&counts, all, true)
+    settings(&counts, all, own)
+}
+
+/// Such a file where there is no git: an archive may have brought it.
+fn unsure(text: &str) -> Told {
+    local(text, false)
 }
 
 fn settings(counts: &str, all: Map<String, Value>, own: bool) -> Told {
