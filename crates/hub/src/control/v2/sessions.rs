@@ -484,7 +484,6 @@ impl sessions_server::Sessions for Hub {
             let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
             let (node, id) = (&k.session.node_id, &r.session);
             let result = if r.when() == When::Interrupt {
-                hub.may_session(&who, "Prompt", node, id, json!({})).await?;
                 hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
             } else {
                 let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };

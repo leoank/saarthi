@@ -220,6 +220,9 @@ impl Hub {
         let under = self.under(account.clone(), session.account.clone(), whose, model.clone()).await?;
         self.may_use_usual(client, &under)?;
         let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
+        if !prompt.is_empty() {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
         let account_ = self.account(&under)?;
         if !by.again {
             let whose = self.spends(&session);
@@ -332,6 +335,9 @@ impl Hub {
         then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
+        if then_prompt.is_some() {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
         self.ask_by(client, by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
 
@@ -344,6 +350,9 @@ impl Hub {
         send: bool,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Unqueue", node, id, json!({})).await?;
+        if send {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
         self.ask(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
     }
 
