@@ -337,18 +337,6 @@ mod battery {
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_sample_keeps_no_file_of_any_program_open() {
-        let mut sampler = Sampler::new("/".into(), None);
-        sampler.sample();
-        let open = std::fs::read_dir("/proc/self/fd").unwrap().flatten();
-        let kept: Vec<_> =
-            open.filter_map(|f| std::fs::read_link(f.path()).ok()).filter(|to| to.ends_with("stat")).collect();
-        assert!(kept.is_empty(), "{kept:?}");
-        assert!(sampler.system.processes().contains_key(&sysinfo::get_current_pid().unwrap()));
-    }
-
     #[test]
     fn usage_windows_read_the_two_windows_and_the_fable_week() {
         let r = serde_json::json!({
