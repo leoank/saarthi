@@ -22,6 +22,8 @@ import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import uniffi.saarthi_core.Hub
+import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.shownText
 
 /** Notifications through UnifiedPush (ADR-0026): the ntfy app on the phone is the
  *  distributor; saarthi registers with it, gives the endpoint to the hub, and shows each
@@ -99,9 +101,9 @@ object Push {
         )
         val builder = android.app.Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(m.optString("title"))
-            .setContentText(m.optString("body"))
-            .setStyle(android.app.Notification.BigTextStyle().bigText(m.optString("body")))
+            .setContentTitle(shownName(m.optString("title")))
+            .setContentText(shownText(m.optString("body")))
+            .setStyle(android.app.Notification.BigTextStyle().bigText(shownText(m.optString("body"))))
             .setContentIntent(open)
             .setAutoCancel(true)
         if (m.optString("kind") == "permission") {

@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.shownText
 
 /** Whether the system has enlarged the text so far that a line no longer holds what it was drawn
  *  for: then a title may wrap, and what stands beside it may go under it. */
@@ -411,8 +413,8 @@ private fun Plate(word: String, note: String, bad: Boolean, works: Boolean, enab
 @Composable
 fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -> Unit, then: () -> Unit) = Sheet(dismiss) {
     Lines(foot = 15.dp, hang = true) {
-        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(what, strong = true, lines = 4) }
-        Line(Modifier.step(20.dp)) { Words(why, color = paint.textSoft, lines = MANY) }
+        Line(Modifier.step(34.dp), sign = { GlyphSign("close", paint.bad) }) { Words(shownName(what), strong = true, lines = 4) }
+        Line(Modifier.step(20.dp)) { Words(shownText(why), color = paint.textSoft, lines = MANY) }
     }
     Ends(go, bad = true, keep = keep, onKeep = dismiss, onClick = then)
 }
@@ -426,7 +428,7 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: 
         Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = {
             Row {
                 if (seal != null) Seal(seal, 18.dp, Modifier.beside().alignByBaseline(), kind = kind)
-                Words(value, Modifier.padding(start = 8.dp).alignByBaseline())
+                Words(shownName(value), Modifier.padding(start = 8.dp).alignByBaseline())
                 Glyph("down", p.textDim, Modifier.padding(start = 12.dp, end = Guide.Bearing).beside().alignByBaseline())
             }
         }) { Words(name, color = p.textDim) }
@@ -461,7 +463,7 @@ fun Told(name: String, value: String, bad: Boolean = false, change: (() -> Unit)
     if (value.isBlank()) return
     Row((if (change != null) Modifier.press("Change it", onClick = change) else Modifier).fillMaxWidth().padding(start = Guide.Margin - Guide.Bearing, end = Guide.Right, top = 4.dp, bottom = 4.dp)) {
         Words(name, Modifier.width(96.dp * grown), color = paint.textDim, lines = 2)
-        Words(value, Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
+        Words(shownName(value), Modifier.weight(1f), color = if (bad) paint.bad else if (change != null) paint.text else paint.textSoft, lines = MANY)
     }
 }
 
@@ -493,8 +495,8 @@ fun OneOf(name: String, note: String, chosen: Boolean, end: (@Composable () -> U
     val p = paint
     Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp, hang = true) {
         Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null, end = end) {
-            Words(name, color = if (chosen) p.text else p.textSoft, strong = chosen)
+            Words(shownName(name), color = if (chosen) p.text else p.textSoft, strong = chosen)
         }
-        if (note.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(note, color = p.textDim, lines = 3) }
+        if (note.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(shownText(note), color = p.textDim, lines = 3) }
     }
 }

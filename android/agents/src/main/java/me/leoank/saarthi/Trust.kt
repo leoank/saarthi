@@ -43,6 +43,7 @@ import uniffi.saarthi_core.folderWord
 import uniffi.saarthi_core.programEnds
 import uniffi.saarthi_core.programLines
 import uniffi.saarthi_core.shortPath
+import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.unfollowedSays
 
 /** A directory on a machine, of which its settings are asked for one agent (ADR-0114). */
@@ -57,14 +58,14 @@ class Looked(val folder: FolderInfo?, val why: String = "", /** It says somethin
 @Composable
 internal fun TrustSheet(model: AgentsModel, at: FolderAt, sandbox: String, dismiss: () -> Unit) = Sheet(dismiss) {
     val machine = model.conn.node(at.nodeId)
-    val name = machine?.name ?: "a gone machine"
+    val name = machine?.name?.let(::shownName) ?: "a gone machine"
     val looked = model.looked[at]
     LaunchedEffect(at) { model.lookAt(at) }
     val f = looked?.folder
     val shown = f != null && folderSays(f).isNotEmpty() && machine?.connected == true && machine.mayTrust
     Column(if (shown) Modifier.fillMaxHeight(0.92f) else Modifier) {
         Lines(foot = 11.dp, hang = true) {
-            Line(Modifier.step(34.dp), sign = { GlyphSign("folder", paint.text) }, end = { Seal(name, 24.dp) }) { Words(shortPath(f?.folder?.ifEmpty { null } ?: at.cwd), strong = true, lines = 3) }
+            Line(Modifier.step(34.dp), sign = { GlyphSign("folder", paint.text) }, end = { Seal(name, 24.dp) }) { Words(shownName(shortPath(f?.folder?.ifEmpty { null } ?: at.cwd)), strong = true, lines = 3) }
             Line(Modifier.step(20.dp)) { Words("on $name", color = paint.textDim) }
         }
         when {
@@ -172,7 +173,7 @@ private fun Program(of: FolderProgram) {
     val lines = remember(of) { programLines(of) }
     val digits = remember(lines) { lines.maxOf { it.number.toInt() }.toString().length }
     Column(Modifier.fillMaxHeight(0.92f)) {
-        Lines(foot = 11.dp, hang = true) { Line(Modifier.step(34.dp), sign = { GlyphSign("read", paint.text) }) { Words(of.path, strong = true, lines = 3) } }
+        Lines(foot = 11.dp, hang = true) { Line(Modifier.step(34.dp), sign = { GlyphSign("read", paint.text) }) { Words(shownName(of.path), strong = true, lines = 3) } }
         val list = rememberLazyListState()
         LazyColumn(Modifier.weight(1f).place(list), list) { 
             itemsIndexed(lines) { i, l -> AskedLineOf(l, lines.getOrNull(i - 1), lines, digits) }

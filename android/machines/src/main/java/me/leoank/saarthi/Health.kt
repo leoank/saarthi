@@ -36,6 +36,7 @@ import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.ShellInfo
 import uniffi.saarthi_core.ago
 import uniffi.saarthi_core.sessionWorking
+import uniffi.saarthi_core.shownName
 
 private val ranges = listOf("1h" to 1L, "6h" to 6L, "24h" to 24L)
 
@@ -254,7 +255,7 @@ fun HealthScreen(
     ending?.let { info ->
         AsksFirst(
             "end this shell?",
-            "${info.title.ifEmpty { "The shell" }} on ${node?.name.orEmpty()} is killed, with whatever runs in it, for everybody on it.",
+            "${shownName(info.title).ifEmpty { "The shell" }} on ${node?.name.orEmpty()} is killed, with whatever runs in it, for everybody on it.",
             keep = "keep it", go = "end it", dismiss = { ending = null },
         ) {
             ending = null

@@ -21,6 +21,8 @@ import kotlinx.coroutines.delay
 import uniffi.saarthi_core.JoinException
 import uniffi.saarthi_core.JoinKind
 import uniffi.saarthi_core.hubName
+import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.shownText
 
 /** An invite (docs/design, *Joining a hub*): which hub, as whom and under what name, and nothing is done before the person says so. */
 @Composable
@@ -49,7 +51,7 @@ fun JoinSheet(conn: Connection, joining: Joining) = Sheet(conn::leaveJoining) {
                 if (info.name.isNotEmpty()) Told("called", info.name)
                 else Fill("called", name, { name = it }, "a name for this phone", step.no.orEmpty())
                 step.no?.takeIf { info.name.isNotEmpty() }?.let { Says(it, bad = true) }
-                Says("It may do what ${info.person} may, and gets a way in of its own, which can be revoked on the hub's page.")
+                Says("It may do what ${shownName(info.person)} may, and gets a way in of its own, which can be revoked on the hub's page.")
                 val known = conn.hubs.firstOrNull { it.address.trim().trimEnd('/') == joining.link.hub.trimEnd('/') }
                 val now = conn.hubs.firstOrNull { it.id == conn.activeId }
                 if (known != null) Says("This phone knows this hub already, as ${known.title}. That way in stays, beside this one.")
@@ -83,17 +85,17 @@ fun JoinSheet(conn: Connection, joining: Joining) = Sheet(conn::leaveJoining) {
 
 @Composable
 private fun Which(name: String, at: String) = Lines(foot = 12.dp) {
-    if (name.isNotEmpty()) Line(Modifier.step(24.dp)) { Words(AnnotatedString(name), style = Type.Title, lines = 3) }
-    Line(Modifier.step(22.dp)) { Words(at, color = if (name.isEmpty()) paint.text else paint.textSoft, lines = 2) }
+    if (name.isNotEmpty()) Line(Modifier.step(24.dp)) { Words(AnnotatedString(shownName(name)), style = Type.Title, lines = 3) }
+    Line(Modifier.step(22.dp)) { Words(shownName(at), color = if (name.isEmpty()) paint.text else paint.textSoft, lines = 2) }
 }
 
 @Composable
 private fun Says(text: String, dim: Boolean = false, bad: Boolean = false, hang: Boolean = false) =
-    Lines(foot = 4.dp, hang = hang) { Line(Modifier.step(20.dp)) { Words(text, color = if (bad) paint.bad else if (dim) paint.textDim else paint.textSoft, lines = 8) } }
+    Lines(foot = 4.dp, hang = hang) { Line(Modifier.step(20.dp)) { Words(shownText(text), color = if (bad) paint.bad else if (dim) paint.textDim else paint.textSoft, lines = 8) } }
 
 @Composable
 private fun No(what: String, why: String, ends: @Composable () -> Unit) {
-    Lines(foot = 4.dp) { Line(Modifier.step(24.dp), sign = { SignMark(Sign.Failed) }) { Words(what, strong = true, lines = 3) } }
+    Lines(foot = 4.dp) { Line(Modifier.step(24.dp), sign = { SignMark(Sign.Failed) }) { Words(shownName(what), strong = true, lines = 3) } }
     Says(why, hang = true)
     ends()
 }

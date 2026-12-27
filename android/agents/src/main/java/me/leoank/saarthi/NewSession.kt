@@ -37,6 +37,7 @@ import uniffi.saarthi_core.profileFor
 import uniffi.saarthi_core.profilesOffered
 import uniffi.saarthi_core.quotaState
 import uniffi.saarthi_core.shortPath
+import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.tightestQuota
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
@@ -265,7 +266,7 @@ private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>
             ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
                 GlyphButton("enter", "Take this folder", p.text, enabled = written.text.isNotBlank()) { dismiss(); c.cwd = written.text.trim() }
             }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another folder", waits = false) }
-            Line(Modifier.step(24.dp)) { Words("under ${node.spawnRoots.joinToString(" or ") { shortPath(it) }}", color = p.textDim, lines = 3) }
+            Line(Modifier.step(24.dp)) { Words("under ${node.spawnRoots.joinToString(" or ") { shownName(shortPath(it)) }}", color = p.textDim, lines = 3) }
         }
         Act("made if it is missing", if (c.create) "yes" else "no") { c.create = !c.create }
         Spacer(Modifier.height(16.dp))

@@ -11,13 +11,14 @@ import uniffi.saarthi_core.SessionInfo
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import uniffi.saarthi_core.shownName
 
 /** The last path segment, which is how a session is named everywhere. */
 fun SessionInfo.name(): String = cwd.trimEnd('/').substringAfterLast('/').ifEmpty { cwd.ifEmpty { "session" } }
 
 /** What the session is about: the title Claude Code gave it or the person named it, else its
- *  folder (phase PHS-20261117-f22kxe item 3). */
-fun SessionInfo.title(): String = title.ifBlank { name() }
+ *  folder (phase PHS-20261117-f22kxe item 3), with nothing in it that does not show. */
+fun SessionInfo.title(): String = shownName(title.ifBlank { name() })
 
 /** The repository it works in, by its folder's name: a worktree's folder is often named after
  *  its branch (or is `main`), and then the repository is the folder above. */
@@ -25,7 +26,7 @@ fun SessionInfo.repo(): String = uniffi.saarthi_core.sessionRepo(cwd, gitBranch)
 
 /** What it works on, as a row of the design has it: `repository:branch`, else its folder. */
 fun SessionInfo.where(): String =
-    if (gitBranch.isNotBlank() && gitBranch != "HEAD") "${repo()}:$gitBranch" else uniffi.saarthi_core.shortPath(cwd)
+    shownName(if (gitBranch.isNotBlank() && gitBranch != "HEAD") "${repo()}:$gitBranch" else uniffi.saarthi_core.shortPath(cwd))
 
 /** How long ago, in a few letters: `now`, `26m`, `3h`, `5d`. */
 fun shortAge(timeMs: Long): String {

@@ -419,7 +419,7 @@ pub(crate) fn questions(input: &Value) -> Vec<Question> {
 #[uniffi::export]
 pub fn pending_line(p: &PendingInfo) -> String {
     if p.question {
-        return format!("Question  {}", p.summary.lines().next().unwrap_or_default());
+        return format!("Question  {}", crate::asked::shown_name(p.summary.lines().next().unwrap_or_default()));
     }
     let lines = crate::asked::asked(p);
     let count = |kinds: &[AskedKind]| lines.iter().filter(|l| kinds.contains(&l.kind)).count();

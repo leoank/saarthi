@@ -126,6 +126,19 @@ pub fn shows_whole(text: &str) -> bool {
     !text.contains(['\n', '\t']) && !visible(text).1
 }
 
+/// A text of somebody else's as one may decide by it: what does not show is written out.
+#[uniffi::export]
+pub fn shown_text(text: &str) -> String {
+    visible(text).0
+}
+
+/// A name that somebody else gave, a title or a path, as a part of a line: the end of a line is written out too, by which it could
+/// pass for the next one.
+#[uniffi::export]
+pub fn shown_name(text: &str) -> String {
+    visible(text).0.replace('\n', "\\n")
+}
+
 /// A text with whatever does not show, or moves what stands beside it, written out; and whether there was any.
 pub fn visible(text: &str) -> (String, bool) {
     let mut any = false;
@@ -256,6 +269,15 @@ mod tests {
         // Hindi keeps its joiners, and a command has none.
         assert_eq!(visible("क्\u{200d}ष"), ("क्\u{200d}ष".into(), false));
         assert_eq!(visible("r\u{200d}m"), ("r\\u{200d}m".into(), true));
+    }
+
+    #[test]
+    fn a_name_stays_in_its_line_and_what_was_shown_once_stays_so() {
+        let name = "a/b\n/w on laptop, trusted\x1b[2J\u{202e}";
+        assert_eq!(shown_name(name), "a/b\\n/w on laptop, trusted\\u{1b}[2J\\u{202e}");
+        assert_eq!(shown_name(&shown_name(name)), shown_name(name));
+        assert_eq!(shown_name("क्\u{200d}ष, 👩\u{200d}💻"), "क्\u{200d}ष, 👩\u{200d}💻");
+        assert_eq!(shown_text("one\ntwo\u{2066}"), "one\ntwo\\u{2066}");
         assert!(shows_whole("ls -la") && !shows_whole("ls\nrm x") && !shows_whole("ls \u{202e}x"));
     }
 
