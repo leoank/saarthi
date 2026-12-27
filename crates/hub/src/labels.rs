@@ -478,19 +478,33 @@ impl Db {
         Ok(())
     }
 
-    /// Gives a fork its parent's labels as `by` whom it was made, over the same as were there.
-    pub(crate) async fn inherit_labels(c: &mut SqliteConnection, child: &str, parent: &str, by: &Setter) -> Result<()> {
-        sqlx::query(
-            "INSERT OR IGNORE INTO label_sources (session_id, key, own, value, kind, by, person)
-             SELECT ?1, key, own, value, ?3, ?4, '' FROM label_sources WHERE session_id = ?2",
-        )
-        .bind(child)
-        .bind(parent)
-        .bind(by.kind.name())
-        .bind(&by.by)
-        .execute(c)
-        .await?;
-        Ok(())
+    /// Gives a fork its parent's labels, all as `by` whom it was made, over the same as are there, and then its own.
+    pub(crate) async fn inherit_labels(
+        c: &mut SqliteConnection,
+        child: &str,
+        parent: &str,
+        own: &HashMap<String, String>,
+        by: &Setter,
+        decides: bool,
+    ) -> Result<()> {
+        // As they are read, and not the rows alone: a label from before there were any has none.
+        let mut all = layers(&mut *c, parent).await?;
+        all.decided.values_mut().chain(all.own.values_mut()).for_each(|s| s.set = by.clone());
+        own.iter().for_each(|(k, v)| all.sets(k, v, by, decides));
+        write(c, child, &all).await
+    }
+
+    /// Adds labels that `by` gave a session which is there.
+    pub(crate) async fn add_labels(
+        c: &mut SqliteConnection,
+        id: &str,
+        given: &HashMap<String, String>,
+        by: &Setter,
+        decides: bool,
+    ) -> Result<()> {
+        let mut all = layers(&mut *c, id).await?;
+        given.iter().for_each(|(k, v)| all.sets(k, v, by, decides));
+        write(c, id, &all).await
     }
 
     /// The labels of these sessions, with who set each.
@@ -522,17 +536,20 @@ impl Db {
 
     /// Of each session on which its own person changed a label, what those who decide have in its place.
     pub(crate) async fn held_labels(&self) -> Result<HashMap<String, HashMap<String, Option<String>>>> {
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT o.session_id, o.key, d.value FROM label_sources o LEFT JOIN label_sources d
-               ON d.session_id = o.session_id AND d.key = o.key AND NOT d.own WHERE o.own",
+        // Read as every other reading is, so that what a hub of 0.31 changed since is held no more. One that is deleted has its
+        // labels where its use is.
+        let labels: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, labels FROM sessions WHERE id IN (SELECT session_id FROM label_sources WHERE own)
+             UNION ALL SELECT session_id, labels FROM spenders WHERE session_id IN (SELECT session_id FROM label_sources WHERE own)
+               AND session_id NOT IN (SELECT id FROM sessions)",
         )
         .fetch_all(&self.pool)
         .await?;
-        let mut out: HashMap<String, HashMap<String, Option<String>>> = HashMap::new();
-        for (id, key, value) in rows {
-            out.entry(id).or_default().insert(key, value);
-        }
-        Ok(out)
+        let labels: Vec<(String, HashMap<String, String>)> =
+            labels.into_iter().map(|(id, text)| (id, serde_json::from_str(&text).unwrap_or_default())).collect();
+        let of: Vec<_> = labels.iter().map(|(id, labels)| (id.as_str(), labels)).collect();
+        let layers = self.layers_of(&of).await?;
+        Ok(layers.into_iter().map(|(id, l)| (id, l.held())).filter(|(_, held)| !held.is_empty()).collect())
     }
 
     /// Sets and removes labels on sessions, on all or none; the labels of each after, or None when the hub lacks
@@ -692,6 +709,14 @@ fn by_session(rows: Vec<sqlx::sqlite::SqliteRow>) -> HashMap<String, Rows> {
         out.entry(r.get("session_id")).or_default().push((r.get("key"), r.get("own"), set));
     }
     out
+}
+
+/// The labels of a session that is there, with who set each.
+async fn layers(c: &mut SqliteConnection, id: &str) -> Result<Layers> {
+    let labels: String =
+        sqlx::query_scalar("SELECT labels FROM sessions WHERE id = ?1").bind(id).fetch_one(&mut *c).await?;
+    let rows = sources(c, Some(id)).await?.remove(id).unwrap_or_default();
+    Ok(with(&serde_json::from_str(&labels).unwrap_or_default(), rows))
 }
 
 /// The labels as they stand, with who set each. What the two do not agree on a hub of 0.31 changed, or it is from before: that
@@ -1043,11 +1068,70 @@ mod tests {
 
         // The hub knows how it began: another word on that is none.
         let odd = map(&[("project", "zzz")]);
-        let told = db.begun_there(&node, "s", "client:ana-phone", &odd, &none, &Session::default()).await.unwrap();
+        let told =
+            db.begun_there(&node, "s", ("client:ana-phone", false), &odd, &none, &Session::default()).await.unwrap();
         assert_eq!(told, crate::db::Told::Not);
         db.record_launch(&node, "coming", "client:phone", &map(&[]), &none, &Session::default()).await.unwrap();
-        let told = db.begun_there(&node, "coming", "client:ana-phone", &odd, &none, &Session::default()).await.unwrap();
+        let told = db
+            .begun_there(&node, "coming", ("client:ana-phone", false), &odd, &none, &Session::default())
+            .await
+            .unwrap();
         assert_eq!(told, crate::db::Told::Not, "nor of one that was started by way of it and has not come");
+    }
+
+    /// A label from before it was written down who set it is as good as an admin's, wherever a session's labels come from
+    /// another's or from its node.
+    #[tokio::test]
+    async fn a_label_that_is_nobodys_by_name_is_held_in_a_fork_and_under_a_nodes_word() {
+        let (_dir, db, node) = record().await;
+        let (ana, a) = (by("client:ana-phone"), Some("a".to_string()));
+        let held = async |id: &str| db.held_labels().await.unwrap().remove(id).unwrap_or_default().remove("project");
+        let old = async |id: &str| {
+            comes(&db, &node, id, "/w").await;
+            let was = r#"UPDATE sessions SET labels = '{"project":"a"}' WHERE id = ?1"#;
+            sqlx::query(was).bind(id).execute(&db.pool).await.unwrap();
+        };
+        old("s").await;
+        let (none, begun) = (Default::default(), Session::default());
+        let b = map(&[("project", "b")]);
+        let parent = db.session(&node, "s").await.unwrap().unwrap();
+        for (id, labels, is) in
+            [("fork", &b, "project=b client:ana-phone"), ("plain", &map(&[]), "project=a client:ana-phone")]
+        {
+            let child = crate::fork::Child {
+                id,
+                node_id: &node,
+                by: "client:ana-phone",
+                upto: 0,
+                labels,
+                decides: false,
+                held: &none,
+                begun: &begun,
+            };
+            db.begin_fork(&parent, &child).await.unwrap();
+            comes(&db, &node, id, "/w").await;
+            let k = db.sessions_of(&[id.to_string()]).await.unwrap().remove(0);
+            assert_eq!(k.sources.labels(), k.session.labels);
+            let said = k.sources.told().map(|(k, v, s)| format!("{k}={v} {}", s.by)).collect::<Vec<_>>();
+            assert_eq!(said, [is]);
+        }
+        assert_eq!((held("fork").await, held("plain").await), (Some(a.clone()), None));
+        // And of that fork again, which she calls something else.
+        db.set_labels(&["plain"], &map(&[("project", "c")]), &[], &ana, false).await.unwrap();
+        assert_eq!(held("plain").await, Some(a.clone()));
+
+        // What the node says of a beginning is written down with whose word it is, in one step.
+        old("t").await;
+        let told = db.begun_there(&node, "t", ("client:mac", false), &b, &none, &begun).await.unwrap();
+        assert_eq!((told, held("t").await), (crate::db::Told::After, Some(a)));
+        assert_eq!(of(&db, "t").await, ["project=b client:mac"]);
+
+        // What a hub of 0.31 set since is what stands, and nothing is held beside it.
+        sqlx::query(r#"UPDATE sessions SET labels = '{"project":"z"}' WHERE id = 't'"#)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(held("t").await, None);
     }
 
     /// A rule is put over the sessions there are while others come and some are labelled by hand: each has what both say,

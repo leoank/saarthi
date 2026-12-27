@@ -609,13 +609,8 @@ async fn begun_there(hub: &Hub, node_id: &str, id: &str, begun: &node::Begun) ->
     };
     let held = crate::db::Held { bounds: bounds.unwrap_or_default(), lent };
     let how = Session { profile, permission_mode, ..Default::default() };
-    let there = hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await?;
-    if there == Told::Not {
-        return Ok(());
-    }
     let decides = hub.db.decides(&person.unwrap_or_else(|| hub.authz.owner().into()));
-    hub.db.note_setter(id, &labels, &crate::labels::Setter::launcher(&by), decides).await?;
-    if there == Told::After {
+    if hub.db.begun_there(node_id, id, (&by, decides), &labels, &held, &how).await? == Told::After {
         publish_session(hub, node_id, id).await?;
     }
     Ok(())

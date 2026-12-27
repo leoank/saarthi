@@ -12,6 +12,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.10.9"
 tonic = "0.14.6"
 tonic-prost = "0.14.6"
+unicode-general-category = "1.1.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"

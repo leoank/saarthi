@@ -50,13 +50,27 @@ pub fn meant(typed: &str) -> Option<String> {
 fn of(host: &str, path: &str) -> Option<String> {
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path).trim_end_matches('/');
-    // Letters and digits of any script, and of the signs those that no address gives a meaning: an `@`, a `:` or a `=` stands
-    // beside what is secret, plain or as its number, and what cannot be seen is a sign of nothing good.
-    let sign = |c: char| c.is_alphanumeric() || "-_.~+%".contains(c);
+    // Letters and digits of any script with what stands on them, and of the signs those that no address gives a meaning: an `@`,
+    // a `:` or a `=` stands beside what is secret, plain or as its number, and what cannot be seen is a sign of nothing good.
+    let sign = |c: char| (c.is_alphanumeric() || marks(c) || "-_.~+%,()".contains(c)) && !shows_nothing(c);
     let hides = |p: &str| ["%40", "%3a", "%3d"].iter().any(|n| p.to_ascii_lowercase().contains(n));
-    let step = |p: &str| !matches!(p, "" | "." | "..") && p.chars().all(sign) && !hides(p);
+    let step = |p: &str| {
+        !matches!(p, "" | "." | "..") && p.chars().all(sign) && !p.chars().next().is_some_and(marks) && !hides(p)
+    };
     let whole = plain(host) && host.len() + path.len() < LONGEST && path.split('/').all(step);
     whole.then(|| format!("{}/{path}", host.to_lowercase()))
+}
+
+/// What stands on a letter or beside it: a vowel's sign, a virama, an accent that is a character of its own.
+fn marks(c: char) -> bool {
+    use unicode_general_category::{GeneralCategory::*, get_general_category};
+    matches!(get_general_category(c), NonspacingMark | SpacingMark | EnclosingMark)
+}
+
+/// Letters and marks of which nothing is seen.
+fn shows_nothing(c: char) -> bool {
+    matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{3164}'
+        | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0100}'..='\u{e01ef}')
 }
 
 /// A colon only within the brackets of an address in numbers: else a word before it is a user, and one after it a password.
@@ -64,7 +78,7 @@ fn plain(host: &str) -> bool {
     let numbers = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
     let signs = match numbers {
         Some(h) => h.chars().all(|c| c.is_ascii_hexdigit() || ".:".contains(c)),
-        None => host.chars().all(|c| c.is_alphanumeric() || ".-_".contains(c)),
+        None => host.chars().all(|c| c.is_alphanumeric() || ".-_".contains(c)) && !host.contains(shows_nothing),
     };
     !host.is_empty() && signs && host != "." && host != ".."
 }
@@ -101,6 +115,15 @@ mod tests {
         {
             assert!(!is_name(not), "{not}");
         }
+        for honest in ["h/क्षेत्र/x", "h/cafe\u{301}/x", "h/a/b,c", "h/a/(b)", "h/한국어/x", "h/ไทย/x"]
+        {
+            assert_eq!(name(&format!("https://{honest}")).as_deref(), Some(honest));
+        }
+        for unseen in ['\u{3164}', '\u{115f}', '\u{ffa0}', '\u{34f}', '\u{fe0f}', '\u{200d}', '\u{2060}'] {
+            assert_eq!(name(&format!("h:a/x{unseen}y")), None, "{unseen:?}");
+            assert_eq!(name(&format!("h{unseen}:a/x")), None, "{unseen:?}");
+        }
+        assert_eq!(name("h:a/\u{301}x"), None, "a mark on nothing");
         let long = format!("h:{}", "x".repeat(1_000_000));
         assert_eq!((name(&long), is_name(&format!("h/{}", "x".repeat(1000)))), (None, false));
         assert!(

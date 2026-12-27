@@ -153,9 +153,10 @@ impl Hub {
             permission_mode: b.beside.mode.clone(),
             ..Default::default()
         };
-        self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held, &begun).await.map_err(internal)?;
+        // Who set them first: a label alone would count as set by whoever decides.
         let (setter, decides) = (Setter::launcher(&launcher), self.db.decides(client.person()));
         self.db.note_setter(&id, &b.beside.labels, &setter, decides).await.map_err(internal)?;
+        self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held, &begun).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
             prompt: b.prompt,
