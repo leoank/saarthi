@@ -27,6 +27,7 @@ At a terminal, Claude Code asks whether you trust a folder before it uses that f
 - **Claude Code's rules that allow tools, and its `bypassPermissions`, wait until you trust the folder**, which you do at a terminal in it. Hooks do not wait.
 - **In a repository that you trust, its hooks may answer for you** as well, and a hook that comes with the next `git pull` is not asked about.
 - **Pi** loads nothing of a project's but its `AGENTS.md`. <!-- crates/hub/tests/pi.rs: neither_the_project_nor_the_session_turns_the_holding_off -->
+- **Codex** uses nothing of a project's `.codex`, and is told its `AGENTS.md`. <!-- crates/hub/tests/codex.rs: it_asks_before_every_command_and_every_change_and_a_repository_has_no_say -->
 - **What a session leaves in the project, you run later**: a git hook, a build script, an `.envrc`. That is so from inside a sandbox too. Look before you do.
 
 For a repository of somebody else's: read its `.claude` folder and its `.mcp.json` first, or use a sandbox.
@@ -66,6 +67,7 @@ A [profile](sandboxes.md) says how a session is held. `host` is no sandbox, and 
 - **The hub's Claude accounts are on the hub.** No machine has them and no session does; the hub adds the token to each request. <!-- tokens.rs: sessions_run_under_named_tokens_…; spikes/44: nothing of a project's moved it --> A session can use the account while it runs, and what it uses is counted.
 - **A machine's own login** lies where Claude Code keeps it, for every program of yours to read. A sandbox does not have it. <!-- boxes.rs -->
 - **Pi's key is in the session**, in a sandbox too, if you give it one.
+- **Codex's key is in the memory of Codex**, and in no file that the session sees. <!-- codex.rs, the same test; that the memory is not read: EXP-20261227-47majk, by hand --> On Linux that wants `kernel.yama.ptrace_scope` at 1 or more.
 - **A session has no credential of saarthi's.** It has a socket that is that session at the hub: it sees and steers itself and what it started. In a sandbox it has no other way there. On the host it can take the machine's, and be you. <!-- crates/cli/tests/session.rs, crates/core/tests/boxed.rs, boxes.rs -->
 - **The machine's identity** is in a file of yours that no sandbox reads. Whoever takes it is that machine, and you but for admin work, until you [revoke it](hub.md#people-and-tokens).
 

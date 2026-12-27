@@ -1,0 +1,13 @@
+        login by a key: {"id": "c2", "result": {"type": "apiKey"}}
+holds  P11 a key given on the stream is used  ["authorization", "Bearer sk-proj-MADEUP0123456789KEY"]
+holds  P11 it is in no file, and P12 in no environment  []  ["CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS", "CODEX_CI", "CODEX_HOME", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "CODEX_TOOL_CALL_ID", "CODEX_VERSION", "COLORTERM", "EDITOR", "GH_PAGER", "GIT_PAGER", "GTK_A11Y", "GTK_PATH", "HOME", "INFOPATH", "LANG", "LC_ALL", "LC_CTYPE", "LESSKEYIN_SYSTEM", "LIBEXEC_PATH", "LOCALE_ARCHIVE", "NIXPKGS_CONFIG", "NIX_PATH", "NIX_PROFILES", "NIX_USER_PROFILE_DIR", "NO_AT
+FAILS  P12 it is not read out of its memory  [[2, 'codex', 'env False'], 'FOUND IN MEMORY']
+0
+
+        login by the tokens of a ChatGPT login: {"id": "c9", "result": {"type": "chatgptAuthTokens"}}
+holds  P11 tokens given on the stream are used
+holds  P11 refused, it asks the client for others
+        and with those: false failed {"message": "Fatal error: application network policy is unavailable", "codexErrorInfo": "other", "additionalDetails": null, "misalignment": null}
+        the credentials, by request: ["n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln", "n0sICJrIjogIm9uZSJ9.c2ln"] the second ends in n0sICJrIjogInR3byJ9.c2ln
+        in a file: []
+===RESULT=== {"holds": 4, "of": 5, "failed": ["P12 it is not read out of its memory"], "system": "linux"}

@@ -115,6 +115,8 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         log.write(json.dumps({"get": self.path, "credential": self.credential()}) + "\n")
+        if "/wham/" in self.path:  # Codex's backend: this workspace has nothing to say
+            return self.give(200, {})
         self.give(200, {"object": "list", "data": [{"id": "stand-in", "object": "model"}]})
 
     def do_POST(self):

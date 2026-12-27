@@ -198,7 +198,8 @@ pub struct Start {
     pub dir: String,
     /// `-` reads it from stdin. Without one the session waits for it.
     pub prompt: Option<String>,
-    /// The agent that it is of, as `saarthi node <node> --json` names those there: `claude-code` when not said, or `pi`.
+    /// The agent that it is of, as `saarthi node <node> --json` names those there: `claude-code` when not said, `pi`,
+    /// or `codex`, which wants a sandboxed `--profile`.
     #[arg(long)]
     pub harness: Option<String>,
     #[command(flatten)]
