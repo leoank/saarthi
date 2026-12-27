@@ -904,16 +904,13 @@ Left open, and the builder must ask or decide, and write down which:
    tall pages here are drawn at full length with the border at the end.
 5. **Who keeps a machine's seal.** The phone does, in the order the hub lists the machines. Two
    phones and the hub's page can differ until the hub gives a seal when a machine enrols.
-6. **Motion** when a page or a sheet opens, when a row changes its section, when an answer is sent.
-7. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
+6. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
    drawn and never shown. The ages, too: the app has when a session started and when a request came,
    not when it was last heard of.
-8. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
+7. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
    background are built of the parts above and have not been before the owner; *about a session* is built
    without its drawn time line.
-9. **The launcher icon and the favicon.** Only round 2 drew one, in colours that were rejected. The
-   wheel is the mark; it has a drawing for each size.
-10. **The TUI** in a window of Ghostty, WezTerm or Terminal.app: nobody has looked.
+8. **The TUI** in a window of Ghostty, WezTerm or Terminal.app: nobody has looked.
 
 ### Built without a drawing
 

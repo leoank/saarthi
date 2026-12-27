@@ -1,6 +1,6 @@
 # ADR-0102: One design for the phone, the terminal and the hub
 
-Status: proposed
+Status: proposed; amended by ADR-0118
 Date: 2026-12-25
 Amends: ADR-0068, ADR-0069, ADR-0072, ADR-0076, ADR-0097
 
