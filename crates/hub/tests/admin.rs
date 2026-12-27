@@ -1102,6 +1102,8 @@ async fn work_is_shown_by_project_to_whom_it_is_and_filed_by_rules_and_by_hand()
     let to = |ids: &[&str], project: Value| json!({"sessions": ids, "project": project});
     assert_eq!(ana.post("/api/work/move", to(&["a1", "o1"], json!("mine"))).await.0, StatusCode::NOT_FOUND);
     assert_eq!(ana.post("/api/work/move", to(&["a1"], json!("  "))).await.0, StatusCode::BAD_REQUEST);
+    let too_many = json!({"sessions": vec!["a1"; 1001], "project": "mine"});
+    assert_eq!(ana.post("/api/work/move", too_many).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(ana.post("/api/work/move", to(&["a1", "a2"], json!(" mine "))).await.0, StatusCode::OK);
     let (_, its) = ana.get(&of("mine")).await;
     assert_eq!(

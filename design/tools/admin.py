@@ -167,7 +167,7 @@ def work(now, ago):
         session("Proofs as a PDF", "ended", "maya", "kestrel", dict(rule="quill"), ago(d=3)),
     ]
     listed = lambda sessions, of, *elsewhere: dict(now_ms=now, of=of, sessions=sessions, elsewhere=list(elsewhere))
-    one = lambda name: f"/api/work/sessions?words=&ended=true&from=0{name and '&project=' + name}"
+    one = lambda name: f"/api/work/sessions?words=&ended=true&from=0&most=0{name and '&project=' + name}"
     return {
         "/api/work": dict(
             now_ms=now, none=14, nodes=["heron", "kestrel", "laptop", "reports", "wren"], may=dict(own=True, everyone=True),
