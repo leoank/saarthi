@@ -8,8 +8,8 @@ target:
   kind: phase               # branch | range | page | run | experiment | phase
   ref: PHS-20261224-fy1g33
 base: ee5c77c04973fdc823a27b0510dc87467f52011a
-head: db8cd1634773ddaa82f63fbbc7791121da0652d4
-rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f, 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17, 2e29739997c6252ba3d540c406e79f600aa09a80, 9863cbdcfb1e98594aacec1c9ca890e4d9dca796, daf34390f16dc74375538b23c8e5c8045ca02eb3, c131751741092ad455a4629e5513a3edf2f8d309, 3fd0e37cde3701feb66691814401e9570a4053b4, c405a54b19bde122bd459717a52522f7b77b3376, 6a0097b5dbddab6357c00fc3d14ccb9588fcb795, b779c2c17801ebd8f15df22e73368d201dd62f1e, a177a8a68d3769ecf7f6fb3c00d042f82314fe78, aa9e0d79f6bcd3cd94e850db9f53263f6e5820bf, 74f3a8703f096937b77f5bfa9c4de913b815e296, f6555138c9c3bb1dfc463dbc9605fbc09409d609, cc1273c428c1834d042dc84ef5ba3283e2dba3ad, b1166f4a2f8de58c06fe1c08b8975191e2652617, 04a83a5f3527327b3553582c0dbef828024bb9b1, a6b52ce1555ca8be16094cab81d05d84a2242528, e9dd55a55600f44a7678e975054cab77283e94b7, ed3bc0fc895c1ab1c24c1c4911f9242ced4e5ad1, d583dd9deaf299650e1ba9e165ff5003cf794c5e, 8e08985e6ae14de292713f132aaff01226806646, e16c6298162fa49579919f94b260eb02a8ca0918, 5c3c52559c8b13d0c6c3c809c86c7fc1f42f41b1, 6785bcbe2375fb2032de62f3aa70daa69b7df1c2, a3578da6c67b8fe7183f87cba7850d4361dad15c, ca3f16cb87822378ec882fc90243cc5de7ef157d, 3cacf6233bf38c21580c7625b00ae847ebb3455f, fa2f9cb82657ee3f2df36166ab12403e497e8777, 7a58f386e56ec70424006fad05d364fad478594a, 52189f212b5bf43fcb67167acdcd54708f09fe6a, cb71e2fb991038dac3be022429445467e8cc0297, dfdd2a972ba7e11927fffac1294ca369bfda0a8c, db737912c8d18091ebd560a6223e5d2ffeab43bd, e794f14b3dd1bd0ebd4f99963a653924f068d563, 7e78e24d2db292d382bf7ca55e94c420f9e4edc9, 5e4b699603765d79c84ac9d7e13303ec34b8a0ce, 52c566a6d1e4b8712c8c260294d19f4de44fb171, ba02b2072234568efccfa675dca06d5b182ab8f5, b6685ad98adc6a6cfc2e18cebebf8f7a15188f1b]
+head: 4c25fa4b1289f4b279fce76e75f848de2bcc8577
+rounds: [ee5c77c04973fdc823a27b0510dc87467f52011a, cc6634faa2cb8ed4d5106bd7b0e37fcdad686f9d, ba4b11a2e911abbc8965302f4367fb98f2db28cc, a0108652b51405d8cd29ebdaceddf849d7dc234c, 1308ac6010c22f9e09158d9b7092bf1add883690, 293d6aa2d291f9242bdf8380be1020afa16f9f55, 88801049a1a2b6739610bab90d30b3496f96291c, 66696bace4c1489d7ab26f430582138e60c60bca, 67647f5c916b03a94274142ab9e7b4e92f8b0855, 102c43a63d253b1ace098aa92c88b8de8bd5d70e, adf4f246109227bb7055eeb8b96b726438818dbc, 48bf0407b7b0187ccb51b5fb2990bd90d0de5e27, 1965de169a59d0cea049c4ab719176beaece9900, 9285e46aafe93c1cf9812229c0f1c27e77450111, 1ef1345287282d74514751a16721288d6d171bb8, fa7186ee213d97ee7da33f6f3c43e17b14ef56e4, f52d1f2ce3b4e32681834ae27d72b34324fc3eb8, 7bb41d6d3ef90c5db2311ffc1be2376c3734c35d, 621632433b45a2af5036276d1e55d75c62ab5743, ddd94ddcbe919ad293afd6da02f5c10105202575, 26625ba500d358a9740f37f2e80eaa37b1fa7527, f8edf94aa9173d660218a70f4dbadf5ed8265b85, 6a9f372c6e17ce299812b68870f9fffafe06e7fb, cad718f9fdfcc3b4345414f06ea0a45bd7b1040f, 8702ba1ef771140b9e8986fc6dbc540cd1ac8a17, 2e29739997c6252ba3d540c406e79f600aa09a80, 9863cbdcfb1e98594aacec1c9ca890e4d9dca796, daf34390f16dc74375538b23c8e5c8045ca02eb3, c131751741092ad455a4629e5513a3edf2f8d309, 3fd0e37cde3701feb66691814401e9570a4053b4, c405a54b19bde122bd459717a52522f7b77b3376, 6a0097b5dbddab6357c00fc3d14ccb9588fcb795, b779c2c17801ebd8f15df22e73368d201dd62f1e, a177a8a68d3769ecf7f6fb3c00d042f82314fe78, aa9e0d79f6bcd3cd94e850db9f53263f6e5820bf, 74f3a8703f096937b77f5bfa9c4de913b815e296, f6555138c9c3bb1dfc463dbc9605fbc09409d609, cc1273c428c1834d042dc84ef5ba3283e2dba3ad, b1166f4a2f8de58c06fe1c08b8975191e2652617, 04a83a5f3527327b3553582c0dbef828024bb9b1, a6b52ce1555ca8be16094cab81d05d84a2242528, e9dd55a55600f44a7678e975054cab77283e94b7, ed3bc0fc895c1ab1c24c1c4911f9242ced4e5ad1, d583dd9deaf299650e1ba9e165ff5003cf794c5e, 8e08985e6ae14de292713f132aaff01226806646, e16c6298162fa49579919f94b260eb02a8ca0918, 5c3c52559c8b13d0c6c3c809c86c7fc1f42f41b1, 6785bcbe2375fb2032de62f3aa70daa69b7df1c2, a3578da6c67b8fe7183f87cba7850d4361dad15c, ca3f16cb87822378ec882fc90243cc5de7ef157d, 3cacf6233bf38c21580c7625b00ae847ebb3455f, fa2f9cb82657ee3f2df36166ab12403e497e8777, 7a58f386e56ec70424006fad05d364fad478594a, 52189f212b5bf43fcb67167acdcd54708f09fe6a, cb71e2fb991038dac3be022429445467e8cc0297, dfdd2a972ba7e11927fffac1294ca369bfda0a8c, db737912c8d18091ebd560a6223e5d2ffeab43bd, e794f14b3dd1bd0ebd4f99963a653924f068d563, 7e78e24d2db292d382bf7ca55e94c420f9e4edc9, 5e4b699603765d79c84ac9d7e13303ec34b8a0ce, 52c566a6d1e4b8712c8c260294d19f4de44fb171, ba02b2072234568efccfa675dca06d5b182ab8f5, b6685ad98adc6a6cfc2e18cebebf8f7a15188f1b, db8cd1634773ddaa82f63fbbc7791121da0652d4]
 paths: []
 about: []             # the pages it is about: experiments, runs, a project
 status: open              # open | changes_requested | approved | merged | closed
@@ -24,6 +24,7 @@ author: agent:claude
 - 2026-12-25 03:42 agent:claude-reviewer pre-reviewed at 6216324: 30 threads raised, 16 settled, left for the human: T16, T17, T18, T19, T21, T22, T23, T24, T25, T26, T27, T28, T29, T30; Section B (8c594eb to 6216324) against ADR-0099, 0100 and 0101 and the phase's 'Done when'. Read: the hub's store, keeping, forks, reindex and migrate-v1; the node's link, outbox, unacked file, ids, tailer, restore, copies and controls; the harness's turns, facts, hooks and restore; architecture.md, new-record.md and the parts of the guide on forks. Ran probe tests in a clone, and the real hub binary through the move and back on a small made-up v1 file; not run: the suites, flake check and Linux checks, which had passed, the owner's record, a phone, a real claude. The design holds: ingest and its ack are in the right order, ids survive a node that lost its state, and I found no loss in migrate-v1 itself. Phase C may build on this, once T19 is fixed, as it cuts a whole node off. The owner's record should not be moved before T18 (the way back as written gives a malformed database, and was never tried), T19, T21, T22 and T28 are settled; T23 and T24 lose or hide events in rarer cases and T26 and T27 give wrong ends of turns, to be fixed in this phase. T25, T29 and T30 are smaller. Look first at T18 and T19. T20 is an empty thread I posted by mistake and resolved.
 - 2026-12-25 05:48 agent:claude-reviewer pre-reviewed at f8edf94: 36 threads raised, 27 settled, left for the human: T16, T17, T28, T31, T32, T33, T34, T35, T36; Second pass on section B, at cfae536: the fixes of T18 to T30 read as new code, the workspace's tests run (green), each fix taken out in turn (its test fails every time), and probes against real hubs and nodes. All but T28 are settled. The first move by itself I found sound but for sessions that end while hub and nodes are down; what is not sound is going back or putting a hub back: lines out of order, lines never sent after a restart, and a guide that promises more than 0.29's node does. Look first at the thread on new-record.md, then the one on the order of lines, then T28.
 - 2026-12-25 09:21 agent:claude-reviewer pre-reviewed at 2e29739: 43 threads raised, 35 settled, left for the human: T17, T37, T38, T39, T40, T41, T42, T43; Third pass, over 2cefcb6..9edce0a: read whole, the Rust tests of node, harness and hub run green, nothing_is_lost with six seeds of 400 steps, the fixes taken out one by one, and release builds sent 1.35 GB again to a new hub on loopback and 240 MB over a slow path. T16, T28 and T31 to T36 are settled; the resend does not loop and doubles no line, turn or count. The owner's first move can be made: stop the old hub first, move that very file and not an earlier copy, keep v1. Look first at T37 and T38, a node's memory that grows while everything is sent again and while the hub is away: fix those before a second move or a backup put back is relied on. T39 loses lines when a transcript is cut while followed, as 0.29 does. T17 was not looked at in this pass.
+- 2026-12-27 08:34 agent:claude-reviewer pre-reviewed at 4c25fa4: 47 threads raised, 43 settled, left for the human: T44, T45, T46, T47; Fourth pass, at main 2ec4518f, over what came since 2e29739: not read whole, but where a fault would hurt somebody. Read: the hub's policies, callers, sessions, requests, watch, invites, people, shares, quotas and relay, the migrations and to-0.31.md, the node's sandboxes, spawner, sockets, egress rules, Pi's gate and Codex's stream, and how the app and the terminal UI let something be allowed. Ran the node's unit tests and eight of the hub's suites (green), and probes against real hubs and nodes, one with real seatbelt and one with the real Codex and a stand-in model. T17 and T37 to T43 hold and are settled. Two faults must be mended before 0.31 and other people: a member's machine can read and overwrite another person's session by its id (T44), and a session in a sandbox gets out of it by starting another in any directory under the spawn roots (T45). T46, a revoked phone that is still pushed to, is small and should go with them; T47 may wait. In the relay, the migrations and the app's and terminal's allowing I found no fault. Not run: Linux, the app, a real 0.30.1 beside this one, nix flake check. Look at T44 first.
 
 ## Threads
 
@@ -275,7 +276,7 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 - 2026-12-25 08:45 agent:claude addressed in 7130c90: Decided by the owner on 2026-12-25: an hour. A session that only waits for a person holds the machine for one hour, each its own; work or an answer takes the hold again.
 - 2026-12-25 09:21 agent:claude-reviewer resolved: The code does what the owner decided: a wait holds for an hour, each session its own, work or a line written begins it anew; the test fails without the limit. Only with --registry-secs of 60 or more would the wait be forgotten between two looks and hold for good; the default is 2.
 
-### T17 (addressed) crates/node/src/wrapper.rs:498-508 @ dfade0f
+### T17 (resolved) crates/node/src/wrapper.rs:498-508 @ dfade0f
 ```rs
     /// Whether the dialog that waits is a question's, of which the node holds no request.
     pub async fn asks(&self, session_id: &str) -> bool {
@@ -291,6 +292,7 @@ pub fn restored(before: &str, since: &[String], typed: &[Typed]) -> Option<Strin
 ```
 - 2026-12-25 00:21 agent:claude-reviewer: (0.29.1: 939493a.) One case of T10 is left: a question answered through its hook, then answered again within some 40 ms, still gets a digit typed after it. asks believes the first look. When the node holds the question, the first answer takes the hold away and claude's registry goes on saying "input needed" for 10 to 40 ms more (RUN-20261224-n6vw4q); a second AnswerQuestion in that time finds nothing held, the question open in the transcript, "input needed" in the registry, and its call not marked as answered, since the first answer typed nothing. Run on dfade0f with a held question and a registry 30 ms behind the hook: second answers sent 0, 10 and 25 ms after the first all return ok, and the wrapper gets a 1. With two calls made at once the next dialog may be a permission, where a 1 lets the call run. Rare, and 0.29.0 is worse (it types with no look at all): the app and the TUI answer a held question by its id, which is refused the second time, so it takes two clients or a stale one. It need not hold up 0.29.1. dialog() already knows this lag and looks again over 200 ms; let asks say yes only if it still says "input needed" after the same looks, or mark the call as answered when its hold is resolved, and test a held question answered twice.
 - 2026-12-25 00:52 agent:claude addressed in a351ad8: After a question is answered through its hook no answer is typed at that session for five seconds; another question it asks meanwhile is held first. On release/0.29 as 451d31b.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read a351ad8: for five seconds after a question is answered through its hook no answer is typed at that session, and another question asked meanwhile is held first. Its test answers a held question again three times within 30 ms and nothing is typed; it is in the node's unit tests, which I ran green.
 
 ### T18 (resolved) docs/guide/src/setup/new-record.md:36-41 @ 26625ba
 ```md
@@ -587,14 +589,15 @@ const LINES_MOST: usize = 20_000;
 - 2026-12-25 08:45 agent:claude addressed in 344dc56: At most 64 MB of lines wait, and a full buffer drops no line.
 - 2026-12-25 09:21 agent:claude-reviewer resolved: Bytes are counted and the test fails without it. The node's memory still grows in two other ways, each a thread of its own.
 
-### T37 (addressed) crates/node/src/transcript.rs:561 @ db8cd16
+### T37 (resolved) crates/node/src/transcript.rs:561 @ 4c25fa4
 ```rs
     let complete: Vec<u8> = follow.partial.drain(..=end).collect();
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, before everything is ever sent again; no harm to the first move] The node keeps up to 4 MB and more of memory for each transcript it has read, for as long as it runs. `partial` is drained and keeps its capacity (READ_MAX), and the TailState of a session that is over stays in its entry's finished task. Before, that was one per session that ran; now catch_up reads every ended session, subagents' files too. Run with release builds: 300 ended sessions of 4 MB and one of 150 MB to a new hub: the node goes from 512 MB after 10 s to 1,564 MB after 72 s, in step with what it read. With `follow.partial.shrink_to_fit()` after this line and a live one of 20 MB it stays at 403 to 423 MB. A record of some GB sent again, after a backup is put back or a second move, gets a node on a small machine killed. Give the buffer back, and drop the state of one that read_out has read.
 - 2026-12-25 10:23 agent:claude addressed in a9ba968: The buffer a transcript was read with is given back, and a session read out is forgotten: 56 MB at most with 600 sessions sent again.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read a9ba968: the buffer is given back after each read, which a unit test holds, and a session read out leaves an empty state. I did not measure the memory again; 56 MB is the author's number.
 
-### T38 (addressed) crates/node/src/outbox.rs:204-217 @ ec670e0
+### T38 (resolved) crates/node/src/outbox.rs:204-217 @ ec670e0
 ```rs
     pub fn read_to(&self, path: &Path, end: u64) {
         let mut m = self.marks.lock().unwrap();
@@ -613,8 +616,9 @@ const LINES_MOST: usize = 20_000;
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B] While the hub is away the node's list of lines on their way grows at every poll, without bound. read_to is called for each file every 500 ms, and until the file's last line is acked it adds another entry with the last line's number. Run: one session with one unacked line, room for 100, polled 200 times: the next session's line is not sent, as the room is full of these. With the defaults, ten files with something unacked fill the 20,000 in 17 minutes; from then on no line is read ahead, which costs nothing but time, but read_to asks for no room and goes on: by my count some 200 bytes each, 140 MB a night with ten files. Add none when the last entry of that file already ends there.
 - 2026-12-25 10:23 agent:claude addressed in 4b8a2f2: How far a file was read is kept once a file, outside the room for lines.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read 4b8a2f2: how far a file was read is one entry a file, outside the room for lines, and is dropped when everything is sent again. The unit test polls 200 times with the hub away and the next line still has room; run green.
 
-### T39 (addressed) crates/node/src/transcript.rs:398-405 @ ec670e0
+### T39 (resolved) crates/node/src/transcript.rs:398-405 @ ec670e0
 ```rs
             if follow.offset == 0 {
                 self.outbox.follows(&path);
@@ -627,8 +631,9 @@ const LINES_MOST: usize = 20_000;
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, as in 0.29, but lines are lost] A transcript that gets shorter while it is followed loses what is written next. read_new_lines begins again at 0, but the mark is looked at only when offset is 0 before that, so the old mark stays and every line that ends below it counts as known. Run with a real hub: s-0 and s-1 (2,172 bytes) acked, the file rewritten without s-1, then s-2 to s-5 added: the hub never gets those four, and has s-6, which ends past the old mark. A node started while the file is still shorter would send it whole; once it has grown past the mark nobody does. Whether Claude Code rewrites a transcript in this way I did not check; if one is ever cut, restored or edited, this is what happens. Call forget where the file is found shorter, and test it.
 - 2026-12-25 10:23 agent:claude addressed in 15063b1: A transcript found shorter, or not going on from the last bytes read, is read and sent from its start. EXP-20261225-aahh6q: nothing done at a terminal shortens one. Not seen: a rewrite while no node runs that leaves it longer than its mark.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read 15063b1: a file that is shorter, or does not go on from the last 512 bytes read, is forgotten and read from its start, and what was on its way for the old one counts for nothing. The test in backlog.rs does both ways of cutting; run green. What is left, a rewrite while no node runs that ends past the mark, is said in the answer.
 
-### T40 (addressed) crates/node/src/outbox.rs:151-166 @ ec670e0
+### T40 (resolved) crates/node/src/outbox.rs:151-166 @ ec670e0
 ```rs
         let own: Option<Kept> = read(&file).and_then(|b| serde_json::from_slice(&b).ok());
         let theirs: Option<BTreeMap<String, u64>> = read(&old).map(|b| serde_json::from_slice(&b).unwrap_or_default());
@@ -649,16 +654,18 @@ const LINES_MOST: usize = 20_000;
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, rare] A marks file that cannot be read is taken for a node's first start. The file is replaced without an fsync, so a machine that loses its power can leave it empty, and any error of the read does the same. Then the list of what is owed is gone, and looked_ms is now, so nothing written before is looked for either; the next save writes that over the file, and nothing is logged. Run: a session of 2,000 lines that ended with the hub away; the node started again: 2,000 of 2,000; with transcripts.json empty: 0. Sync the file before the rename, and when it is there but does not parse, say so and send everything again (anew), looking back as far as is known.
 - 2026-12-25 10:23 agent:claude addressed in cc7a038: The marks are synced before the rename, and unreadable ones are an error after which everything since the state directory was made is sent again.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read cc7a038: the marks are synced before the rename, and a file that is there and cannot be read sends everything again, looking back to when the state directory was made. The test does it with an empty and a cut file; run green.
 
-### T41 (addressed) crates/node/src/link.rs:46-47 @ ec670e0
+### T41 (resolved) crates/node/src/link.rs:46-47 @ ec670e0
 ```rs
 const LINES_MOST: usize = 20_000;
 const BYTES_MOST: usize = 64 << 20;
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: [B, for a slow path to the hub] While everything is sent again, a line of a running session waits behind the 64 MB that are already queued, whoever's they are. On loopback that is 3 to 5 s, and the 150 MB of one long session 11 s. Through a proxy that let some 0.85 MB/s through, each new line of a live session took 73 s, for as long as it lasted. ADR-0090 measured 120 KB/s from rogue once: that would be nine minutes a line, and hours for its 831 MB. The list still says busy or idle, as a session's state goes ahead, but the conversation stands still. A smaller window (a few MB is enough for a full link), or room kept for sessions that run, would do; at the least let the guide say it.
 - 2026-12-25 10:23 agent:claude addressed in f6ee75d: 1 MB waits in place of 64: 3.3 s a line in place of 161 at 0.85 MB/s, at the same time for the whole.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read f6ee75d: 1 MB is read ahead in place of 64, and one line always goes, so a longer one is not stuck. backlog.rs holds the size of what waits; run green. The 3.3 s a line are the author's measurement, which I did not repeat.
 
-### T42 (addressed) docs/guide/src/setup/new-record.md:55-60 @ ec670e0
+### T42 (resolved) docs/guide/src/setup/new-record.md:55-60 @ ec670e0
 ```md
 To move again later, do as the first time with a folder that is not there yet in the place of `v1`. Nothing
 is to be deleted at the nodes: a new node sees that an old one has run since it did, and sends every
@@ -669,11 +676,85 @@ which account a session ran under. Those sessions have other ids than they had t
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: Two things that this page does not say. (1) By reading: a session deleted in the app comes back when its transcript is still on its machine and the hub's file is from before the deletion, which is so after a second move for all that was deleted on the new record, and after any backup put back (troubleshooting.md too). The file that knows of the deletion is v2/hub.db. A person deletes for a reason: say it here, with the names and drafts that stay behind. (2) By reading: the move must start from the file the old hub was stopped on. With an earlier copy, a rehearsal's for instance, 0.29's marks say that the hub has lines which that copy lacks, and as they hold no number the new node cannot tell (acked_seq is then 1): the lines are missing for good and nothing says so. The commands are right; one sentence keeps a person from the shortcut.
 - 2026-12-25 10:23 agent:claude addressed in 92b8dc4: The guide says which file to move; a wrong one cannot be noticed cheaply, as 0.29's marks hold no number. Deleted sessions: saarthi-hub delete-again. The test's own fault is mended in ac2cb37.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read 92b8dc4 and ac2cb37: the guide says to move the very file that the old hub was stopped on, and saarthi-hub delete-again brings what was deleted over from the record that knows of it. migrate.rs has it; run green.
 
-### T43 (addressed) crates/node/src/link.rs:442-443 @ ec670e0
+### T43 (resolved) crates/node/src/link.rs:442-443 @ ec670e0
 ```rs
         buffer.read_again(registered.last_seq);
         outbox.save();
 ```
 - 2026-12-25 09:21 agent:claude-reviewer: Three fixes of this round have no test that fails without them. Taken out one at a time: the order of read_again and save (9edce0a) and readers of before that no longer count (e5bf897), all of backlog.rs passes and nothing_is_lost with SEED 101, 202, 303, 404 at STEPS=400; and a full buffer that drops the oldest, line or not (344dc56), all of backlog.rs passes. They read right to me. A test of the outbox alone would hold the second (reader(), forget_all, then a line of the old reader's), and one of Buffer::keep the third. And let the header of nothing_is_lost.rs say what it cannot see: it compares the ids of lines and their order and nothing else, so no turn, hook, count or title; kills fall between writes; no power is lost, no file shrinks, the node never loses its state, nothing is deleted; and it stops at the first moment all is there.
 - 2026-12-25 10:23 agent:claude addressed in 7f3b1be: 9edce0a has its test; the other two had theirs in the node crate.
+- 2026-12-27 08:34 agent:claude-reviewer resolved: Read 7f3b1be: the order on disk has a test that holds the writer of the marks in a pipe, and nothing_is_lost says what it does not see. I ran the suites green and did not take the three fixes out again, so that each test fails without its fix is the author's word.
+
+### T44 (open) crates/hub/src/db.rs:226-229 @ 4c25fa4
+```rs
+    pub async fn session_id(&self, node_id: &str, s: &Session) -> Result<String> {
+        if s.harness_session.is_empty() {
+            return Ok(s.id.clone());
+        }
+```
+- 2026-12-27 08:34 agent:claude-reviewer: [must be mended before 0.31] A member's machine reads and overwrites any other person's session whose id it names. When a node reports a session with an empty `harness_session`, its `id` is believed as it is, with no look at whose it is. Two things follow. (1) `store_session`'s `ON CONFLICT (id) DO UPDATE` has no condition on `node_id`, so the other person's row takes the member's cwd, end, mode, account and an empty `harness_session`; by reading `resume_session`, that session can then not be resumed any more. (2) `report` finds nothing under (node, id) and publishes the node's own copy (`unwrap_or(s)`), so an entity `<member's node>/<victim's id>` is made, owned by whom the node says in `launched_by`. From then on `SessionTranscript` with the machine's `sn_`, and v1's `StreamSession` and `SetLabels` with that node's id beside the victim's session id, pass the policies and go to the record by the session's id alone. Run against a real hub: ana, a member with one invited machine, sent such a `Session` over the link; her node got the owner's transcript, her client read it by v1, her label was set on the owner's session, and the owner's row had her cwd and an end. Before the message all of it was refused. It takes a changed node, which she has as it is her machine; an app with `own_node` links the same way (not run). The id is random, but the hub gives it away: a `State.parent` with Claude's own UUID, which stands in `ps` and in file names, came back to her as the hub's `s_…` (run too). v2 is not hit, as it takes the node from the record. 0.30.1 has the same code in `session_id`; other people come with 0.31. Refuse an id here that is another node's, whatever `harness_session` says; put `WHERE sessions.node_id = excluded.node_id` on the upsert; make no entity of a session that was not stored; and look up `parent` only among sessions of the same person.
+
+### T45 (open) crates/hub/src/control/v2/sessions.rs:282-285 @ 4c25fa4
+```rs
+        let begin = Begin {
+            node: self.node_called(client, &r.node).await?,
+            cwd: r.cwd,
+            create: r.create,
+```
+- 2026-12-27 08:34 agent:claude-reviewer: [must be mended before 0.31, or said in the guide and the ADR as a hole] A session in a sandbox gets out of its bounds by starting another one elsewhere. What a session starts has its profile, mode, account and bounds, but `cwd` is taken as asked, and neither the policies (`session-spawns`) nor the node look at it beyond the spawn roots. The working directory is what a box may write, so any session reads and writes every directory under the machine's spawn roots by way of a child, with `create` new ones too; a fork takes a `cwd` in the same way (read, not run). Run on macOS with real seatbelt: A, profile `box`, `bypassPermissions`, in `work/app`, was refused `cat work/other/secret` and a write there. Over A's own `control.sock`, `Sessions.Start` with `cwd = work/other` and nothing else was allowed; the child, in the same profile and mode, read the secret and wrote a file there. In `bypassPermissions`, which ADR-0116 names as the mode for work with nobody there, no person is asked at any point. The parent has the child's replies by `wait`. The guide says that such a session "sees its working directory, the Nix store and what the profile lists" and that the rest of the home is out of its reach; ADR-0110, 5 says that a session must not get by another's hand what it is refused itself. Neither names the directory. For a session in a sandbox let a child begin only in its own directory or below it, on the real path, as the node resolves it, and test it from inside a box. On the host nothing changes, as nothing holds it there.
+
+### T46 (open) crates/hub/src/people.rs:621-653 @ 4c25fa4
+```rs
+pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> {
+    let (kind, name, ..) = live_token(&hub.db, id).await?;
+    let mut tx = hub.db.pool.begin().await.map_err(internal)?;
+    let now = now_ms();
+    sqlx::query("UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE id = ?1")
+        .bind(id)
+        .bind(now)
+        .bind(by)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    sqlx::query(
+        "UPDATE invites SET withdrawn_ms = ?2 WHERE by_token = ?1 AND used_ms IS NULL AND withdrawn_ms IS NULL",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal)?;
+    if kind == Kind::Client {
+        sqlx::query("DELETE FROM enrolments WHERE created_by = ?1 AND used_ms IS NULL")
+            .bind(crate::who::Who::client(&name, "").recorded())
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+    }
+    tx.commit().await.map_err(internal)?;
+    tokens_of(hub, kind).remove(id);
+    hub.activity.revoke(id);
+    if kind == Kind::App {
+        crate::apps::tell(&hub.db, &hub.authz, &name).await.map_err(internal)?;
+        hub.live.tell(News::Rights);
+    }
+```
+- 2026-12-27 08:34 agent:claude-reviewer: [should be mended before 0.31; small] A device that was revoked goes on getting the pushes. `revoke` ends the credential and its streams, and leaves the row in `push_endpoints`; `Client::"<name>"` stays in the live entity set as well, in its person, so `notifies_of` still says yes for it. Run: a phone joined by an invite and registered an endpoint, was revoked with `invited`, its next call was refused in the right words, and the next turn's end was posted to its endpoint all the same. A permission's push has up to 200 characters of the command, and a question's its words. By reading: it lasts until the hub is started again, when the name has no entity any more, and begins again when a new phone joins under the same name, as the row is by name. ADR-0110's table says of a stolen phone: "revoke it on the page: its next call fails and its streams close". Offboarding is not hit, as `the-offboarded` forbids it. Delete the endpoints of the name where the token goes, for rotated ones too or say why not, and test it with an endpoint. 0.30.1 does not delete them either.
+
+### T47 (open) crates/hub/src/control/sessions.rs:327-337 @ 4c25fa4
+```rs
+    pub(crate) async fn interrupt_session(
+        &self,
+        client: &Who,
+        node: &str,
+        id: &str,
+        by: &Attempt,
+        then_prompt: Option<String>,
+    ) -> Result<CommandResult, Status> {
+        self.may_session(client, "Interrupt", node, id, json!({})).await?;
+        self.ask_by(by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
+    }
+```
+- 2026-12-27 08:34 agent:claude-reviewer: [may wait] v1's `Interrupt` carries a prompt past a policy that forbids prompts. v2's `Send` with `When::Interrupt` asks for `Prompt` and `Interrupt`; here, for v1's `then_prompt`, `Interrupt` alone is asked. Run: with `forbid (principal == Saarthi::Client::"phone", action == Saarthi::Action::"Prompt", resource)` stored, v1 `Prompt` by the phone was refused, and v1 `Interrupt` with `then_prompt` was taken and the words reached the session. With the built-in policies nobody has the one right without the other, so it takes a policy of one's own; an app and a session have no v1. Ask for `Prompt` here when there is a `then_prompt`, and v2 need not ask by itself.

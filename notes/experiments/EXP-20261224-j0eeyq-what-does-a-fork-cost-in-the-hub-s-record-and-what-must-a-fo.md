@@ -11,7 +11,8 @@ outcome: positive             # null | positive | negative | inconclusive | infr
 influenced_by: [EXP-20261019-ayya0c, EXP-20261214-rkr6pb, EXP-20261224-g67txn]
 created: 2026-12-24
 author: agent:claude
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-27, in: REV-20261224-gwvy1h}
 protocols: []
 materials: []
 tags: []
