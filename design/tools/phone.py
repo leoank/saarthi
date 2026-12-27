@@ -586,7 +586,7 @@ def machine(p, hi=True, H=1044):
 
 # ---- the icons, once and large
 def icon_sheet(p, hi=True):
-    s = S(p, 560, w=1236, hi=hi, name="icons", guides=dict(A=40, B=196, C=352, D=508, E=664, F=820, G=976, R=1196))
+    s = S(p, 744, w=1236, hi=hi, name="icons", guides=dict(A=40, B=196, C=352, D=508, E=664, F=820, G=976, R=1196))
     X = [40, 196, 352, 508, 664, 820, 976]
     s.o = []
 
@@ -639,5 +639,9 @@ def icon_sheet(p, hi=True):
             ("fork", "fork"),
         )
     ):
+        cell(n, X[i], b + 20, l)
+    b = 592
+    s.text(40, b, ("where it is, and what it may use", "text-dim"))
+    for i, (n, l) in enumerate((("machine", "machine"), ("tool", "agent"), ("folder", "folder"), ("project", "project"), ("quota", "quota"))):
         cell(n, X[i], b + 20, l)
     return s

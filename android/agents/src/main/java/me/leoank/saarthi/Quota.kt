@@ -84,7 +84,7 @@ internal fun QuotaHead(q: QuotaInfo) {
     val p = paint
     val line = quotaLine(q)
     val color = if (quotaState(q) == QuotaState.SPENT) p.bad else p.attention
-    Line(Modifier.step(24.dp)) {
+    Line(Modifier.step(24.dp), sign = { GlyphSign("quota", color) }) {
         Words(buildAnnotatedString { withStyle(SpanStyle(fontWeight = Type.Strong.fontWeight)) { append(shownName(line.who)) }; append(" " + line.says) }, color = color, lines = 2)
     }
 }

@@ -350,7 +350,7 @@ initial.
 
 Permission mode is said with the prompt's own chevron: with dots it only plans, before a bar it
 asks, two go ahead with edits, with the model's diamond Claude decides, three ask nothing. The model
-is a diamond in a diamond, effort is five steps, an account is a coin. **An icon always has its word
+is a diamond in a diamond, effort is five steps, an account is a coin, a quota the part cut out of one. **An icon always has its word
 beside it**, except photo, voice, send, stop, back, copy and the arrows.
 
 **Charts.** One line of 1.5 px, dots under it, an axis, and the number beside it. No motif in a

@@ -434,7 +434,7 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
             ) { Words("started $started other" + if (started == 1) "" else "s", color = p.textSoft) }
             if (!tight) unfollowed()
             if (quota != null && !tight) QuotaHead(quota)
-            if (lost != null && !tight) Line(Modifier.step(24.dp)) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
+            if (lost != null && !tight) Line(Modifier.step(24.dp), sign = { GlyphSign("account", p.bad) }) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
             if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }
             if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
         }
