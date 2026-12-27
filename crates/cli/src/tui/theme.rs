@@ -35,11 +35,13 @@ pub struct Look {
     pub ground: Option<Rgb>,
     /// The terminal draws a Hindi word whole (OSC 66).
     pub hindi: bool,
+    /// It can show braille.
+    pub dots: bool,
 }
 
 thread_local! {
     static LOOK: Cell<Look> =
-        const { Cell::new(Look { theme: &DUSK, depth: Depth::Full, painted: false, ground: None, hindi: false }) };
+        const { Cell::new(Look { theme: &DUSK, depth: Depth::Full, painted: false, ground: None, hindi: false, dots: true }) };
 }
 
 pub fn set(look: Look) {
@@ -67,6 +69,7 @@ impl Look {
             painted: asked.is_some() && depth != Depth::None,
             ground: asked.map(|t| rgb(&t.ground)).or(told.ground),
             hindi: hindi && told.hindi,
+            dots: true,
         })
     }
 }
@@ -84,6 +87,22 @@ pub fn depth(env: impl Fn(&str) -> Option<String>) -> Depth {
     } else {
         Depth::Sixteen
     }
+}
+
+/// Whether braille can be shown, as the environment says: not in a locale without UTF-8, nor on a console with a font of 256
+/// or 512 signs.
+pub fn dots(env: impl Fn(&str) -> Option<String>) -> bool {
+    let is = |name: &str| env(name).filter(|v| !v.is_empty());
+    let locale = is("LC_ALL").or_else(|| is("LC_CTYPE")).or_else(|| is("LANG")).unwrap_or_default().to_lowercase();
+    let term = is("TERM").unwrap_or_default();
+    // Many a Mac says nothing of its locale, and takes UTF-8.
+    let utf8 = locale.is_empty() || locale.contains("utf-8") || locale.contains("utf8");
+    utf8 && !["dumb", "linux", "cons25"].contains(&term.as_str()) && !term.starts_with("vt")
+}
+
+/// saarthi's mark beside its name: the wheel as a ring of dots.
+pub fn mark_of_ours() -> &'static str {
+    if look().dots { "⢎⡱" } else { "⊕" }
 }
 
 fn rgb(role: &Role) -> Rgb {
@@ -611,6 +630,19 @@ mod tests {
         assert_eq!(of(&[("TERM", "xterm")]), Depth::Sixteen);
         assert_eq!(of(&[("TERM", "xterm-kitty"), ("COLORTERM", "truecolor"), ("NO_COLOR", "1")]), Depth::None);
         assert_eq!(of(&[("TERM", "xterm-kitty"), ("NO_COLOR", "")]), Depth::Many, "an empty one is none");
+    }
+
+    #[test]
+    fn the_mark_is_in_dots_where_they_can_be_shown() {
+        let of = |vars: &'static [(&str, &str)]| {
+            dots(move |n| vars.iter().find(|(k, _)| *k == n).map(|(_, v)| v.to_string()))
+        };
+        assert!(of(&[("TERM", "xterm-kitty"), ("LANG", "en_GB.UTF-8")]) && of(&[("TERM", "tmux-256color")]));
+        assert!(!of(&[("TERM", "xterm"), ("LANG", "en_GB.UTF-8"), ("LC_ALL", "C")]), "the first that is said counts");
+        assert!(!of(&[("TERM", "linux"), ("LANG", "C.utf8")]) && !of(&[("TERM", "vt220")]));
+        assert_eq!(mark_of_ours(), "⢎⡱");
+        LOOK.set(Look { dots: false, ..look() });
+        assert_eq!(mark_of_ours(), "⊕");
     }
 
     #[test]
