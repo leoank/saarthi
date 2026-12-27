@@ -119,7 +119,7 @@ private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, shared
         if (shared.rest.isNotEmpty()) Lines(foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(shared.rest, color = paint.textSoft, lines = 2) } }
         Told("seen", ago(t.usageMs, System.currentTimeMillis()))
     } else Told("used", "not seen yet: it shows once a session ran under it")
-    for (person in shared.people) Lines(foot = 3.dp) { Line(Modifier.step(20.dp)) { Words(person, color = paint.textSoft, lines = 2) } }
+    for (person in shared.people) Told(person.substringBefore(' '), person.substringAfter(' '))
     Told("ends", "${date.format(Instant.ofEpochMilli(t.expiresMs).atZone(ZoneOffset.UTC))}, " + when {
         t.expiresMs <= now -> "it has ended"
         days == 0L -> "today"
