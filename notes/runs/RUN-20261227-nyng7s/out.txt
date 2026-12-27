@@ -1,0 +1,22 @@
+same   a clone by github.com:some/thing.git: 'git@github.com:some/thing.git'
+same   a clone by github.com:22/some/thing: 'ssh://git@github.com:22/some/thing'
+same   a clone by GitHub.com/some/thing.git: 'https://me:secret@GitHub.com/some/thing.git'
+same   a clone by https://github.com/some/thing/: 'https://github.com/some/thing/'
+same   a clone by git://github.com/some/thing.git: 'git://github.com/some/thing.git'
+same   a clone by github.com:some/thing: 'github.com:some/thing'
+same   a linked worktree: 'git@github.com:some/thing.git'
+same   a worktree of a bare repository: 'git@github.com:some/thing.git'
+same   a submodule: 'git@github.com:some/module.git'
+same   beside it: 'https://github.com/some/thing/'
+same   a git directory elsewhere: 'ssh://git@github.com:22/some/thing'
+same   written by hand, quoted, with a comment: 'https://github.com/some/thing.git'
+same   no remote: None
+same   a worktree's own config: 'git@github.com:some/thing.git'
+OTHER  insteadOf in the user's config: 'gh:some/thing', and git: 'git@github.com:some/thing', top True
+OTHER  a remote by an include: None, and git: 'git@github.com:some/thing', top True
+another name alone: True
+two and no origin: none True
+names: {'github.com/some/thing'} gh/some/thing [None, None, None, 'gitlab.com/a/b/c', 'github.com/Some/Thing']
+1 not as predicted
+
+{'checkouts': 58, 'origin': 52, 'with a credential': 2, "no name of a host's": 6, 'as git says': 58, 'none': 4, 'several, no origin': 2}
