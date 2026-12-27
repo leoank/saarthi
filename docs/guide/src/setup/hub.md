@@ -496,8 +496,8 @@ a bookmark or the back button returns to it.
 - **people**: each person with their role, last sign-in, and what their sessions did in the last seven days:
   how long the agents worked and what that is worth at list prices. Open a row for more of it, for their
   passkeys and what they hold, how often the policies refused them, and to offboard them.
-- **clients** and **machines** (the hub's nodes): one row per name. A client's says its last call (its
-  method, such as `Watch` or `Prompt`, and when), its calls per hour over the last week as a line, each
+- **clients** and **machines** (the hub's nodes): one row per name. A client's says what it did last (such as
+  *list watched* or *prompt sent*, with the call's name on hover, and when), its calls per hour over the last week as a line, each
   hour with its count on hover, and the calls open now (mostly streams: a phone watching). Open its row to
   say what it is, a phone, a terminal, a web page or an app, which the hub cannot tell. A machine's
   has its badge, its version, and its processor, memory and disk over the last hour. Open a row for the

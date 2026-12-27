@@ -894,6 +894,29 @@ function waysIn(t, now) {
     }) : el("span")) : null);
 }
 
+// What a client did, by the protocol's name for the call: two words, as its column has room for. A test holds this to have them all.
+const CALLS = {
+  AddAccount: "account added", AnswerQuestion: "answered", Activity: "activity seen", Apps: "apps seen", Ask: "question put", AwaitTurn: "turn awaited",
+  Credentials: "tokens seen", Delete: "a deletion", DeleteLabelRule: "rule deleted", DeletePolicy: "policy deleted", DeleteRule: "rule deleted",
+  DeleteSession: "a deletion", EnrolAdmin: "link made", Events: "session read", Exec: "command run", Fork: "fork made", Get: "session seen",
+  GetDraft: "draft read", GetHealth: "machine seen", Health: "machine seen", Hello: "connected", History: "history read", Interrupt: "interrupted",
+  Invite: "invite made", Invited: "invite seen", Invites: "invites seen", Kill: "session ended", KillShell: "shell ended", List: "list seen",
+  ListClaudeTokens: "accounts seen", ListLabelRules: "rules seen", ListModels: "models seen", ListNodes: "machines seen", ListPending: "requests seen",
+  ListPolicies: "policies seen", ListRefusals: "refusals seen", ListSessions: "sessions seen", ListShells: "shells seen", LookAtFolder: "folder seen",
+  Models: "models seen", Notifications: "notices heard", Offboard: "offboarding", Onboard: "person added", People: "people seen",
+  Policies: "policies seen", Prompt: "prompt sent", Query: "numbers seen", Redeem: "joined", Refusals: "refusals seen", RegisterPush: "notices set up",
+  Remove: "quota removed", Resolve: "answered", Resume: "resumed", RevokeAccount: "one revoked", RevokeCredential: "token revoked", Rules: "rules seen",
+  Search: "searched", Send: "prompt sent", Service: "app used", ServiceRequest: "app used", SessionAbout: "session seen", Set: "a change",
+  SetAccount: "account set", SetClaudeTokenExpiry: "account set", SetClaudeTokenModel: "account set", SetDefaultClaudeToken: "account set",
+  SetDraft: "draft saved", SetGrant: "rights changed", SetKeepAwake: "machine set", SetLabelRule: "rule changed", SetLabels: "labels set",
+  SetMode: "mode changed", SetModel: "model changed", SetPermissionMode: "mode changed", SetPolicy: "policy saved", SetRule: "rule changed",
+  Share: "account shared", Shells: "shells seen", Spawn: "new session", Start: "new session", Stats: "numbers seen", StopTask: "shell stopped",
+  StreamSession: "session read", Subscribe: "notices heard", SwitchAccount: "account set", TaskOutput: "shell read", Terminal: "shell opened",
+  TrustFolder: "trust changed", TryPolicy: "policy tried", Unqueue: "prompt undone", Values: "projects seen", Wait: "turn awaited",
+  Watch: "list watched", Withdraw: "invite undone",
+};
+const saysCall = (name) => CALLS[name] || name;
+
 // What a client is, as somebody said; who may change its token may say it here.
 function deviceOf(t) {
   if (!t || !mayChange(t)) return (t && DEVICES[t.device]) || "not said";
@@ -928,7 +951,7 @@ function callers(kind) {
       tr.append(td({ class: "num", title: a && a.last_ms ? when(a.last_ms) : undefined }, a && a.connected ? "now" : ago(a && a.last_ms, now), run ? el("span", { class: "sub" }, `${run} running`) : null));
     } else if (seen) {
       tr.append(
-        a && a.last_ms ? td({ title: when(a.last_ms) }, a.last_call, el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "dim" }, "never"),
+        a && a.last_ms ? td({ title: `${a.last_call}, ${when(a.last_ms)}` }, saysCall(a.last_call), el("span", { class: "sub" }, ago(a.last_ms, now))) : td({ class: "dim" }, "never"),
         td({ class: "opt" }, a ? week(a.calls, seen.first_hour_ms, top) : ""),
         td({ class: "num opt" }, String(calls)),
         td({ class: "num" }, a ? String(a.open) : "–"),
