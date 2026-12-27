@@ -437,6 +437,22 @@ Three rounds of drawings at once, on 2026-12-26, before anything of them was bui
 - **Changed before they were shown:** "29% of its 30%" can be read as 29 percent *of* the 30, so it is "has used 29% of work, may use 30%". A line that is only wrapped
   looked like a command of its own, so several lines have their numbers.
 
+## Sharing, the agent, and sessions that something else started
+
+Three small rounds, drawn on 2026-12-26 and answered in writing on 2026-12-27: [ART-20261227-4c0r1y](../../notes/artifacts/ART-20261227-4c0r1y-an-account-that-is-shared-drawn.md),
+[ART-20261227-4c0xaj](../../notes/artifacts/ART-20261227-4c0xaj-claude-or-pi-drawn.md) and [ART-20261227-4c118p](../../notes/artifacts/ART-20261227-4c118p-sessions-that-something-else-started-drawn.md).
+Nine questions of looks, and two of what is right.
+
+- **The owner:** *"go with your pick"* to each but one, and to that one: *"go with B. But if a session needs me, show it as usual in the needs you section."*
+- **An account that is shared.** On its page each person is one line with a bar that is full at their limit. How much is asked in the same step as with whom, "at most 20% of the week" filled in. The other person's own part has
+  the bar, full at their limit, with the account's total in a line under it. They are told when an account is shared with them, and at the end only when a session of theirs is under it. They see how full it is, what they
+  used, and what everybody else did as one number. Whoever owns an account may share it, an admin or not.
+- **Claude or Pi.** The agent is a line of its own in the form, and the word *pi* in the list. A machine that has Claude alone has no such line. *"Leave gemini, but we do need codex support"*, so the line lists whatever a machine says that it has.
+- **Sessions that a session started** (**B, against our pick**): indented under the one that started them. We had picked each at its own state, as a request must not end up in the middle of *working*. The owner takes both: the
+  family stays together, and what needs them leaves it for आज्ञा, where it still says from whom it is.
+- **An app's session** says *by notes*, in the list and on its page.
+- **Changed before they were shown:** "her" and "his", as the hub knows that of nobody; a sentence over the request that repeated the title of the one that waits, and with a long one pushed the command off a small screen.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -479,6 +495,11 @@ Three rounds of drawings at once, on 2026-12-26, before anything of them was bui
 | *allow* before the end of a call was in view, with a word that it was not | what is allowed | One decides by what one sees |
 | *Allow* on a notification that has to be opened to be read whole | what is allowed | Closed, its line is cut and the button stands under it |
 | A form before an invite's code | the invites | One step more each time, and a second way for one's own phone |
+| A list of names beside the account, with their limits among the other quotas | sharing | One person stood in two places |
+| The others' part and one's own in one bar, with a mark at one's limit | sharing | The mark stands in the others' part and reads as theirs |
+| The agent chosen together with the account | Claude or Pi | Who does the work was asked last, and under another name |
+| π for a session of Pi | Claude or Pi | A sign to be learned, and a third agent would need one more |
+| Sessions that a session started each at its own state, with "from …" | something else started | The owner, against our pick: the family stands together, and only what needs them leaves it |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),
