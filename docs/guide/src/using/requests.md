@@ -84,5 +84,5 @@ same way, but Claude hears nothing of it; the notification names the app that as
 
 ## From the command line
 
-`saarthi ctl pending` lists what is waiting, and `allow`, `deny` and `answer` decide it;
-see [saarthi ctl](ctl.md).
+`saarthi ls requests` lists what is waiting, and `saarthi allow`, `deny` and `answer` decide it;
+see [From a shell](verbs.md#what-waits-for-you).

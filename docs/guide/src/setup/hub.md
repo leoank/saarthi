@@ -10,15 +10,8 @@ one process, a SQLite file, a few tens of MB of memory.
   Linux and macOS; the NixOS module below is for Linux. Without Nix, see
   [Install](../install.md#the-hub-as-a-service).
 - A directory on persistent storage for `hub.db`, created on first start.
-- For who may connect, **invites** ([below](#the-first-invite)), or two token files, or both. The files, kept secret:
-  - **node tokens**, one line per machine: `<node name> <token>`, or for a node an app
-    embeds, `<node name> <token> app=<the app's client name>` (see
-    [Embedding a node](../building/embedded-node.md#the-apps-node));
-  - **client tokens**, one line per client (the phone, `saarthi ctl`): `<client name> <token>`.
-
-  The hub knows a peer by its token, not its name; the name is what logs and the app show.
-  Use long random tokens (`openssl rand -hex 24`), and give every node and client its
-  own, so one can be revoked by deleting its line and restarting the hub.
+- For who may connect, **invites**: a link, good once, by which a machine, a phone or a person joins ([below](#the-first-invite)). They need nothing
+  prepared. [Token files](#token-files) are the older way, and go on beside them.
 - Optionally, a file of **Claude accounts**, kept secret: `<name> <token>` lines of tokens
   from `claude setup-token`, one per Claude account sessions should be able to run under
   (see [Claude accounts](#claude-accounts)).
@@ -28,12 +21,10 @@ one process, a SQLite file, a few tens of MB of memory.
 ## Running it
 
 ```console
-$ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
-    --node-tokens /run/secrets/saarthi-node-tokens \
-    --client-tokens /run/secrets/saarthi-client-tokens \
-    --accounts /run/secrets/saarthi-accounts \
-    --ntfy https://ntfy.example.org/saarthi
+$ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db
 ```
+
+That is a whole hub, with the machine's address on your tailnet. Then make [the first invite](#the-first-invite). As services there are [the NixOS module](#on-nixos) and [a unit for systemd](../install.md#the-hub-as-a-service).
 
 | Flag | What it does |
 |---|---|
@@ -41,29 +32,31 @@ $ saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db \
 | `--db` | The SQLite database. Back it up like any other SQLite file; it is the hub's whole record. |
 | `--node-tokens`, `--client-tokens` | The token files. Read at start; restart the hub after editing them. Either can be left out: then machines, or clients, join by invites alone. |
 | `--owner <name>` | What the hub's first person is called, its admin: you. `owner` until you say it. Another name is written into all that is yours at the next start, your passkeys, sign-ins and stored policies with it, and stays without the flag. It must be nobody's who is or was on the hub. A `--policies` file that names you as before keeps the hub from starting, and it says the line. The NixOS module's `owner`. |
-| `--address` | Where nodes and clients reach this hub, as its invites say it. Without it that is the hub's name on its own tailnet, or `--listen` when that is an address of one machine. |
+| `--address` | Where nodes and clients reach this hub, as its invites say it. Without it that is the hub's name on its own tailnet, or `--listen` when that is an address that others reach. **With `--listen 0.0.0.0:7700` or `127.0.0.1:7700` say it**, `http://hub:7700`, or no invite can be made. |
 | `--invite-authkey-file` | A file with a tailnet's auth key, which an invite carries when you ask for that, for whoever is on no network that has the hub. It outlives the invite: give a key whose tag reaches the hub's port and nothing else. |
 | `--accounts` | The accounts file; `--claude-tokens` until 0.29, which still works. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
 | `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that the tokens of accounts added on the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
 | `--usage-probe-node` | A node that runs a throwaway Haiku turn under each account about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
+| `--policies` | A file of [policies of your own](#policies-of-your-own) in place of the built-in ones. |
+| `--admin-listen`, `--admin-origin`, `--admin-cert`, `--admin-key` | [The admin page](#the-admin-page), where you invite others and see who does what. |
 | `--ntfy` | An ntfy topic URL to publish notifications to, besides the phones' own push. |
-| `--no-notify <kind>` | Turn one kind of notification off: `permission`, `question`, `turn`, `ended`, `usage` or `token` (an account's token about to expire). Repeat for several. |
+| `--no-notify <kind>` | Turn one kind of [notification](notifications.md#choosing-what-you-get) off. Repeat for several. |
 | `--retain-days <n>` | Once an hour, drop the conversations of sessions that ended more than *n* days ago, keeping each one's title, first prompt and totals so History still lists it (ADR-0065). Without it, the hub keeps everything. The NixOS module's `retainDays`. |
 
 ## The first invite
 
-A new hub without token files knows nobody. Its first credentials are made on its own machine, as the user it runs as or as root,
+A new hub knows nobody. Its first credentials are made on its own machine, as the user it runs as or as root,
 while it runs:
 
 ```console
-$ sudo -u saarthi-hub saarthi-hub invite client --name laptop --db /var/lib/saarthi-hub/hub.db
-saarthi://join?v=2&hub=http%3A%2F%2Fsaarthi-hub%3A7700&kind=client&code=si_…
+$ sudo -u saarthi-hub saarthi-hub invite machine laptop      # a machine where Claude Code runs: its node, and your client there
+saarthi://join?v=2&hub=http%3A%2F%2Fhub%3A7700&kind=machine&code=si_…
 good once, for 10 minutes
-$ sudo -u saarthi-hub saarthi-hub invite person              # a passkey for the admin page, good for a day
+$ sudo -u saarthi-hub saarthi-hub invite client --name phone # a phone, or a laptop without a node
+$ sudo -u saarthi-hub saarthi-hub invite person              # you, on the admin page if there is one: a passkey, good for a day
 ```
 
-It is also the way back in when you have lost all of yours. `invite machine <name>` invites a machine: its node and your
-client there. `--for 1h` makes a link good for longer, a day at most. The hub listens for this on `hub.sock` beside its database,
+`--db` says which hub, when its database is not `/var/lib/saarthi-hub/hub.db`. [A node](node.md#1-joining-the-hub) and [the app](app.md#connect) say what to do with the link. It is also the way back in when you have lost all of yours. `--for 1h` makes a link good for longer, a day at most. The hub listens for this on `hub.sock` beside its database,
 which its own user and root can open, and takes nothing else there.
 
 **Whoever joins makes their own secret**, and the hub is told only its hash. A link is good once. If the answer is lost on the way,
@@ -75,6 +68,23 @@ phone's camera (the app has to be 0.31 or newer) or pasted into `saarthi join`. 
 code and ends the one before. Somebody who took it is shown there, with a button to revoke them. **Closed, the code is withdrawn** if nobody took it; *leave it open* keeps it
 for as long as it is good, and the list under the button shows it. *machines* has the same for a machine, whose name you say first. A member invites to
 themselves. When you revoke somebody, the page says what they had invited and asks whether that goes too.
+
+## Token files
+
+Before 0.31 this was the only way in, and it goes on: two files, kept secret, and either can be left out.
+
+- **node tokens**, one line per machine: `<node name> <token>`, or for a node an app
+  embeds, `<node name> <token> app=<the app's client name>` (see
+  [Embedding a node](../building/embedded-node.md#the-apps-node));
+- **client tokens**, one line per client (the phone, `saarthi ctl`): `<client name> <token>`.
+
+```console
+$ saarthi-hub … --node-tokens /run/secrets/saarthi-node-tokens --client-tokens /run/secrets/saarthi-client-tokens
+```
+
+The hub knows a peer by its token, not its name; the name is what logs and the app show.
+Use long random tokens (`openssl rand -hex 24`), and give every node and client its
+own, so one can be revoked by deleting its line and restarting the hub. What is in the files is all yours, an admin's.
 
 ## Reading the record again
 
@@ -135,7 +145,7 @@ Sessions started from the app or `saarthi ctl` can run under a Claude account ot
 the node's own login: under a named token the hub holds (ADR-0039). Make one per account
 with `claude setup-token`, in a terminal logged in to that account; it lasts a year and
 never needs refreshing, so any number of sessions on any number of nodes can share it.
-Put them in the file, one per line:
+**Paste them on the [admin page](#people-and-tokens)**, each for the person whose it is, which wants a `--secrets-key-file` and no restart. Or put them in a file, one per line, which are yours:
 
 ```text
 # <name> <token>
@@ -146,12 +156,12 @@ personal  sk-ant-oat01-...
 and give it to the hub with `--accounts`. The names are what the app and `ctl` show;
 the tokens never leave the hub (ADR-0051). A session under one holds a dummy, and its node
 sends its Claude API requests to the hub over the node's own connection; the hub adds the
-token and passes them on to Anthropic. So cutting a machine off is deleting its line in the
+token and passes them on to Anthropic. So cutting a machine off is revoking it on the page, or deleting its line in the
 node tokens file and restarting the hub: no account needs a new token. The flip side is
 that every turn under a hub token goes through the hub: a restart costs a retried request,
 and an outage of more than about two minutes ends the turns running then (they can be
 resumed). Sessions under the node's own login are not affected. Adding, replacing or
-removing a token is an edit to the file and a restart. Then:
+removing a token of the file's is an edit and a restart. Then:
 
 - each node gets a **default account**, set from its health screen in the app or with
   `saarthi ctl default-account <node> <name>`; sessions started on it run under that token
@@ -241,7 +251,7 @@ the same account used elsewhere.
 
 ## On NixOS
 
-The flake exports a NixOS module, with the token files from your secrets manager
+The flake exports a NixOS module. This is a hub for you and for others, on the tailnet that its machine is on, with the files from your secrets manager
 (agenix, sops-nix):
 
 ```nix
@@ -250,30 +260,32 @@ The flake exports a NixOS module, with the token files from your secrets manager
   imports = [ inputs.saarthi.nixosModules.saarthi-hub ];
   services.saarthi-hub = {
     enable = true;
-    listen = "0.0.0.0:7700";
-    nodeTokensFile = "/run/agenix/saarthiNodeTokens";
-    clientTokensFile = "/run/agenix/saarthiClientTokens";
-    accountsFile = "/run/agenix/saarthiAccounts";       # optional
-    usageProbeNode = "server";                               # optional, a node on the hub's host
-    ntfy = "http://127.0.0.1:2586/saarthi";                  # optional
-    tailnets.home.authKeyFile = "/run/agenix/saarthiHubHomeTailnetKey";  # optional
-    policiesFile = ./policies.cedar;                         # optional, the bootstrap policies
-    secretsKeyFile = "/run/agenix/saarthiHubSecretsKey";     # optional, for accounts added on the admin page
-    admin = {                                                # optional, the admin page
+    address = "http://hub:7700";                             # what the invites say: `listen` is 0.0.0.0:7700
+    owner = "maya";                                          # you, as the others see you
+    secretsKeyFile = "/run/agenix/saarthiHubSecretsKey";     # for accounts added on the admin page
+    admin = {                                                # the admin page
       listen = "0.0.0.0:7701";
       origin = "https://hub.example.ts.net:7701";
       certFile = "/var/lib/saarthi-hub/admin.crt";
       keyFile = "/var/lib/saarthi-hub/admin.key";
     };
+    # Each of these is optional:
+    # accountsFile = "/run/agenix/saarthiAccounts";
+    # nodeTokensFile = "/run/agenix/saarthiNodeTokens"; clientTokensFile = "/run/agenix/saarthiClientTokens";
+    # tailnets.home.authKeyFile = "/run/agenix/saarthiHubHomeTailnetKey";
+    # policiesFile = ./policies.cedar;
+    # usageProbeNode = "server";
+    # ntfy = "http://127.0.0.1:2586/saarthi";
   };
-  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 7701 ];  # the admin page, on the tailnet only
+  # The hub and its admin page, on the tailnet only.
+  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 7700 7701 ];
 }
 ```
 
 with `inputs.saarthi.url = "github:leoank/saarthi";` in your flake. It creates the
 `saarthi-hub` user, keeps the database in `/var/lib/saarthi-hub` (`dataDir`), and runs a
-hardened systemd service. The port stays closed in the firewall unless you set
-`openFirewall`. Each entry of `tailnets` is a `--tailnet`, with its state under
+hardened systemd service, and puts `saarthi-hub` on the machine's `PATH` for the first invite. The ports stay closed in the firewall unless you open them, as here, or set
+`openFirewall`, which opens the hub's to every network. Each entry of `tailnets` is a `--tailnet`, with its state under
 `dataDir`. Every option is in
 [`nix/hub-module.nix`](https://github.com/leoank/saarthi/blob/main/nix/hub-module.nix).
 
@@ -408,6 +420,7 @@ The sessions stay in your lists either way. Labels work the same way, with
 The hub can serve a web page for its admin on a listener of its own, signed in to with a
 passkey (ADR-0082). It shows who uses the hub and the calls the policies refused, and manages people,
 tokens, Claude accounts and policies.
+To have other people on the hub you want it.
 
 ```console
 $ saarthi-hub ... \
@@ -452,7 +465,7 @@ systemd.services.saarthi-hub-cert = {
 
 The hub reads the files again every hour, so a renewed certificate needs no restart.
 
-Your first passkey comes from a one-time link that a client of yours makes:
+Your first passkey comes from a one-time link, made on the hub's machine by `saarthi-hub invite person`, or by a client of yours that is no machine's:
 
 ```console
 $ saarthi ctl admin enrol owner

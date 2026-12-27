@@ -9,13 +9,19 @@ The hub sends a notification when:
   same error until something works again in that session. What Claude Code tries again by itself, and your
   own interrupt, are no failures;
 - a session has **ended** (exited or was killed);
-- one of your Claude rate limits is running out early (**usage**).
+- one of your Claude rate limits is running out early (**usage**), or a [quota](hub.md#quotas) is nearly used up;
+- the **token** of an account of the hub's expires within a month.
 
-It sends each one two ways, and you can use either or both.
+They come to the app by a link that it holds to the hub, or through a push server, and to an ntfy topic if you give one.
+
+## To the app, by its own link
+
+This is how the app comes, and it needs nothing more. It holds a connection to the hub in the background, which Android shows as a silent
+notification; let it run in the background when it asks, or Android lets it sleep. *hold a link to the hub*, in the settings under *notifications*, turns it off.
 
 ## To the app, through UnifiedPush
 
-The app receives push through [UnifiedPush](https://unifiedpush.org), an open standard in
+With that link off the app receives push through [UnifiedPush](https://unifiedpush.org), an open standard in
 which a *distributor* app on the phone holds one connection to a push server and hands
 messages to the apps registered with it. saarthi uses the **ntfy** app as the distributor,
 so no Google services are needed.
@@ -48,8 +54,8 @@ Turn off a kind on the hub with `--no-notify`, once per kind:
 $ saarthi-hub … --no-notify turn --no-notify ended
 ```
 
-The kinds are `permission`, `question`, `turn` (finished and failed), `ended` and `usage`. The setting applies
-to both ways of delivery.
+The kinds are `permission`, `question`, `turn` (finished and failed), `ended`, `usage` and `token`. The setting applies
+to every way of delivery.
 
 Which sessions you hear of is up to the hub's policies: a notification about a session
 reaches a device only if the policies give it `Notify` on that session, so an app's

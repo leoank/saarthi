@@ -76,13 +76,10 @@ Now go on with the [quickstart](quickstart.md) from its second step, or set it u
 
 ### The hub as a service
 
-On a Linux machine with systemd 247 or newer (Debian 11, Ubuntu 22.04), put `saarthi-hub` where a service finds it and the token files where only root reads them
-(what is in them is in [The hub](setup/hub.md#what-it-needs)):
+On a Linux machine with systemd 247 or newer (Debian 11, Ubuntu 22.04), put `saarthi-hub` where a service finds it:
 
 ```console
 # install -m 755 saarthi-*/saarthi-hub /usr/local/bin/
-# install -d -m 700 /etc/saarthi
-# install -m 600 node-tokens client-tokens /etc/saarthi/
 ```
 
 `/etc/systemd/system/saarthi-hub.service`:
@@ -94,12 +91,8 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Your machine's address on the tailnet, never one that the internet reaches.
-ExecStart=/usr/local/bin/saarthi-hub --listen 127.0.0.1:7700 --db /var/lib/saarthi-hub/hub.db \
-    --node-tokens ${CREDENTIALS_DIRECTORY}/node-tokens \
-    --client-tokens ${CREDENTIALS_DIRECTORY}/client-tokens
-LoadCredential=node-tokens:/etc/saarthi/node-tokens
-LoadCredential=client-tokens:/etc/saarthi/client-tokens
+# This machine's address on your tailnet, never one that the internet reaches.
+ExecStart=/usr/local/bin/saarthi-hub --listen 100.101.102.103:7700 --db /var/lib/saarthi-hub/hub.db
 DynamicUser=yes
 StateDirectory=saarthi-hub
 Restart=on-failure
@@ -112,9 +105,12 @@ WantedBy=multi-user.target
 ```console
 # systemctl enable --now saarthi-hub
 # journalctl -u saarthi-hub          # "hub serving"
+# saarthi-hub invite machine laptop  # the first machine: `saarthi join` there takes the link
 ```
 
-It runs as a user of its own, and its database is in `/var/lib/saarthi-hub`: that folder is what to back up. The node's
+It runs as a user of its own, and its database is in `/var/lib/saarthi-hub`: that folder is what to back up. A file with a secret, such as
+[tokens](setup/hub.md#token-files) or [accounts](setup/hub.md#claude-accounts), goes where only root reads it, and to the hub by `LoadCredential=accounts:/etc/saarthi/accounts` with
+`--accounts ${CREDENTIALS_DIRECTORY}/accounts`. The node's
 service, for Linux and macOS, is in [A node](setup/node.md#4-start-at-login).
 
 ### Update and remove

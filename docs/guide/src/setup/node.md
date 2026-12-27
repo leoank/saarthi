@@ -1,6 +1,7 @@
 # A node
 
-A node is any machine where you run Claude Code: a laptop, a desktop, a build server.
+A node is any machine where you run Claude Code: a laptop, a desktop, a build server. What the hub can then do there is on
+[What you trust it with](trust.md).
 Each runs `saarthi-node serve` as the user who runs Claude Code, since it reads that
 user's `~/.claude`. macOS and Linux are supported. The package `saarthi` has both
 binaries: `saarthi-node`, the daemon, and `saarthi`, which you type (`saarthi run`,
@@ -49,7 +50,8 @@ with the same link: it goes on where it was.
   does both by `identityFile`.
 - **A laptop without a node** takes `saarthi invite client`. The same `saarthi join` reads it. A phone takes the same invite: [the app](app.md#connect) reads its code.
 
-The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody.
+The client that comes with a machine does [no admin work](hub.md#policies-of-your-own), so it invites nobody, and one laptop is not both: `saarthi join` on a machine that has a node takes no client's link.
+**To administer the hub from there**, use its page, or make a token there (*clients*, *make a token*), put it in a file that only you read, and say `--hub http://hub:7700 --direct --token-file <file>` at the command that needs it.
 
 ### The machine's own socket
 
@@ -106,11 +108,12 @@ Put the token alone in a file on the machine, readable only by you, for example
 ## 2. The daemon
 
 ```console
-$ saarthi-node serve --hub http://hub:7700 --token-file ~/.config/saarthi/node-token --name laptop
+$ saarthi-node serve                     # one that joined
+$ saarthi-node serve --hub http://hub:7700 --token-file ~/.config/saarthi/node-token   # one with a token
 ```
 
-The app shows the node by its token's name (`laptop` above):
-the hub knows a node by its token, whatever name it registers with. `--name`, which
+The app shows the node by the name in its invite or its token's line:
+the hub knows a node by its secret, whatever name it registers with. `--name`, which
 defaults to the hostname, is the name it registers with and logs. The daemon connects out
 to the hub and reconnects by itself, with backoff, when the link drops. While the hub is
 unreachable it keeps up to 200,000 events and sends them when the link is back.
@@ -137,6 +140,7 @@ Useful flags (all of them are in the [command line reference](../reference/cli.m
 | `--keep-awake` | Keep the machine from idle-sleeping while any session is busy (`caffeinate -i` on macOS, a `systemd-inhibit` lock on Linux where polkit allows it; see [Keep-awake on Linux](#keep-awake-on-linux)), so a turn finishes when the screen turns off. Lid-close sleep still happens. Off at start by default; the switch on the node's health screen turns it on and off while the daemon runs. |
 | `--spawn-root <dir>` | Allow the app to start sessions in this directory or below it. Repeatable; without it, nobody can start sessions on this node. A missing directory is created at start; one that cannot be is left out, with an error in the log. See [Starting sessions from the app](#starting-sessions-from-the-app). |
 | `--claude <path>` | The `claude` that started sessions run. Default `claude`, found on your login shell's PATH. |
+| `--pi <path>`, `--codex <path>` | The same of [Pi](#pi) and [Codex](#codex). |
 | `--profiles <file>` | Launch profiles a started session may run under, such as a sandbox. A file that does not parse is left out, with an error in the log, and sessions run on the host. See [Sandboxed sessions](#sandboxed-sessions). |
 | `--services <file>` | Local HTTP services on unix sockets, such as yajna's notebook server, that your clients reach through the hub. A file that does not parse is left out, with an error in the log. See [Local services](#local-services). |
 | `--terminal` | Let your clients open a shell on this machine: your login shell, in your home directory, through the hub, kept by the shell holder until it exits or is killed. Off by default; a shell is your whole account. See [The terminal](../using/terminal.md). |
@@ -203,7 +207,8 @@ them: a failed HTTP hook does not block a session.
 ## 4. Start at login
 
 The paths below are those of `nix profile install`. For the files of a release write `.local/bin` in place of
-`.nix-profile/bin` ([Install](../install.md#without-nix)).
+`.nix-profile/bin` ([Install](../install.md#without-nix)). The node waits for `saarthi join`, or goes by it. One with a token gets `--hub` and
+`--token-file` after `serve`, and each of the flags above goes there too.
 
 ### macOS: a launchd agent
 
@@ -219,12 +224,11 @@ The paths below are those of `nix profile install`. For the files of a release w
   <array>
     <string>/Users/you/.nix-profile/bin/saarthi-node</string>
     <string>serve</string>
-    <string>--hub</string><string>http://hub:7700</string>
-    <string>--token-file</string><string>/Users/you/.config/saarthi/node-token</string>
+    <string>--spawn-root</string><string>/Users/you/workspace</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>/tmp/saarthi-node.err.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/saarthi-node.err.log</string>
 </dict>
 </plist>
 ```
@@ -242,7 +246,7 @@ $ launchctl load ~/Library/LaunchAgents/me.leoank.saarthi-node.plist
 Description=saarthi node daemon
 
 [Service]
-ExecStart=%h/.nix-profile/bin/saarthi-node serve --hub http://hub:7700 --token-file %h/.config/saarthi/node-token
+ExecStart=%h/.nix-profile/bin/saarthi-node serve --spawn-root %h/workspace
 Restart=on-failure
 RestartSec=5
 
@@ -290,12 +294,12 @@ run`, `saarthi ctl` and `saarthi tui`) on your PATH:
 {
   imports = [ inputs.saarthi.homeModules.saarthi-node ];
   services.saarthi-node = {
-    enable = true;
-    hub = "http://hub:7700";
-    tokenFile = "${config.home.homeDirectory}/.config/saarthi/node-token";
+    enable = true;                       # then `saarthi join`, once
     spawnRoots = [ "${config.home.homeDirectory}/workspace" ];
-    # instead of hub and tokenFile: one secret (identityFile), or neither, and `saarthi join`
-    # optional: reach the hub through a tailnet machine of the node's own
+    # in place of joining by hand: one secret, from `saarthi invite machine <name> --identity`
+    # identityFile = "/run/agenix/saarthiIdentity";
+    # or, as before 0.31, a token, and if need be a tailnet machine of the node's own
+    # hub = "http://hub:7700"; tokenFile = "/run/agenix/saarthiNodeToken";
     # tailnet = { enable = true; authKeyFile = "/run/agenix/saarthiNodeTailnetKey"; };
   };
 }
@@ -304,7 +308,7 @@ run`, `saarthi ctl` and `saarthi tui`) on your PATH:
 with `inputs.saarthi.url = "github:leoank/saarthi";` in your flake. It adds the hooks
 block to the Claude settings home-manager declares (`claudeHooks`, on by default), and its
 `profiles` option is written to the file `--profiles` reads, so a sandbox's token can be a
-secret at the path its `token_file` names. On macOS give `tokenFile` a fixed path: launchd
+secret at the path its `token_file` names. On macOS give `identityFile` and `tokenFile` a fixed path: launchd
 does not expand the per-user temporary directory agenix uses by default. A profile that this machine could not hold a session to (a
 word that no profile has, the other system's `backend`, `allow` without a list) fails the switch and not the first session. `pi` names the program
 for [Pi](#pi) when it is not on the login shell's `PATH`, and `codex` that for [Codex](#codex). Every option is
@@ -368,7 +372,8 @@ A session can then start in any directory at or below a root, never outside one 
 path is checked after symlinks are resolved). The daemon starts it through your login
 shell (`$SHELL -l`), so it gets the PATH and environment a terminal would, even when the
 daemon itself runs under launchd or systemd with almost none; `claude` must be on that
-PATH, or named with `--claude`. It runs with this machine's own Claude login.
+PATH, or named with `--claude`. It runs under the machine's [default account](hub.md#claude-accounts) when the hub has one for it, and
+else with this machine's own Claude login.
 
 **What the daemon itself was started with stays behind** since 0.31: of its own environment a session has who and where you are (`HOME`, `USER`, `SHELL`, `PATH`,
 `TERM`, the language, `TMPDIR`, the `XDG_…` directories), your ssh agent and display, and where Claude Code's and Pi's directories are. All else has to come from your
@@ -440,6 +445,6 @@ $ saarthi ctl service laptop yajna /api/info
 
 ## Checking it
 
-The node appears in the app and in `saarthi ctl nodes` as connected. Start a session and it
+The node appears in the app and in `saarthi ls nodes` as connected. Start a session and it
 appears under the node within a couple of seconds. On macOS the daemon logs to the file
-named in the plist; on Linux, `journalctl --user -u saarthi-node`.
+named in the plist, with the module to `~/Library/Logs/saarthi-node.err.log` (`logDir`); on Linux, `journalctl --user -u saarthi-node`.

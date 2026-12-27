@@ -9,8 +9,8 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
 - The daemon logs `hub link down` with the reason and retries with backoff. A
   connection error means the hub's address or port is wrong, or the machine cannot reach
   the hub over the tailnet (`tailscale ping hub`).
-- An `Unauthenticated` error means the token is not in the hub's node-token file, or the
-  hub has not been restarted since it was added.
+- An `Unauthenticated` error means that the hub does not know the machine's secret: a token that is not in the node-token file, or
+  the hub was not restarted since it was added.
 - *this machine has joined no hub* means that the node was started without `--hub` and waits for
   [`saarthi join`](../setup/node.md#1-joining-the-hub). *who this machine is cannot be read* is about its
   `identity.toml`; the node looks at it again every few seconds, so a mended file needs no restart.
@@ -22,7 +22,8 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
   about `SAARTHI_SOCKET`, which is set and names the socket of a session that has ended or of a node that does not run. In a terminal that a session left open, as in tmux, `unset SAARTHI_SOCKET` makes you yourself again.
 - *this session is not known at the hub yet* is what `saarthi` says [in a session](verbs.md#in-a-session) that began a moment ago; under `saarthi run`, also in a program that is no Claude Code, which never is a session.
 - *the hub is older than sessions that call it as themselves* means that the node is of 0.31 or later and the hub is not. Upgrade the hub.
-- A node is named by its token's line in the hub's node-token file, not by `--name`. Two
+- *say where this hub is reached*, at `saarthi-hub invite`: the hub listens on an address that is no machine's (`0.0.0.0`) or on `127.0.0.1`. Start it with `--address`, or say it at the invite.
+- A node is named by its invite or its token's line, not by `--name`. Two
   machines with the same token show up as one node.
 
 ## A call fails with "not allowed"
@@ -31,8 +32,7 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
 refusing it (see [Who may do what](../setup/hub.md#who-may-do-what)). The hub's log has
 a `refused` line with who asked (`Saarthi::Client::"phone"`, or a node), the action and what it was on, and
 `saarthi ctl refusals` lists the latest from any client allowed to read them. With the hub's default
-policies every client in its client-token file may do everything, so a refusal there means
-the client's token is in another file, or the hub runs policies of your own.
+policies every client in its client-token file may do everything. A machine's client does no admin work and invites nobody: see [how to administer the hub from there](../setup/node.md#1-joining-the-hub).
 
 ## The hub will not start: "the stored policies"
 
@@ -108,9 +108,9 @@ line names no such trouble it is a fault of saarthi's to report, and that node's
 
 ## No notifications
 
-- The ntfy app must be installed on the phone, and saarthi allowed to post notifications
-  (Android settings, Apps, saarthi, Notifications). Open saarthi once after installing ntfy
-  so it registers.
+- The app holds a link to the hub for them, unless *hold a link to the hub* is off in its settings. Let it run in the background when it asks.
+- saarthi has to be allowed to post notifications (Android settings, Apps, saarthi, Notifications).
+- With the link off, the ntfy app must be installed on the phone. Open saarthi once after installing it, so it registers.
 - The hub logs `push failed` with the push server's answer when it cannot deliver.
 - Check that the kind is not switched off with `--no-notify`.
 

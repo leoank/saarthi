@@ -29,8 +29,8 @@ buzzes, and you can answer from the notification without opening a laptop.
   model or permission mode. Resume a finished session, or fork one onto another machine.
 - **Several Claude accounts.** The hub holds their tokens and never hands them out;
   pick one per session, set a default per machine, and move a running session between them.
-- **Sandboxed sessions**, on macOS: a session started from a client can be kept to its
-  directory and what you allow besides.
+- **Sandboxed sessions**, on macOS and Linux: a session started from a client can be kept to its
+  directory and what you allow besides, [the network too](setup/sandboxes.md).
 - **Notifications.** A push when a session waits on you, finishes a turn or ends, and
   when your Claude rate limits are running out early. Each kind can be turned off.
 - **Node health.** CPU, memory, GPU, disk, load, network and your Claude rate-limit windows
@@ -40,18 +40,21 @@ buzzes, and you can answer from the notification without opening a laptop.
 - **From a terminal too.** [`saarthi tui`](using/tui.md) does what the app does,
   [`saarthi start`](using/verbs.md) and its like do it from a script or for an agent, and
   [`saarthi connect`](using/connect.md) is a shell on any of your machines through the hub.
+- **For other people too.** [Somebody else](setup/person.md) joins your hub by a link, with machines and sessions of
+  their own, sees nothing of yours, and can have a share of an account of yours.
 - **For your own apps.** An [app](building/apps.md) can start sessions through the hub and
   collect what they did.
 
 ## What it is not (yet)
 
-saarthi is in active development and built for one person and their own machines, though
-the hub can take [other people](setup/hub.md#people-and-tokens) in roles.
+saarthi is in active development. It is made for a person and those they trust, on their own machines, and not for
+a company: [what you trust it with](setup/trust.md) says why.
 
-- Claude Code is the only agent it understands, and Android the only phone.
+- Claude Code is the agent that it is made for. Sessions of [Pi](setup/node.md#pi) and [Codex](setup/node.md#codex) can be started
+  through it, and do less. Android is the only phone.
 - The hub has no TLS, only tokens: it belongs on a private network such as a
   [Tailscale](https://tailscale.com) tailnet, never on the public internet.
-- There are no released binaries: you build the hub, the node and the app from source.
+- There are no released files yet: [Nix](install.md#with-nix) builds the hub and the node, and you build the app.
 
 ## Where to go next
 
@@ -59,5 +62,6 @@ the hub can take [other people](setup/hub.md#people-and-tokens) in roles.
 - [Quickstart on one machine](quickstart.md) runs a hub and a node on your laptop and
   drives a session from the command line in ten minutes.
 - [Setting up](setup/hub.md) covers a real deployment: the hub on an always-on Linux
-  machine, a node per machine, the app and notifications.
+  machine, a node per machine, the app and notifications. [What you trust it with](setup/trust.md) comes before a machine
+  that matters.
 - The [decision records](design/decisions/) say why each part is as it is.

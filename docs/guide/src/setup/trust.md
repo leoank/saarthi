@@ -103,5 +103,5 @@ We say what we did not see for ourselves:
 
 - a repository's settings with the real Claude Code in a sandbox **on Linux**. The walls there are tested with a stand-in, and on macOS with both;
 - a machine's own login that lies in the macOS keychain, against a repository that names an address for it. One in a file was tried;
-- Ubuntu, whose AppArmor lets few programs make a sandbox;
+- a sandbox on Ubuntu with the profile for AppArmor that [the guide has](sandboxes.md#linux). Without one its AppArmor refused `bwrap`, on 24.04;
 - an attack by somebody who is better at it than we are. Nobody outside has reviewed this.

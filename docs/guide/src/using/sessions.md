@@ -451,7 +451,7 @@ says the memory stayed behind, and that the newest lines of the conversation may
 they had not reached the hub. With the machine online, the fork waits up to five seconds for
 them, and says if they did not come.
 
-**The sandbox.** A fork of a session in a [launch profile](../setup/node.md) starts in the
+**The sandbox.** A fork of a session in a [launch profile](../setup/sandboxes.md) starts in the
 profile of the same name. A machine that has none of that name refuses it.
 
 **What it costs.** The hub keeps the shared part of the conversation once, however many forks

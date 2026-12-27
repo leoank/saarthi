@@ -23,7 +23,7 @@ So upgrade a machine when its headless sessions are idle.
 - **Variables in a node's service**, if you set any for your sessions. They no longer get [what the daemon was started with](node.md#starting-sessions-from-the-app). What they need goes into your login shell's
   profile, or into a launch profile's `env`.
 - **A tool that is on the service's `PATH` alone.** It is the login shell's that counts, for `claude` too.
-- **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on.
+- **[Pi](node.md#pi)** is offered on every machine whose login shell finds it, from 0.31 on, and so is **[Codex](node.md#codex)**, in a sandbox and with an API key alone.
 - **The node's log on a Mac**, with the home-manager module, goes to `~/Library/Logs` and no more to `/tmp`. `logDir` puts it elsewhere.
 
 ## The change
