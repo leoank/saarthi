@@ -196,7 +196,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Controls(
             // A fork goes on as its session ran.
             if (forkOf == null) mode else modeOf(forkOf).ifEmpty { "as it ran" }, if (forkOf == null) ({ choosing = Choosing.Mode }) else null, c.mode.isNotEmpty(),
-            if (itsOwn) ModelInUse("its own", "") else if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { if (!itsOwn) choosing = Choosing.Model }, c.llm.isNotEmpty(),
+            if (itsOwn) ModelInUse("${harnessWord(agent.name)}'s", "") else if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { if (!itsOwn) choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
     }
     // Without a prompt the session waits for its first message.
