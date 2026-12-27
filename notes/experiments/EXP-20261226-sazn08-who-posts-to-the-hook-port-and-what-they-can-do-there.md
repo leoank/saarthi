@@ -47,6 +47,14 @@ The node looks when a request has come. A program that posts and is gone by then
 - H10. Looked at when the connection is taken, most are heard, and beside a load still not all: the program needs no more than its connection to be there to be gone.
 - H11. macOS keeps the user of a socket whose program is gone in the list that `netstat` reads, seen in the first round: by that none is lost. Linux forgets it (0, for root) in kernels before 6.17 and keeps it since, as `sk_uid`; so there it is the kernel's age that counts.
 
+### Before the third round
+In the machine of the checks, at a load of 240, three of two hundred that post and go were refused, one after the other within 15 ms and after a stall of some 300 ms. Is a program that stays for its answer ever refused, and why were these?
+
+- H12. A list that is read while it changes misses a socket that moves. Then one that stays, which does not move, is missed hardly ever: by the place that the reading goes on from, in a list of many. By a question for the one connection (`NETLINK_SOCK_DIAG`), never.
+- H13. The three have another cause: once the node's end has acknowledged that the program is gone, Linux keeps a small remainder of the socket, which has no user on any kernel, and `sock_diag` says 0 of it too. The acknowledgement waits 40 ms. **So on 6.18 it is told whose a gone program was for 40 ms and no longer, and to look again later is of no use for these**, only to look sooner.
+- H14. On 6.12 `sock_diag` says 0 as soon as the program is gone, as the list does.
+- H15. On macOS neither those that stay nor those that go are ever refused: its list is read under a lock and keeps the user.
+
 ## Success criteria
 Each of H1 to H3 seen at the hub's end or not; for H5 and H6 a connection of another user told from one of ours, with its time; for H7 the raw request.
 
