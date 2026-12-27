@@ -14,7 +14,7 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use saarthi_harness::claude::Claude;
-use saarthi_harness::{Decision, HookEndpoint, Observer, Origin, wire};
+use saarthi_harness::{Decision, HookEndpoint, HookEvent, Observer, Origin, wire};
 use saarthi_proto::event::v1::ReleaseReason;
 use saarthi_proto::event::v2::{Record, RecordKind};
 use serde_json::{Value, json};
@@ -65,6 +65,25 @@ impl Hooks {
         Router::new().route("/hook", post(hook)).with_state(self)
     }
 
+    /// What a hook says of its session, for the node and the hub.
+    async fn take(&self, event: &HookEvent, body: String) {
+        self.sessions.apply(event).await;
+        // What no line has: how a call was made, a notice, which agents work, and the bodies whose turns are told from them.
+        let id = format!("hook-{}", uuid::Uuid::new_v4().simple());
+        let facts = wire::of_hook(&event.facts, &id);
+        if event.keep {
+            let record = Record { kind: RecordKind::Hook.into(), id, body: body.into() };
+            self.outbox.record(&event.session, record, facts, now_ms(), None).await;
+        } else if !facts.is_empty() {
+            self.outbox.said(&event.session, facts).await;
+        }
+        if event.ended
+            && let Some(hold) = &self.hold
+        {
+            hold.pending.release_session(&event.session, ReleaseReason::SessionEnded).await;
+        }
+    }
+
     /// Takes the hooks of session `id` on the socket in its own directory, and no other session's there.
     pub fn serve_only(&self, id: &str, own: Own) -> std::io::Result<Served> {
         let path = own.hook_socket();
@@ -113,34 +132,31 @@ async fn hook(State(h): State<Hooks>, body: String) -> impl IntoResponse {
         // Not ours: nothing recorded, nothing held, so a dialog falls through at once.
         return (StatusCode::OK, json, "{}".to_string());
     }
+    // Whoever posted it may be gone, and then this request is dropped at its next wait, which a busy machine makes long. What
+    // the hook says is taken in all the same: the end of a session is told by a program that ends.
+    let taken = tokio::spawn({
+        let h = h.clone();
+        async move {
+            h.take(&event, body).await;
+            event
+        }
+    });
+    let Ok(event) = taken.await else { return (StatusCode::INTERNAL_SERVER_ERROR, json, "{}".to_string()) };
     let session = &event.session;
-    h.sessions.apply(&event).await;
-    // What no line has: how a call was made, a notice, which agents work, and the bodies whose turns are told from them.
-    let id = format!("hook-{}", uuid::Uuid::new_v4().simple());
-    let facts = wire::of_hook(&event.facts, &id);
-    if event.keep {
-        let record = Record { kind: RecordKind::Hook.into(), id, body: body.into() };
-        h.outbox.record(session, record, facts, now_ms(), None).await;
-    } else if !facts.is_empty() {
-        h.outbox.said(session, facts).await;
-    }
     let mut response = json!({});
-    if let Some(hold) = &h.hold {
-        if let Some(gate) = &event.gate {
-            let saved = |p| crate::uploads::saved_for(p, session, &hold.upload_roots);
-            let decision = if gate.reads.as_deref().is_some_and(saved) {
-                Decision::Allow
-            } else {
-                // A spawned session has no terminal to fall through to (ADR-0034).
-                let origin = h.sessions.origin(session).await;
-                let duration = if origin == Origin::Bare { hold.duration } else { hold.wrapped_duration };
-                hold.pending.hold(session, gate, duration, origin != Origin::Spawned).await
-            };
-            response = observer.decision(gate, &decision);
-        }
-        if event.ended {
-            hold.pending.release_session(session, ReleaseReason::SessionEnded).await;
-        }
+    if let Some(hold) = &h.hold
+        && let Some(gate) = &event.gate
+    {
+        let saved = |p| crate::uploads::saved_for(p, session, &hold.upload_roots);
+        let decision = if gate.reads.as_deref().is_some_and(saved) {
+            Decision::Allow
+        } else {
+            // A spawned session has no terminal to fall through to (ADR-0034).
+            let origin = h.sessions.origin(session).await;
+            let duration = if origin == Origin::Bare { hold.duration } else { hold.wrapped_duration };
+            hold.pending.hold(session, gate, duration, origin != Origin::Spawned).await
+        };
+        response = observer.decision(gate, &decision);
     }
     (StatusCode::OK, json, response.to_string())
 }
