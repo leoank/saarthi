@@ -138,6 +138,21 @@ impl QuotaInfo {
         }
     }
 
+    /// It counts the sessions that have no such label.
+    fn of_the_rest(&self) -> bool {
+        self.value.is_none() && !self.label.is_empty()
+    }
+
+    /// `has` and `its`, as whom it counts is one, several, or whoever reads it.
+    fn has_its(&self) -> (&'static str, &'static str) {
+        match () {
+            _ if self.mine => ("have", "your"),
+            _ if self.of_the_rest() => ("have", "their"),
+            _ if !self.person.is_empty() => ("has", "their"),
+            _ => ("has", "its"),
+        }
+    }
+
     fn of_a_window(&self) -> bool {
         matches!(self.period, QuotaPeriod::FiveHours | QuotaPeriod::SevenDays)
     }
@@ -167,6 +182,12 @@ pub fn quota_who(q: &QuotaInfo) -> String {
         None => format!("no {}", q.label),
         Some(value) => value.clone(),
     }
+}
+
+/// The same in a sentence, where *no project used 8%* would say that none did: `sessions without a project`.
+#[uniffi::export]
+pub fn quota_subject(q: &QuotaInfo) -> String {
+    if q.of_the_rest() { format!("sessions without a {}", q.label) } else { quota_who(q) }
 }
 
 #[uniffi::export]
@@ -207,22 +228,14 @@ fn tightest_for(
 /// percent of percents.
 #[uniffi::export]
 pub fn quota_line(q: &QuotaInfo) -> QuotaLine {
-    let QuotaInfo { account, value, .. } = q;
+    let (account, (has, its)) = (&q.account, q.has_its());
     let (most, used) = (q.said(q.most), q.said(q.used));
-    let has = match value {
-        None if !q.label.is_empty() => "used",
-        _ if q.mine => "have used",
-        _ => "has used",
-    };
     let tokens = if q.of_a_window() { "" } else { " tokens" };
     let says = match quota_state(q) {
-        QuotaState::Spent if has == "used" => format!("used all {most}{tokens} of {account}"),
-        QuotaState::Spent if q.mine => format!("have used your {most}{tokens} of {account}"),
-        QuotaState::Spent if !q.person.is_empty() => format!("has used their {most}{tokens} of {account}"),
-        QuotaState::Spent => format!("has used its {most}{tokens} of {account}"),
-        _ => format!("{has} {used}{tokens} of {account}, may use {most}"),
+        QuotaState::Spent => format!("{has} used {its} {most}{tokens} of {account}"),
+        _ => format!("{has} used {used}{tokens} of {account}, may use {most}"),
     };
-    QuotaLine { who: quota_who(q), says }
+    QuotaLine { who: quota_subject(q), says }
 }
 
 /// `26%, may use 30%`.
@@ -250,14 +263,11 @@ pub fn quota_left(q: &QuotaInfo) -> String {
         true => format!("{} more", q.said(left)),
         false => format!("{} more tokens", q.said(left)),
     };
-    let who = quota_who(q);
+    let (who, (has, its)) = (quota_subject(q), q.has_its());
     match left > 0.0 {
         true => format!("{who} may use {more} {}", q.during()),
-        false if quota_state(q) == QuotaState::SpentWarns && q.mine => {
-            format!("you are over your {} {}, which only warns", q.said(q.most), q.during())
-        }
         false if quota_state(q) == QuotaState::SpentWarns => {
-            format!("{who} is over its {} {}, which only warns", q.said(q.most), q.during())
+            format!("{who} {has} used up {its} {} {}, which only warns", q.said(q.most), q.during())
         }
         false => String::new(),
     }
@@ -354,9 +364,9 @@ mod tests {
         let spent = of("demo", 30.4, 30.0);
         assert_eq!((line(&spent).as_str(), quota_left(&spent).as_str()), ("demo has used its 30% of work", ""));
         let warns = QuotaInfo { only_warns: true, ..of("", 11.0, 8.0) };
-        assert_eq!(line(&warns), "no project used 11% of work, may use 8%");
-        assert_eq!(quota_left(&warns), "no project is over its 8% this week, which only warns");
-        assert_eq!(line(&of("", 8.0, 8.0)), "no project used all 8% of work");
+        assert_eq!(line(&warns), "sessions without a project have used 11% of work, may use 8%");
+        assert_eq!(quota_left(&warns), "sessions without a project have used up their 8% this week, which only warns");
+        assert_eq!(line(&of("", 8.0, 8.0)), "sessions without a project have used their 8% of work");
         let bot = QuotaInfo {
             client: "reports-bot".into(),
             label: String::new(),

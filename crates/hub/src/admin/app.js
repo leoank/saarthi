@@ -1354,6 +1354,9 @@ const anew = (ms) => (ms ? `anew ${new Date(ms).toLocaleString("en-GB", ms - Dat
 const much = (q, n) => (ofWindow(q) ? `${Math.floor(n)}%` : n ? amount(n) : "0");
 const whom = (q) => (q.person ? (q.person === me.person ? ["you", ""] : [q.person, "person"]) : q.client ? [q.client, "client"] : q.value === null ? [`no ${q.label}`, ""] : [q.value, q.label]);
 
+// The same in a sentence, where "no project may use 8%" would say that none may.
+const subject = (q) => (q.label && q.value === null ? `sessions without a ${q.label}` : whom(q)[0]);
+
 // How it stands: in a word and its colour.
 function stateOf(q) {
   if (ofWindow(q) && !q.until_ms) return ["not heard yet", ""];
@@ -1536,7 +1539,7 @@ async function askQuota(account, q = null) {
   if (q) f.period.value = q.period;
   f.most.value = q ? (ofWindow(q) ? q.most : q.most / 1e6) : 30;
   f.then.value = q && q.warns ? "warn" : "refuse";
-  $("quota-title").textContent = q ? `the quota of ${whom(q)[0]} on ${account}` : `a quota on ${account}`;
+  $("quota-title").textContent = q ? `the quota of ${subject(q)} on ${account}` : `a quota on ${account}`;
   $("quota-does").textContent = q ? "change it" : "set it";
   $("quota-remove").hidden = !q;
   quotaSays();
@@ -1557,7 +1560,7 @@ function quotaAsked() {
   return q;
 }
 function quotaSays() {
-  const d = $("dlg-quota"), q = quotaAsked(), [who] = whom(q);
+  const d = $("dlg-quota"), q = quotaAsked(), who = subject(q);
   for (const l of d.querySelectorAll(".line")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
   const [, , of] = PERIODS[q.period], n = (x) => (ofWindow(q) ? `${+x.toFixed(1)}%` : amount(x));
   const good = q.most > 0 && (!ofWindow(q) || q.most <= 100) && (q.person || q.client || q.label);
@@ -1814,7 +1817,7 @@ function wire() {
     await call("POST", "/api/quotas", q);
     stands = await call("GET", "/api/now");
     drawAnew();
-    toast(`${whom(q)[0]} has a quota on ${q.account}.`);
+    toast(`${subject(q)} ${q.person === me.person || (q.label && q.value === null) ? "have" : "has"} a quota on ${q.account}.`);
   });
   $("quota-remove").onclick = () => askHere($("quota-remove").parentElement, "Remove it? What it held up goes on.", "remove", "removing", "keep it", async () => {
     await call("DELETE", `/api/quotas/${encodeURIComponent($("dlg-quota").querySelector("form").elements.id.value)}`);

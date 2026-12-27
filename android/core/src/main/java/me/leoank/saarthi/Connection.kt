@@ -28,7 +28,7 @@ import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.joinLink
 import uniffi.saarthi_core.quotaAmount
-import uniffi.saarthi_core.quotaWho
+import uniffi.saarthi_core.quotaSubject
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.WeekInfo
@@ -332,7 +332,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     /** Raises a quota; [done] tells whether it went through. */
     fun raiseQuota(q: QuotaInfo, most: Double, done: (Boolean) -> Unit) = withHub({ through -> loadQuotas(); done(through) }) { h ->
         h.raiseQuota(q.id, most)
-        say("${quotaWho(q)} may use ${quotaAmount(q, most)} of ${q.account}")
+        say("${quotaSubject(q)} may use ${quotaAmount(q, most)} of ${q.account}")
     }
 
     /** Called when the app comes to the front: everything is asked for anew at once, instead of waiting for the next

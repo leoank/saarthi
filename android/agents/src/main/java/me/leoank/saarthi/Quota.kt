@@ -41,6 +41,7 @@ import uniffi.saarthi_core.quotaLeft
 import uniffi.saarthi_core.quotaLine
 import uniffi.saarthi_core.quotaRaises
 import uniffi.saarthi_core.quotaState
+import uniffi.saarthi_core.quotaSubject
 import uniffi.saarthi_core.quotaWho
 import uniffi.saarthi_core.tightestQuota
 
@@ -59,8 +60,8 @@ internal fun waitsNow(s: SessionInfo): TurnWait? {
     return w?.takeIf { long }
 }
 
-/** Whose turn it is meanwhile: `demo`, or nothing where this phone does not see the quota. */
-internal fun Connection.whoWaits(w: TurnWait): String? = quotas.firstOrNull { it.id == w.quota }?.let(::quotaWho)
+/** Whose turn it is meanwhile: `demo`, or nothing where this phone does not see the quota, or it is that of all the others. */
+internal fun Connection.whoWaits(w: TurnWait): String? = quotas.firstOrNull { it.id == w.quota }?.takeIf { it.label.isEmpty() || it.value != null }?.let(::quotaWho)
 
 /** Keeps the quotas as they stand while a session is shown that is under one of its account's. */
 @Composable
@@ -145,7 +146,7 @@ internal fun RaiseSheet(conn: Connection, q: QuotaInfo, dismiss: () -> Unit, aga
     val account = conn.claudeTokens.firstOrNull { it.name == was.account }
     val ofAccount = if (was.period == QuotaPeriod.FIVE_HOURS) account?.fiveHourPct else account?.sevenDayPct
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("down", p.text) }) { Words("raise the quota of ${quotaWho(was)}", strong = true, lines = 2) } }
+        Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("down", p.text) }) { Words("raise the quota of ${quotaSubject(was)}", strong = true, lines = 2) } }
         Lines(foot = 12.dp) {
             Line(Modifier.step(22.dp), end = { if (was.untilMs > 0) Words("anew ${whenLabel(was.untilMs)}", color = p.textDim) }) {
                 Words(when (was.period) { QuotaPeriod.FIVE_HOURS -> "5 hours"; QuotaPeriod.SEVEN_DAYS, QuotaPeriod.WEEK -> "this week"; QuotaPeriod.DAY -> "today"; QuotaPeriod.MONTH -> "this month" }, color = p.textDim)
