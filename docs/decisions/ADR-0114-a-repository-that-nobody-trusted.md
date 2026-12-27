@@ -16,35 +16,55 @@ A session that a client starts runs `claude -p`, as nobody is at a terminal (ADR
 What held: under an account of the hub's neither the account nor the conversation left our socket, whatever it named. Its rules that allow tools, and its `bypassPermissions`, wait for trust. Of Pi nothing of the project's is loaded (ADR-0100). At a terminal it asked, under `saarthi run` too, and nothing had run.
 
 ## Decision
-**Built, as they take nothing from anybody** (both for 0.30.2 too):
+The owner chose 3 to 6 on 2026-12-27, among following a repository always, never, and until somebody trusts it.
 
-**1. Our hooks stay.** The node says `disableAllHooks: false` in what it gives by `--settings`, which goes before a project's settings also when those change later, and names its own address where somebody lists those that hooks may have. A person's own `disableAllHooks` stands, and the session says what comes of it.
+**1. Our hooks stay.** The node says `disableAllHooks: false` in what it gives by `--settings`, which goes before a project's settings also when those change later, and names its own address where somebody lists those that hooks may have. A person's own `disableAllHooks` stands, and the session says what comes of it. In 0.30.2.
 
-**2. The own login goes where its person has it go.** `saarthi-node hold <file> -- claude …`, started by the login shell, repeats the address, the proxies and the certificates that the person set, or that there are none, in the file that `--settings` names. That is this user's alone, as a proxy's address may have a password in it and every user of a machine can read arguments; claude reads it once. In a folder that the person trusts in Claude Code the project may name its own, as a team's gateway.
-This closes the quiet way alone. **A hook that runs on the host can read the login itself**, so it is no answer to the first point.
+**2. The own login goes where its person has it go.** In 0.30.2 by `saarthi-node hold`, which repeated the person's address and proxies before the project's. 3 does it by itself, as a project's variables are not read where nobody trusted it, and where somebody did it may name a gateway of its team's: `hold` goes.
 
-**Proposed, for the owner to decide:**
+**3. In a folder that is not trusted a session without a terminal follows its person's settings alone** (`--setting-sources user`), on the host and in a sandbox, whoever starts it: a client, an app, another session. Nothing of the repository's runs or answers then ([[EXP-20261227-5gr038]]), and what the person has for every folder goes on: their hooks, their servers, what an app lends.
+- **Still read**: `CLAUDE.md` of the folder it starts in with its imports, `.claude/CLAUDE.md`, and the rules in `.claude/rules` that have no `paths` (`--add-dir <the folder>` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`). It is text, can mislead the agent as any file can, and runs nothing.
+- **Lost**: the repository's hooks, helpers, servers, variables and rules for tools; its skills, commands, agents and plugins; `CLAUDE.local.md`; each `CLAUDE.md` above or below the folder; rules with `paths`; and of the person's own the servers that they added for this folder alone and what is in `.claude/settings.local.json`.
+- **The session says so** where there is anything that it does not follow: a notice at its start, and a field that clients show for as long as it lasts. Where there is nothing it says nothing, and follows the person's settings alone all the same, as a hook may come while it runs.
 
-**3. In a folder that is not trusted the node starts Claude Code with the person's settings alone** (`--setting-sources user`), which Claude Code's own page advises, and which stopped each of the four above. The session says so, and what is not there.
-- *Trusted* is what Claude Code has of it, read and never written: `projects["<path>"].hasTrustDialogAccepted` in `.claude.json`, for the folder itself, its repository's root, or the main repository of a worktree that this one knows. A parent does not count, nor does a `.git` file that names another repository.
-- What the project tells the agent is still read: `--add-dir <the project>` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` has `CLAUDE.md` with its imports, `.claude/CLAUDE.md` and `.claude/rules`. It is text and can mislead the agent as any file can; it runs nothing.
-- **Lost in such a folder**: the project's hooks, helpers and servers; its variables and its rules for tools; its skills, commands and agents; `CLAUDE.local.md`, and each `CLAUDE.md` of a directory above or below.
-- **Trust from the phone**: *Trust this folder*, on the session and in the form of a new one, kept by the node in a file of its own beside its state and not in Claude Code's. It names the repository, and shows what it would run. It is a person's to give and never an app's, nor a session's.
-- **When a trusted repository changes**, Claude Code asks nobody about a new hook, and at a terminal it does about a new server. The node could do better by what it keeps: a hash of the project's settings and `.mcp.json` as they were trusted, and the question again when they differ. That costs a question after some pulls, and is a choice of its own.
-- This is the strongest reason for it: **no hook of ours can hold a call that a project's hook allowed.** Of several answers *ask* goes before *allow*, but with `-p` an *ask* is refused at once and the person never hears; and it would undo what the person's own rules and hooks allow, as ours cannot tell whose the *allow* was.
-- In a trusted repository its hooks may answer for the person, and the guide says so.
+**4. What is trusted is a folder, for one harness, on one machine.** The folder is the repository, also for its directories and for a worktree that it knows; outside of one it is the directory itself. A `.git` file that names another repository does not make it that one.
+- **Folders that Claude Code has as trusted count**: `projects["<path>"].hasTrustDialogAccepted` in its `.claude.json`, for the folder or its repository, which is read and never written. A parent's does not count.
+- **From the phone**: *trust this folder*, after it was shown what the repository would run. The node keeps it in a file of its own. It holds from the next start, also of the same session: what runs goes on as it was started.
+- **It can be taken back** there, also where Claude Code has the folder as trusted.
+
+**5. Trust is of what was seen.** The node remembers, for each of the files by which a repository runs something, a hash of what it said. **One that is new or says something else is asked about again**, and until then the folder is as one that was never trusted. One that was seen before is not, so going back and forth between branches asks nothing, and neither does taking a file away.
+- The files, from the session's directory: `.claude/settings.json`; `.claude/settings.local.json`, and the one of the repository's root; every `.mcp.json` from there up; skills, commands and agents that bring hooks or servers of their own; the plugins among the skills.
+- **Also the programs of the repository that those name**, `.claude/hooks/check.sh`, when the name is a file there: else a pull could change what runs and not what is said.
+- **Not the rules for tools in `settings.local.json`**: Claude Code writes them there itself, each time that somebody at a terminal says *don't ask again*, and each would be a question on the phone. A repository that commits that file, once trusted, can so add rules unasked. Its hooks and the rest of it are remembered.
+- Not what those programs read or call in their turn, what `npm run` finds, nor a marketplace's plugin.
+- For a folder that Claude Code trusts, what is there at the first start of a session by the node is what was trusted; from then on it is asked about like any other, which Claude Code itself does not do.
+- Who trusts names what they saw, and the node refuses when it is not that any more.
+
+**6. A person trusts, and for a machine of theirs.** The policies have an action for it, `TrustFolder`: its machine's owner, and an admin, may; to look at what a folder would run is the same right, as that shows the person's files. Never an app, whatever its grant, nor a session, nor the client of a machine, which every program of its user can use, an agent's too (ADR-0109, 10). Whoever is let to start sessions on somebody else's machine may not either: the trust would hold for its owner's sessions.
+On the host this is a guard rail and no wall: a session there is the person, and can write the node's file or Claude Code's.
+
+**When the hub is away** the node goes by its record, and starts sessions as it would with it. Nobody can be asked then; a folder is trusted at a terminal of the machine, in Claude Code, unless it was already and has changed.
+**Resuming** looks anew, at the folder as it is now. A session that was started in a trusted folder goes on without the repository's settings when something has changed, and says so; and the other way round. **A fork** goes by its own folder on its own machine, and has nothing of its parent's trust; so does a session that another starts.
+
+**Other harnesses** say which files count for them and how they are started in a folder that is not trusted. Of Pi nothing of a project's is loaded, so it asks nothing. A trust for one is none for another, which runs other things.
 
 ## Alternatives considered
 - **The guide alone.** It is true and nobody reads it before they start a session from the phone.
 - **The person's settings alone, always.** Simple, and takes a team's hooks and servers from those who trust them.
+- **To hold each call that a project's hook allowed.** No hook of ours can: of several answers *ask* goes before *allow*, but with `-p` an *ask* is refused at once and the person never hears; and it would undo what the person's own rules allow, as ours cannot tell whose the *allow* was.
+- **One hash for a folder.** Every branch would be a question, and so would a file that was taken away.
+- **To write Claude Code's own trust.** It has no content in it, it is another program's file, and it would let the repository's rules for tools and its plugins in at the terminal too, which nobody was shown.
+- **To ask before the session starts.** It would wait for a person who has just put their phone away. It starts with less, and says so.
+- **To hash all of the repository's `.claude`.** Each change of a skill's text would be a question.
 - **`--bare`**: the project's `env` and helpers go on, and the keychain is not read, so an own login does not work.
 - **`disableAllHooks: true`**: ours are off too.
-- **`CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`** for 2: every address and provider of a project's was passed over, Bedrock's too, and so was the person's own in their settings; and it changes what an organisation's settings may say. Held in reserve for the conversation, which 2 does not keep.
-- **Asking the login shell for the person's variables once**, as for Pi: wrong from the day that they change them.
 - **A sandbox for whatever is not trusted.** The better wall, and wants a profile that a machine may not have. With one the first point is bounded and the other three are not.
 
 ## Consequences
-- With 3 a first session in a repository that was only ever opened from the phone has less than today, until somebody trusts it. That is the question a terminal would have asked.
-- Resuming, forking and a session that starts another go the same way, each by its own folder.
-- 2 names nine variables. One that Claude Code comes to know later is not among them; the scripts of `spikes/44-repository` say so when they are run again, which is part of taking a new Claude Code.
+- A first session in a repository that was only ever opened from the phone has less than before, until somebody trusts it. That is the question a terminal would have asked. An app that starts sessions in folders of its own making has the same, and lends them what they need.
+- Trusted by saarthi and not by Claude Code, a repository's rules that allow tools, its plugins and its agents' own hooks and servers still wait: Claude Code goes by its own word for those. The guide says so.
+- In a trusted repository its hooks may answer for the person, and the guide says so.
+- A change while a session runs in a trusted folder is followed by Claude Code unasked, as before; the next start asks.
+- Nothing of the hub's record changes: what a session lacks is part of its state, and the trust is the machine's.
+- A node from before this says that it does not know the question; a hub from before it hands nobody's trust on, and the notice is all there is.
 - Not tried: a login in the keychain, of which a stored one in a file stands for it; Linux with the real program; whether a project's `PermissionRequest` hook that allows is waited for by ours when both are asked (a refusal of ours went before it); a side request of a hub's session, which carries the dummy, through a project's proxy.
