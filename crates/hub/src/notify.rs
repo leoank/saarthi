@@ -442,14 +442,14 @@ pub fn for_usage(node: &str, node_id: &str, metrics: &[Metric], now_s: i64) -> V
             Some((
                 "hit".to_string(),
                 format!("{node}: Claude {label} reached"),
-                format!("Resets in {}.", span(left)),
+                format!("It starts anew in {}.", span(left)),
                 5,
             ))
         } else if let Some(near) = NEAR.iter().find(|n| pct >= **n) {
             Some((
                 format!("near{near}"),
                 format!("{node}: Claude {label} at {pct:.0}%"),
-                format!("Resets in {}.", span(left)),
+                format!("It starts anew in {}.", span(left)),
                 4,
             ))
         } else if pace && pct >= PACE_FROM {
@@ -715,8 +715,8 @@ mod tests {
         assert_eq!(
             shown,
             [
-                ("hit", "rogue: Claude 5-hour limit reached", "Resets in 2 h 20 min.", 5),
-                ("near80", "rogue: Claude 7-day Fable limit at 83%", "Resets in 1 day 4 h.", 4),
+                ("hit", "rogue: Claude 5-hour limit reached", "It starts anew in 2 h 20 min.", 5),
+                ("near80", "rogue: Claude 7-day Fable limit at 83%", "It starts anew in 1 day 4 h.", 4),
             ]
         );
     }

@@ -581,7 +581,7 @@ seen*. A call that fits, as `ls`, has none of this.
 - **A session's head** has a line for its tightest quota from four fifths on, whose name is strong: `attention`, and `bad` once it is used up.
 - **While it waits for its turn** the pane is प्रतीक्षा in `text-soft` in place of कार्यरत, with the three lines of a queue where the wheel would be: nothing turns, as it
   does not work. In the list it has the same sign. A wait of under two seconds is not shown.
-- **A refused turn** has the ways on under it: *raise it*, *send it again*, *go on with* another account. *raise it* opens a sheet with a bar of the whole window: used in
+- **A refused turn** has the ways on under it: *raise it*, *send it again*, *go on under* another account. *raise it* opens a sheet with a bar of the whole window: used in
   `bad`, what it would get in `text-soft`, a mark at the end of it; then the amounts as words, the chosen one over the crimson line; then the button that does both, and *only raise it*.
 
 **The prompt**, निर्देश.

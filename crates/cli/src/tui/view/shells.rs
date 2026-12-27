@@ -91,7 +91,9 @@ pub(super) fn tasks_overlay(f: &mut Frame, s: &State, node: &str, session: &str,
         }
         lines.push(Line::from(""));
         if task.command.is_empty() {
-            lines.push(Line::from("its command is not known yet: the node learns it at the turn's end").ink(t::dim()));
+            lines.push(
+                Line::from("its command is not known yet: its machine learns it at the turn's end").ink(t::dim()),
+            );
         } else {
             // Folded to its first lines until `e` shows it whole (item 11).
             let room = detail_area.width.saturating_sub(3) as usize;

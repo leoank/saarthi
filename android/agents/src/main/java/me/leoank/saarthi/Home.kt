@@ -197,7 +197,7 @@ private fun Nobody(model: AgentsModel) {
         Monastery(Modifier.padding(top = 72.dp, bottom = 32.dp))
         Words(
             when {
-                model.conn.nodes.isEmpty() -> "No machine yet. Start saarthi node on one with this hub's address and a node token."
+                model.conn.nodes.isEmpty() -> "No machine yet. Invite one on the hub's page: it joins by the link that you get there."
                 model.filter.count() > 0 -> "No live session passes the filter."
                 else -> "Nobody is waiting for you."
             },

@@ -265,7 +265,9 @@ plan's.
   printed book.
 - [ ] G9. Motion and touch
 - [ ] G10. Identity: one mark
-- [ ] G11. A sweep over what D, E and F added
+- [x] G11. A sweep over what D, E and F added
+  Cut by the owner to a short look for 0.31: [[AGS-20261227-cgwspz]] has what was mended, what waits for 0.32, and how the
+  clients stand to a hub of 0.30.3.
 
 ### H: release
 - [x] H1. EXP-H1, portable Linux binaries

@@ -45,7 +45,7 @@ fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) 
             Headline(Pane.Machines, Modifier.padding(top = 25.dp, bottom = 15.dp), note = "${nodes.count { it.connected }}/${nodes.size}")
         }
         if (nodes.isEmpty()) item(key = "none") {
-            Lines { Line(Modifier.step(28.dp)) { Words("No machine yet. Start saarthi node on one with this hub's address and a node token.", color = p.textSoft, lines = 5) } }
+            Lines { Line(Modifier.step(28.dp)) { Words("No machine yet. Invite one on the hub's page: it joins by the link that you get there.", color = p.textSoft, lines = 5) } }
         }
         items(nodes, key = { it.id }) { n -> Box(if (n.id == here) Modifier.wash(p.surface) else Modifier) { MachineRow(model, n) { open(n) } } }
         if (apps.isNotEmpty()) {

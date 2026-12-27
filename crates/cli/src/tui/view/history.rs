@@ -162,7 +162,7 @@ pub(super) fn history(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                 "Search looks at what was typed and replied, and at titles and folders.".to_string(),
             )
         } else {
-            ("No sessions yet.".to_string(), "They appear once a node has reported them.".to_string())
+            ("No sessions yet.".to_string(), "They appear once a machine has reported them.".to_string())
         };
         f.render_widget(
             Paragraph::new(vec![

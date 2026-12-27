@@ -145,7 +145,7 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
     for want in [
         "agent        pi",
         "ghost001's own login",
-        "model        its own",
+        "model        pi's",
         "before every command and every change",
         "│   under",
     ] {
@@ -378,9 +378,9 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     let form = text(&s, 110, 24);
     assert!(
         form.contains("new session")
-            && form.contains("node         ghost001")
+            && form.contains("machine      ghost001")
             && form.contains("/home/ank/workspace█")
-            && form.contains("node default (work)"),
+            && form.contains("the machine's (work)"),
         "{form}"
     );
 }
@@ -867,14 +867,44 @@ fn what_changed_is_first_and_its_program_can_be_read() {
     assert!(matches!(s.mode(), Mode::New(_)), "{:?}", s.mode());
 }
 
-/// A client that may not trust there is told so, and asks for nothing.
+/// Of a folder that nobody can trust it is said why, and no key trusts it.
 #[test]
-fn who_may_not_trust_a_folder_is_told() {
+fn a_folder_that_nobody_can_trust_is_only_left_out() {
+    use crate::tui::state::Action;
     let mut s = sample();
     while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
         s.key(Key::Down);
     }
-    assert_eq!(s.key(Key::Char('T')), None);
+    let Some(Action::LookAtFolder { at }) = s.key(Key::Char('T')) else { panic!("{:?}", s.mode()) };
+    let why = saarthi_core::FolderRuns {
+        kind: saarthi_core::RunsKind::File,
+        name: "more in it than can be looked through".into(),
+        ..Default::default()
+    };
+    let folder = saarthi_core::FolderInfo {
+        folder: "/home/ank/work/tally".into(),
+        trust: saarthi_core::FolderTrust::Nobody,
+        runs: vec![why],
+        ..Default::default()
+    };
+    s.folder_arrived(at, Ok((folder, false)), None);
+    let screen = text(&s, 100, 30);
+    assert!(screen.contains("Nobody can trust this folder: there is more in it"), "{screen}");
+    assert!(screen.contains("Leave it out") && !screen.contains("Trust it"), "{screen}");
+    assert_eq!((s.key(Key::Down), s.key(Key::Char('2'))), (None, None));
+    assert_eq!((s.key(Key::Enter), s.mode()), (None, &Mode::Normal));
+}
+
+/// Why a folder cannot be seen stands in its place: that this client may not, or that the hub is older.
+#[test]
+fn who_may_not_trust_a_folder_is_told() {
+    use crate::tui::state::Action;
+    let mut s = sample();
+    while s.selected_session().map(|x| x.1).as_deref() != Some("s1") {
+        s.key(Key::Down);
+    }
+    let Some(Action::LookAtFolder { at }) = s.key(Key::Char('T')) else { panic!("{:?}", s.mode()) };
+    s.folder_arrived(at, Err(saarthi_core::folders::MAY_NOT_TRUST.into()), None);
     let screen = text(&s, 100, 30);
     assert!(screen.contains("machine's own client never may") && screen.contains("on your phone"), "{screen}");
     s.key(Key::Esc);

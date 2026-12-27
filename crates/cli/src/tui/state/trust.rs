@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use saarthi_core::folders::{MAY_NOT_TRUST, folder_says};
+use saarthi_core::folders::{folder_can_be_trusted, folder_says};
 use saarthi_core::{FolderInfo, FolderTrust, NodeInfo};
 
 use super::{Action, Key, Mode, NewForm, State, screen::Asked};
@@ -46,10 +46,6 @@ impl TrustView {
 }
 
 impl State {
-    fn may_trust(&self, node: &str) -> bool {
-        self.live.nodes.get(node).is_some_and(|n| n.may_trust)
-    }
-
     /// Opens the folder of a session, which has one to be shown.
     pub(super) fn trust_of(&mut self, node: String, session: &str) -> (Mode, Option<Action>) {
         let Some(s) = self.live.sessions.get(session).cloned() else { return (Mode::Normal, None) };
@@ -65,11 +61,6 @@ impl State {
     }
 
     fn trust_at(&mut self, at: Place, sandbox: String, back: Mode) -> (Mode, Option<Action>) {
-        if !self.may_trust(&at.node) {
-            let looked = Some(Err(MAY_NOT_TRUST.into()));
-            self.trust = Some(TrustView { at, looked, back: Some(back), ..Default::default() });
-            return (Mode::Trust, None);
-        }
         self.trust = Some(TrustView { at: at.clone(), sandbox, back: Some(back), ..Default::default() });
         (Mode::Trust, Some(Action::LookAtFolder { at }))
     }
@@ -175,6 +166,9 @@ impl State {
         let no = matches!(key, Key::Esc | Key::Char('1' | 'q')) || key == Key::Enter && v.choice == 0;
         match key {
             _ if no => return leave(v),
+            // There is no other answer.
+            _ if (yes || matches!(key, Key::Up | Key::Down | Key::Tab | Key::BackTab))
+                && !folder_can_be_trusted(&f) => {}
             _ if yes && given && !v.sure => (v.sure, v.choice) = (true, 1),
             _ if yes && given => {
                 let at = v.at.clone();

@@ -424,7 +424,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  login. The node's change comes back through the watch. */
     fun setDefaultClaudeToken(nodeId: String, name: String) = withHub {
         it.setDefaultClaudeToken(nodeId, name)
-        say(if (name.isEmpty()) "New sessions use the node's own login" else "New sessions use the $name token")
+        say(if (name.isEmpty()) "New sessions use the machine's own login" else "New sessions use the account $name")
     }
 
     fun say(text: String) {

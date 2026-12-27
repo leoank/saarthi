@@ -35,6 +35,7 @@ import uniffi.saarthi_core.FolderLineKind
 import uniffi.saarthi_core.FolderProgram
 import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.folderCanBeTrusted
 import uniffi.saarthi_core.folderGives
 import uniffi.saarthi_core.folderLines
 import uniffi.saarthi_core.folderSays
@@ -85,6 +86,7 @@ private fun Said(words: String) = Lines(foot = 26.dp, hang = true) { Line(Modifi
 private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boolean, machine: String, sandbox: String, modifier: Modifier, dismiss: () -> Unit) {
     val given = f.trust == FolderTrust.GIVEN
     val changed = f.trust == FolderTrust.CHANGED
+    val can = remember(f) { folderCanBeTrusted(f) }
     // Of another reading nothing was seen yet.
     var all by remember(f.seen) { mutableStateOf(false) }
     var seen by remember(f.seen) { mutableStateOf(false) }
@@ -100,7 +102,7 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
     val gives = remember(f, machine, sandbox) { folderGives(f, machine, sandbox, System.currentTimeMillis(), offsetSeconds(), model.conn.you) }
     LazyColumn(modifier.place(list), list) {
         item {
-            Headline(Pane.Trust, Modifier.padding(top = 24.dp), english = if (given) "trusted" else if (changed) "changed since" else Pane.Trust.english, asks = changed)
+            Headline(Pane.Trust, Modifier.padding(top = 24.dp), english = if (!can) "cannot be trusted" else if (given) "trusted" else if (changed) "changed since" else Pane.Trust.english, asks = changed)
             Lines(foot = 14.dp) {
                 if (moved) Line(Modifier.step(31.dp)) { Words("It changed while you looked. This is how it is now: look once more.", color = paint.attention, strong = true, lines = MANY) }
                 Line(Modifier.step(if (moved) 24.dp else 31.dp)) {
@@ -108,11 +110,11 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
                 }
             }
         }
-        itemsIndexed(lines) { i, l -> FolderRow(l, lines.getOrNull(i + 1), { all = true }) { reading = f.programs.firstOrNull { it.path == l.path } } }
+        itemsIndexed(lines) { i, l -> FolderRow(l, lines.untold(i), lines.getOrNull(i + 1), { all = true }) { reading = f.programs.firstOrNull { it.path == l.path } } }
         item { Box(Modifier.fillMaxWidth().onGloballyPositioned { if (it.boundsInWindow().height >= it.size.height - 1) seen = true }.padding(bottom = 13.dp)) }
     }
     if (end || seen) Hairline() else {
-        val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind == FolderLineKind.WHAT } } }
+        val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind == FolderLineKind.WHAT || it.kind == FolderLineKind.PROGRAM } } }
         Hairline(color = paint.attentionRule)
         Lines(Modifier.press("Go on to the rest") { scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.9f, tween(260)) } }, foot = 7.dp, hang = true) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("down", paint.attention) }, end = { if (!enlarged) Words("go on", color = paint.attention) }) {
@@ -123,7 +125,7 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
     if (given) Answer(1, "trust it no more", "", note = "asks first") { asks = true }
     else {
         Answer(1, "leave it out", "", onClick = dismiss)
-        Answer(2, "trust it", "", note = if (!seen) (if (enlarged) "once seen" else "once the rest was seen") else if (enlarged) "" else "from the next start", enabled = seen) {
+        if (can) Answer(2, "trust it", "", note = if (!seen) (if (enlarged) "once seen" else "once the rest was seen") else if (enlarged) "" else "from the next start", enabled = seen) {
             // What is in view for the first time when its end comes takes no touch for a moment.
             if (SystemClock.uptimeMillis() - since >= Settling.WAIT) model.trust(at, f) { dismiss() }
         }
@@ -135,9 +137,13 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
     ) { asks = false; model.trust(at, null) { dismiss() } }
 }
 
-/** One line of what a folder would run. */
+/** Whether nothing over the program at [i] says where it lies: two may have one name. */
+private fun List<FolderLine>.untold(i: Int): Boolean =
+    subList(0, i).lastOrNull { it.kind != FolderLineKind.PROGRAM }.let { it?.kind == FolderLineKind.FILE && it.text != this[i].text }
+
+/** One line of what a folder would run; of a program all of its path when it is [untold]. */
 @Composable
-private fun FolderRow(l: FolderLine, next: FolderLine?, more: () -> Unit, read: () -> Unit) {
+private fun FolderRow(l: FolderLine, untold: Boolean, next: FolderLine?, more: () -> Unit, read: () -> Unit) {
     val p = paint
     when (l.kind) {
         FolderLineKind.FILE -> Lines(Modifier.padding(top = 8.dp), foot = 3.dp) {
@@ -150,7 +156,7 @@ private fun FolderRow(l: FolderLine, next: FolderLine?, more: () -> Unit, read: 
         FolderLineKind.SAYS -> Lines(foot = 11.dp) { Line(Modifier.step(15.dp)) { Words(l.text, color = p.textSoft, lines = MANY) } }
         FolderLineKind.PROGRAM -> Lines(if (l.path.isEmpty()) Modifier else Modifier.press("Read it", onClick = read), foot = 15.dp, hang = true) {
             Line(Modifier.step(23.dp), sign = { GlyphSign("read", if (l.changed) p.attention else p.textSoft) }, end = { if (!enlarged) Words(if (l.changed) "changed, ${l.note}" else l.note, color = if (l.changed) p.attention else p.textDim) }) {
-                Words((if (l.path.isEmpty()) "" else "read ") + l.text.substringAfterLast('/'), color = if (l.changed) p.attention else p.text, lines = 2)
+                Words((if (l.path.isEmpty()) "" else "read ") + if (untold) l.text else l.text.substringAfterLast('/'), color = if (l.changed) p.attention else p.text, lines = if (untold) MANY else 2)
             }
         }
         FolderLineKind.REST -> Lines(Modifier.press("Show them", onClick = more), foot = 17.dp, hang = true) {
