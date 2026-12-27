@@ -722,6 +722,9 @@ every badge and button. The owner chose its list, its buttons and its settings i
 2026-12-25: [history.md](history.md#the-hub-after-it-was-built).
 
 - **The other pages** follow these two: one headline, one table, no box.
+- *Projects* is the one page with pages behind it. The list has a month of each project on one scale, so that the large and the small can be told by their lines, then what is of no project by where it began, then every rule. A project's page
+  has the figures, by whom and where, its quotas and rules, and its sessions, to filter and to move several at once. Its lists lay their rows out themselves; on a phone a row has two lines, and nothing is chosen there. What a rule would do
+  is said over its button first. **A name is anybody's**: what cannot be seen in it is shown by its number, `‹202E›`, and spaces round it by quotation marks.
 - *Accounts* leads with four figures as the overview does, the window that is nearest its end first. A
   row has the dial for its five hours, the only place on the hub, with the seven days and a week's worth.
 - **A row opens**: of people, clients, machines, accounts, passkeys. The row has what is compared; under

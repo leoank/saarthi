@@ -41,6 +41,7 @@
   <nav id="nav" class="nav" aria-label="Pages">
     <div class="mark"><span class="wheel"></span><span class="saarthi"></span><span>hub</span></div>
     <a href="#/overview" data-view="overview"><span class="hi" aria-hidden="true">विवरण</span><span class="la">overview</span></a>
+    <a href="#/projects" data-view="projects"><span class="hi" aria-hidden="true">परियोजना</span><span class="la">projects</span><b data-count="projects"></b></a>
     <a href="#/people" data-view="people"><span class="hi" aria-hidden="true">सभा</span><span class="la">people</span><b data-count="people"></b></a>
     <a href="#/clients" data-view="clients"><span class="hi" aria-hidden="true">दूत</span><span class="la">clients</span><b data-count="clients"></b></a>
     <a href="#/nodes" data-view="nodes"><span class="hi" aria-hidden="true">यंत्र</span><span class="la">machines</span><b data-count="nodes"></b></a>
@@ -77,6 +78,41 @@
       </div>
       <div class="head" data-word="अस्वीकृत"><h2>refusals</h2><a href="#/refusals">all</a></div>
       <ul id="o-refusals" class="list slim"></ul>
+    </section>
+
+    <!-- Projects: all of them, or the one that the address names -->
+    <section data-view="projects" hidden>
+      <div id="projects-all">
+        <div class="head" data-word="परियोजना"><h1>projects</h1></div>
+        <p class="lead">What the work was for. A session's project is its label <code>project</code>.</p>
+        <button type="button" id="rule-open" class="btn prompt main"><span>make a rule</span><small>which folder or repository is of which project</small></button>
+        <div id="project-head" class="project"><span>name</span><span class="wide">30 days, on one scale</span><span>now</span><span class="end wide">last</span><span class="end">7 days</span></div>
+        <ul id="project-list" class="projects"></ul>
+        <p id="project-none" class="empty" hidden>No session of yours has a project yet.</p>
+        <button type="button" id="project-older" class="more-line" hidden></button>
+        <div class="head" id="places-head"><h2>of no project</h2><a id="places-all" href="#/projects?none"></a></div>
+        <div id="places"></div>
+        <button type="button" id="places-more" class="more-line" hidden></button>
+        <div class="head" id="rules-head"><h2>rules</h2><span id="rules-whose"></span></div>
+        <div id="rules"></div>
+      </div>
+      <div id="project-one" hidden>
+        <div class="head" data-word="परियोजना"><h1 id="project-name"></h1><a href="#/projects" class="leads">all projects</a></div>
+        <div class="figures" id="project-figures"></div>
+        <div id="project-use"></div>
+        <div id="project-quotas" class="quotas" hidden></div>
+        <div class="head" id="project-rules-head"><h2>rules</h2><span>what files sessions here</span></div>
+        <div id="project-rules"><div id="project-rules-table"></div><p class="hint"><button type="button" id="project-rule" class="btn prompt row">make a rule</button></p></div>
+        <div class="head"><h2>sessions</h2></div>
+        <div class="toolbar">
+          <input type="search" id="sessions-filter" placeholder="filter by title, person or machine" autocomplete="off" aria-label="Filter sessions">
+          <label class="toggle"><input type="checkbox" id="sessions-ended" checked> show ended</label>
+        </div>
+        <div id="picked" class="picked" hidden><b id="picked-n"></b><button type="button" id="picked-move" class="btn prompt">move to another project</button><button type="button" id="picked-off" class="btn prompt">take the project off</button><button type="button" id="picked-none" class="btn prompt">choose none</button></div>
+        <div id="sessions"></div>
+        <p id="sessions-empty" class="empty" hidden></p>
+        <button type="button" id="sessions-more" class="more-line" hidden></button>
+      </div>
     </section>
 
     <!-- People -->
@@ -306,6 +342,34 @@
     </fieldset>
     <p id="quota-says" aria-live="polite"></p>
     <div class="actions-row"><button type="button" id="quota-remove" class="btn prompt end">remove</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="quota-does">set it</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-rule">
+  <form>
+    <div class="head"><h2 id="rule-title">a new rule</h2></div>
+    <fieldset class="field"><legend>sessions that began in</legend>
+      <div class="choose"><label><input type="radio" name="by" value="remote" checked> repository</label><input name="remote" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github.com/some/app" aria-label="which repository"></div>
+      <div class="choose"><label><input type="radio" name="by" value="cwd"> folder</label><input name="cwd" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="~/work/app" aria-label="which folder"></div>
+    </fieldset>
+    <div class="beside">
+      <label class="field"><span>are of the project</span><input name="project" list="rule-projects" autocomplete="off" maxlength="256"></label>
+      <label class="field"><span>on</span><select name="node"></select></label>
+    </div>
+    <label class="field" id="rule-whose"><span>whose</span><select name="person"></select></label>
+    <datalist id="rule-projects"></datalist>
+    <div id="rule-says" aria-live="polite"></div>
+    <div class="actions-row"><button type="button" id="rule-delete" class="btn prompt end">delete it</button><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does" id="rule-does">make it</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-move">
+  <form>
+    <div class="head"><h2 id="move-title">move</h2></div>
+    <label class="field"><span>to the project</span><input name="project" list="move-projects" required autocomplete="off" maxlength="256"></label>
+    <datalist id="move-projects"></datalist>
+    <p class="hint">So they are filed by hand, and no rule changes that after.</p>
+    <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">move</button></div>
   </form>
 </dialog>
 

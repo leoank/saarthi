@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::Result;
+use saarthi_proto::event::v1::Session;
 use sqlx::{Row, SqliteConnection};
 
 use crate::db::Db;
@@ -231,6 +232,19 @@ impl Rule {
     }
 }
 
+impl Place {
+    /// What a rule for the sessions that begin here goes by: the repository, or else the directory, from `~` where it is in
+    /// a home.
+    pub(crate) fn named(&self) -> (String, bool) {
+        if !self.remote.is_empty() {
+            return (self.remote.clone(), true);
+        }
+        let dir = if self.top.is_empty() { &self.cwd } else { &self.top };
+        let home = self.homes.iter().map(|h| h.trim_end_matches('/')).find(|h| under(dir, h));
+        (home.map_or_else(|| dir.clone(), |h| format!("~{}", dir[h.len()..].trim_end_matches('/'))), false)
+    }
+}
+
 /// Whether `cwd` is `prefix` or under it.
 pub fn under(cwd: &str, prefix: &str) -> bool {
     let prefix = prefix.trim_end_matches('/');
@@ -299,9 +313,18 @@ impl Db {
     /// says what that would come to. In one step, so that no label that is set meanwhile is written over, and no session that
     /// comes is counted by neither.
     pub async fn set_rule(&self, rule: &Rule, only_say: bool) -> Result<Filed> {
+        self.put_rule(rule, None, only_say).await
+    }
+
+    /// The same, in place of one of another person's or id as well: `(person, id)`.
+    pub(crate) async fn put_rule(&self, rule: &Rule, of: Option<(&str, &str)>, only_say: bool) -> Result<Filed> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let was = write_rule(&mut tx, &rule.person, &rule.id, Some(rule)).await?;
-        if was.as_ref().is_some_and(|was| was.decided) && !rule.decided {
+        let mut was = Vec::new();
+        if let Some((person, id)) = of {
+            was.extend(write_rule(&mut tx, person, id, None).await?);
+        }
+        was.extend(write_rule(&mut tx, &rule.person, &rule.id, Some(rule)).await?);
+        if was.iter().any(|was| was.decided) && !rule.decided {
             anyhow::bail!(AnAdmins);
         }
         let filed = self.file_again(&mut tx, was.iter().chain([rule]).cloned().collect()).await?;
@@ -315,13 +338,26 @@ impl Db {
     /// Takes a rule back, and with it the labels that it gave; none when there is no such rule. `decides`: whoever asks for it
     /// may set one for everybody.
     pub async fn delete_rule(&self, person: &str, id: &str, decides: bool) -> Result<Option<Filed>> {
+        self.take_rule(person, id, decides, false).await
+    }
+
+    pub(crate) async fn take_rule(
+        &self,
+        person: &str,
+        id: &str,
+        decides: bool,
+        only_say: bool,
+    ) -> Result<Option<Filed>> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let Some(was) = write_rule(&mut tx, person, id, None).await? else { return Ok(None) };
         if was.decided && !decides {
             anyhow::bail!(AnAdmins);
         }
         let filed = self.file_again(&mut tx, vec![was]).await?;
-        tx.commit().await?;
+        match only_say {
+            true => tx.rollback().await?,
+            false => tx.commit().await?,
+        }
         Ok(Some(filed))
     }
 
@@ -504,6 +540,28 @@ impl Db {
             (id.to_string(), with(labels, rows.remove(*id).unwrap_or_default()))
         };
         Ok(sessions.iter().map(of).collect())
+    }
+
+    /// Where these sessions began, as far as that is known.
+    pub(crate) async fn places_of(&self, sessions: &[&Session]) -> Result<HashMap<String, Place>> {
+        let ids: Vec<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+        let homes_: Vec<(String, String)> =
+            sqlx::query_as("SELECT node_id, home FROM node_homes").fetch_all(&self.pool).await?;
+        let homes_: HashMap<String, String> = homes_.into_iter().collect();
+        let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT session_id, cwd, remote, top FROM session_places WHERE session_id IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(serde_json::to_string(&ids)?)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut known: HashMap<String, _> = rows.into_iter().map(|(id, c, r, t)| (id, (c, r, t))).collect();
+        let place = |s: &&Session| {
+            let (cwd, remote, top) = known.remove(&s.id).unwrap_or_default();
+            let cwd = if cwd.is_empty() { s.cwd.clone() } else { cwd };
+            let homes = homes(homes_.get(&s.node_id).cloned(), &cwd);
+            (s.id.clone(), Place { node: s.node_id.clone(), cwd, homes, remote, top })
+        };
+        Ok(sessions.iter().map(place).collect())
     }
 
     pub(crate) async fn remotes_of(
@@ -757,7 +815,6 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saarthi_proto::event::v1::Session;
 
     /// `~` and `/` begin a directory, and anything else a repository.
     fn rule(id: &str, person: &str, at: &str, labels: &[(&str, &str)]) -> Rule {

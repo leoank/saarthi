@@ -544,7 +544,7 @@ impl ControlService for Hub {
         if !self.rules(&client).await?.iter().any(|rule| rule.id == r.id && rule.is_simple()) {
             return Err(Status::not_found(format!("no label rule {}", r.id)));
         }
-        self.take_rule(&client, "", &r.id).await?;
+        self.take_rule(&client, "", &r.id, false).await?;
         self.rule_list(&client, 0).await
     }
 

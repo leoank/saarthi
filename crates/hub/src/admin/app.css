@@ -1849,6 +1849,241 @@ dialog .hint {
   user-select: all;
 }
 
+/* ---- projects: a month of each on one scale, then lists that are laid out by themselves, a row's parts in a grid */
+
+.state-sign {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  background: var(--theme-text-soft);
+  mask: var(--sign-note) center / 16px 16px no-repeat;
+}
+.state-sign.is-needs {
+  background: var(--theme-attention);
+  mask-image: var(--sign-needs);
+}
+.state-sign.is-works {
+  background: var(--theme-run-bright);
+  mask-image: var(--wheel-small);
+}
+.projects {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.projects a,
+.project {
+  display: grid;
+  grid-template-columns: minmax(0, 18ch) minmax(120px, 1fr) 14ch 9ch 8ch;
+  gap: 0 24px;
+  align-items: center;
+  border-bottom: 1px solid var(--theme-rule);
+  color: var(--theme-text-soft);
+}
+.projects a {
+  min-height: 64px;
+}
+.project {
+  padding-bottom: 12px;
+  color: var(--theme-text-dim);
+}
+.projects a:hover {
+  color: var(--theme-text);
+  text-decoration: none;
+}
+.projects a > *,
+.line > td {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projects bdi,
+.line bdi {
+  white-space: pre;
+}
+.projects strong {
+  color: var(--theme-text);
+}
+.projects .chart {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+.projects .chart * {
+  vector-effect: non-scaling-stroke;
+}
+:is(.projects, .project, .line) .end {
+  text-align: right;
+}
+.now.attention {
+  color: var(--theme-attention);
+}
+.more-line {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 0;
+  color: var(--theme-text-soft);
+  text-align: left;
+}
+.more-line:hover {
+  color: var(--theme-text);
+}
+:is(#places-head, #rules-head, #project-rules-head, #project-one .toolbar) {
+  margin-top: 48px;
+}
+:is(#places-head, #rules-head, #project-rules-head) {
+  margin-bottom: 8px;
+}
+#project-one .toolbar {
+  margin-top: 0;
+}
+#project-rules + .head {
+  margin-top: 48px;
+}
+:is(#places-all, .leads) {
+  text-decoration: underline;
+  text-decoration-color: var(--theme-rule-strong);
+  text-underline-offset: 4px;
+}
+/* The table is one for the eye and for a reader of the screen, and its rows lay themselves out. */
+.lines,
+.lines tbody {
+  display: block;
+}
+.line {
+  display: grid;
+  gap: 0 16px;
+  align-items: baseline;
+  min-height: 48px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--theme-rule);
+  color: var(--theme-text-soft);
+}
+.line > td {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.line .dim {
+  color: var(--theme-text-dim);
+}
+.line b {
+  color: var(--theme-text);
+  font-weight: 600;
+}
+.line b .dim {
+  font-weight: 400;
+}
+.line > td:has(> :is(.state-sign, input, .btn)) {
+  overflow: visible;
+}
+.line > td:has(> .btn) {
+  text-align: right;
+}
+.line .btn {
+  margin: -6px 0;
+}
+.line .badge {
+  display: inline-block;
+  margin-right: 10px;
+  vertical-align: -5px;
+}
+.line :is(.state-sign, [type="checkbox"]) {
+  display: block;
+  margin: 0;
+  transform: translateY(3px);
+}
+.line :is(a, .title) {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  color: var(--theme-text);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--theme-rule-strong);
+  text-overflow: ellipsis;
+  text-underline-offset: 4px;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.by-rule {
+  grid-template-columns: minmax(0, 1fr) 17ch 13ch 84px;
+}
+.by-rule.whole {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 18ch) 17ch 13ch 84px;
+}
+.of-place {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 21ch) 13ch 9ch 126px;
+}
+.session {
+  grid-template-columns: 14px 16px minmax(0, 1fr) minmax(0, 12ch) minmax(0, 13ch) minmax(0, 19ch) 9ch;
+}
+.line > .under-it {
+  grid-column: 3 / -1;
+  white-space: normal;
+}
+#project-use .wave svg {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+#project-quotas .quota {
+  grid-template-columns: minmax(0, 23ch) minmax(100px, 1fr) 19ch minmax(0, 22ch) auto;
+}
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  align-items: baseline;
+  border-top: 1px solid var(--theme-text-soft);
+  padding: 8px 16px;
+  background: var(--theme-surface);
+}
+.picked b {
+  margin-right: 8px;
+  color: var(--theme-text);
+  font-weight: 600;
+}
+#dlg-rule {
+  width: min(640px, 94vw);
+}
+#dlg-rule .choose {
+  display: grid;
+  grid-template-columns: 16ch 1fr;
+  align-items: center;
+  margin-bottom: 8px;
+  color: var(--theme-text-soft);
+}
+#dlg-rule .choose.on {
+  color: var(--theme-text);
+}
+#dlg-rule .choose label {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  cursor: pointer;
+}
+#dlg-rule .beside {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+#rule-says {
+  min-height: 116px; /* what is said may change with a letter, and moves nothing */
+  padding-top: 16px;
+  border-top: 1px solid var(--theme-rule);
+}
+#rule-says p {
+  margin: 0 0 12px;
+}
+#rule-says p:first-child:not(.wrong) {
+  color: var(--theme-text);
+}
+
 /* ---- what the page says after something was done */
 
 #toasts {
@@ -1966,7 +2201,82 @@ dialog .hint {
     grid-template-columns: 1fr 1fr;
   }
 }
+@media (max-width: 1160px) {
+  .session {
+    grid-template-columns: 14px 16px minmax(0, 1fr) minmax(0, 12ch) 9ch;
+  }
+  .mid {
+    display: none !important;
+  }
+  :is(.projects a, .project) {
+    grid-template-columns: minmax(0, 12ch) minmax(80px, 1fr) 14ch 9ch 7ch;
+  }
+  .by-rule {
+    grid-template-columns: minmax(0, 1fr) 17ch 12ch 84px;
+  }
+  .by-rule.whole {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 11ch) 17ch 12ch 84px;
+  }
+  .of-place {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 16ch) 12ch 7ch 126px;
+  }
+}
 @media (max-width: 759px) {
+  /* a line's parts stand in two rows; sessions are chosen on a wider page */
+  :is(.projects a, .project) {
+    grid-template-columns: minmax(0, 1fr) 14ch 6ch;
+    gap: 0 12px;
+  }
+  .session {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .session > :first-child,
+  .picked {
+    display: none;
+  }
+  .line > .under-it {
+    grid-column: 2 / -1;
+  }
+  .line > .wide {
+    display: none;
+  }
+  .by-rule,
+  .by-rule.whole {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 16px;
+  }
+  .by-rule > :first-child,
+  .by-rule.whole > :nth-child(2) {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .by-rule bdi {
+    white-space: pre-wrap;
+  }
+  .of-place {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+  }
+  .of-place > .end:not(.wide) {
+    grid-row: 2;
+    text-align: left;
+  }
+  .of-place > :last-child {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    align-self: center;
+  }
+  #project-quotas .quota {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #dlg-rule .beside {
+    grid-template-columns: 1fr;
+  }
+  #dlg-rule .choose {
+    grid-template-columns: 1fr;
+  }
   :root {
     --edge: 20px;
   }

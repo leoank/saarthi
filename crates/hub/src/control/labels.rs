@@ -38,18 +38,32 @@ impl Hub {
     }
 
     /// Whether a client may set rules for this person's sessions, or with none for everybody's.
-    fn may_rule(&self, client: &Who, person: &str) -> Result<(), Status> {
+    pub(crate) fn may_rule(&self, client: &Who, person: &str) -> Result<(), Status> {
         let own = person == client.person() && !person.is_empty();
         self.authz.check(client, if own { "ManageOwnLabelRules" } else { "ManageLabelRules" }, Res::Hub, json!({}))
     }
 
-    fn decides_rules(&self, client: &Who) -> bool {
+    pub(crate) fn decides_rules(&self, client: &Who) -> bool {
         self.authz.allows(client, "ManageLabelRules", Res::Hub, json!({}))
     }
 
     /// Sets a rule, or only says what it would come to.
-    pub(crate) async fn set_rule(&self, client: &Who, mut rule: Rule, only_say: bool) -> Result<Filed, Status> {
+    pub(crate) async fn set_rule(&self, client: &Who, rule: Rule, only_say: bool) -> Result<Filed, Status> {
+        self.put_rule(client, rule, None, only_say).await
+    }
+
+    /// The same, in place of another as well: `(person, id)`.
+    pub(crate) async fn put_rule(
+        &self,
+        client: &Who,
+        mut rule: Rule,
+        of: Option<(&str, &str)>,
+        only_say: bool,
+    ) -> Result<Filed, Status> {
         self.may_rule(client, &rule.person)?;
+        if let Some((person, _)) = of {
+            self.may_rule(client, person)?;
+        }
         check_labels(&rule.labels.clone().into_iter().collect())?;
         let invalid = |why: &str| Err(Status::invalid_argument(why));
         if rule.labels.is_empty() || rule.id.trim().is_empty() || rule.id.len() > 64 {
@@ -73,7 +87,7 @@ impl Hub {
         }
         (rule.set_by, rule.set_ms) = (client.to_string(), now_ms());
         rule.decided = self.decides_rules(client);
-        let filed = self.db.set_rule(&rule, only_say).await.map_err(not_theirs)?;
+        let filed = self.db.put_rule(&rule, of, only_say).await.map_err(not_theirs)?;
         if !only_say {
             self.labelled(&filed.sessions).await?;
         }
@@ -88,15 +102,23 @@ impl Hub {
             return Err(Status::not_found(format!("no label rule {id}")));
         };
         let person = rule.person.clone();
-        self.take_rule(client, &person, id).await
+        self.take_rule(client, &person, id, false).await
     }
 
-    /// Takes back the rule of this person and id.
-    pub(crate) async fn take_rule(&self, client: &Who, person: &str, id: &str) -> Result<Filed, Status> {
+    /// Takes back the rule of this person and id, or only says what that would come to.
+    pub(crate) async fn take_rule(
+        &self,
+        client: &Who,
+        person: &str,
+        id: &str,
+        only_say: bool,
+    ) -> Result<Filed, Status> {
         self.may_rule(client, person)?;
-        let gone = self.db.delete_rule(person, id, self.decides_rules(client)).await;
-        let filed = gone.map_err(not_theirs)?.unwrap_or_default();
-        self.labelled(&filed.sessions).await?;
+        let filed = self.db.take_rule(person, id, self.decides_rules(client), only_say).await.map_err(not_theirs)?;
+        let filed = filed.ok_or_else(|| Status::not_found(format!("no label rule {id}")))?;
+        if !only_say {
+            self.labelled(&filed.sessions).await?;
+        }
         Ok(filed)
     }
 

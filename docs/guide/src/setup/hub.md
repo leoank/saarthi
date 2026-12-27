@@ -494,6 +494,10 @@ a bookmark or the back button returns to it.
 - **overview**: machines up, open streams, people and the day's refusals at a glance, whether the
   secrets key is missing, each machine's state, the busiest clients of the week and the latest
   refusals.
+- **projects**: what the sessions were for, by their label [`project`](../using/statistics.md#labels): thirty days of each on one scale, what goes on now, when the last was, and what a week was worth. Below are the sessions of
+  no project, by the folder or repository that they began in, each with *make a rule*, and all the [rules](../using/statistics.md#rules). A rule's form says how many sessions it would file, and how many lose a project, before
+  you set it. A project has a page of its own: who worked on it, under which account and where, its quotas and rules, and its sessions, to filter and to move several of them to another project at once. On a phone the title of a
+  session that runs opens it in the app; elsewhere it copies the line that shows it in a terminal. A member has their own sessions and rules there, and the rules that an admin set for them, which they cannot change.
 - **people**: each person with their role, last sign-in, and what their sessions did in the last seven days:
   how long the agents worked and what that is worth at list prices. Open a row for more of it, for their
   passkeys and what they hold, how often the policies refused them, and to offboard them.
@@ -605,4 +609,4 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**From 0.30 to 0.31**, and back, is on [a page of its own](to-0.31.md): what you will notice, what to look at first, and the order.
+**From 0.30 to 0.31**, and back, is on [a page of its own](to-0.31.md): what you will notice, what to look at first, and the order. So is [the way from 0.31 to 0.32 and back](to-0.32.md).

@@ -135,7 +135,62 @@ unless { principal in Saarthi::Person::"maya" };"""
         ),
         "/api/tokens": dict(id="99", token="sc_" + "invented-" * 4 + "token"),
     }  # fmt: skip
-    return pages | numbers(now, ago, [n["name"] for n in nodes if n["connected"]])
+    return pages | numbers(now, ago, [n["name"] for n in nodes if n["connected"]]) | work(now, ago)
+
+
+def work(now, ago):
+    """What the work was for: projects, what is of none, rules, and the sessions of two of them."""
+    project = lambda name, sessions, last, works=0, needs=0: dict(name=name, sessions=sessions, works=works, needs=needs, last_ms=last)
+    place = lambda name, on, sessions, last: dict(name=name, remote=name.startswith("github"), on=on, sessions=sessions, last_ms=last)
+    rule = lambda id, at, name, sessions, person="", node="", **others: dict(
+        id=id, person=person, cwd="" if at.startswith("github") else at, remote=at if at.startswith("github") else "", node=node, project=name, others=others, sessions=sessions, may=True, set_by="",
+    )  # fmt: skip
+    ids = iter(range(100, 200))
+    session = lambda title, state, person, node, by, last=now, held=None: dict(
+        id=f"s_{next(ids)}", node_id=node, node=node, state=state, title=title, person=person, last_ms=last, by=by, held=held, may=True,
+    )  # fmt: skip
+    by_rule, by = dict(rule="parcel"), lambda who: dict(person=who)
+    parcel = [
+        session("Split the address form in two", "needs", "tomas", "heron", by_rule),
+        session("A refund is sent twice when the bank asks again", "works", "maya", "heron", by_rule),
+        session("Postcodes with a space in them", "ready", "maya", "kestrel", by_rule),
+        session("Courier prices from the new sheet", "ready", "maya", "laptop", by("maya")),
+        session("Print twelve labels on a page", "ended", "tomas", "heron", by("tomas"), ago(h=26)),
+        session("Why the tests of the tracker are slow", "ended", "maya", "heron", by_rule, ago(h=31)),
+        session("Say on which day it will come", "ended", "maya", "kestrel", dict(app="release-notes.3f9c21ab"), ago(d=2)),
+        session("The customs form for the islands", "ended", "maya", "laptop", {}, ago(d=3)),
+    ]
+    quill = [
+        session("Footnotes that run over a page", "works", "maya", "kestrel", dict(rule="quill")),
+        session("What the parcel's letters should say", "ready", "ines", "reports", by("ines"), held=dict(project="parcel")),
+        session("Hyphens in Portuguese", "ended", "ines", "reports", dict(rule="quill"), ago(h=27)),
+        session("Proofs as a PDF", "ended", "maya", "kestrel", dict(rule="quill"), ago(d=3)),
+    ]
+    listed = lambda sessions, of, *elsewhere: dict(now_ms=now, of=of, sessions=sessions, elsewhere=list(elsewhere))
+    one = lambda name: f"/api/work/sessions?words=&ended=true&from=0{name and '&project=' + name}"
+    return {
+        "/api/work": dict(
+            now_ms=now, none=14, nodes=["heron", "kestrel", "laptop", "reports", "wren"], may=dict(own=True, everyone=True),
+            projects=[
+                project("parcel", 41, now, 1, 1), project("quill", 27, now, 1), project("aviary", 17, ago(h=6)), project("ledger", 12, ago(d=2)),
+                project("darkroom", 5, ago(d=8)), project("weather-station", 9, ago(d=70)), project("old-site", 22, ago(d=210)),
+            ],
+            places=[
+                place("github.com/larkfield/kiosk", ["heron", "kestrel"], 6, ago(h=1)), place("~/notes", ["laptop"], 5, ago(h=9)),
+                place("/srv/reports", ["reports"], 2, ago(h=30)), place("~/try/clock", ["kestrel"], 1, ago(d=5)),
+            ],
+            rules=[
+                rule("parcel", "github.com/larkfield/parcel", "parcel", 38), rule("quill", "github.com/larkfield/quill", "quill", 22),
+                rule("aviary", "~/work/aviary", "aviary", 17, "maya"), rule("ledger", "github.com/larkfield/books", "ledger", 9, team="money"),
+                rule("ledger", "~/work/tax", "ledger", 3, "maya", "laptop"), rule("quill", "~/parcel-notes", "quill", 4, "ines"),
+            ],
+        ),
+        one("parcel"): listed(parcel, 41, dict(person="ines", project="quill", sessions=1)),
+        one("quill"): listed(quill, 27),
+        one(""): listed([session("Sort the photographs", "ended", "maya", "laptop", None, ago(h=9)), session("The kiosk's clock is an hour late", "ended", "tomas", "heron", None, ago(h=1))], 14),
+        "/api/rules": dict(gain=6, lose=0),
+        "/api/rules/remove": dict(gain=0, lose=17),
+    }  # fmt: skip
 
 
 def numbers(now, ago, up):
@@ -189,6 +244,11 @@ def numbers(now, ago, up):
             desk=use(410, dict(project=projects, node=one(heron=0.4, laptop=0.6), account=one(work=0.5, personal=0.5), model=models), 12),
         ),
     )  # fmt: skip
+    whose = one(maya=0.66, tomas=0.31, ines=0.03)
+    used["project"] = {
+        name: use(1140 * part, dict(person=whose, account=one(work=0.72, personal=0.28), node=one(heron=0.6, kestrel=0.25, laptop=0.15), model=models), 20 + i)
+        for i, (name, part) in enumerate(projects.items())
+    }
     used["client"]["review-bot"] = use(81, dict(project=one(quill=1), node=one(reports=1), account=one(work=1), model=models), 13)
     used["client"]["tomas-phone"] = use(154, dict(project=one(parcel=0.8, ledger=0.2), node=one(heron=1), account=one(work=1), model=models), 14)
     refused = {f'Saarthi::Client::"{n}"': dict(count=c, last_ms=at) for n, c, at in (("review-bot", 1, ago(m=38)), ("tomas-phone", 1, ago(h=7)), ("ines-tui", 2, ago(d=2)))}
@@ -234,10 +294,11 @@ def numbers(now, ago, up):
 
 FETCH = """
 const ANSWERS = %s;
-window.fetch = async (path) => {
+window.fetch = async (path, { body = "" } = {}) => {
   const out = location.search.includes("out");
   if (location.search.includes("late") && path !== "/api/me" && /used|day/.test(path)) await new Promise((r) => setTimeout(r, 700));
-  const found = path === "/api/me" && out ? null : ANSWERS[path];
+  // What a rule would do is said; that it was done is not.
+  const found = (path === "/api/me" && out) || (path.startsWith("/api/rules") && !body.includes('"only_say":true')) ? null : ANSWERS[path];
   return new Response(JSON.stringify(found || { error: out ? "not signed in" : "This is a copy without a hub: nothing changes here." }), { status: found ? 200 : out ? 401 : 409 });
 };
 """

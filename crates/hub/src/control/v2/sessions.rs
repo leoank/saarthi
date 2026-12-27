@@ -43,9 +43,13 @@ fn cursor((seq, reading): (u64, u32)) -> Option<Cursor> {
 }
 
 fn state(k: &Known, asked: Option<Asker>) -> State {
-    match k.session.status() {
-        _ if k.session.ended_ms.is_some() => State::Ended,
-        _ if asked.is_some() || k.session.at_dialog => State::Waiting,
+    state_of(&k.session, asked)
+}
+
+pub(crate) fn state_of(s: &saarthi_proto::event::v1::Session, asked: Option<Asker>) -> State {
+    match s.status() {
+        _ if s.ended_ms.is_some() => State::Ended,
+        _ if asked.is_some() || s.at_dialog => State::Waiting,
         SessionStatus::Busy => State::Busy,
         SessionStatus::Idle => State::Idle,
         SessionStatus::Unspecified => State::Unspecified,

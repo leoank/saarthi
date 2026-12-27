@@ -59,7 +59,9 @@ for (const table of document.querySelectorAll('table')) {
     let at = 0;
     cells.forEach((c, i) => {
       const badge = c.querySelector(':scope > .badge'), sign = c.querySelector('.more'), drawn = c.querySelector('.chart, .dial, .with > .badge'), led = drawn && drawn.checkVisibility();
-      if (own[i].length) say(i, 'its line', middle(own[i][0]) - line);
+      // a row that lays itself out may have a second line of cells, or a cell beside both
+      const second = getComputedStyle(row).display === 'grid' && own[i].length && (middle(own[i][0]) - line > 14 || getComputedStyle(c).gridRowEnd === '3');
+      if (own[i].length && !second) say(i, 'its line', middle(own[i][0]) - line);
       if (badge) say(i, 'its badge', middle(badge.getBoundingClientRect()) - line - 10); // between the name and what stands under it
       if (sign) say(i, 'its sign', middle(sign.getBoundingClientRect()) - line);
       const head = heads[at] && heads[at].colSpan === c.colSpan && lines(heads[at])[0];

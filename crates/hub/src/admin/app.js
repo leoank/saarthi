@@ -336,6 +336,7 @@ let editing = null; // the stored policy open in the editor, by id
 // The views and who sees them.
 const VIEWS = {
   overview: (m) => m.audit,
+  projects: () => true,
   people: () => true, // oneself at least
   clients: (m) => m.tokens || m.own_clients || m.audit,
   nodes: (m) => mayInvite(m) || m.audit || (all && all.tokens.some((t) => t.kind === "node")),
@@ -378,6 +379,7 @@ async function load() {
   signedIn(true);
   await giveBadges();
   drawAnew();
+  await loadWork();
   if (!used) countUsed();
 }
 
@@ -394,6 +396,7 @@ async function refresh() {
   if (mayInvite(me.may)) invites = await call("GET", "/api/invites");
   if (me.may.audit) [seen, refusals] = await Promise.all([call("GET", "/api/activity"), call("GET", "/api/refusals").then((r) => r.refusals)]);
   if (used && Date.now() - used.now_ms > 600000) return countUsed();
+  if (where().view === "projects") await loadWork();
   await giveBadges();
   drawAnew();
 }
@@ -423,6 +426,8 @@ function render() {
   callers("node");
   invited("clients", "client");
   invited("nodes", "machine");
+  projects();
+  project();
   claude();
   if (pol) policies();
   refusalList();
@@ -435,14 +440,21 @@ let shown = null; // the view on screen
 
 function route() {
   if (!me) return;
-  let v = location.hash.replace(/^#\/?/, "");
+  let { view: v, of } = where();
   if (v === "account") v = "settings"; // its address until the settings came
   if (!allowed(v)) v = ["overview", "clients", "settings"].find(allowed);
   for (const s of document.querySelectorAll("main.view > section")) s.hidden = s.dataset.view !== v;
-  if (v !== shown) {
+  const page = of ? location.hash : v;
+  if (page !== shown) {
     view.style.minHeight = "";
     if (shown !== null) window.scrollTo(0, 0); // a new view starts at its top
-    shown = v;
+    shown = page;
+    if (v === "projects") {
+      picked.clear();
+      $("sessions-filter").value = "";
+      project();
+      act(() => countSessions());
+    }
   }
   for (const a of document.querySelectorAll("#nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
@@ -451,7 +463,7 @@ function route() {
   const [name, count] = ["span.la", "b"].map((e) => (document.querySelector(`#nav a[data-view="${v}"] ${e}`) || {}).textContent || "");
   $("pages").firstChild.textContent = name;
   $("pages").lastChild.textContent = count;
-  document.title = `${name}, saarthi hub`;
+  document.title = `${v !== "projects" || !of ? name : of.none ? "no project" : plainly(of.name)}, saarthi hub`;
 }
 
 function counts() {
@@ -676,7 +688,7 @@ function until(ms, now = Date.now()) {
   const m = Math.round((ms - now) / 60000);
   return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : m < 14400 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
-const usedOf = (kind, name) => used && used.used[kind] && used.used[kind][name];
+const usedOf = (kind, name) => used && used.used[kind] && (Object.hasOwn(used.used[kind], name) ? used.used[kind][name] : undefined);
 const runs = (kind, name) => (stands && stands.running[kind] && stands.running[kind][name]) || 0;
 
 // Dollars a day, each day saying its own when pointed at.
@@ -1278,7 +1290,7 @@ function invited(view, kind) {
       button("withdraw", "withdrawing", async () => {
         await call("POST", `/api/invites/${encodeURIComponent(i.id)}/withdraw`, {});
         await load();
-      }));
+      }, "prompt row"));
   });
   const over = past.map((i) => i.state === "taken"
     ? row("past", el("i", { class: "sign ok" }), i.taken_as, null, `taken as ${thing} of ${i.person}'s, from ${i.taken_from || "an address not known"}`, null, ago(i.taken_ms, now))
@@ -1770,6 +1782,320 @@ function refusalList() {
   fill("refusals-rows", rows, "refusals-empty", q ? "Nothing matches." : "The policies have refused nothing.");
 }
 
+// ---- Projects (ADR-0117): what the work was for ----
+
+// work: /api/work, the projects, what is of none and the rules; part: the sessions of the project that is open.
+let work = null, part = null;
+const picked = new Set(); // the sessions chosen on a project's page, by id
+const NONE = "?none"; // the page of the sessions without one has no name
+
+// Where the address says one is: the view, and on projects the project, null for the list of them.
+function where() {
+  const [, view, rest] = location.hash.match(/^#?\/?([^/?]*)(.*)$/s);
+  if (view !== "projects" || !rest || rest === "/") return { view, of: null };
+  if (rest === NONE) return { view, of: { none: true, name: "" } };
+  try {
+    return { view, of: { none: false, name: decodeURIComponent(rest.slice(1)) } };
+  } catch {
+    return { view, of: null }; // no address that this page made
+  }
+}
+const toProject = (name) => `#/projects/${encodeURIComponent(name)}`;
+
+// A name or a title is anybody's. What cannot be seen in it is said by its number, so that no two look alike by it and nothing
+// turns the words round it; one that would look like nothing has marks round it. `whole` for a place that takes text alone.
+const plainly = (text) => {
+  const seen = text.replace(/[\p{C}\p{Zl}\p{Zp}]|[^\S ]/gu, (c) => `‹${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
+  return !seen.trim() || seen !== seen.trim() ? `"${seen}"` : seen;
+};
+const name_ = (text, attrs = {}) => el("bdi", { title: plainly(text), ...attrs }, plainly(text));
+
+const since = (ms) => ago(ms, work.now_ms).replace(" ago", "");
+const placeOf = (r) => r.remote || r.cwd;
+const ruleOf = (r) => (!r.person ? "everybody's" : r.person === me.person ? "your sessions" : `${r.person}'s sessions`);
+const signOf = (state) => (state === "ended" ? el("span") : el("i", { class: `state-sign is-${state}`, role: "img", "aria-label": { needs: "needs you", works: "works", ready: "ready" }[state] }));
+
+// A line of a list that is laid out by itself: each part in a cell, with the part's class.
+const line = (cls, ...parts) => el("tr", { class: `line ${cls}` }, ...parts.filter(Boolean).map((p) => td({ class: [...p.classList].filter((c) => ["wide", "mid", "end", "dim", "under-it"].includes(c)).join(" ") }, p)));
+const lines = (...all) => el("table", { class: "lines" }, el("tbody", {}, ...all));
+
+function nowSaid(p) {
+  if (!p || (!p.needs && !p.works)) return el("span", { class: "dim" }, "–");
+  const [state, n, word] = p.needs ? ["needs", p.needs, p.needs === 1 ? "needs you" : "need you"] : ["works", p.works, p.works === 1 ? "works" : "work"];
+  return el("span", { class: `now ${p.needs ? "attention" : ""}` }, el("i", { class: `state-sign is-${state}`, "aria-hidden": "true" }), ` ${n} ${word}`);
+}
+
+function ruleLine(r, whole) {
+  const others = Object.entries(r.others).map(([k, v]) => `${k}=${plainly(v)}`).join(" ");
+  const gives = r.project === null ? el("span", { class: "dim" }, others) : el("span", {}, name_(r.project), others ? ` ${others}` : "");
+  return line(`by-rule${whole ? " whole" : ""}`, el("b", {}, name_(placeOf(r)), r.node ? el("span", { class: "dim" }, `  on ${r.node}`) : null), whole ? gives : null,
+    el("span", { title: r.set_by && !r.may ? `${r.set_by} set it for you` : undefined }, r.set_by && !r.may ? `by ${r.set_by}` : ruleOf(r)), el("span", { class: "dim end" }, plural(r.sessions, "session")), r.may ? button("change", "one moment", () => askRule({ was: r })) : el("span"));
+}
+
+// The first page: every project with a month on one scale, what is of none, and all the rules.
+let older = false, everywhere = false;
+function projects() {
+  if (!work) return;
+  const recent = work.projects.filter((p) => work.now_ms - p.last_ms < 30 * DAY), rest = work.projects.length - recent.length;
+  document.querySelector('[data-count="projects"]').textContent = recent.length || "";
+  $("rule-open").hidden = $("project-rule").hidden = !work.may.own && !work.may.everyone;
+  const list = older ? work.projects : recent;
+  const top = Math.max(0.01, ...list.flatMap((p) => (usedOf("project", p.name) || { days: [] }).days));
+  const row = (p) => {
+    const u = usedOf("project", p.name);
+    return el("li", {}, el("a", { href: toProject(p.name) }, el("strong", {}, name_(p.name)), el("span", { class: "wide" }, chart(u ? u.days : [], 420, 40, top)), nowSaid(p),
+      el("span", { class: "end wide" }, since(p.last_ms)), el("span", { class: "end" }, used ? dollars(u && u.week.cost) : "")));
+  };
+  $("project-list").replaceChildren(...list.map(row));
+  $("project-head").hidden = !list.length;
+  $("project-none").hidden = !!work.projects.length;
+  $("project-older").hidden = !rest;
+  $("project-older").textContent = older ? "hide those of before" : `${rest} more, not used in 30 days`;
+  // What is of none, by where it began.
+  const few = everywhere ? work.places : work.places.slice(0, 8), cost = usedOf("project", "");
+  $("places-head").hidden = $("places").hidden = !work.places.length;
+  $("places-all").textContent = `${plural(work.none, "session")}${cost ? `, ${dollars(cost.week.cost)} in 7 days` : ""}`;
+  $("places").replaceChildren(lines(...few.map((g) => line("of-place", el("b", {}, name_(g.name)), el("span", { class: "wide" }, g.on.join(", ")), el("span", { class: "end" }, plural(g.sessions, "session")),
+    el("span", { class: "dim end wide" }, since(g.last_ms)), (work.may.own || work.may.everyone) && g.name && g.name !== "/" ? button("make a rule", "one moment", () => askRule({ place: g })) : el("span")))));
+  $("places-more").hidden = work.places.length <= 8;
+  $("places-more").textContent = everywhere ? "fewer" : `${work.places.length - 8} more places`;
+  $("rules-head").hidden = $("rules").hidden = !work.rules.length;
+  $("rules-whose").textContent = work.rules.some((r) => r.person !== me.person) ? "everybody's and people's own" : "yours";
+  $("rules").replaceChildren(lines(...work.rules.map((r) => ruleLine(r, true))));
+}
+
+// Who filed a session there.
+function filedBy(by) {
+  if (!by) return "";
+  if ("rule" in by) return by.rule ? `rule ${plainly(by.rule)}` : "a rule";
+  if ("app" in by) return `app ${by.app}`;
+  if ("session" in by) return "an agent";
+  return !("person" in by) ? "by hand" : by.person === me.person ? "by you" : `by ${by.person}`;
+}
+// The project that a session counts for as well, where that has a quota: said, as it may be refused for it.
+function countsToo(s) {
+  if (!s.held) return null;
+  const q = stands.quotas.find((q) => q.label === "project" && q.value === s.held.project && (all.accounts.find((a) => a.name === q.account) || {}).person !== s.person);
+  return q ? el("span", { class: "dim under-it" }, "counts for the quota of ", s.held.project === null ? "sessions without a project" : name_(s.held.project), " too: a rule or an admin has it there") : null;
+}
+
+// The conversation is the app's: on a phone the title of one that runs opens it there, and any other gives the line for a
+// terminal.
+const onPhone = /Android/.test(navigator.userAgent);
+function titleOf(s) {
+  const text = s.title || "without a title", shown = plainly(text);
+  if (onPhone && s.state !== "ended") return el("a", { href: `saarthi://session?${new URLSearchParams({ node: s.node_id, session: s.id })}`, title: shown }, el("bdi", {}, shown));
+  const b = el("button", { type: "button", class: "title", title: shown }, el("bdi", {}, shown));
+  b.onclick = () => navigator.clipboard.writeText(`saarthi show ${s.id}`).then(() => toast(`Copied, for a terminal: saarthi show ${s.id}`), () => toast(`In a terminal: saarthi show ${s.id}`));
+  return b;
+}
+
+function sessionLine(s) {
+  const tick = el("input", { type: "checkbox", "aria-label": `choose ${plainly(s.title)}`, checked: picked.has(s.id) });
+  tick.onchange = () => {
+    if (tick.checked) picked.add(s.id);
+    else picked.delete(s.id);
+    chosen();
+  };
+  return line("session", s.may ? tick : el("span"), signOf(s.state), titleOf(s), el("span", { class: "wide" }, badge("person", s.person, 20), s.person), el("span", { class: "wide mid" }, s.node || ""), el("span", { class: "dim wide mid" }, filedBy(s.by)),
+    el("span", { class: "dim end" }, s.state === "ended" ? since(s.last_ms) : "now"), countsToo(s));
+}
+
+function chosen() {
+  $("picked").hidden = !picked.size;
+  $("picked-n").textContent = `${picked.size} chosen`;
+  $("picked-off").hidden = !part || part.of.none;
+}
+
+// A project's own page: drawn from its sessions once they are there.
+function project() {
+  const { of } = where();
+  $("projects-all").hidden = !!of;
+  $("project-one").hidden = !of;
+  if (!of || !work) return;
+  const p = of.none ? null : work.projects.find((p) => p.name === of.name), u = usedOf("project", of.name);
+  $("project-name").replaceChildren(of.none ? "no project" : name_(of.name));
+  const fig = (title, value, sub) => el("div", {}, el("span", {}, title), el("b", {}, value), el("span", {}, sub));
+  $("project-figures").replaceChildren(
+    fig("needs you", String(p ? p.needs : of.none ? work.places.length : 0), of.none ? "" : `${p ? p.works : 0} at work`),
+    fig("worth, 7 days", used ? dollars(u && u.week.cost) : " ", u ? `${dollars(u.month.cost)} in 30 days` : " "),
+    fig("worked, 7 days", used ? worked(u && u.week.active_ms) : " ", u ? plural(u.week.turns, "turn") : " "),
+    fig("sessions", String(of.none ? work.none : p ? p.sessions : 0), of.none ? "in 30 days" : p ? `the last ${ago(p.last_ms, work.now_ms)}` : "none is left"));
+  if (of.none) $("project-figures").firstChild.replaceWith(fig("places", String(work.places.length), "where they began"));
+  $("project-use").replaceChildren(...(used && !u ? [] : useOf("project", of.name, ["person", "account", "node"]).slice(1)));
+  // Its quotas, by the account that each is on, and what counts for them that is not in the list.
+  const too = part && part.elsewhere.length ? part.elsewhere.map((e) => el("p", {}, `${plural(e.sessions, "session")} of ${e.person === me.person ? "yours" : `${e.person}'s`} count${e.sessions === 1 ? "s" : ""} here too, filed under `, e.project === null ? "no project" : name_(e.project), ".")) : [];
+  const quotas = stands.quotas.filter((q) => q.label === "project" && q.value === (of.none ? null : of.name));
+  $("project-quotas").hidden = !quotas.length;
+  $("project-quotas").replaceChildren(cap(quotas.length === 1 ? "quota" : "quotas", "what it may use of an account"), ...quotas.map((q) => {
+    const l = quotaLine(q, (stands.accounts[q.account] || {}).may_set_quotas);
+    l.querySelector(".whom").replaceChildren(q.account, el("small", {}, PERIODS[q.period][0]));
+    l.querySelector(".btn")?.classList.add("prompt", "row");
+    return l;
+  }), ...too);
+  const rules = of.none ? [] : work.rules.filter((r) => r.project === of.name);
+  $("project-rules-head").hidden = $("project-rules").hidden = of.none;
+  $("project-rules-table").replaceChildren(...(rules.length ? [lines(...rules.map((r) => ruleLine(r)))] : [el("p", { class: "dim" }, work.may.everyone ? "None: nothing files sessions here by itself." : "None of yours.")]));
+  sessionList();
+}
+
+function sessionList() {
+  const { of } = where(), here = part && of && part.of.none === of.none && part.of.name === of.name;
+  $("sessions").replaceChildren(...(here ? [lines(...part.sessions.map(sessionLine))] : []));
+  $("sessions-more").hidden = !here || part.sessions.length >= part.total;
+  if (here) $("sessions-more").textContent = `${part.total - part.sessions.length} more`;
+  $("sessions-empty").hidden = !here || !!part.sessions.length;
+  $("sessions-empty").textContent = $("sessions-filter").value ? "Nothing matches." : $("sessions-ended").checked ? "No session of it that you may see." : "None of its sessions runs now.";
+  chosen();
+}
+
+// The sessions of the project that is open; `more` after those that are there. An answer that comes after another was asked
+// for is dropped.
+let asking = 0;
+async function countSessions(more = false) {
+  const { of } = where();
+  if (!of || !me) return;
+  const mine = ++asking, q = new URLSearchParams({ words: $("sessions-filter").value, ended: $("sessions-ended").checked, from: more ? part.sessions.length : 0 });
+  if (!of.none) q.set("project", of.name);
+  const r = await call("GET", `/api/work/sessions?${q}`);
+  if (mine !== asking) return;
+  const there = more ? part.sessions : [], ids = new Set(there.map((s) => s.id));
+  part = { of, total: r.of, elsewhere: more ? part.elsewhere : r.elsewhere, sessions: [...there, ...r.sessions.filter((s) => !ids.has(s.id))] };
+  for (const id of picked) if (!part.sessions.some((s) => s.id === id)) picked.delete(id);
+  project();
+}
+
+// What stands on the two pages, again.
+async function loadWork() {
+  work = await call("GET", "/api/work");
+  projects();
+  project();
+  await countSessions();
+}
+async function afterFiling() {
+  used = await call("GET", "/api/used").catch(() => used);
+  await loadWork();
+}
+
+// ---- A rule: what it would do is asked of the hub as it is written, and nothing is done before that was said ----
+
+let ruling = null; // what the form is for: the rule it is in place of, or the place it was opened from
+let rulingN = 0;
+const known = (list) => list.replaceChildren(...work.projects.map((p) => el("option", { value: p.name })));
+
+function askRule({ was = null, place = null, project: name = "" }) {
+  const d = open("dlg-rule"), f = d.querySelector("form").elements;
+  ruling = { was };
+  const from = was || (place ? (place.remote ? { remote: place.name, cwd: "" } : { remote: "", cwd: place.name }) : { remote: "", cwd: "" });
+  f.by.value = from.cwd ? "cwd" : "remote";
+  f.remote.value = from.remote;
+  f.cwd.value = from.cwd;
+  f.project.value = was ? was.project || "" : name || (place ? place.name.split("/").pop().replace(/^~$/, "") : "");
+  known($("rule-projects"));
+  const options = (...o) => o.map(([value, text]) => new Option(text, value));
+  const nodes = [...new Set([...(was && was.node ? [was.node] : []), ...work.nodes])];
+  f.node.replaceChildren(...options(["", "every machine"], ...nodes.map((n) => [n, n])));
+  f.node.value = was ? was.node : "";
+  const people = me.may.people ? all.people.filter((p) => !p.offboarded_ms && p.name !== me.person).map((p) => p.name) : [];
+  const whose = [...(work.may.everyone ? [["", "everybody's sessions"]] : []), [me.person, "your sessions"], ...(work.may.everyone ? people.map((p) => [p, `${p}'s sessions`]) : [])];
+  if (was && !whose.some(([v]) => v === was.person)) whose.push([was.person, ruleOf(was)]);
+  f.person.replaceChildren(...options(...whose));
+  f.person.value = was ? was.person : whose[0][0];
+  $("rule-whose").hidden = whose.length < 2;
+  $("rule-title").textContent = was ? "change a rule" : "a new rule";
+  $("rule-delete").hidden = !was;
+  ruleSays();
+}
+
+function ruleAsked() {
+  const f = $("dlg-rule").querySelector("form").elements, { was } = ruling, by = f.by.value;
+  return { of: was && { person: was.person, id: was.id }, person: f.person.value, [by]: f[by].value.trim(), node: f.node.value, project: f.project.value };
+}
+
+// What the form would do, once the typing rests for a moment. Until that is there nothing can be set.
+function ruleSays() {
+  const d = $("dlg-rule"), q = ruleAsked(), n = ++rulingN, does = $("rule-does");
+  for (const l of d.querySelectorAll(".choose")) l.classList.toggle("on", l.querySelector("[type=radio]").checked);
+  does.disabled = true;
+  does.textContent = ruling.was ? "change it" : "make it";
+  const says = (...p) => $("rule-says").replaceChildren(...p);
+  if (!(q.remote || q.cwd)) return says(el("p", {}, `Name a ${"cwd" in q ? "folder, as ~/work/app or a whole path" : "repository, as github.com/some/app"}.`));
+  if (!q.project.trim()) return says(el("p", {}, "Name the project."));
+  setTimeout(async () => {
+    if (n !== rulingN || !d.open) return;
+    try {
+      const { gain, lose } = await call("POST", "/api/rules", { ...q, only_say: true });
+      if (n !== rulingN) return;
+      const others = ruling.was ? Object.entries(ruling.was.others) : [];
+      says(el("p", {}, gain ? `${plural(gain, "session")} get${gain === 1 ? "s" : ""} this project, and so does every one that begins there from now on.` : "No session that is there gets it anew. Every one that begins there from now on does."),
+        el("p", {}, `${lose ? `${plural(lose, "session")} lose${lose === 1 ? "s" : ""} the one that this rule gave.` : "None loses another."} What somebody filed by hand stays as it is, and so does what a closer rule has.`),
+        ...(others.length ? [el("p", {}, `It gives ${others.map(([k, v]) => `${k}=${plainly(v)}`).join(", ")} as before.`)] : []));
+      does.textContent = gain && lose ? `file ${gain}, take ${lose} off` : gain ? `file ${plural(gain, "session")}` : lose ? `take ${lose} off` : ruling.was ? "change it" : "make it";
+      does.disabled = false;
+    } catch (e) {
+      if (n === rulingN) says(el("p", { class: "wrong" }, `${e.message[0].toUpperCase()}${e.message.slice(1)}.`));
+    }
+  }, 250);
+}
+
+function wireProjects() {
+  $("rule-open").onclick = () => work && askRule({});
+  $("project-rule").onclick = () => work && askRule({ project: where().of.name });
+  $("project-older").onclick = () => ((older = !older), projects());
+  $("places-more").onclick = () => ((everywhere = !everywhere), projects());
+  $("sessions-more").onclick = () => act(() => countSessions(true));
+  $("sessions-ended").addEventListener("input", () => act(() => countSessions()));
+  let typed = 0;
+  $("sessions-filter").addEventListener("input", () => {
+    clearTimeout(typed);
+    typed = setTimeout(() => act(() => countSessions()), 250);
+  });
+  $("dlg-rule").querySelector("form").addEventListener("input", (e) => {
+    const f = $("dlg-rule").querySelector("form").elements;
+    if (e.target === f.remote || e.target === f.cwd) f.by.value = e.target.name;
+    ruleSays();
+  });
+  dialogForm("dlg-rule", async () => {
+    const q = ruleAsked();
+    await call("POST", "/api/rules", { ...q, only_say: false });
+    await afterFiling();
+    toast(`What begins in ${plainly(q.remote || q.cwd)} is of ${plainly(q.project.trim())}.`);
+  });
+  $("rule-delete").onclick = () => act(async () => {
+    const { was } = ruling, of = { person: was.person, id: was.id };
+    const { gain, lose } = await call("POST", "/api/rules/remove", { ...of, only_say: true });
+    const does = [lose ? `${plural(lose, "session")} lose${lose === 1 ? "s" : ""} what it gave` : "No session loses anything", gain ? `${gain} get${gain === 1 ? "s" : ""} it from another rule` : ""].filter(Boolean).join(", ");
+    askHere($("rule-delete").parentElement, `Delete it? ${does}.`, "delete", "deleting", "keep it", async () => {
+      await call("POST", "/api/rules/remove", of);
+      $("dlg-rule").close();
+      await afterFiling();
+      toast("The rule is deleted.");
+    });
+  });
+  // Several sessions at once.
+  const move = (project) => call("POST", "/api/work/move", { sessions: [...picked], project });
+  $("picked-move").onclick = () => {
+    open("dlg-move");
+    known($("move-projects"));
+    $("move-title").textContent = `move ${plural(picked.size, "session")}`;
+  };
+  dialogForm("dlg-move", async ({ project }) => {
+    const n = picked.size;
+    await move(project);
+    picked.clear();
+    await afterFiling();
+    toast(`${plural(n, "session")} ${n === 1 ? "is" : "are"} of ${plainly(project.trim())}.`);
+  });
+  $("picked-off").onclick = () => busy($("picked-off"), "one moment", async () => {
+    const n = picked.size;
+    await move(null);
+    picked.clear();
+    await afterFiling();
+    toast(`${plural(n, "session")} ${n === 1 ? "is" : "are"} of no project, and no rule files ${n === 1 ? "it" : "them"} again.`);
+  });
+  $("picked-none").onclick = () => (picked.clear(), sessionList());
+}
+
 // ---- Your passkeys ----
 
 function passkeys() {
@@ -1793,6 +2119,7 @@ function passkeys() {
 function wire() {
   wireDialogs();
   wirePolicies();
+  wireProjects();
   window.addEventListener("hashchange", route);
   $("signin-go").onclick = () => act(async () => {
     await signIn();

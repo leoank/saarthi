@@ -451,8 +451,11 @@ pub fn uses(
         let client = crate::who::counted(&s.launched_by);
         // Each of those that an answer is counted for, to be added to.
         let mut each = |account: &str, add: &mut dyn FnMut(&mut Use)| {
-            for (kind, key) in [("account", account), ("person", &person), ("node", &node), ("client", client)] {
-                if !key.is_empty() {
+            let of =
+                [("account", account), ("person", &person), ("node", &node), ("client", client), ("project", &project)];
+            for (kind, key) in of {
+                // Without a project is as much an answer as with one.
+                if !key.is_empty() || kind == "project" {
                     let of = out.entry(kind).or_default();
                     if !of.contains_key(key) {
                         of.insert(key.to_string(), Use::default());

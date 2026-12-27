@@ -32,6 +32,7 @@ use tokio::net::TcpListener;
 use webauthn_rs::prelude::*;
 
 use crate::authz::Res;
+use crate::control::projects::{Asked, NewRule, Of};
 use crate::invites::{For, Wanted};
 use crate::node_service::{Hub, now_ms};
 use crate::people::{enrol, secret};
@@ -1133,6 +1134,35 @@ async fn projects(State(a): S, Extension(who): Extension<Who>) -> Answer {
     ok(json!({"projects": all.into_iter().map(|v| v.value).collect::<Vec<_>>()}))
 }
 
+/// What a person's sessions were for, and the rules that say it.
+async fn work(State(a): S, Extension(who): Extension<Who>) -> Answer {
+    ok(a.hub.projects_of(&who).await?)
+}
+
+async fn work_sessions(State(a): S, Extension(who): Extension<Who>, Query(asked): Query<Asked>) -> Answer {
+    ok(a.hub.sessions_in(&who, asked).await?)
+}
+
+async fn set_rule(State(a): S, Extension(who): Extension<Who>, Json(rule): Json<NewRule>) -> Answer {
+    ok(a.hub.file_by(&who, rule).await?)
+}
+
+async fn remove_rule(State(a): S, Extension(who): Extension<Who>, Json(of): Json<Of>) -> Answer {
+    ok(a.hub.file_no_more_by(&who, of).await?)
+}
+
+#[derive(serde::Deserialize)]
+struct Move {
+    sessions: Vec<String>,
+    /// None to have them of no project.
+    project: Option<String>,
+}
+
+async fn move_sessions(State(a): S, Extension(who): Extension<Who>, Json(m): Json<Move>) -> Answer {
+    a.hub.file(&who, &m.sessions, m.project).await?;
+    ok(json!({}))
+}
+
 /// What was used in the last thirty days, as far as the person may see the sessions, by account, person, machine and
 /// client: asked for once the page stands, and seldom again.
 async fn used(State(a): S, Extension(who): Extension<Who>) -> Answer {
@@ -1190,6 +1220,11 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/quotas", post(set_quota))
         .route("/api/quotas/{id}", delete(remove_quota))
         .route("/api/projects", get(projects))
+        .route("/api/work", get(work))
+        .route("/api/work/sessions", get(work_sessions))
+        .route("/api/work/move", post(move_sessions))
+        .route("/api/rules", post(set_rule))
+        .route("/api/rules/remove", post(remove_rule))
         .route("/api/policies", get(policies))
         .route("/api/policies/check", post(check_policy))
         .route("/api/policies/try", post(try_policy))

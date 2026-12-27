@@ -19,6 +19,7 @@
 - [Notifications](setup/notifications.md)
 - [Moving a hub to the new record](setup/new-record.md)
 - [Changing to 0.31](setup/to-0.31.md)
+- [Changing to 0.32](setup/to-0.32.md)
 
 # Using saarthi
 

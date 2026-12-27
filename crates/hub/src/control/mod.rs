@@ -14,6 +14,7 @@ mod notifications;
 #[cfg(feature = "admin")]
 mod numbers;
 mod once;
+pub(crate) mod projects;
 mod quotas;
 mod requests;
 mod sessions;

@@ -1,0 +1,27 @@
+# Changing to 0.32
+
+From 0.31 to 0.32 nothing has to be moved by hand. A hub and a node of the two releases work together, whichever is the newer, and so do the app and the command line of 0.31 with a hub of 0.32. The order is the same as [before](to-0.31.md#the-change): the hub,
+then the machines one by one, then the command line and the app.
+
+## What you will notice
+
+- **A label says who set it**, and a [rule](../using/statistics.md#rules) that is changed or deleted takes back what it gave. A label that you have today counts as the rule's where that still gives it, and as set by hand where not.
+- **A rule by repository needs the machine to be of 0.32**, as its node reads which repository a folder is of. Until then its sessions are filed by folder alone.
+- **Members make rules** for their own sessions. If your hub has a `--policies` file of its own, copy `own-label-rules` into it from `saarthi ctl policies --full`; without it only admins make them.
+- **A session can count for two [quotas](hub.md#quotas)**: a label that a member sets no longer takes it out of one.
+
+## Back to 0.31
+
+A node goes back by its old program alone. The hub needs one line, and no copy of its record, as 0.32 only added tables. With the hub stopped, as the user it runs as:
+
+```console
+$ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 8'
+```
+
+[On NixOS](to-0.31.md#back-to-030) it is the same line with `sudo -u saarthi-hub`, on the record's whole path. Without it 0.31 does not start, and says that the record *was last written by a newer hub*. Nothing is harmed: stop the service, run the line, start it.
+
+Then start 0.31. It keeps every label as it stands, and the rules that it knows: those for everybody, on every machine, by a whole folder. The others do nothing there and are not listed. **A quota goes by the labels as they stand there**, so a member's label takes a session
+out of one again.
+
+When 0.32 starts again nothing has to be taken out first. The rules that 0.31 did not know are there, and file what began meanwhile. What was set or deleted there is taken as it is, and a label that a rule gave which is gone counts as set by hand.
+<!-- tried with the released 0.31.0 on one record, there and back -->

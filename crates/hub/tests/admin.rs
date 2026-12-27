@@ -959,3 +959,160 @@ fn the_page_has_words_for_every_call() {
     }
     assert!(calls > 90, "{calls}");
 }
+
+/// The page of projects: what an admin and a member see of it and may do there, whatever a project is called.
+#[tokio::test(flavor = "multi_thread")]
+async fn work_is_shown_by_project_to_whom_it_is_and_filed_by_rules_and_by_hand() {
+    let Setup { dir: _dir, hub, origin, mut c, page: mut owner } = setup(None).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut owner, &link, &origin).await;
+    let (_, made) = owner.post("/api/people", json!({"name": "ana", "role": "member"})).await;
+    let mut ana = Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+    enrol_with(&mut ana, made["link"].as_str().unwrap(), &origin).await;
+    let phone = json!({"kind": "client", "name": "ana-phone", "person": "ana"});
+    assert_eq!(ana.post("/api/tokens", phone).await.0, StatusCode::OK);
+
+    // A name is what anybody called it.
+    let odd = "<img src=x onerror=alert(1)>/../?a=1&b#c%2F\u{202e}";
+    let now = saarthi_hub::node_service::now_ms();
+    let (node, _) = hub.db.register_node("test-node", "0", now).await.unwrap();
+    for (id, by, cwd, project, ended) in [
+        ("o1", "client:test-client", "/home/ank/w/app", odd, None),
+        ("o2", "client:test-client", "/home/ank/w/app/src", "", Some(now - 1000)),
+        ("o3", "client:test-client", "/home/ank/notes", "__proto__", Some(now - 40 * 86_400_000)),
+        ("a1", "client:ana-phone", "/home/ank/w/app", "", Some(now - 2000)),
+        ("a2", "client:ana-phone", "/srv/x", "hers", Some(now - 3000)),
+    ] {
+        let labels = if project.is_empty() { vec![] } else { vec![("project".to_string(), project.to_string())] };
+        let labels = labels.into_iter().collect();
+        hub.db.record_launch(&node, id, by, &labels, &Default::default(), &Default::default()).await.unwrap();
+        let s = saarthi_proto::event::v1::Session {
+            id: id.into(),
+            harness: "h".into(),
+            cwd: cwd.into(),
+            started_ms: 1,
+            ended_ms: ended,
+            ..Default::default()
+        };
+        hub.db.store_session(&node, &s).await.unwrap();
+    }
+    let names = |work: &Value| -> Vec<String> {
+        let mut all: Vec<String> =
+            work["projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().into()).collect();
+        all.sort();
+        all
+    };
+    let (_, all) = owner.get("/api/work").await;
+    assert_eq!(names(&all), [odd, "__proto__", "hers"]);
+    assert_eq!(
+        (&all["none"], &all["places"][0]["name"], &all["places"][0]["sessions"]),
+        (&json!(2), &json!("~/w/app"), &json!(1))
+    );
+    let (_, hers) = ana.get("/api/work").await;
+    assert_eq!(
+        (names(&hers), &hers["none"], &hers["may"]),
+        (vec!["hers".to_string()], &json!(1), &json!({"own": true, "everyone": false}))
+    );
+    assert!(!hers.to_string().contains("onerror"), "{hers}");
+
+    let rows = |r: &Value| -> Vec<String> {
+        r["sessions"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().into()).collect()
+    };
+    let of = |name: &str| {
+        let url =
+            reqwest::Url::parse_with_params("http://x/api/work/sessions?ended=true", [("project", name)]).unwrap();
+        format!("{}?{}", url.path(), url.query().unwrap())
+    };
+    let (_, its) = owner.get(&of(odd)).await;
+    assert_eq!((rows(&its), &its["of"]), (vec!["o1".to_string()], &json!(1)));
+    assert_eq!(
+        (&its["sessions"][0]["by"], &its["sessions"][0]["may"]),
+        (&json!({}), &json!(true)),
+        "nobody wrote down who"
+    );
+    let (_, its) = ana.get(&of(odd)).await;
+    assert_eq!(
+        (rows(&its).len(), &its["of"], &its["elsewhere"]),
+        (0, &json!(0), &json!([])),
+        "as of one that is not there"
+    );
+    assert_eq!(rows(&owner.get("/api/work/sessions?ended=true").await.1), ["o2", "a1"]);
+    assert!(rows(&owner.get("/api/work/sessions?ended=true&words=%20ANA").await.1) == ["a1"]);
+    assert!(rows(&owner.get("/api/work/sessions").await.1).is_empty(), "those that run");
+
+    // A rule: said first, then made; and a member's for themselves alone.
+    let rule = |person: &str, cwd: &str, project: &str, only_say: bool| json!({"person": person, "cwd": cwd, "project": project, "only_say": only_say});
+    let (status, would) = owner.post("/api/rules", rule("", "~/w", odd, true)).await;
+    assert_eq!((status, would), (StatusCode::OK, json!({"gain": 2, "lose": 0})));
+    assert!(owner.get("/api/work").await.1["rules"].as_array().unwrap().is_empty(), "nothing was set");
+    for person in ["", "owner"] {
+        assert_eq!(ana.post("/api/rules", rule(person, "~/w", "x", true)).await.0, StatusCode::FORBIDDEN);
+    }
+    owner.post("/api/rules", rule("", "~/w", odd, false)).await;
+    owner.post("/api/rules", rule("", "/srv", odd, false)).await;
+    let (_, all) = owner.get("/api/work").await;
+    let ids: Vec<&str> = all["rules"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert!(ids.len() == 2 && ids[0] != ids[1], "{ids:?}");
+    assert!(ids.iter().all(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')), "{ids:?}");
+    assert_eq!(all["none"], 0);
+    let (_, hers) = ana.get("/api/work").await;
+    assert!(hers["rules"].as_array().unwrap().is_empty() && names(&hers).contains(&odd.to_string()));
+    assert_eq!(ana.get(&of(odd)).await.1["sessions"][0]["by"], json!({"rule": ""}));
+    assert_eq!(ana.post("/api/rules", rule("ana", "~/w", "hers", false)).await.1, json!({"gain": 1, "lose": 0}));
+    // The admin's page says of a session that counts for both.
+    let (_, its) = owner.get(&of(odd)).await;
+    assert_eq!(its["elsewhere"], json!([{"person": "ana", "project": "hers", "sessions": 1}]));
+    let (_, its) = owner.get(&of("hers")).await;
+    let a1 = its["sessions"].as_array().unwrap().iter().find(|s| s["id"] == "a1").unwrap().clone();
+    assert_eq!((&a1["held"], &a1["by"]), (&json!({"project": odd}), &json!({"rule": "hers"})));
+
+    // One that is changed is the same rule, for somebody else too, and keeps what it gives beside.
+    let (_, all) = owner.get("/api/work").await;
+    let home =
+        all["rules"].as_array().unwrap().iter().find(|r| r["cwd"] == "~/w" && r["person"] == "").unwrap().clone();
+    let mut with_team =
+        hub.db.rules().await.unwrap().into_iter().find(|r| r.cwd == "~/w" && r.person.is_empty()).unwrap();
+    with_team.labels.insert("team".into(), "x".into());
+    hub.db.set_rule(&with_team, false).await.unwrap();
+    let change = json!({"of": {"person": "", "id": home["id"]}, "person": "ana", "cwd": "~/w", "project": "app"});
+    assert_eq!(ana.post("/api/rules", change.clone()).await.0, StatusCode::NOT_FOUND, "she is told of none");
+    let (status, done) = owner.post("/api/rules", change.clone()).await;
+    assert_eq!((status, &done["lose"]), (StatusCode::OK, &json!(2)), "o2 loses it, and o1 the team: {done}");
+    let (_, all) = owner.get("/api/work").await;
+    let moved = all["rules"].as_array().unwrap().iter().find(|r| r["project"] == "app").unwrap();
+    assert_eq!((&moved["person"], &moved["others"]), (&json!("ana"), &json!({"team": "x"})));
+    assert_eq!(owner.post("/api/rules", change).await.0, StatusCode::NOT_FOUND, "it is there no more");
+    // It is an admin's word: she sees it and by whom it is, and may not change it.
+    let (_, hers) = ana.get("/api/work").await;
+    let theirs = hers["rules"].as_array().unwrap().iter().find(|r| r["project"] == "app").unwrap();
+    assert_eq!((&theirs["may"], &theirs["set_by"]), (&json!(false), &json!("owner")));
+    let hers = json!({"of": {"person": "ana", "id": moved["id"]}, "person": "ana", "cwd": "/x", "project": "x"});
+    assert_eq!(ana.post("/api/rules", hers).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        ana.post("/api/rules/remove", json!({"person": "ana", "id": moved["id"]})).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let gone = json!({"person": "ana", "id": moved["id"], "only_say": true});
+    let (status, would) = owner.post("/api/rules/remove", gone.clone()).await;
+    assert_eq!((status, &would["lose"]), (StatusCode::OK, &json!(1)));
+    assert!(owner.get("/api/work").await.1.to_string().contains("\"app\""), "it was only said");
+    assert_eq!(ana.post("/api/rules/remove", json!({"person": "", "id": "none"})).await.0, StatusCode::FORBIDDEN);
+
+    // Several at once, on all or none.
+    let to = |ids: &[&str], project: Value| json!({"sessions": ids, "project": project});
+    assert_eq!(ana.post("/api/work/move", to(&["a1", "o1"], json!("mine"))).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(ana.post("/api/work/move", to(&["a1"], json!("  "))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(ana.post("/api/work/move", to(&["a1", "a2"], json!(" mine "))).await.0, StatusCode::OK);
+    let (_, its) = ana.get(&of("mine")).await;
+    assert_eq!(
+        (rows(&its), &its["sessions"][0]["by"]),
+        (vec!["a1".to_string(), "a2".into()], &json!({"person": "ana"}))
+    );
+    assert_eq!(owner.post("/api/work/move", to(&["a2"], Value::Null)).await.0, StatusCode::OK);
+    assert_eq!(rows(&ana.get("/api/work/sessions?ended=true").await.1), ["a2"]);
+    // And nobody who is not signed in.
+    let mut nobody = Page { http: reqwest::Client::new(), base: origin.clone(), origin, cookie: None };
+    for path in ["/api/work", "/api/work/sessions"] {
+        assert_eq!(nobody.get(path).await.0, StatusCode::UNAUTHORIZED);
+    }
+}
