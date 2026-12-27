@@ -175,6 +175,9 @@ enum RunsKind {
   RUNS_KIND_VARIABLES = 4;      // for the session and all that it runs
   RUNS_KIND_RULES = 5;          // tools that run without asking
   RUNS_KIND_PLUGIN = 6;
+  // A file that may run something: nobody knows here what it does, and it is itself the one of `programs`. With a `name`, that is
+  // what is to be said of the `programs`; where there are none it is why nobody can trust the folder.
+  RUNS_KIND_FILE = 7;
 }
 
 message ShellsRequest {

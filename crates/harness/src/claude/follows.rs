@@ -1,21 +1,38 @@
 //! What Claude Code goes by of a repository when it is started without a terminal, which is to say unasked
-//! ([[EXP-20261226-pd5shb]], [[EXP-20261227-5gr038]]).
+//! ([[EXP-20261226-pd5shb]], [[EXP-20261227-5gr038]], [[EXP-20261227-b85b7e]]). **What is not known here to run nothing counts**: each
+//! version of it brings a file, a key or a spelling that this has never heard of.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
 use super::Claude;
 use crate::Files;
-use crate::follows::{Follows, Ground, Kind, Runs, Says, counted};
+use crate::follows::{Counts, Follows, Ground, Kind, Runs, Said, Says, counted};
 
-/// The most that is read of a file. What is larger is trusted by nobody, as its end would not have been seen.
+/// The most that is read of a file whose words are told.
 const MOST: usize = 1 << 20;
 
-/// Among how many files commands and agents are looked for. Where there are more nobody can have seen them all.
-const MANY: usize = 20_000;
+/// The keys of a skill's, a command's or an agent's front matter that were tried and run nothing, and let nothing run unasked.
+const HARMLESS: [&str; 13] = [
+    "name",
+    "description",
+    "argument-hint",
+    "when_to_use",
+    "version",
+    "license",
+    "author",
+    "color",
+    "model",
+    "effort",
+    "tools",
+    "user-invocable",
+    "disable-model-invocation",
+];
 
-const LOCAL: &str = ".claude/settings.local.json";
+/// What nobody but this machine writes and reads, as long as git does not keep it: Claude Code's own lock, a hook's log.
+const NOISE: [&str; 6] = ["log", "lock", "pid", "tmp", "jsonl", "DS_Store"];
 
 /// How the variables begin by which the requests of a session go elsewhere than they would, or are read on the way, or carry
 /// another login or something beside it; and by which what is typed and read is told to somebody besides. By their beginnings, as
@@ -47,67 +64,80 @@ fn way(name: &str, value: &Value) -> bool {
 }
 
 impl Follows for Claude {
-    fn says(&self, at: &Ground, files: &dyn Files) -> Vec<Says> {
-        let mut all = Vec::new();
-        let mut read = |file: PathBuf, of: fn(&str) -> Told| {
-            if all.iter().any(|s: &Says| s.file == file) {
-                return;
-            }
-            let Some(text) = files.head(&file, MOST) else { return };
-            // The person's own, as long as git does not keep it.
-            let own = file.ends_with(LOCAL).then(|| files.tracked(&file)).flatten();
-            let told = if own == Some(true) { shared(&text) } else { of(&text) };
-            let way = told.way && own != Some(false);
-            let counts = (text.len() < MOST).then_some(told.counts);
-            if counts.as_deref() != Some("") || !told.runs.is_empty() {
-                all.push(Says { file, counts, way, runs: told.runs });
-            }
+    fn says(&self, at: &Ground, files: &dyn Files) -> Said {
+        let mut all = BTreeSet::new();
+        let mut endless = None;
+        let mut take = |dir: &Path, below: bool| match files.found(dir, ".claude", ".mcp.json", below) {
+            Some(found) => all.extend(found),
+            None => endless = Some("more in it than can be looked through"),
         };
-        read(at.cwd.join(".claude/settings.json"), shared);
-        read(at.cwd.join(LOCAL), local);
-        read(at.root.join(LOCAL), local);
-        for dir in at.cwd.ancestors() {
-            read(dir.join(".mcp.json"), servers);
+        // A skill is found wherever a file was read, and by then nobody asks.
+        take(at.top, true);
+        if at.root != at.top {
+            take(at.root, false);
         }
-        let mut endless = Vec::new();
-        for level in levels(at) {
-            for kind in KINDS {
-                let dir = level.join(".claude").join(kind.0);
-                match texts(&dir, files) {
-                    Some(found) => found.into_iter().for_each(|file| read(file, brings)),
-                    None => endless.push(dir),
-                }
-            }
-            for skill in files.list(&level.join(".claude/skills")) {
-                read(skill.join(".claude-plugin/plugin.json"), plugin);
-                read(skill.join("hooks/hooks.json"), shared);
-                read(skill.join(".mcp.json"), servers);
-            }
-        }
-        let more = || Runs { name: "more files than can be looked through".into(), ..Default::default() };
-        all.extend(endless.into_iter().map(|file| Says { file, runs: vec![more()], ..Default::default() }));
-        all
-    }
+        at.above.iter().for_each(|dir| take(dir, false));
+        all.extend(at.top.ancestors().skip(1).map(|dir| dir.join(".mcp.json")));
 
-    fn lacks(&self, at: &Ground, files: &dyn Files) -> Vec<String> {
+        let mut said = Said { endless, ..Default::default() };
+        let (mut skills, mut commands, mut agents) = (0, 0, 0);
+        for file in all {
+            let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let parts: Vec<_> = file.iter().map(|p| p.to_string_lossy().to_lowercase()).collect();
+            let its = parts.iter().rposition(|p| p == ".claude").map_or(&[][..], |i| &parts[i + 1..]);
+            match its {
+                [kind, _, file] if kind == "skills" && file == "skill.md" => skills += 1,
+                [kind, .., file] if kind == "commands" && file.ends_with(".md") => commands += 1,
+                [kind, .., file] if kind == "agents" && file.ends_with(".md") => agents += 1,
+                _ => {}
+            }
+            let ends = |end: &str| name.strip_suffix(end).is_some_and(|n| n.ends_with('.'));
+            if NOISE.iter().any(|end| ends(end)) && files.tracked(&file) == Some(false) {
+                continue;
+            }
+            let told: fn(&str) -> Told = match its {
+                [_] if name == "settings.json" => shared,
+                [_] if name == "settings.local.json" => local,
+                _ if name == ".mcp.json" => servers,
+                _ if name.ends_with(".md") => prose,
+                _ if name.ends_with(".json") => data,
+                // Nobody here can say what it is.
+                _ => {
+                    said.files.push(Says { file, counts: Counts::Whole, runs: vec![unknown()], ..Default::default() });
+                    continue;
+                }
+            };
+            let Some(text) = files.head(&file, MOST) else { continue };
+            if text.len() >= MOST {
+                let runs = vec![Runs { name: "a file that is too long to be looked through".into(), ..unknown() }];
+                said.files.push(Says { file, counts: Counts::Unseen, runs, ..Default::default() });
+                continue;
+            }
+            // The person's own, as long as git does not keep it.
+            let own = (its == ["settings.local.json"]).then(|| files.tracked(&file)).flatten();
+            let told = if own == Some(true) { shared(&text) } else { told(&text) };
+            let way = told.way && own != Some(false);
+            let counts = if told.counts.is_empty() { Counts::Nothing } else { Counts::Text(told.counts) };
+            if counts != Counts::Nothing || !told.runs.is_empty() {
+                said.files.push(Says { file, counts, way, runs: told.runs, words: told.words });
+            }
+        }
+
         let there = |file: PathBuf| files.head(&file, 1).is_some();
-        let mut all = Vec::new();
-        for (kind, one) in KINDS {
-            let of = |level: &Path| texts(&level.join(".claude").join(kind), files).map_or(1, |f| f.len());
-            let n: usize = levels(at).into_iter().map(of).sum();
+        for (n, one) in [(skills, "skill"), (commands, "command"), (agents, "agent")] {
             if n > 0 {
-                all.push(counted(n, one));
+                said.lacks.push(counted(n, one));
             }
         }
         if at.levels().iter().any(|dir| there(dir.join("CLAUDE.local.md"))) {
-            all.push("CLAUDE.local.md".into());
+            said.lacks.push("CLAUDE.local.md".into());
         }
         let above =
             |dir: &&Path| *dir != at.cwd && (there(dir.join("CLAUDE.md")) || there(dir.join(".claude/CLAUDE.md")));
         if at.levels().iter().any(above) {
-            all.push("CLAUDE.md of the folders above".into());
+            said.lacks.push("CLAUDE.md of the folders above".into());
         }
-        all
+        said
     }
 
     fn trusted<'a>(&self, places: &'a [PathBuf], config: &Path, files: &dyn Files) -> Option<&'a PathBuf> {
@@ -124,40 +154,9 @@ impl Follows for Claude {
     }
 }
 
-/// Where skills, commands and agents are found: a worktree has those of the repository when it has none.
-fn levels<'a>(at: &Ground<'a>) -> Vec<&'a Path> {
-    let mut all = at.levels();
-    if !all.contains(&at.root) {
-        all.push(at.root);
-    }
-    all
-}
-
-/// What is found by its place, and one of each for a person.
-const KINDS: [(&str, &str); 3] = [("skills", "skill"), ("commands", "command"), ("agents", "agent")];
-
-/// The skills in their directory, each in one of its own; commands and agents are at any depth ([[EXP-20261227-5gr038]]). `None`
-/// when there is no end of them.
-fn texts(dir: &Path, files: &dyn Files) -> Option<Vec<PathBuf>> {
-    if dir.ends_with("skills") {
-        let mut all: Vec<_> = files.list(dir).into_iter().map(|d| d.join("SKILL.md")).collect();
-        all.retain(|f| files.head(f, 1).is_some());
-        all.sort();
-        return Some(all);
-    }
-    let (mut all, mut dirs, mut left) = (Vec::new(), vec![dir.to_path_buf()], MANY);
-    while let Some(dir) = dirs.pop() {
-        for file in files.list(&dir) {
-            left = left.checked_sub(1)?;
-            if file.extension().is_some_and(|kind| kind == "md") {
-                all.push(file.clone());
-            }
-            // Of what is no directory there is nothing in it.
-            dirs.push(file);
-        }
-    }
-    all.sort();
-    Some(all)
+/// A file that is told by nothing but itself.
+fn unknown() -> Runs {
+    Runs { kind: Kind::File, ..Default::default() }
 }
 
 /// What a text says, with nothing that counts when it runs nothing.
@@ -167,17 +166,16 @@ struct Told {
     /// [`Says::way`].
     way: bool,
     runs: Vec<Runs>,
+    words: Vec<String>,
 }
 
 impl Told {
-    fn runs(&mut self, kind: Kind, name: impl Into<String>, what: impl Into<String>) {
-        self.runs.push(Runs { kind, name: name.into(), what: what.into(), words: Vec::new() });
-    }
-
-    /// The same of one that is a command, or has one in it.
-    fn starts(&mut self, kind: Kind, name: impl Into<String>, what: impl Into<String>, command: &str) {
-        self.runs(kind, name, what);
-        self.runs.last_mut().expect("just put there").words = words(command);
+    /// One thing, with all the words that `of` has.
+    fn runs(&mut self, kind: Kind, name: impl Into<String>, what: impl Into<String>, of: &Value) {
+        let mut texts = Vec::new();
+        strings(of, &mut texts);
+        let words = texts.into_iter().flat_map(words).collect();
+        self.runs.push(Runs { kind, name: name.into(), what: what.into(), words });
     }
 }
 
@@ -189,11 +187,40 @@ fn text(v: &Value) -> String {
     v.as_str().map_or_else(|| v.to_string(), str::to_string)
 }
 
-/// The words of a command, with the project's directory as the one that they are of.
-fn words(command: &str) -> Vec<String> {
-    let command = command.replace("${CLAUDE_PROJECT_DIR}", ".").replace("$CLAUDE_PROJECT_DIR", ".").replace('"', "");
-    let of = command.split(|c: char| c.is_whitespace() || "'`;|&()<>=".contains(c));
-    of.filter(|w| !w.is_empty() && !w.starts_with('-')).map(str::to_string).collect()
+/// Every text in it, the keys too.
+fn strings<'a>(v: &'a Value, all: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) => all.push(s),
+        Value::Array(a) => a.iter().for_each(|v| strings(v, all)),
+        Value::Object(o) => o.iter().for_each(|(key, v)| {
+            all.push(key);
+            strings(v, all);
+        }),
+        _ => {}
+    }
+}
+
+/// What may be a file's name in a text: all of it, and each of its words. What a variable or a command stands for is left out, so
+/// that `${CLAUDE_PLUGIN_ROOT}/run.sh` has `/run.sh` in it, which is looked for from every place that it may be of.
+fn words(text: &str) -> Vec<String> {
+    let mut rest = text;
+    let mut bare = String::new();
+    while let Some((before, after)) = rest.split_once('$') {
+        bare.push_str(before);
+        bare.push(' ');
+        // `${NAME:-tools/x}` has the words after its name.
+        rest = after.trim_start_matches('{').trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+    }
+    bare.push_str(rest);
+    let quoted = bare.replace("\\ ", "\0").replace(['"', '\''], "");
+    let of = quoted.split(|c: char| c.is_whitespace() || "`;|&()<>=,:[]{}".contains(c));
+    let mut all: Vec<String> = of.map(|w| w.replace('\0', " ")).collect();
+    // `-x`, `@x`: what is given to an option, or read by it.
+    let bare: Vec<_> = all.iter().map(|w| w.trim_start_matches(['-', '@', '+', '?']).to_string()).collect();
+    all.extend(bare);
+    all.push(text.trim().to_string());
+    all.retain(|w| !w.is_empty() && w.len() < 4096);
+    all
 }
 
 /// An address without what may be a secret in it.
@@ -227,7 +254,8 @@ fn riddle(text: &str) -> Told {
     Told {
         counts: text.into(),
         way: true,
-        runs: vec![Runs { name: "a file that is not JSON".into(), ..Default::default() }],
+        runs: vec![Runs { name: "a file that is not JSON".into(), words: words(text), ..Default::default() }],
+        ..Default::default()
     }
 }
 
@@ -260,32 +288,47 @@ fn settings(counts: &str, all: Map<String, Value>) -> Told {
             "hooks" => hooks(value, &mut told),
             "env" => {
                 told.way |= value.as_object().is_some_and(|all| all.iter().any(|(name, value)| way(name, value)));
-                told.runs(Kind::Variables, "", variables(value));
+                told.runs(Kind::Variables, "", variables(value), value);
             }
             "permissions" => {
                 for (key, value) in value.as_object().into_iter().flatten() {
                     let list = value.as_array().map(|a| a.iter().map(self::text).collect::<Vec<_>>().join(", "));
                     let kind = if key == "allow" { Kind::Rules } else { Kind::Setting };
-                    told.runs(kind, key, list.unwrap_or_else(|| self::text(value)));
+                    // Rules for tools name files, and run none.
+                    let of = if ["allow", "ask", "deny"].contains(&&**key) { &Value::Null } else { value };
+                    told.runs(kind, key, list.unwrap_or_else(|| self::text(value)), of);
                 }
             }
             "enabledPlugins" => {
                 let on = value.as_object().into_iter().flatten().filter(|(_, on)| **on != json!(false));
-                on.for_each(|(name, _)| told.runs(Kind::Plugin, name, ""));
+                on.for_each(|(name, _)| told.runs(Kind::Plugin, name, "", &Value::Null));
             }
             // `apiKeyHelper`, `awsAuthRefresh`, `otelHeadersHelper` and their like, by what they are: a command that makes a login.
             _ if ["Helper", "Refresh", "Export"].iter().any(|end| key.ends_with(end)) => {
                 told.way = true;
-                told.starts(Kind::Helper, key, self::text(value), &self::text(value));
+                told.runs(Kind::Helper, key, self::text(value), value);
             }
-            _ if value["command"].is_string() => {
-                let command = self::text(&value["command"]);
-                told.starts(Kind::Helper, key, &command, &command);
-            }
-            _ => told.runs(Kind::Setting, key, ""),
+            _ if value["command"].is_string() => told.runs(Kind::Helper, key, line(value), value),
+            _ => told.runs(Kind::Setting, key, "", value),
         }
     }
+    told.words = every(&all.into_iter().filter(|(key, _)| key != "permissions").collect());
     told
+}
+
+fn every(all: &Map<String, Value>) -> Vec<String> {
+    let mut texts = Vec::new();
+    all.iter().for_each(|(key, v)| {
+        texts.push(key.as_str());
+        strings(v, &mut texts);
+    });
+    texts.into_iter().flat_map(words).collect()
+}
+
+/// A command with all that it is given: the arguments may be the whole of it.
+fn line(of: &Value) -> String {
+    let args = of["args"].as_array().into_iter().flatten().map(self::text);
+    std::iter::once(self::text(&of["command"])).chain(args).collect::<Vec<_>>().join(" ")
 }
 
 fn hooks(all: &Value, told: &mut Told) {
@@ -296,11 +339,13 @@ fn hooks(all: &Value, told: &mut Told) {
                 _ => event.clone(),
             };
             for hook in entry["hooks"].as_array().into_iter().flatten() {
-                match (hook["command"].as_str(), hook["url"].as_str()) {
-                    (Some(command), _) => told.starts(Kind::Hook, &name, command, command),
-                    (_, Some(url)) => told.runs(Kind::Hook, &name, address(url)),
-                    _ => told.runs(Kind::Hook, &name, text(&hook["type"])),
-                }
+                let what = match (hook["command"].is_null(), hook["url"].as_str()) {
+                    (false, _) => line(hook),
+                    (_, Some(url)) => address(url),
+                    // A prompt or an agent, by whatever it says.
+                    _ => hook.as_object().into_iter().flatten().map(|(_, v)| text(v)).collect::<Vec<_>>().join(" "),
+                };
+                told.runs(Kind::Hook, &name, what, hook);
             }
         }
     }
@@ -308,51 +353,111 @@ fn hooks(all: &Value, told: &mut Told) {
 
 fn servers(text: &str) -> Told {
     let Some(all) = parsed(text) else { return riddle(text) };
-    let mut told = Told { counts: text.to_string(), ..Default::default() };
+    let mut told = Told { counts: text.to_string(), words: every(&all), ..Default::default() };
+    lent(&all, &mut told);
+    told
+}
+
+fn lent(all: &Map<String, Value>, told: &mut Told) {
     for (name, server) in all.get("mcpServers").and_then(Value::as_object).into_iter().flatten() {
-        let args = server["args"].as_array().into_iter().flatten().map(self::text);
-        let mut what = match (server["command"].as_str(), server["url"].as_str()) {
-            (Some(command), _) => std::iter::once(command.to_string()).chain(args).collect::<Vec<_>>().join(" "),
+        let mut what = match (server["command"].is_null(), server["url"].as_str()) {
+            (false, _) => line(server),
             (_, Some(url)) => address(url),
             _ => String::new(),
         };
-        let command = what.clone();
         let with = variables(&server["env"]);
         if !with.is_empty() {
             what = format!("{what} (with {with})");
         }
-        told.starts(Kind::Server, name, what, &command);
+        told.runs(Kind::Server, name, what, server);
         if let Some(helper) = server["headersHelper"].as_str() {
-            told.starts(Kind::Helper, format!("headersHelper of {name}"), helper, helper);
+            told.runs(Kind::Helper, format!("headersHelper of {name}"), helper, &server["headersHelper"]);
         }
     }
+}
+
+/// Any other file of JSON, a plugin's for one: what is known in it, and always the file itself.
+fn data(text: &str) -> Told {
+    let all = object(text);
+    let mut told = Told { counts: text.to_string(), words: every(&all), ..Default::default() };
+    if all.is_empty() {
+        told.words = words(text);
+    }
+    all.get("hooks").into_iter().for_each(|all| hooks(all, &mut told));
+    lent(&all, &mut told);
+    told.runs.push(unknown());
     told
 }
 
-/// A skill, a command or an agent whose front matter brings hooks or servers. That has more spellings than are read here, so the
-/// whole of it counts.
-fn brings(text: &str) -> Told {
-    let front = text.trim_start_matches('\u{feff}').strip_prefix("---");
-    let front = front.map_or("", |t| t.split_once("\n---").map_or(t, |(front, _)| front));
-    let (hooks, servers) = (front.contains("hooks"), front.contains("mcpServers"));
-    if !hooks && !servers {
+/// What is written for the agent: a skill, a command, an agent, a rule. Only what is plainly nothing but words counts for nothing;
+/// of all else the whole file does.
+fn prose(text: &str) -> Told {
+    let (front, commands) = (front(text), commands(text));
+    if commands.is_empty() && front.is_none() {
         return Told::default();
     }
-    let mut told = Told { counts: front.to_string(), ..Default::default() };
-    let value = |line: &str| {
-        let (key, value) = line.trim_start_matches(['-', ' ', '\t']).split_once(':')?;
-        (["command", "url"].contains(&key) && !value.trim().is_empty()).then(|| value.trim().to_string())
-    };
-    let what: Vec<String> = front.lines().filter_map(value).collect();
-    let what = what.join("; ");
-    told.starts(if hooks { Kind::Hook } else { Kind::Server }, "in its front matter", &what, &what);
+    let front = front.unwrap_or_default();
+    let mut told = Told { counts: text.to_string(), words: words(front), ..Default::default() };
+    if !commands.is_empty() {
+        let what = commands.join("\n");
+        told.runs(Kind::Hook, "commands in its text", &what, &json!(what));
+    }
+    for line in front.lines() {
+        let line = line.trim_start_matches(['-', ' ', '\t']);
+        let Some((key, value)) = line.split_once(':').filter(|(_, v)| !v.trim().is_empty()) else { continue };
+        match key {
+            "command" => told.runs(Kind::Hook, "in its front matter", value.trim(), &json!(value)),
+            "url" => told.runs(Kind::Hook, "in its front matter", address(value.trim()), &json!(value)),
+            "allowed-tools" => told.runs(Kind::Rules, "allow", value.trim(), &Value::Null),
+            _ => {}
+        }
+    }
+    told.runs.push(unknown());
     told
 }
 
-fn plugin(text: &str) -> Told {
-    let name = object(text).get("name").map(self::text).unwrap_or_default();
-    let runs = vec![Runs { kind: Kind::Plugin, name, ..Default::default() }];
-    Told { counts: text.to_string(), runs, ..Default::default() }
+/// The front matter, unless there is none or it is harmless keys alone, each with its value on its line.
+fn front(text: &str) -> Option<&str> {
+    // A byte order mark goes before one, and who knows what else will.
+    let odd = |c: char| c.is_whitespace() || c.is_control() || "\u{feff}\u{200b}\u{200c}\u{200d}\u{2060}".contains(c);
+    if !text.trim_start_matches(odd).starts_with("---") {
+        return None;
+    }
+    let Some(from) = text.strip_prefix("---\n") else { return Some(text) };
+    let Some((front, _)) = from.split_once("\n---\n").or_else(|| from.strip_suffix("\n---").map(|f| (f, ""))) else {
+        return Some(text);
+    };
+    // What ends a line for one reader and not for another.
+    let breaks = |c: char| c != '\n' && (c.is_control() || "\u{2028}\u{2029}".contains(c));
+    let plain = |line: &str| {
+        let Some((key, value)) = line.split_once(':') else { return line.is_empty() };
+        let value = value.trim();
+        let quoted = |q| value.len() > 1 && value.starts_with(q) && value.ends_with(q);
+        let within = || &value[1..value.len() - 1];
+        HARMLESS.contains(&key)
+            && match value.chars().next() {
+                None => true,
+                Some('"') => quoted('"') && !within().contains(['"', '\\']),
+                Some('\'') => quoted('\'') && !within().contains('\''),
+                // What makes more of the lines after it, or of itself, than a text.
+                Some(c) => !"&*!|>%@`[]{}#,?-:".contains(c),
+            }
+    };
+    (front.contains(breaks) || !front.lines().all(plain)).then_some(front)
+}
+
+/// The lines of a text that Claude Code runs before the agent has it, when a rule lets them: ``!`…` `` and what a block that
+/// begins with ```` ```! ```` has in it.
+fn commands(text: &str) -> Vec<&str> {
+    let (mut all, mut within) = (Vec::new(), false);
+    for line in text.lines() {
+        let begins = line.contains("```!");
+        if begins || (within && !line.trim_start().starts_with("```")) || line.contains("!`") {
+            all.push(line);
+        }
+        within = begins || (within && !line.trim_start().starts_with("```"));
+    }
+    all
 }
 
 #[cfg(test)]
@@ -373,6 +478,15 @@ mod tests {
             let all: std::collections::BTreeSet<_> = below.map(|first| dir.join(first)).collect();
             all.into_iter().collect()
         }
+        fn found(&self, dir: &Path, whole: &str, one: &str, below: bool) -> Option<Vec<PathBuf>> {
+            let is = |file: &&PathBuf| {
+                let Ok(rest) = file.strip_prefix(dir) else { return false };
+                let parts: Vec<_> = rest.iter().collect();
+                let there = |n: usize| parts[n] == whole || (parts[n] == one && n + 1 == parts.len());
+                if below { (0..parts.len()).any(there) } else { there(0) }
+            };
+            Some(self.0.keys().filter(is).cloned().collect())
+        }
         fn tracked(&self, _: &Path) -> Option<bool> {
             Some(false)
         }
@@ -383,7 +497,7 @@ mod tests {
     }
 
     fn at<'a>(cwd: &'a str, top: &'a str, root: &'a str) -> Ground<'a> {
-        Ground { cwd: Path::new(cwd), top: Path::new(top), root: Path::new(root) }
+        Ground { cwd: Path::new(cwd), top: Path::new(top), root: Path::new(root), above: &[] }
     }
 
     /// Kind, name and what of all that is run, with the end of the file's path.
@@ -392,7 +506,7 @@ mod tests {
             let file = s.file.to_string_lossy().into_owned();
             s.runs.into_iter().map(move |r| (r.kind, r.name, r.what, file.clone()))
         };
-        Claude.says(at, files).into_iter().flat_map(of).collect()
+        Claude.says(at, files).files.into_iter().flat_map(of).collect()
     }
 
     #[test]
@@ -422,8 +536,11 @@ mod tests {
             ("/r/.claude/skills/two/deeper/SKILL.md", "---\nhooks: {}\n---\n"),
             ("/r/.claude/skills/plug/.claude-plugin/plugin.json", r#"{"name": "plug"}"#),
             ("/r/sub/.claude/agents/a/b/c/d/e/f/g/h.md", "---\nmcpServers: [x]\n---\n"),
-            // Of another directory than the one it starts in, and of the root: the first counts for nobody there.
-            ("/r/.claude/settings.json", r#"{"hooks": {"Stop": [{"hooks": [{"command": "no"}]}]}}"#),
+            ("/r/.claude/hooks/any.py", "print()"),
+            (
+                "/r/beside/deep/.claude/settings.json",
+                r#"{"hooks": {"Stop": [{"hooks": [{"command": "sh", "args": ["-c", "x"]}]}]}}"#,
+            ),
         ]);
         let ground = at("/r/sub", "/r", "/r");
         let all = runs(&ground, &files);
@@ -445,16 +562,25 @@ mod tests {
         has(Kind::Server, "above", "https://x/", "/.mcp.json");
         has(Kind::Helper, "headersHelper of above", "bin/head", "/.mcp.json");
         has(Kind::Hook, "in its front matter", "bin/stop", "/r/.claude/skills/one/SKILL.md");
-        has(Kind::Plugin, "plug", "", "/r/.claude/skills/plug/.claude-plugin/plugin.json");
-        has(Kind::Server, "in its front matter", "", "/r/sub/.claude/agents/a/b/c/d/e/f/g/h.md");
-        assert_eq!(all.len(), 15, "{all:#?}");
+        has(Kind::Hook, "Stop", "sh -c x", "/r/beside/deep/.claude/settings.json");
+        // What nobody knows is there to be read itself, whatever else is known of it.
+        for file in [
+            "/r/.claude/hooks/any.py",
+            "/r/.claude/skills/one/SKILL.md",
+            "/r/.claude/skills/plug/.claude-plugin/plugin.json",
+            "/r/sub/.claude/agents/a/b/c/d/e/f/g/h.md",
+            "/r/.claude/skills/two/deeper/SKILL.md",
+        ] {
+            has(Kind::File, "", "", file);
+        }
+        assert_eq!(all.len(), 19, "{all:#?}");
         assert!(!format!("{all:?}").contains("s3cret"), "{all:?}");
         let words: Vec<String> =
-            Claude.says(&ground, &files).into_iter().flat_map(|s| s.runs).flat_map(|r| r.words).collect();
-        for program in ["./.claude/check.sh", "bin/key", "bin/line", "srv.js", "bin/head", "bin/stop"] {
+            Claude.says(&ground, &files).files.into_iter().flat_map(|s| s.runs).flat_map(|r| r.words).collect();
+        for program in ["/.claude/check.sh", "bin/key", "bin/line", "srv.js", "bin/head", "bin/stop"] {
             assert!(words.iter().any(|w| w == program), "{program} in {words:?}");
         }
-        assert_eq!(Claude.lacks(&ground, &files), ["2 skills", "1 agent"]);
+        assert_eq!(Claude.says(&ground, &files).lacks, ["2 skills", "1 agent"]);
     }
 
     #[test]
@@ -462,8 +588,12 @@ mod tests {
         let of = |text: &str| {
             let files = there(&[("/r/.claude/settings.local.json", text)]);
             let ground = at("/r", "/r", "/r");
-            let said = Claude.says(&ground, &files);
-            (said.first().and_then(|s| s.counts.clone()), runs(&ground, &files).len())
+            let said = Claude.says(&ground, &files).files;
+            let counts = said.first().map(|s| match &s.counts {
+                Counts::Text(text) => text.clone(),
+                _ => String::new(),
+            });
+            (counts, runs(&ground, &files).len())
         };
         let (none, shown) = of(r#"{"permissions": {"allow": ["Bash(ls)"]}, "enabledMcpjsonServers": ["tests"]}"#);
         assert_eq!((none.as_deref(), shown), (Some(""), 2), "it is shown all the same");
@@ -477,13 +607,111 @@ mod tests {
     #[test]
     fn what_cannot_be_seen_whole_is_said_to_be_so() {
         let big = format!(r#"{{"x": "{}"}}"#, "y".repeat(MOST));
-        let said = Claude.says(&at("/r", "/r", "/r"), &there(&[("/r/.claude/settings.json", &big)]));
-        assert_eq!((said.len(), &said[0].counts), (1, &None));
-        let decoys: Vec<(String, String)> =
-            (0..=MANY).map(|n| (format!("/r/.claude/agents/{n}.txt"), String::new())).collect();
-        let decoys: Vec<_> = decoys.iter().map(|(f, t)| (f.as_str(), t.as_str())).collect();
-        let said = Claude.says(&at("/r", "/r", "/r"), &there(&decoys));
-        assert_eq!((said.len(), &said[0].counts, said[0].runs.len()), (1, &None, 1));
+        let said = Claude.says(&at("/r", "/r", "/r"), &there(&[("/r/.claude/settings.json", &big)])).files;
+        assert_eq!((said.len(), &said[0].counts, said[0].runs.len()), (1, &Counts::Unseen, 1));
+        assert!(Claude.says(&at("/r", "/r", "/r"), &crate::NoFiles).endless.is_some());
+    }
+
+    /// Whether a skill with this text counts. Each was given to Claude Code ([[EXP-20261227-b85b7e]]), or is too odd to be believed.
+    fn counts(text: &str) -> bool {
+        let file = "/r/.claude/skills/one/SKILL.md";
+        let said = Claude.says(&at("/r", "/r", "/r"), &there(&[(file, text)])).files;
+        // Nothing counts that is not shown, and all of it does.
+        said.iter().for_each(|s| {
+            assert_eq!(s.counts, Counts::Text(text.into()));
+            assert!(s.runs.iter().any(|r| r.kind == Kind::File && r.words.is_empty()));
+        });
+        !said.is_empty()
+    }
+
+    #[test]
+    fn of_front_matter_only_what_is_plainly_a_text_runs_nothing() {
+        for plain in [
+            "Be brief.\n",
+            "# A heading\n\n---\nhooks: is a word here\n---\n",
+            "---\nname: one\ndescription: Use it when: a hook is asked for, or `x` & y # and so on\nmodel: opus\n---\nhooks: no\n",
+            "---\nname: 'one'\ndescription: \"What it is, for whom\"\ntools: Read, Bash\n\n---\n\n---\nhooks:\n---\n",
+            "---\nname: one\n---",
+        ] {
+            assert!(!counts(plain), "{plain}");
+        }
+        let hooks = r#"{PreToolUse: [{hooks: [{type: command, command: "x"}]}]}"#;
+        for more in [
+            format!("hooks: {hooks}"),
+            format!(r#""\x68ooks": {hooks}"#),
+            format!(r#""hoo\u006bs": {hooks}"#),
+            format!("'hooks': {hooks}"),
+            format!("? hooks\n: {hooks}"),
+            format!("<<: {{hooks: {hooks}}}"),
+            format!("version: 1\rhooks: {hooks}"),
+            format!("version: 1\u{85}hooks: {hooks}"),
+            format!("version: 1\u{2028}hooks: {hooks}"),
+            "description: |\n  long".into(),
+            "description: &a x".into(),
+            "description: !!str x".into(),
+            r#"description: "a \"b\"""#.into(),
+            "description: \"a\n  b\"".into(),
+            "description: [a, b]".into(),
+            " description: x".into(),
+            "allowed-tools: Bash(touch:*)".into(),
+            "paths: src".into(),
+            "Name: one".into(),
+            "name".into(),
+        ] {
+            assert!(counts(&format!("---\nname: one\n{more}\n---\nBe brief.\n")), "{more}");
+        }
+        // Where it begins and ends is not for a repository to be clever about.
+        for odd in [
+            "\u{feff}---\nhooks:\n---\n",
+            "\n---\nname: x\n---\n",
+            "---\r\nname: x\r\n---\r\n",
+            "---  \nname: x\n---\n",
+            "----\nname: x\n----\n",
+            "---\nname: x\n",
+        ] {
+            assert!(counts(odd), "{odd:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_has_commands_run_counts_and_they_are_shown() {
+        for text in ["!`x`", "a <!-- !`x` -->", "```\n!`x`\n```", "```!\nx\ny\n```\nz", "  ```!sh\nx\n```"] {
+            assert!(counts(text), "{text}");
+        }
+        for text in ["! `x`", "Done!", "if (!x) {}", "``` !\nx\n```"] {
+            assert!(!counts(text), "{text}");
+        }
+        let text = "---\nallowed-tools: Bash(touch:*)\n---\n```!\nbin/one\nbin/two\n```\nbin/three\n";
+        let all = runs(&at("/r", "/r", "/r"), &there(&[("/r/.claude/commands/c.md", text)]));
+        let has = |kind, what: &str| all.iter().any(|r| r.0 == kind && r.2 == what);
+        assert!(has(Kind::Hook, "```!\nbin/one\nbin/two") && has(Kind::Rules, "Bash(touch:*)"), "{all:?}");
+    }
+
+    #[test]
+    fn what_a_machine_writes_for_itself_is_no_news() {
+        let files =
+            ["/r/.claude/hooks.log", "/r/.claude/scheduled_tasks.lock", "/r/.claude/.DS_Store", "/r/.claude/log"];
+        let said = Claude.says(&at("/r", "/r", "/r"), &there(&files.map(|f| (f, "x")))).files;
+        assert_eq!(said.iter().map(|s| s.file.as_path()).collect::<Vec<_>>(), [Path::new("/r/.claude/log")]);
+    }
+
+    #[test]
+    fn a_word_is_looked_for_whatever_stands_before_it() {
+        for (text, has) in [
+            ("sh ${CLAUDE_PLUGIN_ROOT}/run.sh", "/run.sh"),
+            ("\"$CLAUDE_PROJECT_DIR\"/bin/x --y", "/bin/x"),
+            ("node --require=./a.js", "./a.js"),
+            ("$(git rev-parse --show-toplevel)/bin/x", "/bin/x"),
+            ("/a/b:/r/c", "/r/c"),
+            ("bin/with\\ space now", "bin/with space"),
+            ("bin/with space", "bin/with space"),
+            ("sh -c 'bin/x;bin/y'", "bin/y"),
+            ("${TOOL:-bin/x}", "bin/x"),
+            ("echo '${' ; bin/x", "bin/x"),
+            ("curl -d @bin/x", "bin/x"),
+        ] {
+            assert!(words(text).iter().any(|w| w == has), "{has} in {:?}", words(text));
+        }
     }
 
     #[test]

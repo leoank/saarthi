@@ -62,6 +62,18 @@ pub fn lists(worktrees: &Path, dir: &Path) -> bool {
     })
 }
 
+/// The worktrees that the repository of `cwd` itself knows of, also one that has its git directory alone.
+pub fn trees(cwd: &Path) -> Vec<PathBuf> {
+    let root = memory_root(cwd);
+    let git = if root.join("HEAD").is_file() { root } else { root.join(".git") };
+    let all = std::fs::read_dir(git.join("worktrees")).into_iter().flatten().flatten();
+    let tree = |t: std::fs::DirEntry| {
+        let git = std::fs::read_to_string(t.path().join("gitdir")).ok()?;
+        Path::new(git.trim()).parent()?.canonicalize().ok()
+    };
+    all.filter_map(tree).collect()
+}
+
 /// The name the harness made of the directory `cwd`, that of the one its records are in.
 pub fn project(records: &dyn Records, cwd: &str) -> String {
     let path = records.path(Path::new(""), cwd, "x");

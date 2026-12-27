@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Which files of a repository can have something run in a trusted folder, and which of their text runs nothing
 asks: "which files in and around a repository can have something run in a trusted folder, and which text of a skill, a command or an agent runs nothing?"
-found: null               # what came of it, written when it is concluded
+found: "only plain `key: text` lines with 13 known keys run nothing, and a body without a `!` command; a skill is taken from wherever a file was read, node_modules, .git and links too; a walk by names takes 0.4 s for nixpkgs (draft)"
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: [EXP-20261227-5gr038]
 created: 2026-12-27
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [confinement]
@@ -48,4 +49,14 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft, on [[RUN-20261227-b8te7j]] and [[RUN-20261227-bxarxx]]. Claude Code 2.1.354, macOS, a model that stands in, no login.
+
+1. **Keys** (H1 held): `name`, `description`, `argument-hint`, `when_to_use`, `version`, `license`, `author`, `color`, `model`, `effort`, `tools`, `user-invocable` and `disable-model-invocation` ran nothing, with a command as their value. `allowed-tools` let a command run that was refused without it; an agent's `tools` did not. With such a value `user-invocable` took the skill from the list, so there it was not used.
+2. **Front matter** (H2 in part): after a byte order mark and with other line ends it is one, after an empty line or a text it is none. A lone carriage return ends a line in it, and a merge key (`<<`) brings hooks, as the review's escapes do.
+3. **A command in the body** (H3, H4 held) runs in a skill and a command as soon as it is used, when the file's own `allowed-tools`, a rule of the person's or the repository's, or `acceptEdits` allows it; also in a comment and in a block of code. Else it is refused, and nobody is asked. Not in an agent, a rule, `CLAUDE.md` or an output style; not by an argument.
+4. **Places** (H5 held, H6 in part): a skill below is found once a file there was read, in `node_modules`, in `.git`, in `.claude/worktrees` and through a link that leads out of the folder; not where git ignores the folder, unless the session is in it. Commands, agents, settings, servers and plugins below are not. **Above, without git, skills, commands and agents of every directory up to the home**, whose own are not; in a repository none above its root. `.CLAUDE` is taken for `.claude` (H7).
+5. **Time** (H8 held once the disk has been read): nixpkgs, 90,000 names, 0.4 s in four threads, and 0.7 s and more in one, eight or sixteen. The very first walk of Linux took 9 s.
+6. **How often a pull asks**: over the last 200 commits, or all, of six repositories here, 840 in all, 3 (settings of one), where 19 touched a `.claude`. Five of the six have only a skill that is a text.
+
+So all counts but a `.md` whose front matter is such lines and whose body has no `` !` `` and no ` ```! `.
+Not tried: Linux; a login; `context: fork`; `paths` of a rule; output styles of a plugin; what the next version brings.
