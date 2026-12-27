@@ -640,6 +640,12 @@ fn task(t: v2::Task) -> BackgroundTask {
     }
 }
 
+/// The hub's own words where Claude Code gives its refusal as the reply: `API Error: 402 saarthi: the project …`.
+fn refusal(reply: &str) -> Option<&str> {
+    let (code, words) = reply.strip_prefix("API Error: ")?.split_once(" saarthi: ")?;
+    code.parse::<u16>().ok().map(|_| words)
+}
+
 pub(super) fn session(s: v2::Session) -> SessionInfo {
     SessionInfo {
         busy: busy(&s),
@@ -655,7 +661,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         claude_token: unless(LOCAL, s.account),
         title: s.title,
         git_branch: s.branch,
-        last_reply: s.last_reply,
+        last_reply: refusal(&s.last_reply).map_or(s.last_reply.clone(), str::to_string),
         parent_id: s.parent,
         harness_session: s.harness_session,
         harness: s.harness,
@@ -779,6 +785,17 @@ mod tests {
         assert_eq!(of("", "Bash", ToolKind::Shell), "Bash");
         assert_eq!(of("", "Skill", none), "Skill");
         assert_eq!(of("", "", none), "a tool that this hub does not name");
+    }
+
+    #[test]
+    fn a_refusal_as_the_last_reply_is_in_the_hubs_words() {
+        let reply = |text: &str| session(v2::Session { last_reply: text.into(), ..Default::default() }).last_reply;
+        assert_eq!(
+            reply("API Error: 402 saarthi: the project demo has used its 30%."),
+            "the project demo has used its 30%."
+        );
+        assert_eq!(reply("API Error: 529 Overloaded"), "API Error: 529 Overloaded");
+        assert_eq!(reply("API Error: of saarthi: no code"), "API Error: of saarthi: no code");
     }
 
     #[test]
