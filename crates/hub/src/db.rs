@@ -69,6 +69,15 @@ impl Db {
     }
 
     pub async fn open(path: &Path) -> Result<Self> {
+        // Every conversation is in it: a new one is this user's alone, and SQLite makes what lies beside it alike. One that is
+        // there stays as its owner has it.
+        let mut new = std::fs::OpenOptions::new();
+        std::os::unix::fs::OpenOptionsExt::mode(new.write(true).create_new(true), 0o600);
+        if let Err(e) = new.open(path)
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e).with_context(|| format!("opening {}", path.display()));
+        }
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
@@ -1359,6 +1368,17 @@ mod tests {
                     .await
                     .unwrap();
             assert!(plan.iter().any(|p| p.3.contains(index)), "{index}: {plan:?}");
+        }
+    }
+
+    /// It has every conversation in it.
+    #[tokio::test]
+    async fn a_new_record_is_its_users_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let _db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        for file in std::fs::read_dir(dir.path()).unwrap().flatten() {
+            let mode = std::os::unix::fs::PermissionsExt::mode(&file.metadata().unwrap().permissions());
+            assert_eq!(mode & 0o777, 0o600, "{:?}", file.path());
         }
     }
 
