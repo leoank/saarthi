@@ -291,6 +291,11 @@ impl Sessions {
         }
     }
 
+    /// The files with the user's own login of those harnesses that are told it.
+    pub fn logins(&self) -> Vec<PathBuf> {
+        self.all().filter_map(|h| Some(self.config_of(&**h).join(h.login()?))).collect()
+    }
+
     /// What starts a harness that has a program of its own here.
     pub fn program_of(&self, harness: &dyn Harness) -> Option<&str> {
         self.apart(harness).map(|a| a.program.as_str())

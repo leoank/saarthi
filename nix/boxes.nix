@@ -8,6 +8,7 @@
   common,
   cargoArtifacts,
   pi,
+  codex,
 }:
 let
   tests = craneLib.mkCargoDerivation (
@@ -19,8 +20,8 @@ let
       CARGO_PROFILE = "dev";
       nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.jq ];
       buildPhaseCargoCommand = ''
-        cargo test --locked --no-run --message-format json-render-diagnostics -p saarthi-node -p saarthi-core \
-          --test boxes --test boxes_net --test boxes_egress --test boxes_linux --test boxes_sweep --test boxes_pi --test boxed > made.json
+        cargo test --locked --no-run --message-format json-render-diagnostics -p saarthi-node -p saarthi-core -p saarthi-hub \
+          --test boxes --test boxes_net --test boxes_egress --test boxes_linux --test boxes_sweep --test boxes_pi --test boxed --test codex > made.json
       '';
       installPhase = ''
         mkdir -p $out/bin
@@ -125,7 +126,7 @@ pkgs.testers.runNixOSTest {
         code, _ = one.execute(
             f"su -l tester -c 'env {env} SAARTHI_BOXES_HOST=http://two.example/ "
             f"SAARTHI_BOXES_TWO=${nodes.two.networking.primaryIPAddress} SAARTHI_NODE=${tests}/bin/saarthi-node "
-            f"SAARTHI_TEST_PI=${lib.getExe pi} SAARTHI_TEST_MODEL=${../spikes/35-pi/model.py} "
+            f"SAARTHI_TEST_PI=${lib.getExe pi} SAARTHI_TEST_CODEX=${codex}/bin/codex SAARTHI_TEST_MODEL=${../spikes/35-pi/model.py} "
             f"${tests}/bin/{name} {filter} --test-threads 1 2>&1' >&2",
             timeout=600,
         )
@@ -140,7 +141,7 @@ pkgs.testers.runNixOSTest {
     one.wait_for_unit("rebinds.service")
     one.wait_for_open_port(80)
     one.wait_for_unit("default.target", "tester")
-    for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxes_pi", "boxed"]:
+    for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxes_pi", "boxed", "codex"]:
         with subtest(name):
             test(name)
     with subtest("a machine that allows none"):

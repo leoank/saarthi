@@ -271,7 +271,7 @@ impl Node {
         let sessions = Sessions::new(claude_dir.clone(), outbox.clone(), opts.tuning.transcript_poll, place.ignore_cwd);
         #[cfg(feature = "daemon")]
         let sessions = match &opts.machine {
-            Some(m) => m.with_pi(sessions, &opts.tuning.shell, state),
+            Some(m) => m.with_others(sessions, &opts.tuning.shell, state),
             None => sessions,
         };
         let sessions = Arc::new(sessions);

@@ -316,6 +316,16 @@ impl Spawner {
         if contained.is_none() && hub.is_none() && self.contained.own_claude.is_some() {
             return Err("this node runs its sessions only under the hub's accounts: name one, or set the node's default at the hub".into());
         }
+        if harness.only_boxed() && contained.is_none() {
+            return Err(Refusal::unsupported(
+                "profile",
+                format!(
+                    "{} is run in a sandbox alone, as it asks by its own rules: start it under a sandboxed profile of this \
+                     machine's, or write one for it",
+                    harness.id()
+                ),
+            ));
+        }
         given.check(&*harness, contained.is_some())?;
         let hooks = match contained {
             Some(_) => self.contained.hooks.as_ref().map(Value::to_string),
@@ -347,6 +357,9 @@ impl Spawner {
             Some((_, own)) => own.dir.clone(),
             None => self.contained.lent.join(id),
         };
+        let login = harness.login().map(|file| self.sessions.config_of(&*harness).join(file));
+        let has_login = login.as_ref().is_some_and(|f| f.exists());
+        let project = harness.project_file().map(|file| of_project(dir, file));
         let text = |p: &Path| p.to_string_lossy().into_owned();
         let records = harness.records().map(|r| text(&r.path(&config, &cwd, id))).unwrap_or_default();
         let launch = How {
@@ -367,6 +380,8 @@ impl Spawner {
             records: &records,
             word: &uuid::Uuid::new_v4().simple().to_string(),
             now: &jiff::Timestamp::now().to_string(),
+            login: &login.map(read).unwrap_or_default(),
+            project: &project.unwrap_or_default(),
         };
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
@@ -469,6 +484,9 @@ impl Spawner {
             let file = config.join("settings.json");
             self.sessions.outbox().said(id, vec![hooks_off(&file)]).await;
         }
+        if has_login && !resume && memory_is_read() {
+            self.sessions.outbox().said(id, vec![notice(IN_MEMORY.into())]).await;
+        }
 
         // The writer: lines to stdin until every sender is gone, then the input closes and a
         // process that does not exit within the grace period is killed.
@@ -516,6 +534,7 @@ impl Spawner {
                                 while gates.try_join_next().is_some() {}
                                 gates.spawn(this.clone().gate(sid.clone(), gate));
                             }
+                            Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.
                             Signal::Ready { .. } | Signal::Unfit(_) => {}
                         }
@@ -617,15 +636,20 @@ impl Spawner {
         hub: Option<Upstream>,
     ) -> Result<(Prepared, Option<Proxy>, Ways), String> {
         let (files, user) = (p.files(harness), self.users(harness));
+        own.clear(harness)?;
         own.prepare(harness, files, user)?;
         own.begin(dir)?;
         let memory = match harness.records() {
             Some(records) => own.remember(records, &crate::fork::memory_root(dir))?,
             None => None,
         };
-        let files = files.iter().map(|f| user.join(f)).collect();
+        // Where its login is only the login shell may have said, which is where the node reads it for the session: it is in no
+        // sandbox, whatever a profile names.
+        let logins: Vec<_> = self.sessions.logins();
+        let files = files.iter().map(|f| user.join(f)).filter(|f| !logins.contains(f)).collect();
         let start = Start { cwd: dir, own: &own.dir, memory: memory.as_deref(), files, kept: &self.contained.kept };
         let mut rules = rules(p, &start)?;
+        rules.extend(logins.into_iter().map(|path| Rule { path, may: May::Never }));
         let upstream = match hub {
             // It has a key of its own there, or none.
             _ if !harness.takes_accounts() => None,
@@ -938,9 +962,40 @@ fn hooks_off(file: &Path) -> Fact {
          session asks. What this one would ask about is refused, and nobody is asked.",
         file.display()
     );
-    let id = format!("hooks-{}", uuid::Uuid::new_v4().simple());
+    notice(text)
+}
+
+/// Something for a session's person to read in it.
+fn notice(text: String) -> Fact {
+    let id = format!("note-{}", uuid::Uuid::new_v4().simple());
     let item = Item { id, role: Role::Notice.into(), text, ..Default::default() };
     Fact { body: Some(fact::Body::Item(item)) }
+}
+
+/// How much of a project's file for the agent it is told, which is as much as Codex reads by itself.
+const PROJECT_BYTES: u64 = 32 * 1024;
+
+/// The project's own words for the agent, from the directory itself and from nowhere that a link in it leads to: the node reads
+/// more than the session may.
+fn of_project(dir: &Path, file: &str) -> String {
+    let path = dir.join(file);
+    let its = path.canonicalize().ok().filter(|p| p.is_file() && crate::fork::within(dir, p));
+    let mut text = Vec::new();
+    if let Some(file) = its.and_then(|p| std::fs::File::open(p).ok()) {
+        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, PROJECT_BYTES), &mut text);
+    }
+    String::from_utf8_lossy(&text).into_owned()
+}
+
+const IN_MEMORY: &str = "This machine lets a program read the memory of another one of the same user: \
+    `kernel.yama.ptrace_scope` is not 1 or more. So a command that you allow in this session could read the API key that it \
+    works with.";
+
+/// Whether the kernel lets one program of a user read the memory of another that it did not start, which no sandbox of ours
+/// parts within itself. macOS does not.
+fn memory_is_read() -> bool {
+    let scope = std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope");
+    cfg!(target_os = "linux") && scope.map_or(true, |s| s.trim() == "0")
 }
 
 /// How long a harness may take to shake hands: less than the hub waits for a start.

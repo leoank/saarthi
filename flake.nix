@@ -58,8 +58,8 @@
             abiVersions = [ "arm64-v8a" ];
           };
           sdk = "${android.androidsdk}/libexec/android-sdk";
-          # The Pi that the tests run: nixpkgs' own is older than what the node takes. On a machine it is the user's.
-          pi = (import ./spikes/35-pi/tools.nix { inherit system; }).pi;
+          # The Pi and the Codex that the tests run: nixpkgs' own are older than what the node takes. On a machine they are the user's.
+          inherit (import ./spikes/35-pi/tools.nix { inherit system; }) pi codex;
           rustAndroid = pkgs.rust-bin.stable.latest.default.override {
             extensions = [ "rust-src" "clippy" "rustfmt" ];
             targets = [ "aarch64-linux-android" ];
@@ -333,6 +333,7 @@
             LIBGHOSTTY_VT = "${libghostty-vt}";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             SAARTHI_TEST_PI = lib.getExe pi;
+            SAARTHI_TEST_CODEX = "${codex}/bin/codex";
           };
 
           # How the design is drawn and checked (docs/design/README.md): `nix run .#design -- check`,
@@ -528,7 +529,7 @@
         # aarch64 builders run none.
         (lib.mkIf (system == "x86_64-linux") {
           checks.boxes = import ./nix/boxes.nix {
-            inherit pkgs lib craneLib common pi;
+            inherit pkgs lib craneLib common pi codex;
             cargoArtifacts = devDeps;
           };
         }) ];

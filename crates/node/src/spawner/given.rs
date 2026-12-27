@@ -36,10 +36,11 @@ impl Given {
         }
         let mut tools = self.bounds.allowed_tools.iter().chain(&self.bounds.disallowed_tools);
         if let Some(bad) = tools.find(|t| !harness.is_rule(t)) {
-            return Err(Refusal::invalid(format!(
-                "{bad:?} is no rule of {}'s, which knows a tool by its whole name alone, as bash",
-                harness.id()
-            )));
+            let knows = match harness.is_rule("bash") {
+                true => "knows a tool by its whole name alone, as bash",
+                false => "has none for its tools",
+            };
+            return Err(Refusal::invalid(format!("{bad:?} is no rule of {}'s, which {knows}", harness.id())));
         }
         if sandboxed && self.extras != Extras::default() {
             return Err(Refusal::unsupported("extras", "a session in a sandbox is lent no variables and no servers"));
