@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Who posts to the hook port, and what they can do there
 asks: "what can another user of the machine do at the hook port, and can the node tell who posts without a change to any hook?"
-found: null               # what came of it, written when it is concluded
+found: "a stranger could make up, end and fork sessions and be told the person's answers; the system says whose the other end of a connection is, in 1 to 2 ms, so no hook has to change (draft)"
 project: PRJ-0001
-status: active
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded
+outcome: positive
 influenced_by: []
 created: 2026-12-26
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [hooks, confinement]
@@ -47,4 +48,13 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+Draft, on [[RUN-20261226-sdr5dx]], macOS, Claude Code 2.1.354, and for Linux on the test *another user at the hook port* of `nix/boxes.nix`.
+
+1. H1 and H2 held: a made-up session is listed; a real one is ended and what it had asked let go; a made-up request is shown as the session's own and **its answer, with the person's words, goes to who asked**. The request of the session itself stayed held.
+   Of H3, the file is read and only lines of a transcript come to the hub: neither plain text nor other JSON did. A fork of a made-up session went on with the stranger's words.
+2. macOS tells one's own programs' connections from others in 1 to 2 ms over 530 programs (H5 wrong, for the better), and root's was not taken for ours. The list that `netstat` reads takes 0.3 ms, and is in no public header; the first is, so it is that.
+   On Linux another user and root were refused, and the user heard (H6); its time was not measured, nor what it says of a socket whose program is gone.
+3. Claude Code's hook has neither `Origin` nor `Sec-Fetch-*`, keeps one connection for all of a session's hooks, and holds it while it waits (H7).
+4. Not tried: a page in a real browser (H4), and somebody who takes the port while the node is away (H8). Both are read: the first in Fetch's text, the second in the code.
+
+What it means is ADR-0115.
