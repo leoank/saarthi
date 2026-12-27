@@ -225,6 +225,9 @@ A session that another one started, or an app, says so under its title. Touch *f
 *started 3 others* has those of them that run, and says when one needs you. A request of a session that another one started is yours to answer: that
 one cannot.
 
+Under the title stand what it was begun by, what it began, and what it goes without. Three or more of these are one line, which a touch opens.
+A quota that is nearly used up always has its own.
+
 The session's title and the seal beside it open its sheet: how full its context is, and what can be asked of it. *about this
 session* there puts everything known about it on one sheet: its model and effort,
 machine and the tailnet it is reached over, folder, repository and branch, how it was started and by whom, the Claude account, the session

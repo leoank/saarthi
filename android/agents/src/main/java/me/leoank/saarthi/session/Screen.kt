@@ -49,6 +49,10 @@ import uniffi.saarthi_core.folderSays
 import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 
 /** One session (docs/design, *A session*): its head, the conversation live as a terminal has it, and
  *  the prompt's pane, or the request's that waits, at the foot. */
@@ -164,20 +168,25 @@ fun SessionScreen(
                 go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
                 close = { find = null },
             ) else Head(
-                s.title(), pageOf(nodeId, sessionId),
+                s.title(),
                 when {
                     model.conn.reconnecting -> "reconnecting to ${model.conn.hubName}"
                     ended -> "${s.where()} on $node, ended"
                     else -> "${s.where()} on $node"
                 },
                 node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
-                // Asked for quietly, and not while something waits on the person.
-                project = if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) ({ askProject = true }) else null,
+                quota = quota, lost = model.conn.lost(s), page = pageOf(nodeId, sessionId),
                 // What changes how one goes on is said without being asked for.
-                full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota, lost = model.conn.lost(s),
-                by = model.conn.whoBegan(s), starter = model.conn.starterOf(s)?.let { { openKin(it) } },
-                started = started.size, startedAsk = started.count { model.pendingFor(it).isNotEmpty() }, showStarted = { showStarted = true },
-                unfollowed = { UnfollowedLines(model, s, { trusting = true }, if (!ended && s.caps.resume && (s.spawned || s.wrapped)) ({ confirmAnew = true }) else null) },
+                lines = listOfNotNull(
+                    model.conn.whoBegan(s).ifEmpty { null }?.let { by -> val from = model.conn.starterOf(s); HeadLine("by another", "next".takeIf { from != null }, by, "Open the session that started it", go = from?.let { { openKin(it) } }) },
+                    if (started.isEmpty()) null else started.count { model.pendingFor(it).isNotEmpty() }.let { ask ->
+                        HeadLine(if (ask == 0) "${started.size} started" else "$ask of ${started.size} asks", "next", "started ${started.size} other" + if (started.size == 1) "" else "s", "Show those it started", hot = ask > 0, hotWords = false, end = if (ask == 0) "live" else if (ask == 1) "1 needs you" else "$ask need you") { showStarted = true }
+                    },
+                ) + unfollowedLines(model, s, { trusting = true }, if (!ended && s.caps.resume && (s.spawned || s.wrapped)) ({ confirmAnew = true }) else null) + listOfNotNull(
+                    contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }?.let { HeadLine("$it% full", "model", "its context is $it% full", "How full it is, and by what", hot = true) { model.loadAbout(s); showUsage = true } },
+                    // Asked for quietly, and not while something waits on the person.
+                    if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) HeadLine("no project", "project", "which project is this?", "Say which project it belongs to") { askProject = true } else null,
+                ),
             )
             }
             Box(Modifier.weight(1f).comesOver()) {
@@ -421,30 +430,41 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
 /** A session's head: back, its title, what it works on and where, and the machine's seal. The
  *  title and the seal open what else can be asked of it. */
 @Composable
-private fun Head(title: String, page: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null,
-    by: String = "", starter: (() -> Unit)? = null, started: Int = 0, startedAsk: Int = 0, showStarted: () -> Unit = {}, unfollowed: @Composable () -> Unit = {}) {
+private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, page: String, quota: QuotaInfo?, lost: String?, lines: List<HeadLine>) {
     val p = paint
-    Box {
+    // Three or more would each be too low for a finger: one line says them all, and opens them. What stops the session, or soon will, stays out.
+    val folds = lines.size > 1 && lines.size + (if (quota != null) 1 else 0) + (if (lost != null) 1 else 0) >= 3
+    var unfolded by rememberSaveable { mutableStateOf(false) }
+    // Opened it may be higher than large letters leave room for.
+    Box(if (folds && unfolded) Modifier.within(0.5f).verticalScroll(rememberScrollState()) else Modifier) {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
-        Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = 13.dp, hang = true) {
+        Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = if (folds && !tight) 19.dp else 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp).titleOf(page), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }
-            if (!tight) Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
-            if (by.isNotEmpty() && !tight) Line(if (starter == null) Modifier.step(24.dp) else Modifier.step(24.dp).press("Open the session that started it", onClick = starter), sign = starter?.let { { GlyphSign("next", p.textSoft) } }) { Words(by, color = p.textSoft) }
-            if (started > 0 && !tight) Line(
-                Modifier.step(24.dp).press("Show those it started", onClick = showStarted), sign = { GlyphSign("next", p.textSoft) },
-                end = { Words(if (startedAsk == 0) "live" else if (startedAsk == 1) "1 needs you" else "$startedAsk need you", color = if (startedAsk == 0) p.textDim else p.attention) },
-            ) { Words("started $started other" + if (started == 1) "" else "s", color = p.textSoft) }
-            if (!tight) unfollowed()
-            if (quota != null && !tight) QuotaHead(quota)
-            if (lost != null && !tight) Line(Modifier.step(24.dp), sign = { GlyphSign("account", p.bad) }) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
-            if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }
-            if (project != null) Line(Modifier.step(24.dp).press("Say which project it belongs to", onClick = project), sign = { GlyphSign("project", p.textDim) }) { Words("which project is this?", color = p.textSoft) }
+            if (!tight) {
+                Line(Modifier.step(20.dp), sign = if (others > 0) ({ Waits(others) }) else null) { Words(where, Modifier.padding(end = 33.dp), color = p.textDim, lines = if (enlarged) 2 else 1) }
+                if (quota != null) QuotaHead(quota)
+                if (lost != null) Line(Modifier.step(24.dp), sign = { GlyphSign("account", p.bad) }) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
+                if (folds) Line(Modifier.step(34.dp).reach(if (unfolded) "Fold them" else "Show each") { unfolded = !unfolded }, sign = { GlyphSign(if (unfolded) "up" else "down", p.textSoft) }) {
+                    Words(buildAnnotatedString { for ((i, l) in lines.withIndex()) { if (i > 0) append(", "); withStyle(SpanStyle(color = if (l.hot) p.attention else p.textSoft)) { append(l.short) } } }, color = p.textSoft, lines = if (enlarged) 3 else 2)
+                }
+                if (!folds || unfolded) for (l in lines) {
+                    val color = if (l.hot && l.hotWords) p.attention else p.textSoft
+                    Line(
+                        Modifier.step(if (folds) 48.dp else 24.dp).then(if (l.go != null) Modifier.reach(l.label, onClick = l.go) else Modifier), sign = l.icon?.let { { GlyphSign(it, color) } },
+                        end = if (l.end.isEmpty()) null else ({ Words(l.end, color = if (l.hot) p.attention else p.textDim) }),
+                    ) { Words(l.words, color = if (l.strong) p.text else color, strong = l.strong, lines = 2) }
+                }
+            }
         }
         Seal(machine, 24.dp, Modifier.align(Alignment.TopEnd).padding(top = 39.dp * grown - 12.dp, end = Guide.Right), off = off)
-        // The way back is the whole left end of the head.
-        Box(Modifier.matchParentSize()) { Box(Modifier.width(64.dp).fillMaxHeight().press("Back", onClick = back).semantics { contentDescription = if (others > 0) "Back, $others others need you" else "Back" }) }
+        // The way back is the left end of the head, down to what opens there.
+        Box(Modifier.size(64.dp, 58.dp * grown).press("Back", onClick = back).semantics { contentDescription = if (others > 0) "Back, $others others need you" else "Back" })
     }
 }
+
+/** A line of a session's head that leads somewhere: its words, and the [short] of them in the one line that three or more fold into.
+ *  One that is [hot] needs the person, by its words or by what its [end] says. */
+internal class HeadLine(val short: String, val icon: String?, val words: String, val label: String, val hot: Boolean = false, val hotWords: Boolean = true, val end: String = "", val strong: Boolean = false, val go: (() -> Unit)?)
 
 /** How many other sessions need the person, under the way back, which leads to them: a session has
  *  no tabs to say it. The leaf lies a little out into the margin, so that the number at its tip keeps
