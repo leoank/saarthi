@@ -28,8 +28,8 @@ use saarthi_proto::control::v2::Away;
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::Session;
 use saarthi_proto::failure::{fail, why};
-use saarthi_proto::node::v2::CommandResult;
 use saarthi_proto::node::v2::command::Action;
+use saarthi_proto::node::v2::{Command, CommandResult};
 use serde_json::json;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_stream::Stream;
@@ -80,16 +80,26 @@ impl Hub {
         self.by_its_name(node, result).await
     }
 
-    /// The same by an id of its own, waiting longer: a start may have a conversation to fetch.
+    /// The same for `client` by an id of its own, waiting longer: a start may have a conversation to fetch.
     pub(crate) async fn ask_by(
         &self,
+        client: &Who,
         by: &Attempt,
         node: &str,
         session: &str,
         action: Action,
         within: Duration,
     ) -> Result<CommandResult, Status> {
-        let asked = self.live.command_by(by.command.clone(), by.again, node, session, action, within).await;
+        let for_session = if let Who::Session { id, .. } = client { id.clone() } else { String::new() };
+        let (id, session_id, action) = (by.command.clone(), session.into(), Some(action));
+        let cmd = Command { id, session_id, action, again: by.again, for_session, ..Default::default() };
+        let asked = self.live.carry(node, cmd, within).await;
+        if let Ok(result) = &asked
+            && !self.db.may_name(node, &result.session_id).await.map_err(internal)?
+        {
+            tracing::warn!(%node, session = %result.session_id, "a node answers with another node's session");
+            return Err(Status::permission_denied("the machine answers with a session that is another machine's"));
+        }
         by.heard(&asked);
         let result = self.away(node, asked).await?;
         self.by_its_name(node, result).await

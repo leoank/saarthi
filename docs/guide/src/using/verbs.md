@@ -156,6 +156,7 @@ $ saarthi start laptop ~/workspace/app "run the slow tests" --wait          # no
 
 - **It sees itself and the sessions that it started**, with all that those started. It steers those: `send`, `interrupt`, `kill`, `resume`, `fork`, `label`. Itself it can only fork and label. While it is in `plan` it gives work only to those that are in `plan` too. A label that a [quota](../setup/hub.md#quotas) goes by it changes on none. Its machine it knows by name, and no other.
 - **It starts another as it is itself**: on its machine, in its mode, profile, account and with what it is held to. `--mode`, `--profile` and `--account` are left out. It may forbid the other more tools.
+- **In a [sandbox](../setup/sandboxes.md) it starts and forks only in its own directory or below it**, and makes one with `--create` only there. A worktree beside its own is elsewhere: that session you start. On the host it may start one wherever you may.
 - **At most 8 live at once below the first session, 3 deep.** One that is done goes on living until it is ended (`saarthi kill`).
 - **It answers no request**, neither its own nor of one that it started: those are for you, and come to your phone as any other.
 - `saarthi ctl`, `connect`, `cp`, `invite` and what is an admin's are not for a session.

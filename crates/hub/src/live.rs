@@ -99,7 +99,8 @@ pub type Seen = Arc<OnceCell<Vec<(Known, Option<Asker>)>>>;
 
 pub struct Live {
     nodes: Mutex<HashMap<String, NodeLink>>,
-    waiting: Mutex<HashMap<String, oneshot::Sender<CommandResult>>>,
+    /// By the command's id, with the node that was asked.
+    waiting: Mutex<HashMap<String, (String, oneshot::Sender<CommandResult>)>>,
     tunnels: Mutex<HashMap<String, Waiting>>,
     links: AtomicU64,
     /// The stream each node is served on, by its token's name, to be over before the next one's registration is taken.
@@ -281,20 +282,8 @@ impl Live {
         action: command::Action,
         timeout: Duration,
     ) -> Result<CommandResult, Status> {
-        self.command_by(uuid::Uuid::new_v4().simple().to_string(), false, node_id, session_id, action, timeout).await
-    }
-
-    /// The same by an id of the caller's; `again` when the node may have been asked by it before.
-    pub async fn command_by(
-        &self,
-        id: String,
-        again: bool,
-        node_id: &str,
-        session_id: &str,
-        action: command::Action,
-        timeout: Duration,
-    ) -> Result<CommandResult, Status> {
-        let cmd = Command { id, session_id: session_id.to_string(), action: Some(action), again, ..Default::default() };
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let cmd = Command { id, session_id: session_id.into(), action: Some(action), ..Default::default() };
         self.carry(node_id, cmd, timeout).await
     }
 
@@ -311,7 +300,8 @@ impl Live {
         self.carry(node_id, cmd, COMMAND_TIMEOUT).await
     }
 
-    async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
+    /// The same of a command whose id is the caller's.
+    pub(crate) async fn carry(&self, node_id: &str, cmd: Command, timeout: Duration) -> Result<CommandResult, Status> {
         let id = cmd.id.clone();
         let (link, tx) = match self.nodes.lock().await.get(node_id) {
             Some(n) => (n.link, n.tx.clone()),
@@ -329,7 +319,7 @@ impl Live {
         );
         let again = makes.then(|| Command { again: true, ..cmd.clone() });
         let (done, result) = oneshot::channel();
-        self.waiting.lock().await.insert(id.clone(), done);
+        self.waiting.lock().await.insert(id.clone(), (node_id.to_string(), done));
         let sent = tx.send(Ok(HubMessage { body: Some(hub_message::Body::Command(cmd)) })).await;
         let outcome = match sent {
             Err(_) => Err(away("the node went away")),
@@ -378,9 +368,12 @@ impl Live {
         }
     }
 
-    /// Hands a node's answer to the client waiting for it.
-    pub async fn finish(&self, result: CommandResult) {
-        if let Some(done) = self.waiting.lock().await.remove(&result.command_id) {
+    /// Hands a node's answer to the client waiting for it. One to what another node was asked is none.
+    pub async fn finish(&self, node_id: &str, result: CommandResult) {
+        let mut waiting = self.waiting.lock().await;
+        if waiting.get(&result.command_id).is_some_and(|(asked, _)| asked == node_id)
+            && let Some((_, done)) = waiting.remove(&result.command_id)
+        {
             let _ = done.send(result);
         }
     }
@@ -475,6 +468,24 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_command_is_answered_by_the_node_that_was_asked() {
+        let live = Live::new();
+        let (tx, mut asked) = mpsc::channel(1);
+        live.link("n1", tx, Offers::default()).await;
+        let kill = Some(command::Action::Kill(Default::default()));
+        let cmd = Command { id: "c".into(), action: kill, ..Default::default() };
+        let command = live.carry("n1", cmd, COMMAND_TIMEOUT);
+        let answers = async {
+            asked.recv().await.unwrap().unwrap();
+            let said = |note: &str| CommandResult { command_id: "c".into(), note: note.into(), ..Default::default() };
+            live.finish("n2", said("another's")).await;
+            live.finish("n1", said("its own")).await;
+        };
+        let (result, ()) = tokio::join!(command, answers);
+        assert_eq!(result.unwrap().note, "its own");
+    }
     use saarthi_proto::control::v1::{PendingClosedOnNode, PendingOnNode};
     use saarthi_proto::event::v1::{PendingRequest, Session};
 

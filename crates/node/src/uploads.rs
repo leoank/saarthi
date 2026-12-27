@@ -54,8 +54,9 @@ pub fn saved_for(path: &Path, id: &str, roots: &[PathBuf]) -> bool {
 }
 
 /// Saves `photos` in `dir` and returns `text` with a line naming each saved path. Names are
-/// reduced to a safe file name and prefixed with the time, so two photos never collide.
-pub fn save(dir: &Path, text: &str, photos: &[Attachment], now_ms: u64) -> Result<String, String> {
+/// reduced to a safe file name and prefixed with the time, so two photos never collide. In a sandboxed session's `own`
+/// directory, which it writes in too, none goes out of that by a link.
+pub fn save(dir: &Path, own: Option<&Path>, text: &str, photos: &[Attachment], now_ms: u64) -> Result<String, String> {
     if photos.is_empty() {
         return Ok(text.to_string());
     }
@@ -66,7 +67,11 @@ pub fn save(dir: &Path, text: &str, photos: &[Attachment], now_ms: u64) -> Resul
     let mut paths = Vec::new();
     for (i, p) in photos.iter().enumerate() {
         let path = dir.join(format!("{now_ms}-{i}-{}", safe_name(&p.name)));
-        std::fs::write(&path, &p.data).map_err(|e| format!("saving {}: {e}", path.display()))?;
+        let saved = match own {
+            Some(own) => crate::containment::write_in(own, &path, &p.data),
+            None => std::fs::write(&path, &p.data),
+        };
+        saved.map_err(|e| format!("saving {}: {e}", path.display()))?;
         paths.push(path);
     }
     let mut out = text.trim_end().to_string();
@@ -100,8 +105,8 @@ mod tests {
     fn photos_are_saved_and_named_in_the_text() {
         let tmp = tempfile::tempdir().unwrap();
         let d = dir(tmp.path(), None, "s1");
-        let out =
-            save(&d, "what is this?", &[photo("IMG 1.jpg", b"one"), photo("../../etc/x.png", b"two")], 7).unwrap();
+        let out = save(&d, None, "what is this?", &[photo("IMG 1.jpg", b"one"), photo("../../etc/x.png", b"two")], 7)
+            .unwrap();
         let a = d.join("7-0-IMG_1.jpg");
         let b = d.join("7-1-x.png");
         assert_eq!(out, format!("what is this?\n\n[Image: {}]\n[Image: {}]", a.display(), b.display()));
@@ -112,9 +117,9 @@ mod tests {
     #[test]
     fn a_photo_alone_is_the_whole_prompt_and_no_photo_leaves_the_text() {
         let tmp = tempfile::tempdir().unwrap();
-        let out = save(tmp.path(), "  ", &[photo(".hidden", b"x")], 1).unwrap();
+        let out = save(tmp.path(), None, "  ", &[photo(".hidden", b"x")], 1).unwrap();
         assert_eq!(out, format!("[Image: {}]", tmp.path().join("1-0-hidden").display()));
-        assert_eq!(save(tmp.path(), "just text", &[], 1).unwrap(), "just text");
+        assert_eq!(save(tmp.path(), None, "just text", &[], 1).unwrap(), "just text");
     }
 
     #[test]
@@ -129,7 +134,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("uploads");
         let d = dir(&root, None, "s1");
-        save(&d, "x", &[photo("a.jpg", b"1")], 3).unwrap();
+        save(&d, None, "x", &[photo("a.jpg", b"1")], 3).unwrap();
         let roots = [root.clone()];
         let saved = d.join("3-0-a.jpg");
         assert!(saved_for(&saved, "s1", &roots));
@@ -149,6 +154,24 @@ mod tests {
     fn too_much_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let big = vec![0u8; MAX_BYTES + 1];
-        assert!(save(tmp.path(), "x", &[photo("a.jpg", &big)], 1).is_err());
+        assert!(save(tmp.path(), None, "x", &[photo("a.jpg", &big)], 1).is_err());
+    }
+
+    /// It was looked at before, and a session changes what is in its directory while it runs.
+    #[test]
+    fn a_photo_goes_through_no_link_out_of_a_sandbox() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (own, out) = (root.join("own"), root.join("out"));
+        let d = dir(&root, Some(&own), "s1");
+        std::fs::create_dir_all(d.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir(&d).unwrap();
+        save(&d, Some(&own), "x", &[photo("a.jpg", b"1")], 3).unwrap();
+        assert_eq!(std::fs::read(d.join("3-0-a.jpg")).unwrap(), b"1");
+        std::fs::remove_dir_all(&d).unwrap();
+        std::os::unix::fs::symlink(&out, &d).unwrap();
+        save(&d, Some(&own), "x", &[photo("a.plist", b"1")], 4).unwrap_err();
+        assert_eq!(std::fs::read(out.join("4-0-a.plist")).unwrap_or_default(), b"");
     }
 }

@@ -220,11 +220,20 @@ impl Db {
         Ok(samples)
     }
 
+    /// Whether a node may speak of the session called `id` (ADR-0110): one that the record has as its own, or as nobody's
+    /// yet. Whatever a node says beside a session's id is held to this, or to a row that it finds by both.
+    pub(crate) async fn may_name(&self, node_id: &str, id: &str) -> Result<bool> {
+        may_name(&mut *self.pool.acquire().await?, node_id, id).await
+    }
+
     /// The one id of a session its node calls `s.id`: the one the hub has for the harness's session,
     /// deleted or not, when the node lost its state; else what the node says, unless another
-    /// session has it, as where a state directory was copied to a second machine.
+    /// session has it, as where a state directory was copied to a second machine. One that has no id of its harness's yet
+    /// could not be told that it is called otherwise: with another machine's it is refused.
     pub async fn session_id(&self, node_id: &str, s: &Session) -> Result<String> {
+        let may_name = self.may_name(node_id, &s.id).await?;
         if s.harness_session.is_empty() {
+            anyhow::ensure!(may_name && !s.id.is_empty(), "the session is another machine's, or has no id");
             return Ok(s.id.clone());
         }
         let known: Option<String> = sqlx::query_scalar(KNOWN_AS)
@@ -245,7 +254,7 @@ impl Db {
         .bind(node_id)
         .fetch_one(&self.pool)
         .await?;
-        Ok(if taken || s.id.is_empty() { new_session_id() } else { s.id.clone() })
+        Ok(if taken || !may_name || s.id.is_empty() { new_session_id() } else { s.id.clone() })
     }
 
     /// Stores a session; true when this update ends a session the hub had as live, which
@@ -286,7 +295,7 @@ impl Db {
                 }
             }
         }
-        sqlx::query(
+        let done = sqlx::query(
             "INSERT INTO sessions (node_id, id, harness, cwd, transcript_path, launch, pid, account_label, status,
                                    started_ms, ended_ms, profile, account, launched_by, labels, permission_mode, prompt_suggestion, background_tasks, harness_session, caps, at_dialog,
                                    bounds, lent)
@@ -312,7 +321,8 @@ impl Db {
                lent = CASE WHEN launched_by = '' THEN excluded.lent ELSE lent END,
                background_tasks = excluded.background_tasks, at_dialog = excluded.at_dialog,
                work = iif(excluded.ended_ms IS NULL, work, ''), waits = waits AND excluded.ended_ms IS NULL,
-               caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END",
+               caps = CASE WHEN length(excluded.caps) > 0 THEN excluded.caps ELSE caps END
+             WHERE node_id = excluded.node_id",
             // account is set by `set_session_account` when the hub starts or resumes
             // the session, or reported by the node for one started at its terminal under a
             // token (ADR-0046); kept when a restarted node reports the session without one.
@@ -340,6 +350,7 @@ impl Db {
         .bind(s.at_dialog)
         .execute(&self.pool)
         .await?;
+        anyhow::ensure!(done.rows_affected() == 1, "the session is another machine's");
         // A token the node reports (started at its terminal, or switched there): from the
         // session's start when it is the first the hub knows, else from now.
         let first = known.is_none();
@@ -565,6 +576,7 @@ impl Db {
         begun: &Session,
     ) -> Result<bool> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        anyhow::ensure!(may_name(&mut tx, node_id, id).await?, "the session is another machine's");
         // One that was started by way of the hub has all of it from there.
         let there: Option<(String, String)> =
             sqlx::query_as("SELECT launched_by, labels FROM sessions WHERE node_id = ?1 AND id = ?2 AND harness <> ''")
@@ -891,6 +903,16 @@ impl Db {
         Ok(done.rows_affected() == 1)
     }
 
+    /// Forgets where pushes went for whoever `hears_not`, by the name that [`crate::who::Who`] is written with.
+    pub(crate) async fn forget_endpoints(&self, hears_not: impl Fn(&str) -> bool) -> Result<()> {
+        for (endpoint, client) in self.push_endpoints_by_client().await? {
+            if hears_not(&client) {
+                self.remove_push_endpoint(&endpoint).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Every push endpoint with the client that registered it.
     pub async fn push_endpoints_by_client(&self) -> Result<Vec<(String, String)>> {
         Ok(sqlx::query_as("SELECT endpoint, client FROM push_endpoints ORDER BY created_ms")
@@ -964,6 +986,18 @@ use {live_sql, page_sql};
 
 /// What the hub calls a harness's session, deleted or not. The index leaves out those without one, and is used only
 /// when that is said.
+/// [`Db::may_name`], within a transaction.
+pub(crate) async fn may_name(c: &mut sqlx::SqliteConnection, node_id: &str, id: &str) -> Result<bool> {
+    let of: Option<String> = sqlx::query_scalar(
+        "SELECT node_id FROM sessions WHERE id = ?1 UNION ALL SELECT node_id FROM launches WHERE session_id = ?1
+         UNION ALL SELECT node_id FROM deleted_sessions WHERE session_id = ?1 LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(c)
+    .await?;
+    Ok(of.is_none_or(|of| of == node_id))
+}
+
 const KNOWN_AS: &str = "SELECT id FROM sessions WHERE node_id = ?1 AND harness = ?2 AND harness_session = ?3
        AND harness_session <> ''
      UNION ALL SELECT session_id FROM deleted_sessions WHERE node_id = ?1 AND harness_session = ?3 LIMIT 1";

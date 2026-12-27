@@ -60,7 +60,7 @@ at the same time are refused, the second one, so that an app started twice hears
 | **answer a request** | **no** | **no** | no |
 | change the mode, the model, the account; delete | no | no | no |
 
-It starts another **as it is itself**: on its own machine, in its own profile, its own mode and its own account, and with its own `Bounds`. It may add a prompt and forbid tools, and not allow tools or lend anything. At most 8 below the same first session live at once, 3 deep.
+It starts another **as it is itself**: on its own machine, in its own profile, its own mode and its own account, and with its own `Bounds`; from a sandbox in its own directory or below. It may add a prompt and forbid tools, and not allow tools or lend anything. At most 8 below the same first session live at once, 3 deep.
 
 The reason is one: **a session must not get by another's hand what it is refused itself.** A child in a looser mode, or outside the box, or whose held call its parent allows, would each be a way round the person. And so would a child that the person let do more, once its parent is held to `plan`: such a parent gives work to those in `plan` alone, and stops and reads the others as before. The harness says which mode changes nothing (`Harness::only_plans`). So a request of a child is a person's to answer, and shows on the phone as any other, with the session that asked for the child.
 
@@ -81,7 +81,7 @@ For the guide. "Ends" is what is done when it leaks.
 | Holder | What, and where it lies | What it opens | When it leaks | How it ends |
 |---|---|---|---|---|
 | **A person** | a passkey, in their device or its keychain; a cookie of 12 hours in that browser | the admin page as that person: for an admin everything | the passkey does not leave its device; a cookie that is taken opens the page until it is over | remove the passkey, or sign out; offboard the person, which ends all they hold at once |
-| **A phone, a laptop** | `sc_…`, in the Android Keystore or a file of mode 0600; perhaps a tailnet identity | what its person may, from any network that has the hub: for the owner all machines, and a shell where there is a terminal | everything of that person's, until somebody sees it. The page has each one's last call and address | revoke it on the page: its next call fails and its streams close. Take the device off the tailnet. Look at what it invited |
+| **A phone, a laptop** | `sc_…`, in the Android Keystore or a file of mode 0600; perhaps a tailnet identity | what its person may, from any network that has the hub: for the owner all machines, and a shell where there is a terminal | everything of that person's, until somebody sees it. The page has each one's last call and address | revoke it on the page: its next call fails, its streams close, and it is sent no push any more (since 2026-12-27; a hub that starts forgets the endpoints of those let out before). Take the device off the tailnet. Look at what it invited |
 | **A machine** | `sn_…` and `sc_…`, in `identity.toml` or its secret | `sn_…`: to say what its sessions did, to spend its owner's accounts, to read its own sessions' transcripts, to call as one of its sessions. `sc_…`: as a phone's, but for every admin call and every invite | with `sn_…` a stranger can take the machine's place and spend quota; with `sc_…` they are the owner but for admin calls. The accounts' tokens are not there | revoke both; `saarthi invite machine <name> --replace`, by hand or as a new secret. Its sessions go on by themselves on the machine's own way |
 | **An app** | `sa_…`, where the app keeps it | its grant, and of that no more than its owner has: its own sessions on the granted nodes. With the profile `host` that is the machine's user | sessions on those nodes, at the cost of those accounts | revoke it, or take from its grant, which holds from the next call; its sessions are listed and can be ended |
 | **A session** | nothing: a socket that the node knows it by | itself and what it started, on its own machine. **On the host, whatever its user may, the machine's socket included** | there is nothing to leak. An agent that is talked into something has this much | end it, and those below it. The node ends the socket with the session |
@@ -147,6 +147,36 @@ What none of this holds against: root on a machine, root at the hub, and an agen
 - `saarthi mcp` in a session leaves the mode to the hub, as `manual` for all that did not say one was refused to a session in another mode.
 - An agent that was told no more than `not allowed: Spawn on this node` took it for a matter of accounts, and asked its person for another login. The refusals say now what a session may, and how many live.
 - A hub of 0.30 knows no session as a caller: the node says so, and nothing is done by the machine's client instead. A session of a node of 0.30, or under a `saarthi run` of that time, has no socket and calls as before.
+
+**A session in a sandbox starts others in its own directory alone (2026-12-27).** The working directory is what a sandbox lets a session write, so a child in another directory was a way out: a review had a boxed session read and write a project beside its own by starting one there, with nobody asked. By 5's reason it now starts, forks and goes on with sessions only in the directory that it was itself started in, or below, and `create` makes one only below.
+- **The node judges**, by the real path, as it knows the disk and has written down where the session was started, where that cannot say otherwise (`Own::began`). The hub says who asks (`Command.for_session`). What is not there and what is not allowed is refused in the same words.
+- On another machine it starts none, whatever policy somebody stores (`a-boxed-session`, a rule of the hub's own).
+- What else a profile lets it write, a cache, or the main checkout of its worktree's repository, is not its directory: a child there would have the whole of it as its own. Nor is a worktree that it adds beside its own. Such a one its person starts.
+- A session on the host is its person already (4), and nothing changes there.
+- The directory is looked at again just before the sandbox is made, as the session can put a link in its place. Between that and the start of bubblewrap, which follows links, a moment is left; seatbelt goes by the real path.
+
+**What a machine may say (2026-12-27).** A machine's node is a program that its person can change, and people beside the owner have machines. So **a node speaks of its own sessions alone**: of one that the record has as that node's (a session, one that it was asked to start, one deleted), or as nobody's yet. That is one question, `may_name` in `db.rs`, asked with the message at hand and not once for a link. A review found that a node which reported a session by its bare id took over another person's, and read it.
+
+| Where a node names a session | What holds it |
+|---|---|
+| `Session`, and `Register.sessions` | `Db::session_id` asks `may_name`. One with its harness's id is given another id, as where a state directory was copied to a second machine; one without cannot be told of that and is refused. The upsert has the node in its condition |
+| what the policies know of a session | `publish_session` takes an id and reads the record by node and id. What the node says of a session (its launcher too) makes no entity |
+| `Arrival`: events, records | `Batch::open` asks `may_name`; left out, and the link goes on |
+| `Arrival.begun`: who started it, labels, bounds | `Db::begun_there` asks `may_name` |
+| `PendingRequest`, `Register.pending` | a fact of its session, so as an event; who listens is told of what was stored alone |
+| `PendingClosed`, `Register.closed` | found by node and id; nobody is told that another node's is closed |
+| `State.parent` | looked for among the node's own sessions. Of any other the harness's id stays as it was said, so that no `s_…` is learned by it |
+| `CommandResult.command_id` | taken from the node that was asked alone |
+| `CommandResult.session_id`: made for this call before | `may_name`; the start fails |
+| `ClaudeApiHead.session`: whom an answer is counted for | `may_name`, or none |
+| `SessionTranscript` | the entity, which is there by the record alone. A fork is its node's before that is asked for it, and what it inherits is all that a node reads of another's |
+| `TunnelUp.id` | the node that was asked to dial it (ADR-0057) |
+| `saarthi-session`, beside a machine's credential | a session that lives, on the machine whose credential it is (4) |
+| `Session.account`, `AccountRequest` | an account that the node may use (ADR-0113) |
+| `State.windows`: how much of an account is used | believed of the account's owner's machines; of any other's the hub has it by what it relays (ADR-0051) |
+| shells, services, memory, uploads | named within one node, by which they are asked for; a file of a fork's memory is a plain name to the node that takes it (ADR-0087) |
+
+Between nodes a session still moves as it did: a fork has an id of its own and is written down for its node first; a copied state directory gets ids of its own; one deleted stays deleted. A transcript that somebody copied by hand to another machine and forks there no longer shows which session it came from, though both be the same person's.
 
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 

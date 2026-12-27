@@ -165,7 +165,7 @@ impl Hub {
             bounds: Some(held.bounds),
             extras: b.beside.extras,
         });
-        let result = self.ask_by(by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
+        let result = self.ask_by(client, by, &b.node, &id, action, COMMAND_TIMEOUT).await?;
         if let Some(id) = made_before(&id, &result) {
             self.db.forget_launch(&b.node, &by.session).await.map_err(internal)?;
             self.lost(&b.node, &id, begun).await?;
@@ -196,8 +196,7 @@ impl Hub {
             ..begun
         };
         self.db.store_session(node, &over).await.map_err(internal)?;
-        let stored = self.db.session(node, id).await.map_err(internal)?.unwrap_or(over);
-        publish_session(self, node, stored).await.map_err(internal)
+        publish_session(self, node, id).await.map_err(internal)
     }
 
     /// Goes on with a session that ended: under its own id, or as a fork, whose id comes back.
@@ -221,6 +220,9 @@ impl Hub {
         let under = self.under(account.clone(), session.account.clone(), whose, model.clone()).await?;
         self.may_use_usual(client, &under)?;
         let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
+        if !prompt.is_empty() {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
         let account_ = self.account(&under)?;
         if !by.again {
             let whose = self.spends(&session);
@@ -255,7 +257,7 @@ impl Hub {
             bounds: Some(held.bounds),
             extras: beside.extras.clone(),
         });
-        let mut result = self.ask_by(by, node, id, action, CARRY_TIMEOUT).await?;
+        let mut result = self.ask_by(client, by, node, id, action, CARRY_TIMEOUT).await?;
         // The node cannot go on from the copy it has, so what the hub has goes on beside it (ADR-0099).
         if !result.fork_in.is_empty() {
             let fork = ForkRequest {
@@ -301,7 +303,7 @@ impl Hub {
         self.may_session(client, "Prompt", node, id, json!({})).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
-        let result = self.ask_by(by, node, id, action, COMMAND_TIMEOUT).await;
+        let result = self.ask_by(client, by, node, id, action, COMMAND_TIMEOUT).await;
         if let Some(note) = note.filter(|_| !result.as_ref().is_ok_and(|r| r.ok)) {
             self.db.forget_sent(note).await.map_err(internal)?;
         }
@@ -333,7 +335,10 @@ impl Hub {
         then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
-        self.ask_by(by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
+        if then_prompt.is_some() {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
+        self.ask_by(client, by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
 
     pub(crate) async fn unqueue_prompt(
@@ -345,6 +350,9 @@ impl Hub {
         send: bool,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Unqueue", node, id, json!({})).await?;
+        if send {
+            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        }
         self.ask(node, id, Action::Unqueue(Unqueue { queued_id, send })).await
     }
 

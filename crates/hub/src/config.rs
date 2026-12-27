@@ -94,6 +94,10 @@ impl Hub {
         people::load_tokens(&db, Kind::Node, &node_tokens, &authz).await?;
         let app_tokens = Tokens::default();
         people::load_tokens(&db, Kind::App, &app_tokens, &authz).await?;
+        // Of those let out before this did it, and of lines that are gone from a token file.
+        let names = |kind, of: &Tokens| of.names().into_iter().map(move |n| people::heard_as(kind, &n));
+        let hear: Vec<_> = names(Kind::Client, &client_tokens).chain(names(Kind::App, &app_tokens)).collect();
+        db.forget_endpoints(|client| !hear.iter().any(|h| h == client)).await?;
         crate::apps::tell(&db, &authz, "").await?;
         accounts.load(&db, cfg.secrets_key.as_ref(), &authz).await?;
         tracing::info!(names = ?accounts, "accounts");

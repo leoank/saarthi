@@ -236,14 +236,7 @@ impl Files for Plain {
 /// repository knows of it. A `.git` file that names another repository makes nothing of that one's.
 fn places(cwd: &Path) -> Vec<PathBuf> {
     let root = crate::fork::memory_root(cwd);
-    let trees = || std::fs::read_dir(root.join(".git/worktrees")).into_iter().flatten().flatten();
-    let known = || {
-        trees().filter_map(|t| std::fs::read_to_string(t.path().join("gitdir")).ok()).any(|git| {
-            let tree = Path::new(git.trim()).parent().and_then(|t| t.canonicalize().ok());
-            tree.is_some_and(|t| cwd.starts_with(t))
-        })
-    };
-    let counts = root != cwd && (cwd.starts_with(&root) || known());
+    let counts = root != cwd && (cwd.starts_with(&root) || crate::fork::lists(&root.join(".git/worktrees"), cwd));
     std::iter::once(cwd.to_path_buf()).chain(counts.then(|| root.clone())).collect()
 }
 

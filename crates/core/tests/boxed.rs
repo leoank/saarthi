@@ -13,6 +13,7 @@ use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Hub, Machine, Node, Options};
 use saarthi_proto::control::v1::control_service_client::ControlServiceClient;
 use saarthi_proto::control::v1::*;
+use saarthi_proto::control::v2;
 use saarthi_proto::event::v1::Session;
 use tonic::transport::Channel;
 
@@ -165,6 +166,58 @@ impl Fleet {
     }
 }
 
+impl Fleet {
+    /// By its socket, as anything in its sandbox can: a directory that it cannot read is not to be had by another's hand.
+    async fn starts_others_in_its_own_directory_alone(&self, home: &Path, id: &str) {
+        let work = home.join("work");
+        for d in ["other", "app2", "app/sub"] {
+            std::fs::create_dir_all(work.join(d)).unwrap();
+        }
+        std::os::unix::fs::symlink(work.join("other"), work.join("app/link")).unwrap();
+        let by = |own: String| {
+            let socket = home.join("st/box/s").join(&own.replace('-', "")[..16]).join("control.sock");
+            saarthi_client::Hub::over(saarthi_client::over_socket(&socket), saarthi_client::Token::None)
+        };
+        let known = async |id: &str| self.session(id, |s| !s.harness_session.is_empty()).await;
+        let its = by(known(id).await.harness_session);
+        let start = async |by: &saarthi_client::Hub, dir: PathBuf, create: bool, from: Option<&str>| {
+            let from = from.map(|s| v2::From { session: s.into(), ..Default::default() });
+            let r = v2::StartRequest { cwd: dir.to_string_lossy().into(), create, from, ..Default::default() };
+            by.ask(r, |c, r| async move { c.sessions().start(r).await }).await.map(|s| s.session)
+        };
+        let not = [
+            ("other", false),
+            ("app2", false),
+            ("", false),
+            ("app/link", false),
+            ("app/../other", false),
+            ("new", true),
+            ("app/link/new", true),
+            ("nowhere", false),
+        ];
+        for (dir, create) in not {
+            for from in [None, Some(id)] {
+                let e =
+                    start(&its, work.join(dir), create, from).await.expect_err(&format!("{dir} {from:?}")).to_string();
+                assert!(e.contains("in its own directory alone") && e.contains("ask your person"), "{dir}: {e}");
+            }
+        }
+        assert!(!work.join("new").exists() && !work.join("other/new").exists(), "nor is one made");
+        let app = work.join("app");
+        let there = start(&its, app.clone(), false, None).await.unwrap();
+        let fork = start(&its, app.join("sub"), false, Some(id)).await.unwrap();
+        let below = start(&its, app.join("made/here"), true, None).await.unwrap();
+        assert!(app.join("made/here").is_dir());
+        // The one below has only that.
+        let s = known(&below).await;
+        let e = start(&by(s.harness_session), app, false, None).await.unwrap_err().to_string();
+        assert!(e.contains("app/made/here, or below it"), "{e}");
+        for id in [there, fork, below] {
+            self.end(&s.node_id, &id).await;
+        }
+    }
+}
+
 fn options(home: &Path, name: &str, hub: &str) -> Options {
     let mut o = Options::new(name, home.join("st"));
     o.hub = Some(Hub::direct(hub, format!("t-{name}")));
@@ -250,6 +303,7 @@ async fn sessions_of_a_sandbox_go_on_and_are_forked_each_in_a_directory_of_its_o
         assert!(said.contains(&format!("session:{id}")), "{said:?}");
     }
     std::fs::remove_file(app.join("cmd")).unwrap();
+    f.starts_others_in_its_own_directory_alone(&a_home, &two).await;
     for id in [&one, &two] {
         let path = f.transcript(id, TURN).await;
         let s = f.session(id, |_| true).await;

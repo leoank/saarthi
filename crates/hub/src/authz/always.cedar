@@ -18,6 +18,11 @@ when {
   !(principal in Saarthi::Role::"admin" || principal in Saarthi::Role::"member" || principal in Saarthi::Role::"monitor")
 };
 
+// A session in a sandbox starts others in its own directory alone, which its own machine judges.
+@id("a-boxed-session")
+forbid (principal is Saarthi::Session, action == Saarthi::Action::"Spawn", resource is Saarthi::Node)
+when { principal.profile.sandboxed && resource != principal.node };
+
 // An app that was revoked, for the sessions of its that run on.
 @id("the-revoked-app")
 forbid (principal is Saarthi::App, action, resource)

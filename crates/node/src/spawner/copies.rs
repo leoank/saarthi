@@ -121,9 +121,10 @@ impl Spawner {
         let harness = self.sessions.harness_wanted(harness).await?;
         // One that was started in a sandbox here goes on in it, where it was started, whatever it left behind.
         let boxed = self.contained.profiles.all().find_map(|p| Some((p.clone(), p.own(id)?.began()?)));
+        let within = given.within.as_deref();
         let (dir, profile) = match boxed {
-            Some((profile, began)) => (self.allowed(&began.to_string_lossy(), false)?, Some(profile)),
-            None => match self.found(&*harness, id, cwd, ran_in).await? {
+            Some((profile, began)) => (self.allowed(&began.to_string_lossy(), false, within)?, Some(profile)),
+            None => match self.found(&*harness, id, cwd, ran_in, within).await? {
                 Ok(found) => found,
                 Err(fork) => return Ok(fork),
             },
@@ -173,15 +174,16 @@ impl Spawner {
         id: &str,
         cwd: &str,
         ran_in: &str,
+        within: Option<&Path>,
     ) -> Result<Result<(PathBuf, Option<Profile>), Resumed>, Refusal> {
         let here = self.belongs_here(harness, cwd, id).await;
         let own = here.as_ref().and_then(|(path, own)| {
-            let own = self.allowed(own, false).ok()?;
+            let own = self.allowed(own, false, within).ok()?;
             // Where the harness would find it, and no other.
             let name = crate::fork::project(harness.records()?, &own.to_string_lossy());
             path.parent()?.ends_with(name).then_some(own)
         });
-        let dir = own.map_or_else(|| self.allowed(cwd, false), Ok)?;
+        let dir = own.map_or_else(|| self.allowed(cwd, false, within), Ok)?;
         let records = harness.records();
         let has = |config: &Path| records.is_some_and(|r| r.path(config, &dir.to_string_lossy(), id).exists());
         let local = if has(self.sessions.config_of(harness)) {
@@ -217,14 +219,19 @@ impl Spawner {
     /// resumed, under the profile asked for as any start is. Where the source itself ran, its lines
     /// are written as they are but for the session's id: claude keeps its thinking and its prompt cache
     /// only while nothing before them changed.
-    pub async fn fork(self: &Arc<Self>, id: &str, f: &saarthi_proto::node::v2::Fork) -> Result<Carried, Refusal> {
+    pub async fn fork(
+        self: &Arc<Self>,
+        id: &str,
+        f: &saarthi_proto::node::v2::Fork,
+        within: Option<&Path>,
+    ) -> Result<Carried, Refusal> {
         if uuid::Uuid::parse_str(id).is_err() {
             return Err("the session id is not a UUID".into());
         }
         let harness = self.sessions.harness_wanted(&f.harness).await?;
         let records = harness.records().ok_or("its harness keeps no records to fork from")?;
         let profile = self.contained.profiles.get(&f.profile)?.cloned();
-        let dir = self.allowed(&f.cwd, f.create)?;
+        let dir = self.allowed(&f.cwd, f.create, within)?;
         if self.transcript_here(&*harness, &f.cwd, id).await.is_some() {
             return Err("a session with that id is already here".into());
         }
@@ -345,7 +352,7 @@ impl Spawner {
             checkout: text(crate::fork::checkout(dir).unwrap_or(Path::new(""))),
             home: std::env::var("HOME").unwrap_or_default(),
             config: text(&config),
-            project: text(&crate::fork::memory_root(dir)),
+            project: text(&crate::fork::memory_of(dir, own.is_some())),
         };
         let path = harness.records().ok_or("its harness keeps no records")?.path(&config, &to.cwd, id);
         if let Some(own) = own {
@@ -447,12 +454,15 @@ impl Spawner {
     pub async fn for_a_fork(&self, id: &str, cwd: &str, no_memory: bool) -> ForFork {
         let harness = self.sessions.harness_of(id).await;
         let here = self.belongs_here(&*harness, cwd, id).await;
-        let own = here.as_ref().map_or(cwd, |(_, own)| own);
         // The one it ran in. A sandboxed session's project is another than the host's of the same name.
         let profile = here.as_ref().and_then(|(path, _)| {
             self.contained.profiles.all().find(|p| p.dirs_of(&*harness).iter().any(|d| path.starts_with(d)))
         });
         let sandboxed = profile.is_some();
+        // Where it was started, as the node wrote it down: what a sandboxed session's transcript says of that it may have
+        // written itself.
+        let began = profile.and_then(|p| p.own(id)?.began());
+        let own = began.unwrap_or_else(|| here.as_ref().map_or(cwd, |(_, own)| own).into());
         // A sandboxed session's memory is its profile's.
         let config = here
             .as_ref()
@@ -464,9 +474,9 @@ impl Spawner {
             tokio::spawn(async move { sessions.read_late(&path, &profiles).await });
         }
         ForFork {
-            memory: if no_memory { Vec::new() } else { self.read_memory(own, config.as_deref()) },
+            memory: if no_memory { Vec::new() } else { self.read_memory(&own, config.as_deref(), sandboxed) },
             last_line: here.as_ref().and_then(last).unwrap_or_default(),
-            standing: self.standing(Path::new(own), sandboxed).await,
+            standing: self.standing(&own, sandboxed).await,
         }
     }
 
@@ -510,14 +520,14 @@ impl Spawner {
             branch: of("branch="),
             commit: of("commit="),
             changed: of("changed=").parse().ok(),
-            project: crate::fork::memory_root(dir).to_string_lossy().into_owned(),
+            project: crate::fork::memory_of(dir, sandboxed).to_string_lossy().into_owned(),
         }
     }
 
     /// The project memory of the directory `cwd`, from the config directory `ran_in` of a session there, or,
     /// that not known, this node's own, else a sandboxed profile's that has one (ADR-0087).
-    fn read_memory(&self, cwd: &str, ran_in: Option<&Path>) -> Vec<MemoryFile> {
-        let (harness, root) = (self.sessions.harness(), crate::fork::memory_root(Path::new(cwd)));
+    fn read_memory(&self, cwd: &Path, ran_in: Option<&Path>, boxed: bool) -> Vec<MemoryFile> {
+        let (harness, root) = (self.sessions.harness(), crate::fork::memory_of(cwd, boxed));
         let Some(records) = harness.records() else { return Vec::new() };
         let own = self.sessions.claude_dir();
         let shared = self.contained.profiles.all().filter_map(Profile::shared);

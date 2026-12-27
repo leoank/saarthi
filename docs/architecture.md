@@ -229,7 +229,8 @@ away included. The harness's own id is an attribute (`Session.harness_session`).
 session goes by its harness's id, as its files and hooks do, and the link translates both ways
 (`ids.rs`, which keeps them in `session-ids` in the state directory). The hub takes a node's id as
 it is, unless it knows the harness's session under another: then the node lost its state, and is told
-the right one as it registers or as it reports the session.
+the right one as it registers or as it reports the session. An id that the record has as another node's it
+takes from no message (`Db::may_name`; the table in ADR-0110 has each): a node speaks of its own sessions alone.
 
 **Ending.** The node sees a spawned process exit, a pid leave the registry, or a SessionEnd
 hook. When a node registers, the hub ends every session it has as live that the node does not
@@ -560,7 +561,8 @@ an entity set that follows nodes, sessions, accounts and people.
 - What an app or a session starts has a `Line` (`line.rs`), written before the node is asked: the person, the app, the sessions above and who launched the first. Its entity
   is *in* all above it, so the policies say `resource in principal`, and a deleted one between them breaks nothing. The line is what quotas and numbers count by.
 - A session starts another as it is itself (`Hub::like_itself`): what it does not say is filled in with its own, and what it says otherwise the policies refuse. How deep
-  that is and how many live is asked of them with each start and resume; those on their way are counted too (`line::Starting`).
+  that is and how many live is asked of them with each start and resume; those on their way are counted too (`line::Starting`). Where, the node judges, which is told who
+  asks (`Command.for_session`): from a sandbox only in the directory that the session was started in, or below (`Spawner::keeps_to`).
 - What a session never may, `Resolve` among it, is no action of a session's in the schema: no policy can give it.
 - Whoever is in no role, as the offboarded are, and an app without a credential may nothing (`authz/always.cedar`): what acts for them may run on.
 - The policies are a bootstrap set, built in (`default.cedar`) or from `--policies` and read
@@ -687,7 +689,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `refusals` | The last calls the policies refused |
 | `activity` | Each caller's last call |
 | `calls` | Calls per caller and hour, for 30 days |
-| `push_endpoints` | UnifiedPush endpoints, by client |
+| `push_endpoints` | UnifiedPush endpoints, by client; gone with its credential, a rotated one too |
 
 - **Secrets.** The tokens of the `--accounts` file are in no table. Those of accounts added on the admin
   page are sealed with XChaCha20-Poly1305 under `--secrets-key-file`. Lines are stored as they

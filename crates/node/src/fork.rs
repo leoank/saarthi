@@ -41,6 +41,27 @@ pub fn memory_root(cwd: &Path) -> PathBuf {
     }
 }
 
+/// The same for a session, of which one that is `boxed` may have written those files itself: the repository's when that knows
+/// of the worktree, and else the checkout's own.
+pub fn memory_of(cwd: &Path, boxed: bool) -> PathBuf {
+    let cwd = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let root = memory_root(&cwd);
+    match !boxed || cwd.starts_with(&root) || [".git/worktrees", "worktrees"].iter().any(|t| lists(&root.join(t), &cwd))
+    {
+        true => root,
+        false => checkout(&cwd).unwrap_or(&cwd).to_path_buf(),
+    }
+}
+
+/// Whether one of a repository's `worktrees` is where `dir` is.
+pub fn lists(worktrees: &Path, dir: &Path) -> bool {
+    let trees = std::fs::read_dir(worktrees).into_iter().flatten().flatten();
+    trees.filter_map(|t| std::fs::read_to_string(t.path().join("gitdir")).ok()).any(|git| {
+        let tree = Path::new(git.trim()).parent().and_then(|t| t.canonicalize().ok());
+        tree.is_some_and(|t| dir.starts_with(t))
+    })
+}
+
 /// The name the harness made of the directory `cwd`, that of the one its records are in.
 pub fn project(records: &dyn Records, cwd: &str) -> String {
     let path = records.path(Path::new(""), cwd, "x");
@@ -257,6 +278,36 @@ mod tests {
             ("linked", "plain"),
         ] {
             assert_eq!(memory_root(&root.join(cwd)), root.join(memory), "{cwd}");
+        }
+    }
+
+    /// The files that say of whose repository a directory is are a session's to write.
+    #[test]
+    fn a_repository_says_itself_which_directories_are_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = |path: &str, text: String| {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), text).unwrap();
+        };
+        for (tree, repository, trees) in
+            [("wt", "plain", "plain/.git/worktrees"), ("bare/main", "bare/.bare", "bare/.bare/worktrees")]
+        {
+            let common = trees.trim_end_matches("/worktrees");
+            std::fs::create_dir_all(root.join(tree).join("sub")).unwrap();
+            file(&format!("{trees}/x/gitdir"), format!("{}/.git\n", root.join(tree).display()));
+            file(&format!("{trees}/x/commondir"), "../..\n".into());
+            file(&format!("{tree}/.git"), format!("gitdir: {}/x\n", root.join(trees).display()));
+            // Its own `.git` says that it is of the same.
+            let forged = format!("forged-{repository}");
+            file(&format!("{forged}/.git"), "gitdir: ./made\n".into());
+            file(&format!("{forged}/made/commondir"), format!("{}\n", root.join(common).display()));
+            let (tree, forged) = (root.join(tree), root.join(forged));
+            assert_eq!(memory_root(&forged), root.join(repository), "as it says");
+            assert_eq!(memory_of(&forged, true), forged);
+            for dir in [&tree, &tree.join("sub")] {
+                assert_eq!(memory_of(dir, true), root.join(repository));
+            }
         }
     }
 

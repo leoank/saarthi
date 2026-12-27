@@ -856,6 +856,10 @@ impl<'a> Batch<'a> {
     }
 
     pub(crate) async fn open(&mut self, id: &str, now_ms: i64) -> Result<Option<Open>> {
+        if !crate::db::may_name(self.c, self.node_id, id).await? {
+            tracing::warn!(session = %id, node = %self.node_id, "events of another node's session are left out");
+            return Ok(None);
+        }
         // An event may come before its session is heard of, as when the hub lost its database.
         sqlx::query(
             "INSERT INTO sessions (id, node_id, harness, harness_session, cwd, transcript_path, launch, pid,
@@ -868,17 +872,13 @@ impl<'a> Batch<'a> {
         .execute(&mut *self.c)
         .await?;
         let r = sqlx::query(
-            "SELECT n, node_id, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
+            "SELECT n, last_seq, upto, lines, title, title_source, git_branch, parent_id, first_prompt,
                     last_reply, model, effort, last_turn, state, forked_at, thinned_ms, work,
                     ended_ms IS NOT NULL AND harness <> '' AS over FROM sessions WHERE id = ?1",
         )
         .bind(id)
         .fetch_one(&mut *self.c)
         .await?;
-        if r.get::<String, _>("node_id") != self.node_id {
-            tracing::warn!(session = %id, node = %self.node_id, "events of another node's session are left out");
-            return Ok(None);
-        }
         let n = r.get("n");
         Ok(Some(Open {
             n,
@@ -1083,9 +1083,10 @@ impl<'a> Batch<'a> {
         if s.chain.len() > 1 || s.forked {
             p.parent = None;
         }
+        // Of another node's session it is not told by what name the hub knows that.
         if let Some(own) = &p.parent {
             let known: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM sessions WHERE harness_session = ?2 AND n <> ?3 ORDER BY node_id <> ?1 LIMIT 1",
+                "SELECT id FROM sessions WHERE node_id = ?1 AND harness_session = ?2 AND n <> ?3 LIMIT 1",
             )
             .bind(self.node_id)
             .bind(own)

@@ -198,7 +198,7 @@ impl Spawner {
     /// empty one is not any more.
     pub async fn folder(&self, harness: &str, cwd: &str, seen: Option<&str>, by: &str) -> Result<v2::Folder, Refusal> {
         let harness = self.sessions.harness_called(harness).map_err(Refusal::invalid)?;
-        let dir = self.allowed(cwd, false).map_err(Refusal::invalid)?;
+        let dir = self.allowed(cwd, false, None).map_err(|e| Refusal::invalid(e.message))?;
         let config = self.own_config(&*harness);
         let stands = match seen {
             Some(seen) => Some(self.trust.give(&*harness, &dir, config, seen, by)?),
@@ -294,7 +294,8 @@ impl Spawner {
         }
         let harness = self.sessions.harness_wanted(harness).await?;
         let profile = self.contained.profiles.get(profile).map_err(Refusal::invalid)?.cloned();
-        let dir = self.allowed(cwd, create).map_err(Refusal::invalid)?;
+        let dir = self.allowed(cwd, create, given.within.as_deref());
+        let dir = dir.map_err(|e| if e.why.is_none() { Refusal::invalid(e.message) } else { e })?;
         self.start(harness, id, &dir, prompt, model, mode, false, profile.as_ref(), account, given).await
     }
 
@@ -460,6 +461,10 @@ impl Spawner {
         let own = at.env.iter().rfind(|(name, _)| name == own_socket::VARIABLE).cloned();
         if invocation.args.iter().any(|a| a == "--settings") {
             held::say(&mut invocation.args, own);
+        }
+        // A session that may write there may have put a link in its place since it was looked at.
+        if contained.is_some() && dir.canonicalize().ok().as_deref() != Some(dir) {
+            return Err(Refusal::invalid(format!("{} is not the directory any more that it was", dir.display())));
         }
         let child = way.spawn(&at, self.program(&*harness), &invocation.args).await?;
         let Child { pid, mut stdin, stdout, stderr, proc: mut child } = child;
@@ -665,7 +670,7 @@ impl Spawner {
         own.prepare(harness, files, user)?;
         own.begin(dir)?;
         let memory = match harness.records() {
-            Some(records) => own.remember(records, &crate::fork::memory_root(dir))?,
+            Some(records) => own.remember(records, &crate::fork::memory_of(dir, true))?,
             None => None,
         };
         // Where its login is only the login shell may have said, which is where the node reads it for the session: it is in no
@@ -1705,8 +1710,8 @@ echo closed >> LOG
             ..Default::default()
         };
         let new = uuid::Uuid::new_v4().to_string();
-        assert!(spawner.fork(&id, &fork).await.unwrap_err().contains("already here"));
-        spawner.fork(&new, &fork).await.unwrap();
+        assert!(spawner.fork(&id, &fork, None).await.unwrap_err().contains("already here"));
+        spawner.fork(&new, &fork, None).await.unwrap();
         let text = log_has(&log, "another way").await;
         assert!(text.contains(&format!("--resume {new}")) && text.contains("proxy=403"), "{text}");
         let copy = crate::sessions::transcript_path(&own(&new).join("claude"), &cwd, &new);
@@ -1870,6 +1875,50 @@ echo closed >> LOG
         let now = spawner.standing(&repo, false).await;
         assert_eq!((now.commit, now.changed), (git(&["rev-parse", "--short", "HEAD"]), Some(2)));
         assert!(ran.exists(), "which counting the changes does run");
+    }
+
+    /// What a session in a sandbox writes of where it is, a transcript or a repository's `.git`, brings no other project's memory
+    /// into it by way of its fork.
+    #[tokio::test]
+    async fn a_sandboxed_session_forks_with_the_memory_of_its_own_project() {
+        let f = fixture();
+        let base = f._dir.path().canonicalize().unwrap();
+        let backend = if cfg!(target_os = "macos") { "seatbelt" } else { "bubblewrap" };
+        let profiles = format!("[profiles.box]\nbackend = \"{backend}\"\nstate_dir = \"{}/state\"\n", base.display());
+        let profiles = Profiles::parse(&profiles, &base).unwrap();
+        let profile = profiles.all().next().unwrap().clone();
+        let roots = std::slice::from_ref(&f.root);
+        let contained = Contained { profiles, ..Default::default() };
+        let spawner = Spawner::new("none".into(), "/bin/sh".into(), roots, None, contained, f.sessions.clone(), None);
+        let (own, other) = (f.root.join("repo"), f.root.join("other"));
+        let put = |file: PathBuf, text: String| {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        let memory = |project: &Path| {
+            let file = crate::sessions::transcript_path(&base.join("state/claude"), &project.to_string_lossy(), "x");
+            file.with_file_name("memory").join("MEMORY.md")
+        };
+        put(other.join(".git/HEAD"), String::new());
+        put(memory(&own), "its own".into());
+        put(memory(&other), "another's".into());
+        let has = async |id: &str| {
+            let memory = spawner.for_a_fork(id, &own.to_string_lossy(), false).await.memory;
+            memory.into_iter().map(|m| String::from_utf8(m.content).unwrap()).collect::<Vec<_>>()
+        };
+        let begins = |filed: &Path| {
+            let id = uuid::Uuid::new_v4().to_string();
+            let its = profile.own(&id).unwrap();
+            let line = json!({"type": "user", "uuid": "u", "cwd": filed}).to_string();
+            put(crate::sessions::transcript_path(&its.claude(), &filed.to_string_lossy(), &id), line);
+            its.begin(&own).unwrap();
+            id
+        };
+        assert_eq!(has(&begins(&own)).await, ["its own"]);
+        assert_eq!(has(&begins(&other)).await, ["its own"], "filed as if it were there");
+        put(own.join(".git"), "gitdir: ./made\n".into());
+        put(own.join("made/commondir"), other.join(".git").display().to_string());
+        assert_eq!(has(&begins(&own)).await, ["its own"], "as if it were a worktree of that");
     }
 
     /// A transcript that names only another directory than the one it is filed under is resumed

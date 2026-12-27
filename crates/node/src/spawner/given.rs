@@ -16,6 +16,8 @@ use crate::refusal::Refusal;
 pub struct Given {
     pub bounds: Bounds,
     pub extras: Extras,
+    /// The directory in which it is to be, or below: that of the session in a sandbox which starts it.
+    pub within: Option<PathBuf>,
 }
 
 /// The node's own server, by which a session asks its person.
@@ -23,7 +25,7 @@ const OWN: &str = "saarthi";
 
 impl Given {
     pub fn new(bounds: &Option<Bounds>, extras: &Option<Extras>) -> Self {
-        Self { bounds: bounds.clone().unwrap_or_default(), extras: extras.clone().unwrap_or_default() }
+        Self { bounds: bounds.clone().unwrap_or_default(), extras: extras.clone().unwrap_or_default(), within: None }
     }
 
     /// Whether a session may be started with it at all. A refusal names a variable or a server and never what it

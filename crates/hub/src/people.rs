@@ -321,7 +321,7 @@ async fn hear_no_more(hub: &Hub, machines: &[String]) -> Result<(), Status> {
                 for s in hub.db.end_turns(&node, &session.id, now_ms()).await? {
                     crate::node_service::tell(hub, s).await?;
                 }
-                crate::node_service::publish_session(hub, &node, session).await?;
+                crate::node_service::publish_session(hub, &node, &session.id).await?;
             }
             // One that was away already has no link that ends.
             hub.show_node(&node).await?;
@@ -361,6 +361,9 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         let with = sqlx::query_scalar::<_, String>("SELECT person FROM shares WHERE account = ?1").bind(a);
         had.push((a, with.fetch_all(&hub.db.pool).await.map_err(internal)?));
     }
+    let holders = |kind| tokens_of(hub, kind).holders().into_iter().map(|(_, h)| h).filter(|h| h.person == name);
+    let hears: Vec<String> =
+        [Kind::Client, Kind::App].into_iter().flat_map(|k| holders(k).map(move |h| heard_as(k, &h.name))).collect();
     let mut tx = hub.db.pool.begin().await.map_err(internal)?;
     for q in [
         "UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE person = ?1 AND revoked_ms IS NULL",
@@ -389,6 +392,7 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         hub.app_tokens.remove(id);
         hub.activity.revoke(id);
     }
+    hub.db.forget_endpoints(|client| hears.iter().any(|h| h == client)).await.map_err(internal)?;
     for a in &accounts {
         hub.accounts.remove(a);
     }
@@ -403,6 +407,15 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     }
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");
     Ok(())
+}
+
+/// As a credential's pushes are filed, by the name of who calls with it; a machine has none.
+pub(crate) fn heard_as(kind: Kind, name: &str) -> String {
+    match kind {
+        Kind::Client => name.into(),
+        Kind::App => format!("app:{name}"),
+        Kind::Node => format!("node:{name}"),
+    }
 }
 
 pub(crate) fn tokens_of(hub: &Hub, kind: Kind) -> &Tokens {
@@ -647,6 +660,9 @@ pub(crate) async fn revoke(hub: &Hub, id: &str, by: &str) -> Result<(), Status> 
     tx.commit().await.map_err(internal)?;
     tokens_of(hub, kind).remove(id);
     hub.activity.revoke(id);
+    // Rotated, it is told where to anew, by whoever has the new one.
+    let its = heard_as(kind, &name);
+    hub.db.forget_endpoints(|client| client == its).await.map_err(internal)?;
     if kind == Kind::App {
         crate::apps::tell(&hub.db, &hub.authz, &name).await.map_err(internal)?;
         hub.live.tell(News::Rights);
@@ -746,6 +762,32 @@ pub async fn credentials(hub: &Hub) -> Result<Vec<Credential>, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_endpoint_ends_with_the_credential_that_it_was_told_by() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = async |clients: &str| {
+            let cfg = crate::config::Config::new(
+                dir.path().join("hub.db"),
+                Tokens::parse("").unwrap(),
+                Tokens::parse(clients).unwrap(),
+            );
+            Hub::build(cfg).await.unwrap()
+        };
+        let hears = async |hub: &Hub| {
+            let all = hub.db.push_endpoints_by_client().await.unwrap();
+            all.into_iter().map(|(_, client)| client).collect::<Vec<_>>()
+        };
+        let hub = build("phone t-phone\nlost t-lost\nold t-old\n").await;
+        for client in ["phone", "lost", "old"] {
+            hub.db.add_push_endpoint(client, &format!("http://up/{client}"), 1).await.unwrap();
+        }
+        let id = hub.client_tokens.holders().into_iter().find(|(_, h)| h.name == "lost").unwrap().1.id;
+        rotate_token(&hub, &id, "x").await.unwrap();
+        assert_eq!(hears(&hub).await, ["phone", "old"], "whoever had it before is not who has the new one");
+        // Its line is gone from the file, or it was revoked by a hub that did not forget.
+        assert_eq!(hears(&build("phone t-phone\nlost t-lost\n").await).await, ["phone"]);
+    }
 
     #[test]
     fn a_minted_token_names_its_kind_and_carries_256_bits() {

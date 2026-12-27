@@ -1105,6 +1105,31 @@ mod tests {
         assert!(a.allows(&who("phone"), "Kill", res, json!({})));
     }
 
+    /// What a sandbox holds, no policy lets out by way of another machine, where nobody knows the session's directory.
+    #[test]
+    fn a_session_in_a_sandbox_starts_none_on_another_machine_whatever_the_policies() {
+        let a = Authz::new(DEFAULT_POLICIES, ["phone"], []).unwrap();
+        a.set_stored(vec![("all".into(), "permit (principal, action, resource);".into())]).unwrap();
+        a.set_node("n1", &[("box".into(), true)]).unwrap();
+        a.set_node("n2", &[("box".into(), true)]).unwrap();
+        for (id, profile) in [("boxed", "box"), ("host", "")] {
+            let s = Session {
+                id: id.into(),
+                profile: profile.into(),
+                launched_by: "client:phone".into(),
+                ..Default::default()
+            };
+            a.set_session("n1", &s).unwrap();
+        }
+        let starts = |id: &str, node: &str| {
+            let first = "client:phone".to_string();
+            let who = Who::Session { id: id.into(), node: "n1".into(), person: OWNER.into(), app: None, first };
+            a.allows(&who, "Spawn", Res::Node(node), spawn_context(node, "", "", "", ""))
+        };
+        assert!(starts("boxed", "n1") && !starts("boxed", "n2"));
+        assert!(starts("host", "n1") && starts("host", "n2"));
+    }
+
     /// A policy written before there was such a right gives none of them.
     #[test]
     fn a_permit_on_operating_gives_nothing_beside_a_persons_settings() {

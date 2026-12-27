@@ -49,6 +49,8 @@ In plain words:
 - **On macOS a sandbox has IPv4 alone**, as an IPv6 socket could reach this machine's own ports past the rule that closes them. A program that
   speaks IPv4 through IPv6 sockets, as Java does, has to be told (`-Djava.net.preferIPv4Stack=true`), and on a network that has only IPv6 a sandbox reaches no host.
 - An agent's socket in `env` (`SSH_AUTH_SOCK`) lets the session use your keys, though not see them.
+- **What it starts itself is held as it is, and is in its working directory or below it.** `saarthi start` and `fork` elsewhere are refused to it, by the real path: a session in another directory could write
+  there. What `readwrite` names is not its working directory, not even the main checkout of the repository whose worktree it is in. Start such a session yourself.
 - Sessions of a profile share the memory that Claude keeps of a project, so one can leave words there for the next.
 - None of it withstands a hole in the system's kernel. That would take a virtual machine.
 

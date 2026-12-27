@@ -650,7 +650,18 @@ pub(crate) async fn act(
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
+    // Where a session that asks for a start may have it.
+    let within = match cmd.for_session.as_str() {
+        "" => Ok(None),
+        asks => match sessions.outbox().ids().own(asks) {
+            Some(own) => spawner.keeps_to(&own).await,
+            None => Err(Refusal::refused("Spawn", "the node does not know the session that asks for this")),
+        },
+    };
     let outcome: Outcome = match &cmd.action {
+        Some(command::Action::Spawn(_) | command::Action::Resume(_) | command::Action::Fork(_)) if within.is_err() => {
+            Err(within.expect_err("just asked"))
+        }
         Some(command::Action::Resolve(r)) => pending.resolve(r, &cmd.by).await.map(|()| String::new()),
         // A question the node still holds is answered through what opened it; one whose hold ended
         // waits in the harness's own dialog (item 27).
@@ -675,7 +686,7 @@ pub(crate) async fn act(
             let account = f.account.as_ref().map_or("", |a| &a.name);
             let under = (f.profile.as_str(), f.permission_mode.as_str(), account);
             let before = sessions.begun().begins(id, under, &f.bounds, &f.extras, None);
-            let done = spawner.fork(id, f).await;
+            let done = spawner.fork(id, f, within.ok().flatten().as_deref()).await;
             if done.is_err() {
                 sessions.begun().takes_back(id, before);
             }
@@ -736,7 +747,7 @@ pub(crate) async fn act(
             let account = s.account.as_ref().map_or("", |a| &a.name);
             let under = (s.profile.as_str(), s.permission_mode.as_str(), account);
             let before = sessions.begun().begins(id, under, &s.bounds, &s.extras, labels.cloned());
-            let given = Given::new(&s.bounds, &s.extras);
+            let given = Given { within: within.ok().flatten(), ..Given::new(&s.bounds, &s.extras) };
             let (mode, profile) = (&s.permission_mode, &s.profile);
             let done = spawner
                 .spawn(&s.harness, id, &s.cwd, &s.prompt, &s.model, s.create, mode, profile, s.account.as_ref(), &given)
@@ -752,6 +763,7 @@ pub(crate) async fn act(
             let account = r.account.as_ref().map_or("", |a| &a.name);
             let under = (r.profile.as_str(), r.permission_mode.as_str(), account);
             let before = sessions.begun().begins(id, under, &r.bounds, &r.extras, None);
+            let given = Given { within: within.ok().flatten(), ..Given::new(&r.bounds, &r.extras) };
             let done = spawner
                 .resume(
                     &r.harness,
@@ -763,7 +775,7 @@ pub(crate) async fn act(
                     &r.profile,
                     &r.last_line_id,
                     &r.permission_mode,
-                    &Given::new(&r.bounds, &r.extras),
+                    &given,
                 )
                 .await
                 .and_then(|done| match done {
@@ -877,7 +889,7 @@ async fn with_photos(
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let (text, photos) = (p.text.clone(), p.attachments.clone());
-    tokio::task::spawn_blocking(move || crate::uploads::save(&dir, &text, &photos, now))
+    tokio::task::spawn_blocking(move || crate::uploads::save(&dir, own.as_ref().map(|o| &*o.dir), &text, &photos, now))
         .await
         .map_err(|e| e.to_string())?
 }
