@@ -356,6 +356,11 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
             .fetch_all(&hub.db.pool)
             .await
             .map_err(internal)?;
+    let mut had = Vec::new();
+    for a in &accounts {
+        let with = sqlx::query_scalar::<_, String>("SELECT person FROM shares WHERE account = ?1").bind(a);
+        had.push((a, with.fetch_all(&hub.db.pool).await.map_err(internal)?));
+    }
     let mut tx = hub.db.pool.begin().await.map_err(internal)?;
     for q in [
         "UPDATE tokens SET revoked_ms = ?2, revoked_by = ?3 WHERE person = ?1 AND revoked_ms IS NULL",
@@ -393,6 +398,9 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     // What acts for them holds no credential of theirs: a session calls by its machine's.
     hub.live.tell(News::Rights);
     hear_no_more(hub, &machines).await?;
+    for (account, people) in had {
+        crate::accounts::say_shared_no_more(hub, account, &people).await;
+    }
     tracing::info!(person = %name, %by, tokens = ids.len(), accounts = accounts.len(), "person offboarded");
     Ok(())
 }

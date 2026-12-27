@@ -325,6 +325,7 @@ async fn an_account_says_which_projects_its_week_went_to() {
         elsewhere: 0.0,
         unknown: 1.0,
         others: 0.0,
+        people: vec![used_by::Person { name: "owner".into(), used: 18.0 }],
     };
     let got = windows(&rig).await;
     // The time before the quota was set is as the transcripts and the readings have it: nothing of ours was there.
@@ -841,9 +842,14 @@ async fn a_shared_account_is_spent_by_whom_it_is_shared_with_for_as_long_as_it_i
         let all = by.ask(ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await.unwrap().windows;
         let w = all.into_iter().next().unwrap();
         let of = w.projects.into_iter().map(|p| (p.name, p.used)).collect::<Vec<_>>();
-        (w.used, of, [w.elsewhere, w.unknown, w.others])
+        (w.used, of, [w.elsewhere, w.unknown, w.others], w.people)
     };
-    let ((all, of, [elsewhere, unknown, _]), (hers_all, hers_of, hers_not)) = (week(&owner).await, week(&ana).await);
+    let ((all, of, [elsewhere, unknown, _], whose), (hers_all, hers_of, hers_not, of_whom)) =
+        (week(&owner).await, week(&ana).await);
+    // Whose account it is hears how much of it each has used, and she nothing of that.
+    let whose: std::collections::HashMap<_, _> = whose.into_iter().map(|p| (p.name, p.used)).collect();
+    assert_eq!((whose.len(), of_whom), (2, vec![]));
+    assert!((whose["ana"] - hers_of[0].1).abs() < 1e-6 && whose["owner"] > 20.0, "{whose:?} {of:?}");
     assert_eq!((all, hers_all, of.len(), hers_of.len()), (34.0, 34.0, 2, 1));
     assert_eq!((of[0].0.as_deref(), &of[1]), (Some("secret"), &hers_of[0]));
     assert!(of[0].1 > 20.0 && hers_of[0].1 > 3.0 && unknown > 1.0, "{of:?} {unknown}");

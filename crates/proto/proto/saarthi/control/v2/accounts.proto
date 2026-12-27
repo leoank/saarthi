@@ -143,9 +143,15 @@ message UsedBy {
   // By sessions that this caller may not see. Of an account that is only shared with the caller, the two before are in here
   // and are 0: one number for all that is not its own.
   double others = 8;
+  repeated Person people = 9;   // for whom the sessions were, the most first; as the account's owner and an admin are told
 
   message Project {
     optional string name = 1;   // absent: the sessions without one
+    double used = 2;
+  }
+
+  message Person {
+    string name = 1;
     double used = 2;
   }
 }

@@ -49,6 +49,11 @@ Its owner and an admin see with whom it is shared (`Account.shared_with`), and a
 
 **7. On the record**: one table, `shares`. A person's quota is a row of `quotas` whose client is `person:<name>`, which no client is called.
 
+**8. Who is told.** The person, by a notification, that an account is shared with them and how much of it is theirs: a client sets the quota first, so the hub knows it. At the end, only if a session of theirs is under the account, as nothing else changes for them then; by *share no more*, as the account is
+revoked, and as its owner leaves. Said once: an account that is shared already is shared again in silence. Its owner and an admin hear neither.
+- Decided by the owner on 2026-12-27, with the rest of what the screens show: they see how full it is, their own part and everybody else's as one number, and whoever owns an account shares it.
+- **A quota that was a person's stays when the sharing ends.** The page removes it with it; `saarthi ctl share --end` leaves it, and `remove-quota` takes it.
+
 ## Alternatives considered
 - **Ending the sessions when the sharing ends**: loses work that could go on under another account.
 - **Cutting the answer off**: it is paid for by then, and the turn ends at the next request anyway.
@@ -63,4 +68,4 @@ Its owner and an admin see with whom it is shared (`Account.shared_with`), and a
 - Whoever shares learns whether somebody of a name is on the hub.
 - With the first person who shares, the model an account begins with is chosen by one and used by both.
 
-**What the owner might decide otherwise**: that the other person sees the windows at all, or the date and the model; that an owner who is no admin sets quotas.
+The owner was asked whether the other person sees the windows, the date and the model, and whether an owner who is no admin shares: yes to both (2026-12-27).

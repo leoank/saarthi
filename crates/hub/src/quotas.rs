@@ -143,6 +143,20 @@ pub struct Quota {
     pub set_ms: i64,
 }
 
+impl Quota {
+    /// How much it is: `20% of its week`, `2,000,000 fresh tokens a month`.
+    pub fn much(&self) -> String {
+        let of = match self.period {
+            Period::FiveHour => return format!("{}% of its five hours", self.most),
+            Period::SevenDay => return format!("{}% of its week", self.most),
+            Period::Day => "day",
+            Period::Week => "week",
+            Period::Month => "month",
+        };
+        format!("{} fresh tokens a {of}", grouped(self.most))
+    }
+}
+
 /// How a quota stands.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stand {

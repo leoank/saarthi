@@ -491,7 +491,8 @@ The windows of such an account are told as the relay counted them wherever they 
 **A shared account** (ADR-0113). At each request the relay asks the policies whether the machine may use the account and whether the person whom its session is for may, before it waits at a
 quota and after (`Whose::may_spend`). If not, the turn ends with the 402 of a used up quota and words of its own. A session that is not known is the machine's owner's.
 A quota of a person counts by `Authz::person_for`, a request without a session as `node:<name>`. Whoever is neither the owner of an account nor reads everything
-(`Authz::knows_all`) is told of the quotas that hold them (`quotas_for`), of a window what was theirs and one number for the rest (`windows_for`), and of the alerts of those, and of a window that is used up.
+(`Authz::knows_all`) is told of the quotas that hold them (`quotas_for`), of a window what was theirs and one number for the rest (`windows_for`), and of the alerts of those, and of a window that is used up. Its owner and an admin are told whose the window was too (`UsedBy.people`). That it is shared, and that it is no more, is said to that one person (`for_shared`,
+`say_shared_no_more`): a push with a `to` is nobody else's to hear. The second is said only to whom a session is live under it, also as the account is revoked or its owner leaves.
 
 **A machine's own login** is used by bare sessions, and by host sessions with no account. Its
 windows are node health: polled from the usage endpoint every five minutes with

@@ -446,6 +446,10 @@ impl Authz {
     pub(crate) fn notifies_of(&self, client: Option<&str>, push: &Value, holds: &[String]) -> bool {
         let who = client.map_or_else(|| Who::Person(self.owner.clone()), |name| self.by_name(name));
         let of = |key: &str| push[key].as_str().filter(|name| !name.is_empty());
+        // What is said to one person, whatever it is about, is no other's to hear, nor an app's.
+        if let Some(to) = of("to") {
+            return !matches!(who, Who::App { .. }) && who.person() == to;
+        }
         let (action, on) = match (of("node_id"), of("session_id"), of("account")) {
             (Some(node), Some(id), _) => ("Notify", Res::Session { node, id }),
             (_, _, Some(account)) => ("ViewAccount", Res::Account(account)),
@@ -1036,6 +1040,8 @@ mod tests {
         assert_eq!(hears(&quota, &["ana", "owner"]), [true, true, false, true]);
         a.set_account_of("work", OWNER, &[]).unwrap();
         assert_eq!(hears(&window(true), &["ana"]), [true, false, false, true]);
+        // What is said to her alone she hears when she has it no more, and the owner and a monitor do not.
+        assert_eq!(hears(&json!({"to": "ana", "account": "work"}), &[]), [false, true, false, false]);
     }
 
     #[test]

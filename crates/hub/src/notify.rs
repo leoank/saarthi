@@ -216,6 +216,18 @@ impl Notifier {
         }
     }
 
+    /// To somebody: an account of another's is theirs to use as well, up to a quota where they have one (ADR-0113).
+    pub fn shared(&self, account: &str, person: &str, owner: &str, quota: Option<&crate::quotas::Quota>) {
+        self.send(for_shared(account, person, owner, quota));
+    }
+
+    /// To somebody whose sessions are under an account that they may use no more.
+    pub fn shared_no_more(&self, account: &str, person: &str, theirs: &[&Session]) {
+        if let Some(m) = for_shared_no_more(account, person, theirs) {
+            self.send(m);
+        }
+    }
+
     /// The reminder that a Claude token expires soon (ADR-0039).
     pub fn token_expiry(&self, name: &str, expires_ms: i64, now_ms: i64) {
         self.send(for_token_expiry(name, expires_ms, now_ms));
@@ -512,6 +524,40 @@ fn for_quota(s: &crate::quotas::Stand) -> Option<(String, Message)> {
     Some((key, Message { title, body, priority: if mark == 100 { 5 } else { 4 }, push }))
 }
 
+/// "maya shares the account work with you", and how much of it they may use.
+fn for_shared(account: &str, person: &str, owner: &str, quota: Option<&crate::quotas::Quota>) -> Message {
+    let body = quota.map_or("You may use all of it.".into(), |q| format!("You may use {}.", q.much()));
+    let title = format!("{owner} shares the account {account} with you");
+    let push = json!({
+        "kind": "sharing", "to": person, "account": account, "key": format!("shared:{account}"), "title": title, "body": body,
+    });
+    Message { title, body, priority: 3, push }
+}
+
+/// Nothing without a session of theirs under it.
+fn for_shared_no_more(account: &str, person: &str, theirs: &[&Session]) -> Option<Message> {
+    let title = format!("The account {account} is not shared with you any more");
+    let mut push = json!({"kind": "sharing", "to": person, "account": account, "key": format!("shared:{account}")});
+    let body = match theirs {
+        [] => return None,
+        [one] => {
+            (push["node_id"], push["session_id"]) = (one.node_id.clone().into(), one.id.clone().into());
+            let what = if one.title.is_empty() {
+                one.cwd.rsplit('/').next().unwrap_or_default().to_string()
+            } else {
+                clip(&one.title)
+            };
+            format!("{what} stops at its next request. It can go on under another account.")
+        }
+        more => format!(
+            "{} sessions of yours stop at their next request. They can go on under another account.",
+            more.len()
+        ),
+    };
+    (push["title"], push["body"]) = (title.clone().into(), body.clone().into());
+    Some(Message { title, body, priority: 4, push })
+}
+
 /// "Claude token work expires in 30 days": the reminder, sent once per expiry date.
 pub fn for_token_expiry(name: &str, expires_ms: i64, now_ms: i64) -> Message {
     let left = (expires_ms - now_ms) / 1000;
@@ -741,6 +787,52 @@ mod tests {
         assert_eq!(m.push["key"], key.as_str());
         let other = for_token_usage("personal", "n1", &w, now);
         assert_ne!(other[0].0, *key);
+    }
+
+    #[test]
+    fn whom_an_account_is_shared_with_hears_how_much_and_at_its_end_what_stops() {
+        use crate::quotas::{Period, Quota, Whom};
+        let quota = |period, most| Quota {
+            id: "q".into(),
+            account: "work".into(),
+            whom: Whom::Person("ana".into()),
+            period,
+            most,
+            zone: "UTC".into(),
+            warns: false,
+            set_by: String::new(),
+            set_ms: 0,
+        };
+        let all = for_shared("work", "ana", "maya", None);
+        assert_eq!((&*all.title, &*all.body), ("maya shares the account work with you", "You may use all of it."));
+        assert_eq!((&all.push["to"], &all.push["kind"]), (&json!("ana"), &json!("sharing")));
+        for (period, most, says) in [
+            (Period::SevenDay, 20.0, "20% of its week"),
+            (Period::FiveHour, 12.5, "12.5% of its five hours"),
+            (Period::Month, 2e6, "2,000,000 fresh tokens a month"),
+        ] {
+            assert_eq!(
+                for_shared("work", "ana", "maya", Some(&quota(period, most))).body,
+                format!("You may use {says}.")
+            );
+        }
+
+        let s = |id: &str, title: &str| Session {
+            id: id.into(),
+            node_id: "n1".into(),
+            title: title.into(),
+            cwd: "/w/app".into(),
+            ..Default::default()
+        };
+        let (named, other) = (s("s1", "Keep uploads"), s("s2", ""));
+        assert_eq!(for_shared_no_more("work", "ana", &[]), None);
+        let one = for_shared_no_more("work", "ana", &[&named]).unwrap();
+        assert_eq!(one.title, "The account work is not shared with you any more");
+        assert_eq!(one.body, "Keep uploads stops at its next request. It can go on under another account.");
+        assert_eq!((&one.push["session_id"], &one.push["to"]), (&json!("s1"), &json!("ana")));
+        assert!(for_shared_no_more("work", "ana", &[&other]).unwrap().body.starts_with("app stops"));
+        let two = for_shared_no_more("work", "ana", &[&named, &other]).unwrap();
+        assert!(two.body.starts_with("2 sessions of yours stop") && two.push["session_id"].is_null());
     }
 
     #[test]
