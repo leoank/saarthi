@@ -903,6 +903,16 @@ impl Db {
         Ok(done.rows_affected() == 1)
     }
 
+    /// Forgets where pushes went for whoever `hears_not`, by the name that [`crate::who::Who`] is written with.
+    pub(crate) async fn forget_endpoints(&self, hears_not: impl Fn(&str) -> bool) -> Result<()> {
+        for (endpoint, client) in self.push_endpoints_by_client().await? {
+            if hears_not(&client) {
+                self.remove_push_endpoint(&endpoint).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Every push endpoint with the client that registered it.
     pub async fn push_endpoints_by_client(&self) -> Result<Vec<(String, String)>> {
         Ok(sqlx::query_as("SELECT endpoint, client FROM push_endpoints ORDER BY created_ms")

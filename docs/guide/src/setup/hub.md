@@ -543,7 +543,7 @@ opened row and asks there first.
 - **Invite a person** by name and role ([the whole way](person.md)): the page shows a one-time link that registers
   their first passkey; *New link* makes another, for a further device. **Offboard** one, and
   every token they hold is revoked (what it has open, a phone's watch or a node's link,
-  closes at once), their passkeys, sign-ins and unused links go, and their Claude accounts
+  closes at once, and no push goes to it any more), their passkeys, sign-ins and unused links go, and their Claude accounts
   stop. Their sessions stay in history under them, and what ran on their machines is over there, as the hub hears of it no more. You cannot offboard the owner, or
   yourself.
 - **Invite** a phone, a laptop or a machine: [above](#the-first-invite). A machine that joined so has *invite it anew* in its row, and what gets it in: its node, and `saarthi` there.
@@ -551,7 +551,7 @@ opened row and asks there first.
   `sc_…` or `sn_…`, and the hub keeps only its SHA-256. Give a client's to `ctl`
   (`token_file` in `ctl.toml`) or the app; a node's to `saarthi-node serve --token-file`. A
   node's token may name an app it is embedded in. **Rotate** one for a new token under the
-  same name; **revoke** one to stop it now. A member may add, rotate and revoke the tokens of
+  same name; **revoke** one to stop it now. Its pushes stop with it too, also as it is rotated: a phone asks for them again when its app is next opened. A member may add, rotate and revoke the tokens of
   their own clients; nodes are an admin's (`ManageTokens`).
 - **Claude accounts**: paste a `claude setup-token` token under a name, for a person; it is
   encrypted under `--secrets-key-file` and never shown again. What is plainly another

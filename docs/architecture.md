@@ -683,7 +683,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `refusals` | The last calls the policies refused |
 | `activity` | Each caller's last call |
 | `calls` | Calls per caller and hour, for 30 days |
-| `push_endpoints` | UnifiedPush endpoints, by client |
+| `push_endpoints` | UnifiedPush endpoints, by client; gone with its credential, a rotated one too |
 
 - **Secrets.** The tokens of the `--accounts` file are in no table. Those of accounts added on the admin
   page are sealed with XChaCha20-Poly1305 under `--secrets-key-file`. Lines are stored as they
