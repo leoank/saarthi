@@ -4,10 +4,11 @@ type: experiment
 schema_version: 1
 title: Does the change from 0.30.3 to 0.31 go on NixOS as it did on the Mac, by the modules, with the hub as a system service and the nodes as home-manager's user services
 asks: Do hub and nodes that run by the modules, as systemd's services on NixOS, go from 0.30.3 to 0.31 in either order, back and there again, with nothing lost or twice, no step by hand but the guide's, and files and sockets that only their user can open
-found: null               # what came of it, written when it is concluded
+found: "positive (draft): in either order and in one switch, back and there again, nothing is lost or twice and what was held can be allowed; the hub is away for half a second; mended were the stop before a switch, who can read the state, and a shell's window that hung"
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded         # planned | active | paused | concluded | abandoned
+outcome: positive           # null | positive | negative | inconclusive | infra
+review: pending
 influenced_by: [EXP-20261226-qc8ea6]
 created: 2026-12-27
 author: agent:claude
@@ -51,4 +52,21 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261227-ecj3kc]]. **The change goes on NixOS as on the Mac, in either order and in one switch.** The steps are the guide's, and there is none by hand on the way there.
+
+| | predicted | found |
+|---|---|---|
+| P1 | the hub comes up by itself, away for less than 5 s; its sandbox needs nothing new | holds: 0.5 s. With the module as it was a switch stopped the hub before all else and it was away for 2 to 3 s here, and on a machine with more to switch for longer: mended (`stopIfChanged`). `hub.sock` is 0600 |
+| P2 | held requests outlive the hub's switch | holds, by the same id |
+| P3 | home-manager restarts the node and not the shell holder; `saarthi run` and shells go on | holds. The window in which somebody had the shell open hung until a key, and then said that the link broke: mended for 0.31, that of 0.30.3 still does |
+| P4 | the machines first goes as well | holds. A session that goes without a folder's settings says so in a notice there, as a hub of 0.30.3 has no field for it |
+| P5 | back by the guide's lines, as the hub's user | holds. Without the line 0.30.3 does not start and says why, and starts again every 5 s until the line is run. `cd /srv/saarthi` is refused to the person whose machine it is: the file has to be named whole |
+| P6 | the owner's name, once, and back | holds |
+| P7 | folders trusted in Claude Code count from the first session on | holds, on both machines; `trusted.json` is 0600 |
+| P8 | 0.30.3's command line at the new hub | holds |
+| P9 | no ERROR | holds |
+| P10 | what fails is a path or a permission, not the record | holds: the node's state directory could be read by whoever may enter the home, and what waits there for the hub has what was said; and a new `hub.db` was 0644. Both mended. A record that is there stays 0644, in a directory of 0750 |
+
+Beyond the question: a session in the sandbox that rebelfleet's pull request 9 adds starts under the user service, and ntfy has a push of a held request from the new hub.
+
+**Not known from this**: a tailnet's identity of the hub and the nodes over a switch, agenix, comin, the owner's own record and its size on ghost001's disk, aarch64 (ghost001 is one), launchd, real Claude Code, the usage probe.

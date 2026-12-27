@@ -1,0 +1,330 @@
+######## a record of 0.30.3's
+    File "/nix/store/b6fz4a2fhcx0g3bj95skfazdjscc0diw-nixos-test-driver-1.1/lib/python3.14/site-packages/test_driver/duration.py", line 61
+  ok  oppy has its home
+  ok  both machines are linked
+  ok  an account of the page's
+  ok  a headless session on oppy
+  ok  one on ghost001, under an account
+  ok  one deleted
+  ok  one under `saarthi run`
+  ok  a shell in the holder
+                              sess  turns    active turn p50/90  output      in  cached  accounts · models
+  -- 0.30.3: hub old, ghost001 old, oppy old
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+  ok  oppy: no ERROR of the shells's
+    drwxr-x--- saarthi-hub:saarthi-hub
+    -rw-r--r-- saarthi-hub:saarthi-hub admin.crt
+    -rw------- saarthi-hub:saarthi-hub admin.key
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db-shm
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db-wal
+  ok  all of the hub's files are its user's
+  ok  a stranger is not let in where they are
+  ok  nor is ank, who has the hub's machine
+  ghost001
+    drwxr-xr-x ank
+    -rw------- ank asked
+    drwx------ ank lent
+    -rw------- ank lent/596108a9-bbd5-43e6-9752-56ba5389aaf3.mcp.json
+    -rw-r--r-- ank node.lock
+    -rw-r--r-- ank session-ids
+    -rw-r--r-- ank switched-accounts.json
+    -rw-r--r-- ank transcripts.json
+    -rw-r--r-- ank unacked
+  ok  ghost001: the node's directory is nobody else's
+  oppy
+    drwxr-xr-x ank
+    -rw------- ank asked
+    drwx------ ank lent
+    -rw------- ank lent/588754f8-a347-4f62-ac99-7edecd67294d.mcp.json
+    -rw------- ank lent/588754f8-a347-4f62-ac99-7edecd67294d.settings.json
+    -rw-r--r-- ank node.lock
+    -rw-r--r-- ank session-ids
+    -rw-r--r-- ank switched-accounts.json
+    -rw-r--r-- ank transcripts.json
+    -rw-r--r-- ank unacked
+  ok  oppy: the node's directory is nobody else's
+######## 1. oppy at a hub of 0.30.3
+    Stopping units: saarthi-node.service
+    Starting units: saarthi-node.service
+  ok  home-manager's switch succeeds
+  ok  the node is restarted
+  ok  and the shell holder is not
+  ok  own: it ended with its node
+  ok  own: it is gone on with
+  ok  what was on the record is there as it was
+  -- oppy first: hub old, ghost001 old, oppy new
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+    whoever had the shell open was cut off, and rejoins it
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=oppy version=#.#.#-dev
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+    WARN oppy node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  oppy: no ERROR of the shells's
+  ok  oppy: a session in a folder that is trusted follows its settings
+  ok  oppy: a session in a folder that is not trusted goes without its settings
+######## 2. ghost001's node too
+  its node: 3.4 s
+    restarting the following units: home-manager-ank.service
+  ok  the switch succeeds
+  the hub did not answer for no time s
+  ok  the hub is away for less than 10 s
+  ok  work: it ended with its node
+  ok  work: it is gone on with
+  ok  what was on the record is there as it was
+  -- both nodes: hub old, ghost001 new, oppy new
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=ghost# version=#.#.#-dev
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=oppy version=#.#.#-dev
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN ghost001 node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+    WARN oppy node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  oppy: no ERROR of the shells's
+  ok  ghost001: a session in a folder that is trusted follows its settings
+  ok  ghost001: a session in a folder that is not trusted goes without its settings
+  ok  oppy: a session in a folder that is trusted follows its settings
+  ok  oppy: a session in a folder that is not trusted goes without its settings
+  ok  what is new is refused in words
+######## 3. a day later the hub, with two waiting and one at work
+  ok  a request is held
+  ok  a request is held
+  the hub: 2.2 s
+    restarting the following units: saarthi-hub.service
+  ok  the switch succeeds
+  ok  the hub is another process
+  the hub did not answer for ['0.50'] s
+  ok  the hub is away for less than 1.5 s
+  ok  own: the request that was held is open, by the same id
+  ok  own: and is allowed
+  ok  terminal: the request that was held is open, by the same id
+  ok  terminal: and is allowed
+  ok  the turn that was at work ends as it would have
+  ok  what was on the record is there as it was
+  -- the hub last: hub new, ghost001 new, oppy new
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+    whoever had the shell open was cut off, and rejoins it
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=ghost# version=#.#.#-dev
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=oppy version=#.#.#-dev
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN ghost001 node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+    WARN oppy node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN oppy node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  oppy: no ERROR of the shells's
+  ok  ghost001: a session in a folder that is trusted follows its settings
+  ok  ghost001: a session in a folder that is not trusted goes without its settings
+  ok  oppy: a session in a folder that is trusted follows its settings
+  ok  oppy: a session in a folder that is not trusted goes without its settings
+    drwxr-x--- saarthi-hub:saarthi-hub
+    -rw-r--r-- saarthi-hub:saarthi-hub admin.crt
+    -rw------- saarthi-hub:saarthi-hub admin.key
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db-shm
+    -rw-r--r-- saarthi-hub:saarthi-hub hub.db-wal
+    srw------- saarthi-hub:saarthi-hub hub.sock
+  ok  all of the hub's files are its user's
+  ok  a stranger is not let in where they are
+  ok  nor is ank, who has the hub's machine
+  ok  the hub's own socket is its user's alone
+  ok  another user has no invite by it
+  ok  the hub's user has one
+  ghost001
+    drwx------ ank
+    -rw------- ank asked
+    -rw------- ank begun
+    drwx------ ank lent
+    -rw------- ank lent/596108a9-bbd5-43e6-9752-56ba5389aaf3.mcp.json
+    -rw-r--r-- ank node.lock
+    -rw-r--r-- ank session-ids
+    -rw-r--r-- ank switched-accounts.json
+    -rw-r--r-- ank transcripts.json
+    -rw------- ank trusted.json
+    -rw-r--r-- ank unacked
+  ok  ghost001: the node's directory is nobody else's
+  ok  ghost001: whoever may enter the home as well
+  ok  ghost001: what is trusted is remembered by its user alone
+  oppy
+    drwx------ ank
+    -rw------- ank asked
+    -rw------- ank begun
+    drwx------ ank lent
+    -rw------- ank lent/588754f8-a347-4f62-ac99-7edecd67294d.mcp.json
+    -rw-r--r-- ank node.lock
+    -rw-r--r-- ank session-ids
+    -rw-r--r-- ank switched-accounts.json
+    -rw-r--r-- ank transcripts.json
+    -rw------- ank trusted.json
+    -rw-r--r-- ank unacked
+  ok  oppy: the node's directory is nobody else's
+  ok  oppy: whoever may enter the home as well
+  ok  oppy: what is trusted is remembered by its user alone
+######## 4. the hub alone back, and there again
+  the hub back: 2.1 s
+    the following new units were started: saarthi-hub.service
+  ok  the switch succeeds
+  ok  the hub is another process
+  the hub did not answer for ['2.28'] s
+  ok  the hub is away for less than 10 s
+  ok  what was on the record is there as it was
+  -- the hub back: hub old, ghost001 new, oppy new
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+    whoever had the shell open was cut off, and rejoins it
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=ghost# version=#.#.#-dev
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=oppy version=#.#.#-dev
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN ghost001 node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+    WARN oppy node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN oppy node: saarthi_node::link: hub link down error=connecting to http://ghost#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN oppy node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  oppy: no ERROR of the shells's
+  the hub again: 2.0 s
+    the following new units were started: saarthi-hub.service
+  ok  the switch succeeds
+  ok  the hub is another process
+  the hub did not answer for ['2.58'] s
+  ok  the hub is away for less than 10 s
+  ok  what was on the record is there as it was
+  -- the hub again: hub new, ghost001 new, oppy new
+  ok  both machines are linked
+  ok  own goes on
+  ok  work goes on
+  ok  terminal goes on
+  ok  a request is held
+  ok  own: it is allowed from the phone
+  ok  a request is held
+  ok  terminal: it is allowed from the phone
+  ok  a new session on ghost001
+  ok    and it ends
+  ok  a new session on oppy
+  ok    and it ends
+  ok  the page answers
+  ok  whom the page let in is let in
+    whoever had the shell open was cut off, and rejoins it
+  ok  the shell that is open goes on, with what was set in it
+  ok  every session's lines are at the hub, once and in order
+  ok  ghost001: no ERROR of the hub's
+    WARN ghost001 hub: saarthi_hub::config: there is no record there: a new and empty one is begun db=/srv/saarthi/hub.db
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=ghost# version=#.#.#-dev
+    WARN ghost001 hub: saarthi_hub::node_service: a node of another release, whose news does not work until the hub is upgraded node=oppy version=#.#.#-dev
+  ok  ghost001: no ERROR of the node's
+    WARN ghost001 node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN ghost001 node: saarthi_node::link: hub link down error=connecting to http://#.#.#.#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN ghost001 node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  ghost001: no ERROR of the shells's
+  ok  oppy: no ERROR of the hub's
+  ok  oppy: no ERROR of the node's
+    WARN oppy node: saarthi_node::link: hub link down error=code: 'Unknown error', message: "h# protocol error: error reading a body from connection", source: hyper::Error(Body, Error { kind: Io(Custom { kind: BrokenPipe, error: "stream closed becaus
+    WARN oppy node: saarthi_node::link: hub link down error=connecting to http://ghost#:#: transport error: tcp connect error: tcp connect error: Connection refused (os error #) buffered=#
+    WARN oppy node: saarthi_node::link: the hub is of another release: what is new does not work until the hub is upgraded hub=#.#.#
+  ok  oppy: no ERROR of the shells's
+######## the end
+  requests to the API, by token:      16 Bearer sk-work
+  ok  ghost001: no unit has failed
+  ok  oppy: no unit has failed
+all of it as it should be
