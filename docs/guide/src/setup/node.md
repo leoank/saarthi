@@ -200,6 +200,8 @@ their transcripts, but cannot hold their dialogs.
 **Only your own programs may post there**, since 0.31. The daemon asks the system whose the other end of each connection is, and answers
 another user of the machine, root among them, or a web page in your browser, with *403* and a line in its log. The hooks have no part in it, so a block of before goes on
 working. A Claude Code that you run as another user, or in a container with a user of its own, is not heard any more.
+On Linux before 6.17 a hook is lost whose program is gone before the daemon has looked, as one that was killed; Claude Code waits for its answer. A session that ended so is seen to be over
+within two seconds, by its process.
 
 If the daemon is not running, the hook calls fail and Claude Code carries on without
 them: a failed HTTP hook does not block a session.

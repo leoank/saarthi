@@ -15,7 +15,9 @@ The node takes hooks on `127.0.0.1:7777` from whoever connects. That is every us
 They could not answer a request of the session's own.
 
 ## Decision
-**The node asks the system whose program has the other end of the connection, and hears its own user's alone.** On Linux `/proc/net/tcp` says it. On macOS the system shows a program the sockets of its own user's programs, so one that is not among those is not ours; that takes about a millisecond. What has an `Origin` or a `Sec-Fetch-Site`, which every browser sends and Claude Code does not, is refused too. This goes for the question tool on the same port.
+**The node asks the system whose program has the other end of the connection, and hears its own user's alone.** On Linux `/proc/net/tcp` says it. On macOS the list that `netstat` reads does, in a third of a millisecond. What has an `Origin` or a `Sec-Fetch-Site`, which every browser sends and Claude Code does not, is refused too. This goes for the question tool on the same port.
+
+**It is looked up as a connection is taken**, once for each and each beside the others, before anything is read. And the server hears of the end of a connection a second late: it drops what it has not answered when that comes, even what it has not begun with. Looked up with the request, as this was built first, a program that posts and goes was not heard: 0 of 200. Before there was a look it was 199 or 200 on macOS, and 4 on Linux. Now it is 200 of 200 on macOS and on Linux 6.18, beside a load too.
 
 What cannot be told is refused, as whoever holds many connections open could bring that about. Whether the system tells at all is tried at the start, on a connection of the node's own; where it does not, the node says so in its log and hears everybody, as before.
 
@@ -23,7 +25,11 @@ What cannot be told is refused, as whoever holds many connections open could bri
 - **A word of the node's own in each hook's address or header.** The hooks of sessions at a terminal are in `~/.claude/settings.json`, which home-manager writes into the Nix store, where every user reads it. A word taken from the environment is not there for a `claude` that is started without `saarthi run`. Sessions of before an upgrade, and people who merged the block by hand, would not have it, and would be shut out or let in as before.
 - **A unix socket in a directory of the user's**, by a command with `curl`, as sandboxed sessions have it. It closes the next point too. It starts a program for each hook, and asks everybody to change their settings while the port stays for those who have not. It is what to do if the next point is to be closed.
 
+- **On macOS `proc_pidfdinfo`**, which is in a public header: it knows the sockets of programs that run, and not of one that is gone. The list that we read is in none, so a system may come to have another; the try at the start finds that out.
+
 ## Consequences
+- **On Linux before 6.17 who is gone before the look is not heard**: the system forgets whose the socket was. On 6.12 it was 58 of 200, and none beside a load. That is a hook that was killed: Claude Code waits for the answer, for a `SessionEnd` 1.5 seconds. The end of a session is seen without it, by its own process or, every two seconds, by the registry and its pid; what stays as live is one that no scan saw, which lived for less than that.
+- A request whose asker is gone is let go one second later than before.
 - **Not closed: who answers when the node does not run.** Another user who takes the port in that time is sent what the hooks have, prompts and files among it, and can allow calls. The node does not start while they hold it, and says why. The guide says so.
 - No hook, setting or session changes.
 - A Claude Code run as another user on purpose, or by root, is not heard any more.

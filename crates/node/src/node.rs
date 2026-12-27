@@ -464,17 +464,8 @@ impl Node {
         if let Some((questions, pending)) = asking {
             app = app.merge(crate::questions::router(questions, pending));
         }
-        if crate::caller::can_be_told().await {
-            let ours = move |request, next| crate::caller::ours_only(hook_addr, request, next);
-            app = app.layer(axum::middleware::from_fn(ours));
-        } else {
-            tracing::warn!(
-                "the system does not say whose a connection is: every user of this machine can post hooks here"
-            );
-        }
         tasks.push(tokio::spawn(async move {
-            let app = app.into_make_service_with_connect_info::<SocketAddr>();
-            let _ = axum::serve(listener, app).await;
+            let _ = crate::caller::serve(listener, app).await;
         }));
         #[cfg(feature = "daemon")]
         if let Some(m) = opts.machine {
