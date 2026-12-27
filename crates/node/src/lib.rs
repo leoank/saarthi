@@ -5,6 +5,7 @@
 
 mod asked;
 pub mod awake;
+mod caller;
 pub mod claude_api;
 mod commands;
 pub mod containment;

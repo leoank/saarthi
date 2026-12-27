@@ -396,7 +396,7 @@ impl Node {
             app = app.merge(crate::questions::router(questions, pending));
         }
         tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = crate::caller::serve(listener, app).await;
         }));
         let (home, mut cached_usage, awake_every) = match &opts.machine {
             Some(m) => (m.home.clone(), None, m.registry_every),
