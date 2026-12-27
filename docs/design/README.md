@@ -968,6 +968,7 @@ changed. `check` takes about a minute and a half.
 | `gallery` | Nothing: draws round 7's page again. A new round starts from a copy of `gallery.py` | |
 | `badges` | An object on a client's seal that takes more or less of the tile than the animals do. It prints the share of every class | Whether one can tell what it is |
 | `opens` | A row of the hub's tables that moves anything sideways, or itself, or what is above it, when it opens, asks or closes; a jump at the end; numbers that come later and move something; what can be done off the name's edge or not on one line; movement for somebody who asked for less | Whether it feels right. Late frames are said and fail nothing: they depend on how busy the machine is |
+| `forms` | The forms that share an account and give a quota on it, of an admin and of an owner who is none: each opened by its button, every field changed, sent, asked to end and closed. A script that fails, a sentence that is empty, a form that does not open or close | Whether the hub takes what is sent. The page's other forms |
 | `built` | Nothing: writes the hub's page as built, live, with every badge and every state of a button, to `design/gallery-hub2` | |
 
 Beside them `cargo test -p xtask` holds every theme to the limits in *Principles* and the generated
