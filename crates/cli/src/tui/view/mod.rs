@@ -13,6 +13,7 @@ mod shells;
 mod stats;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -92,6 +93,7 @@ fn page(
             unfiled,
             quota.as_ref(),
             &by,
+            s.is_trusted(&sc.session),
             now_ms,
         );
         // What just happened stands on the keys' line for a moment.
@@ -302,6 +304,15 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
         Mode::Account { .. } => {
             vec![("↑↓", "pick"), ("⏎", "move it there, from its next request"), ("esc", "leave it")]
         }
+        Mode::Trust => match s.trust.as_ref().and_then(|v| Some((v, v.folder()?))) {
+            None => vec![("esc", "back")],
+            Some((v, _)) if v.program.is_some() => vec![("PgUp PgDn", "scroll"), ("r", "the next"), ("esc", "back")],
+            Some((_, folder)) => {
+                let mut keys = vec![("⏎", "decide"), ("1 2", "choose"), ("esc", "leave it"), ("PgUp PgDn", "scroll")];
+                keys.extend((!folder.programs.is_empty()).then_some(("r", "read a program")));
+                keys
+            }
+        },
         Mode::GoOn(_) => vec![("↑↓", "pick"), ("←→", "to how much"), ("⏎", "do it"), ("esc", "leave it")],
         Mode::Tasks { .. } if s.sheet_focus => {
             vec![("↑↓", "scroll"), ("←", "the list"), ("y", "copy the command"), ("V", "select"), ("esc", "back")]

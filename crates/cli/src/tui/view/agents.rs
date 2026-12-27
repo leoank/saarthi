@@ -6,6 +6,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Padding, Paragraph};
+use saarthi_core::folders::unfollowed_says;
 use saarthi_core::format::{ago, amount, short_path};
 use saarthi_core::harnesses::{harness_word, runs_with};
 use saarthi_core::lists::{Placed, pending_line};
@@ -269,6 +270,10 @@ pub(super) fn preview(
         by if by.is_empty() => saarthi_core::lists::launcher_label(&sess.launched_by, &s.you),
         by => by,
     };
+    if let Some(u) = &sess.unfollowed {
+        let says = if s.is_trusted(&sess.id) { "trusted, from its next start".into() } else { unfollowed_says(u) };
+        head.push(field("settings", format!("{says} · T shows them")));
+    }
     head.push(field(
         "started",
         if by.is_empty() { ago(sess.started_ms, now_ms) } else { format!("{} · {by}", ago(sess.started_ms, now_ms)) },

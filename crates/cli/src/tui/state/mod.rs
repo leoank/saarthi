@@ -21,6 +21,7 @@ mod stats;
 mod team;
 #[cfg(test)]
 mod tests;
+mod trust;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -29,7 +30,7 @@ use std::time::Instant;
 /// One question of an AskUserQuestion, as the core reads it (phase item 6).
 pub use saarthi_core::Question;
 use saarthi_core::lists::SessionsFilter;
-use saarthi_core::{Change, HealthPoint, Live, SessionInfo};
+use saarthi_core::{Change, FolderInfo, HealthPoint, Live, SessionInfo, Unfollowed};
 
 pub use action::Action;
 pub use agents::Row;
@@ -43,10 +44,13 @@ pub use history::History;
 pub use input::Purpose;
 use input::input;
 pub use project::Projects;
+#[cfg(test)]
+pub use screen::SETTLES;
 pub use screen::{AccountUsage, Asked, Screen};
 use select::select_key;
 pub use shells::{running_shells, shells};
 pub use stats::{STATS_BY, STATS_RANGE, StatsView};
+pub use trust::{Place, TrustView};
 
 /// The app's places, as tabs along the top: the agents (home), the history of ended
 /// sessions, the machines and the Claude accounts.
@@ -122,6 +126,8 @@ pub enum Mode {
         session: String,
         at: usize,
     },
+    /// A folder that is to be trusted, which `State::trust` has.
+    Trust,
     /// How the open session goes on after a turn refused at a quota (ADR-0111).
     GoOn(GoOn),
     /// Resume an ended session (phase item 9): under one of `resume_choices`, with a prompt or
@@ -268,6 +274,13 @@ pub struct State {
     /// What was picked and written for a request that was answered or denied, until the hub has taken it: by what
     /// [`Action::answers`].
     pub answers: HashMap<String, Mode>,
+    /// What folders would run, as their machines last said, and the one that is looked at.
+    pub folders: HashMap<Place, FolderInfo>,
+    pub trust: Option<TrustView>,
+    /// The one that a form asked for last.
+    pub form_looked: Option<Place>,
+    /// Those that ran when their folder was trusted from here, with what they went without.
+    pub trusted: HashMap<String, Unfollowed>,
     /// The sheet a prompt was just sent from, until the next key.
     sheet: Option<(DraftKey, Mode)>,
 }
@@ -441,7 +454,11 @@ impl State {
                     self.say("no connected machine allows starting sessions", true);
                     return (Mode::Normal, None);
                 }
-                return (Mode::New(self.form(0)), None);
+                let form = self.form(0);
+                let node = self.spawnable()[0].clone();
+                self.form_looked = None;
+                let look = self.look_for(&node, &form);
+                return (Mode::New(form), look);
             }
             _ => {}
         }
@@ -509,6 +526,7 @@ impl State {
             Mode::Agents { at } => self.team_key(at, key),
             Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
+            Mode::Trust => self.trust_key(key),
             Mode::GoOn(g) => self.go_on_key(g, key),
             Mode::Resume { node, session, account, prompt } => self.resume_key(node, session, account, prompt, key),
             Mode::Filter { field, history, pick: Some(pick) } => self.pick_key(field, history, pick, key),

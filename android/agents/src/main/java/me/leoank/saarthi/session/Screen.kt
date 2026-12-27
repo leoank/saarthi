@@ -42,8 +42,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.NodeInfo
+import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.folderSays
 import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
@@ -91,6 +93,9 @@ fun SessionScreen(
     var pickModel by remember { mutableStateOf(false) }
     var pickMode by remember { mutableStateOf(false) }
     var askProject by remember { mutableStateOf(false) }
+    var trusting by remember { mutableStateOf(false) }
+    var confirmAnew by remember { mutableStateOf(false) }
+    val itsFolder = FolderAt(nodeId, s.cwd, s.harness)
     var showStarted by remember { mutableStateOf(false) }
     var showShells by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
@@ -172,6 +177,7 @@ fun SessionScreen(
                 full = contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }, about = { model.loadAbout(s); showUsage = true }, quota = quota, lost = model.conn.lost(s),
                 by = model.conn.whoBegan(s), starter = model.conn.starterOf(s)?.let { { openKin(it) } },
                 started = started.size, startedAsk = started.count { model.pendingFor(it).isNotEmpty() }, showStarted = { showStarted = true },
+                unfollowed = { UnfollowedLines(model, s, { trusting = true }, if (!ended && s.caps.resume && (s.spawned || s.wrapped)) ({ confirmAnew = true }) else null) },
             )
             Box(Modifier.weight(1f)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
@@ -282,6 +288,11 @@ fun SessionScreen(
             Act("project", model.projects.of(s).ifEmpty { "none yet" }, icon = "project", onClick = then { askProject = true })
             if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
             Act("this machine", node, leads = true, onClick = then(openHealth))
+            // Only where the folder brings something; what a session goes without is on its head.
+            LaunchedEffect(Unit) { model.lookAt(itsFolder) }
+            model.looked[itsFolder]?.folder?.takeIf { folderSays(it).isNotEmpty() }?.let {
+                Act("its folder's settings", when (it.trust) { FolderTrust.GIVEN -> "trusted"; FolderTrust.CHANGED -> "changed"; else -> "left out" }, icon = "folder", onClick = then { trusting = true })
+            }
             if (v.agents.isNotEmpty()) Act("agents", v.agents.count(::atWork).let { if (it > 0) "$it at work" else "${v.agents.size}" }, icon = "agent", onClick = then { if (wide) model.showStepsBeside(true); agent = null; team = true })
             Act("find in it", icon = "find", onClick = then { find = ""; findAt = null })
             Act("wrap long lines", if (model.wrap) "on" else "off", onClick = { model.toggleWrap() })
@@ -313,6 +324,12 @@ fun SessionScreen(
 
     if (showUsage) {
         AboutSheet(model, v, s, node, ended, dismiss = { showUsage = false }) { clipboard.setText(AnnotatedString(s.id)) }
+    }
+
+    if (trusting) TrustSheet(model, itsFolder, model.conn.node(nodeId)?.profiles?.firstOrNull { it.name == s.profile && it.sandboxed }?.name.orEmpty()) { trusting = false }
+    if (confirmAnew) AsksFirst("start “${s.title()}” anew?", "What it is doing stops. It goes on with the same conversation, and with its folder's own settings.", keep = "let it go on", go = "start it anew", dismiss = { confirmAnew = false }) {
+        confirmAnew = false
+        model.anew(s)
     }
 
     if (showStarted) StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
@@ -403,7 +420,7 @@ fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksF
  *  title and the seal open what else can be asked of it. */
 @Composable
 private fun Head(title: String, where: String, machine: String, others: Int, off: Boolean, back: () -> Unit, more: () -> Unit, tight: Boolean, project: (() -> Unit)? = null, full: Int? = null, about: () -> Unit = {}, quota: QuotaInfo? = null, lost: String? = null,
-    by: String = "", starter: (() -> Unit)? = null, started: Int = 0, startedAsk: Int = 0, showStarted: () -> Unit = {}) {
+    by: String = "", starter: (() -> Unit)? = null, started: Int = 0, startedAsk: Int = 0, showStarted: () -> Unit = {}, unfollowed: @Composable () -> Unit = {}) {
     val p = paint
     Box {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
@@ -415,6 +432,7 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
                 Modifier.step(24.dp).press("Show those it started", onClick = showStarted), sign = { GlyphSign("next", p.textSoft) },
                 end = { Words(if (startedAsk == 0) "live" else if (startedAsk == 1) "1 needs you" else "$startedAsk need you", color = if (startedAsk == 0) p.textDim else p.attention) },
             ) { Words("started $started other" + if (started == 1) "" else "s", color = p.textSoft) }
+            if (!tight) unfollowed()
             if (quota != null && !tight) QuotaHead(quota)
             if (lost != null && !tight) Line(Modifier.step(24.dp)) { Words("$lost is not yours to use any more", color = p.bad, lines = 2) }
             if (full != null && !tight) Line(Modifier.step(24.dp).press("How full it is, and by what", onClick = about), sign = { GlyphSign("model", p.attention) }) { Words("its context is $full% full", color = p.attention) }

@@ -863,6 +863,8 @@ the app and the TUI:
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `sharing.rs`: an account that is shared: whose it is and with whom, one's own part of another's, full at one's limit, and one number for what others used. `Change::Quotas` brings the weeks that it
   goes by (`WeekInfo`), and `QuotaInfo.mine` says which quota is one's own; it is said as *you*.
+- `folders.rs`: what a folder would have a session run (ADR-0114), as lines that the app, the TUI and `saarthi trust` draw alike: by the file it stands in, what changed first, nothing in it that does not show; the words of what trust gives away;
+  and `Trusted.moved`, when a folder was another by the time it was to be trusted, which is told by its `seen` and not by the refusal.
 - `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`) or under a sandboxed profile alone (`only_boxed`): then `profile_for` picks the machine's one, and `needs_sandbox` has the words where there is none to pick. The forms
   offer whatever is listed; one that the core has never heard of goes by its name. A machine with Claude alone has no such line.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and

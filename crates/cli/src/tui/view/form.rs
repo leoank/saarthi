@@ -84,6 +84,13 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         ))
         .ink(t::dim()),
     );
+    if let Some((says, changed)) = s.form_folder(node, form).filter(|_| !fork) {
+        let ink = if changed { t::asks() } else { t::soft() };
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {says}"), ink),
+            Span::styled(" · ctrl-s shows them", t::dim()),
+        ]));
+    }
     let note = agent.map(|h| harness_note(&h.name, mode.map_or("", |m| m.value))).unwrap_or_default();
     let (_, why) = s.form_profile(node, form);
     if !why.is_empty() {

@@ -236,6 +236,22 @@ to another of the hub's accounts: a running one from its next request, without a
 resumed. A session under the machine's own login cannot move while it runs. Time and tokens also appear under each turn.
 Costs are estimates at list prices of 25 December 2026, counted once per message, subagents included.
 
+### A folder's own settings
+
+A project can bring hooks, servers and variables of its own. A session goes without them [until you trust the folder](../setup/trust.md#trusting-a-folder), and has a line under its title then, *tally's own settings are left out*. In the sheet
+of a new session the same stands under the folder. A folder that brings nothing has no such line. **You need not do anything**: the session goes on without them.
+
+Touch the line to see what they would run:
+
+- first what you give away with it: these programs **run as you** on that machine, and a hook **may answer for you**, so that you are not asked;
+- then each command whole, under the file that it stands in. *read check.sh* shows what a program of the folder's own says. One that is long is shown at its beginning, and says so; what a program calls in its turn is not shown;
+- *trust it* can be touched once the end was in view, and *leave it out* at any time. It holds from the next start, and *start this one anew now* ends the session and goes on with it.
+
+**When something of it has changed since**, by a pull for example, the line is orange, all of it is left out again, and what is new comes first. When it changes while you look nothing is trusted, and you see it as it is then.
+A folder that is trusted has *its folder's settings* in the session's sheet, where you can also trust it no more.
+
+Only a machine's owner can do this, and an admin.
+
 ### Finding your way
 
 A session opens with its last 300 transcript lines; older ones come in as you scroll

@@ -438,6 +438,11 @@ does it is [the button](#buttons) at the open sheet's foot. Where the act cannot
 **A session that another one started** has a line of its head for that one, *from Prepare release 2.4*, which leads to it, and that one *started 3 others*, with how many of them need
 you in `attention`. Over a request in such a session stands that the one that started it cannot answer: only you can. Not with little height or large letters, where what is asked needs the room.
 
+**A folder that nobody trusted** (ADR-0114). A session that goes without its folder's settings has a line of its head with the folder's sign, *tally's own settings are left out*, in `text-soft`; the new session's form has one under
+its folder. Where the folder was trusted and has changed the line is in `attention`, and says so. A folder that brings nothing has no line at all. Both lead to the folder's sheet, **विश्वास**, as high as a sheet can be: first what trust gives away, *they run as you* and *a hook may also
+answer for you* as the strong words; then each command whole on `surface`, under the file that it stands in and the event that starts it, each said once; what is new first, and what is as it was trusted folded. A program of the repository's own can be read, numbered, as plain text.
+At the foot *1 leave it out*, which never waits, and *2 trust it*, which is dim until the end was in view. One that Claude Code has as trusted, and whose settings could send the login or the conversation elsewhere, begins with that. Where one may not trust, or the machine is away, the sheet says that alone.
+
 **From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
 of the tabs and are gone before the others come, so that two are never read over each other, and the
 garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
@@ -847,6 +852,7 @@ new session.
 | effort | प्रयास | prayās | effort | proposed in place of तप, which sounded religious |
 | refusals | अस्वीकृत | asvīkṛt | refused | proposed in place of निषेध, a signboard's word |
 | runs with | विन्यास | vinyās | arrangement | proposed |
+| trust | विश्वास | viśvās | trust, confidence | seen, not objected to |
 | usage | उपयोग | upayog | use | proposed |
 | notebooks | पुस्तिका | pustikā | a booklet | **the owner** agreed |
 | hubs | केंद्र | kendra | a centre | **the owner** agreed |

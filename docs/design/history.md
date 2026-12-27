@@ -453,6 +453,19 @@ Nine questions of looks, and two of what is right.
 - **An app's session** says *by notes*, in the list and on its page.
 - **Changed before they were shown:** "her" and "his", as the hub knows that of nobody; a sentence over the request that repeated the title of the one that waits, and with a long one pushed the command off a small screen.
 
+## A folder that nobody trusted
+
+One round, drawn and answered on 2026-12-27: [ART-20261227-8zrzxd](../../notes/artifacts/ART-20261227-8zrzxd-a-folder-that-nobody-trusted-drawn.md). A session that a client starts goes without the settings of a repository until its person has seen what they would run and trusts it (ADR-0114).
+Shown were three ways to meet that, the page that all three lead to, what is there when it has changed, and what is there when it cannot be answered.
+
+- **The owner**, to four questions: *"go with your picks"*.
+- **It is said, and nobody is asked.** A quiet line under the session's title, and one under the folder in a new session's form. Whoever is in a hurry does nothing. Nothing rings, and nothing of it is under आज्ञा. Our doubt stays written down: somebody
+  whose hooks matter to them may miss for days that they do not run.
+- **Orange when a folder that was trusted has changed**, as something that one had is gone. Where the settings change every week it is orange every week.
+- **The programs themselves can be read**, and not only their names: else one trusts `.claude/check.sh` without knowing what it does. What it calls in its turn is not shown, and the page says so.
+- **One tap trusts, once the end was in view**, as for a command. *leave it out* never waits.
+- **Changed before it was shown:** "without what tally would run", which nobody understands at a glance; what comes first is what trust gives away, in plain words; an event is said once over its hooks and not over each of forty.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -500,6 +513,8 @@ Nine questions of looks, and two of what is right.
 | The agent chosen together with the account | Claude or Pi | Who does the work was asked last, and under another name |
 | π for a session of Pi | Claude or Pi | A sign to be learned, and a third agent would need one more |
 | Sessions that a session started each at its own state, with "from …" | something else started | The owner, against our pick: the family stands together, and only what needs them leaves it |
+| A question over the prompt, in the first session of a folder that nobody trusted | trusting a folder | It takes a third of the page, looks like a request that holds the session up, and holds nothing up |
+| The folder's settings as a choice in the new session's form | trusting a folder | A session that an app or another session starts has no form, so the line on the session is needed all the same |
 | A seal's strokes that looked like letters or numerals, a leaf like a heart or a map pin, a stroke like a trident, a wash like blood | 2 to 4 | Taken out by us before the owner saw them: they said something nobody meant |
 
 Never to be used, whatever the round: anything near a swastika (some Indus seals carry one),

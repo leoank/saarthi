@@ -97,6 +97,12 @@ forms! {
     Harness { name: String, modes: Vec<String>, }
     Sample { time_ms: i64, metrics: BTreeMap<String, f64>, }
     Shell { id: String, started_ms: Option<i64>, clients: u32, title: Said, }
+    Folder {
+        folder: String, trust: Said, by: Said, trusted_ms: Option<i64>, runs: Vec<Runs>, lacks: Vec<String>,
+        programs: Vec<Program>, seen: Said,
+    }
+    Runs { kind: Said, name: Said, what: Said, file: String, changed: bool, programs: Vec<String>, }
+    Program { path: String, text: Said, lines: u32, bytes: u64, unread: Said, changed: bool, }
     Closed { id: String, reason: Said, by: Said, decision: Said, }
     Whoami { launcher: Said, person: Said, node_id: Said, tailnet: Said, hub: Said, revision: u32, saarthi: String, way: String, hub_away: bool, hub_refuses: bool, }
     Account {
@@ -508,6 +514,37 @@ impl From<v2::Shell> for Shell {
     }
 }
 
+impl From<v2::Folder> for Folder {
+    fn from(f: v2::Folder) -> Self {
+        let runs = |r: v2::Runs| Runs {
+            kind: word(r.kind().as_str_name(), "RUNS_KIND_"),
+            name: some(&r.name),
+            what: some(&r.what),
+            file: r.file,
+            changed: r.new,
+            programs: r.programs,
+        };
+        let program = |p: v2::Program| Program {
+            unread: word(p.unread().as_str_name(), "UNREAD_"),
+            path: p.path,
+            text: some(&p.text),
+            lines: p.lines,
+            bytes: p.bytes,
+            changed: p.changed,
+        };
+        Self {
+            trust: word(f.trust().as_str_name(), "FOLDER_TRUST_"),
+            folder: f.folder,
+            by: some(&f.by),
+            trusted_ms: when(f.at_ms),
+            runs: f.runs.into_iter().map(runs).collect(),
+            lacks: f.lacks,
+            programs: f.programs.into_iter().map(program).collect(),
+            seen: some(&f.seen),
+        }
+    }
+}
+
 pub fn group(g: v2::Group, total: bool) -> Group {
     let tokens = |t: Option<v2::Tokens>| {
         let t = t.unwrap_or_default();
@@ -611,6 +648,7 @@ mod tests {
                 "node" => again::<Node>,
                 "sample" => again::<Sample>,
                 "shell" => again::<Shell>,
+                "folder" => again::<Folder>,
                 "closed" => again::<Closed>,
                 "whoami" => again::<Whoami>,
                 "account" => again::<Account>,
@@ -630,7 +668,7 @@ mod tests {
             assert_eq!(of(&v).unwrap_or_else(|e| panic!("{name}: {e}")), v, "{name}");
             seen.push(name);
         }
-        assert_eq!(seen.len(), 31, "{seen:?}");
+        assert_eq!(seen.len(), 32, "{seen:?}");
     }
 
     /// Each word that a key can have is in the guide's table.
@@ -649,6 +687,9 @@ mod tests {
             "`origin`": v2::Origin, "ORIGIN_";
             "`can` of a session": v2::Act, "ACT_";
             "`can` of a node": v2::NodeAct, "NODE_ACT_";
+            "`trust`": v2::FolderTrust, "FOLDER_TRUST_";
+            "`kind` of what a folder runs": v2::RunsKind, "RUNS_KIND_";
+            "`unread`": v2::Unread, "UNREAD_";
             "`role`": facts::Role, "ROLE_";
             "`from`": facts::From, "FROM_";
             "`kind` of a tool": facts::ToolKind, "TOOL_KIND_";

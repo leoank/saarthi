@@ -19,6 +19,7 @@ import org.json.JSONObject
 import uniffi.saarthi_core.ContextUsage
 import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.DraftInfo
+import uniffi.saarthi_core.FolderInfo
 import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelInUse
@@ -40,6 +41,7 @@ import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.StatsInfo
 import uniffi.saarthi_core.TaskOutput
+import uniffi.saarthi_core.Unfollowed
 import uniffi.saarthi_core.filterFromJson
 import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
@@ -676,12 +678,51 @@ class AgentsModel(val conn: Connection) {
     fun resumable(s: SessionInfo): Boolean =
         s.caps.resume && conn.node(s.nodeId)?.let { n -> n.connected && n.spawnRoots.any { s.cwd == it || s.cwd.startsWith("$it/") } } ?: false
 
+    /** What the folders of what is shown would have a session run, as their machines last said (ADR-0114). */
+    val looked = mutableStateMapOf<FolderAt, Looked>()
+    /** Those that ran when their folder was trusted from here, with what they went without: they do until they are begun anew. */
+    private val trusted = mutableStateMapOf<String, Unfollowed>()
+
+    fun isTrusted(s: SessionInfo): Boolean = s.unfollowed != null && trusted[s.id] == s.unfollowed
+
+    /** Asks what a folder would run; what was heard before stands until the answer comes. */
+    fun lookAt(at: FolderAt) {
+        if (conn.node(at.nodeId)?.mayTrust != true) return
+        conn.withHubQuietly {
+            looked[at] = try {
+                Looked(it.lookAtFolder(at.nodeId, at.cwd, at.harness))
+            } catch (e: CoreException) {
+                Looked(null, conn.describe(e))
+            }
+        }
+    }
+
+    /** Trusts [f] as it was shown, or with none no more. When it is another by now, that is shown and nothing was trusted. */
+    fun trust(at: FolderAt, f: FolderInfo?, done: () -> Unit) = conn.withHub {
+        val r = it.trustFolder(at.nodeId, at.cwd, at.harness, f?.seen.orEmpty())
+        looked[at] = Looked(r.folder, moved = r.moved)
+        if (r.moved) return@withHub
+        for (s in conn.sessions) if (s.nodeId == at.nodeId && s.unfollowed?.folder == r.folder.folder) {
+            if (f == null) trusted.remove(s.id) else trusted[s.id] = s.unfollowed!!
+        }
+        done()
+    }
+
+    /** Ends a session and goes on with it, so that it follows what was trusted. */
+    fun anew(s: SessionInfo) = conn.withHub {
+        it.kill(s.id)
+        // Its machine says when it is over.
+        withTimeoutOrNull(15_000) { while (conn.session(s.nodeId, s.id) != null) delay(200) }
+        resume(s, "")
+    }
+
     /** Continues a finished session in place (ADR-0036); its screen turns live when the
      *  watch reports it running. A blank prompt resumes it idle. */
     /** [forked]: the new session's id, when the node's copy and the hub's had diverged and
      *  the hub's resumed as a new session (ADR-0066). */
     fun resume(s: SessionInfo, prompt: String, taken: (Boolean) -> Unit = {}, forked: (String) -> Unit = {}) = conn.withHub(taken) {
         // Under the token the session last ran under.
+        trusted.remove(s.id)
         val r = conn.once("resume\n${s.id}\n${prompt.trim()}") { id -> it.resume(s.id, prompt.trim(), "", null, id) }
         conn.done(r.note, "Resumed")
         if (r.sessionId.isNotEmpty()) forked(r.sessionId)
