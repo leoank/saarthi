@@ -344,7 +344,7 @@ What there is to read, and what each cost to learn. The hooks, the lines, the re
 and the moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
 - **Who may post** (`caller.rs`, ADR-0115). A program of the node's own user, by what the system
-  says of the other end, and nothing with a browser's `Origin`. For `/hook` and `/mcp` alike; a
+  says of the other end when a connection is taken, and nothing with a browser's `Origin`. For `/hook` and `/mcp` alike; a
   sandboxed session has a socket of its own instead.
 - **Hooks** (`hooks.rs`). Ten events posted to `127.0.0.1:7777/hook`: SessionStart,
   UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure,

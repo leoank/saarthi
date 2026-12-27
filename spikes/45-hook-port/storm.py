@@ -21,7 +21,7 @@ def work():
         try:
             s = socket.create_connection(("127.0.0.1", port))
             s.sendall(f"POST /hook HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: {len(body)}\r\n\r\n{body}".encode())
-            answer = s.recv(4096)[9:12].decode() if how == "stay" else "went"
+            answer = s.recv(4096)[9:12].decode() if how.startswith("stay") else "went"
             s.close()
         except OSError as e:
             answer = type(e).__name__
