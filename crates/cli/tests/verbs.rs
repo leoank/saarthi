@@ -605,8 +605,9 @@ async fn an_agent_is_given_no_mode_that_its_person_did_not_offer() {
         let since = std::time::Instant::now();
         loop {
             let log = std::fs::read_to_string(laptop.home.join("log")).unwrap_or_default();
-            let line = log.lines().find(|l| l.starts_with(&format!("started {}", its.as_str().unwrap())));
-            if let Some(line) = line {
+            // A line that has no end yet is still being written.
+            let mut whole = log.split_inclusive('\n').filter_map(|l| l.strip_suffix('\n'));
+            if let Some(line) = whole.find(|l| l.starts_with(&format!("started {}", its.as_str().unwrap()))) {
                 return line.to_string();
             }
             assert!(since.elapsed() < Duration::from_secs(30), "{its} is not in the log: {log}");
