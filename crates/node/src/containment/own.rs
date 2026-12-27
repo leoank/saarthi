@@ -70,13 +70,13 @@ pub fn open_in(dir: &Path, path: &Path) -> std::io::Result<File> {
 }
 
 /// Writes a whole file there: nothing is in it before it is known where it lies.
-pub fn write_in(dir: &Path, path: &Path, content: &str) -> std::io::Result<()> {
+pub fn write_in(dir: &Path, path: &Path, content: impl AsRef<[u8]>) -> std::io::Result<()> {
     // Through a link it would make a file elsewhere before that is seen.
     let mut open = std::fs::OpenOptions::new();
     open.write(true).create(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     let mut file = lying_in(dir, open.open(path)?)?;
     file.set_len(0)?;
-    std::io::Write::write_all(&mut file, content.as_bytes())
+    std::io::Write::write_all(&mut file, content.as_ref())
 }
 
 /// An open file, if it is one and lies in `dir`. Of one that has another name too nobody can say where that is.

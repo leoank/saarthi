@@ -877,7 +877,7 @@ async fn with_photos(
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let (text, photos) = (p.text.clone(), p.attachments.clone());
-    tokio::task::spawn_blocking(move || crate::uploads::save(&dir, &text, &photos, now))
+    tokio::task::spawn_blocking(move || crate::uploads::save(&dir, own.as_ref().map(|o| &*o.dir), &text, &photos, now))
         .await
         .map_err(|e| e.to_string())?
 }
