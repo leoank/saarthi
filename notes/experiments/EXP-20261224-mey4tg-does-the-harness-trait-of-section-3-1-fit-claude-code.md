@@ -11,7 +11,8 @@ outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261224-j0e9jr, EXP-20261224-k2gsd2, EXP-20261224-g67txn, EXP-20261222-e14df0, EXP-20261209-m72qv9]
 created: 2026-12-24
 author: agent:claude
-review: pending
+review: approved
+approval: {by: ank, on: 2026-12-27, in: REV-20261224-gwvy1h}
 protocols: []
 materials: []
 tags: []
