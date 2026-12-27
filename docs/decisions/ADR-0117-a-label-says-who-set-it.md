@@ -38,7 +38,7 @@ Control v2 has the words for most of this since 0.30 (`Label.set` and `by`; `Rul
 3. of these a directory within the checkout, then the repository, then a directory above it. So a repository is filed as itself though all of `~/work` is `misc`, and a part of a large one can be a project of its own;
 4. the longer of two directories or of two names; then the rule that names the machine; then the first by its id.
 
-**5. A rule is somebody's.** It labels its person's sessions, on every machine. A member makes rules for their own (`ManageOwnLabelRules`, a right of its own that the built-in policies give to everybody in a role). For everybody, or for another person, an admin makes them (`ManageLabelRules`, as before). Two people may use one id.
+**5. A rule is somebody's.** It labels its person's sessions, on every machine. A member makes rules for their own (`ManageOwnLabelRules`, a right of its own that the built-in policies give to everybody in a role). For everybody, or for another person, an admin makes them (`ManageLabelRules`, as before). An app and a session have neither right: what they label they label by hand. Two people may use one id.
 
 **6. No label takes a session out of a quota, but by somebody who may make rules for everybody.** A session is counted by two readings of its labels:
 - as they stand: what is shown, filtered and added up;
@@ -56,7 +56,7 @@ A quota counts a session that *either* reading puts under it. So a member labels
 
 | | An admin, a monitor | A member, and an app of theirs |
 |---|---|---|
-| rules | all | their own, and not that there are others |
+| rules | all | their own, and not that there are others; an app none at all |
 | who set a label of a session they see | all of it | a rule of their own by its id, any other as *a rule*; themselves by the client, another person by name and not by device |
 | values of a label | of all sessions | of the sessions that they see |
 
@@ -83,4 +83,5 @@ A quota counts a session that *either* reading puts under it. So a member labels
 - Setting a rule reads every session's labels once: a few thousand in some milliseconds, and it is seldom.
 - A folder whose remote is changed later stays filed by the one that it had when the session began.
 - Whoever writes a `.git/config` by hand says of which repository their folder is. That files their own sessions, and by 6 brings them out of no quota.
+- Who has a policy file of their own (`--policies`) from before 0.32 lacks `own-label-rules`: there members make no rules until it is added.
 - `docs/cleanup-plan.md` 4.1 has the page. This record is what it stands on, and it is drawn before it is built.

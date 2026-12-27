@@ -39,7 +39,8 @@ $ saarthi rule work --remove                                  # and the labels t
   what it gave changes with it. `--dry-run` says before how many sessions that is.
 - **When several fit**, one's own go before everybody's; then a folder within the checkout, the repository, and a folder above it; then the longer. So a repository is filed as itself though all of `~/work` is `misc`.
 - **A rule is for your own sessions.** Nobody else sees it or is labelled by it. An admin can make one for everybody (`--everyone`), or for somebody (`--person ana`), and sees all. Where such a rule
-  labels a session of yours you see the label, and that a rule gave it.
+  labels a session of yours you see the label, and that a rule gave it. A hub with a [policy file of its own](../setup/hub.md#policies-of-your-own) from before 0.32 lets nobody but an admin make one, until
+  `own-label-rules` is copied into it from `saarthi ctl policies --full`.
 
 `saarthi about <session>` and `--json` say of each label who set it. `saarthi ctl label-rule` and `label-rules` stay as they were: an admin's, for everybody, by a whole path.
 Labels show in a session's About sheet, and the sessions list filters by them.
