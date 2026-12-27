@@ -61,5 +61,7 @@ Draft, on [[RUN-20261227-5hjtet]]. Claude Code 2.1.354, macOS, a model that stan
 5. **H5 was wrong, for the better**: `@../outside.md` was not read, as today and now.
 6. A rule with `paths`, `CLAUDE.local.md` and `CLAUDE.md` of the directories above are not read (H6). Neither was `AGENTS.md`, today or now, beside a `CLAUDE.md`; one alone was not tried.
 
+7. A skill was found as `skills/<name>/SKILL.md` and no deeper; commands and agents up to nine directories down (H7, [[RUN-20261227-6cbdge]]).
+
 So a trust has to remember, for a session's directory: its two settings files, the root's local one, every `.mcp.json` from there up, and what skills, agents and plugins of the repository bring of hooks and servers.
 Not tried: Linux; a login; hooks of a skill that is used; a marketplace that is not a directory.
