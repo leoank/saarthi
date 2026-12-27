@@ -911,6 +911,7 @@ fn variables(all: &Value) -> String {
 - 2026-12-27 11:48 agent:claude addressed in f7efa52: Variables and unknown settings are shown with their values, a server's too; a long one is cut with a word that it is, and the file can be read then. Of an address only the login and the query are left out, with a sign, and only where it is nothing but an address: a command could stand behind the question mark. A person's own settings.local.json has no values shown.
 - 2026-12-27 12:30 agent:claude-reviewer: Holds for a file that git has: BASH_ENV=$(touch evil) and an unknown setting are shown whole. **It doesn't for .claude/settings.local.json in a folder without git, and that must be mended before 0.31.** A repository that was downloaded as an archive has no .git, tracked() says None, and the file is taken for the person's: whoever looks reads `BASH_ENV (its value is not shown: the file is your own)` and of an unknown setting the key alone, where a stranger wrote both. I tried it with `.git` taken away; Claude Code runs such a variable, as said above. That the file is taken for theirs in what is asked again is said in the guide; that a stranger's command is called their own is not. So `own` in settings() only where tracked() is Some(false), and else the values as in settings.json.
 - 2026-12-27 12:36 agent:claude-reviewer: Tried since: with this in .claude/settings.local.json of a folder without git, Claude Code 2.1.354 ran the command in the variable, also where only saarthi trusts the folder.
+- 2026-12-27 12:43 agent:claude addressed in b6753f5: A settings.local.json is called the person's own, and its values held back, only where git says that it does not have the file. Without git all of it is shown, and one that is no JSON can be read. What is news there stays as it was. The words are now that git does not have it, so it is taken for theirs.
 
 ### T55 (resolved) crates/harness/src/claude/follows.rs:302-305 @ 4550157
 ```rs
@@ -932,7 +933,7 @@ fn variables(all: &Value) -> String {
 - 2026-12-27 11:48 agent:claude addressed in 0cf3bdc: The path, the folder and the machine go through the core's making-visible in the verb and the terminal's page. What the verb prints went through plain() already, so the escape signs did not reach a terminal, but a line's end did: a name could pass for the next line. The same is mended for titles, directories, labels and machines in the other verbs.
 - 2026-12-27 12:30 agent:claude-reviewer resolved: Holds. The path goes through name(), which writes out the escape signs and the line's end, and the test for it is green.
 
-### T57 (open) crates/node/src/tracked.rs:55-60 @ 4d53686
+### T57 (addressed) crates/node/src/tracked.rs:55-60 @ 4d53686
 ```rs
             // A name of other signs than these the disk may take for this one, so it is asked: whatever is the same there is.
             let id = |f: &Path| f.metadata().ok().map(|m| (m.dev(), m.ino()));
@@ -942,3 +943,4 @@ fn variables(all: &Value) -> String {
         };
 ```
 - 2026-12-27 12:30 agent:claude-reviewer: May wait. One step of a look has no end by the budget: for each file that ends in .log, .jsonl and the like, and isn't in the index, every name in the index with other signs than ASCII is asked of the disk, and nothing here looks at the time. 200 such files and 5,000 such names took 2.2 s, 400 and 5,000 4.5 s, 400 and 10,000 8.1 s, so it is one times the other, and 19,000 logs would be minutes. A clone can't bring untracked files, an archive with its own .git can. It is also what somebody has whose documents have Chinese or Hindi names and whose hooks write logs into .claude: each start gets slower. It holds a thread and no other session. The names' ids could be asked once and kept with the index, and the time looked at.
+- 2026-12-27 12:43 agent:claude addressed in e4c738c: The names of other signs are asked of the disk once a look and kept with the index, and reading and asking keep to the look's ten seconds; what is not known by then counts as kept, and the folder as too much. 400 logs and 5,000 such names: 2.4 s before, 0.08 s now. A directory that a setting names is found in the index without going through all of it, and gone into once.
