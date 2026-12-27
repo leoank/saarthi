@@ -239,6 +239,11 @@ let
           type = lib.types.listOf lib.types.raw;
           default = [ ];
         };
+        home.homeDirectory = lib.mkOption {
+          type = lib.types.str;
+          default = "/home/u";
+        };
+        home.activation = anything;
         home.profileDirectory = lib.mkOption {
           type = lib.types.str;
           default = "/home/u/.nix-profile";
@@ -304,6 +309,7 @@ let
     ];
     claude = "/opt/claude";
     pi = "/opt/pi";
+    codex = "/opt/codex";
     profiles.sandbox.backend = "seatbelt";
     services.notes = {
       socket = "~/notes.sock";
@@ -338,6 +344,9 @@ let
               on = a.enable;
               cmd = line base == cmd base.bin;
               keep = a.config.KeepAlive;
+              # Not where every user reads them, and made for this one alone.
+              log = a.config.StandardErrorPath;
+              made = lib.hasInfix "mkdir -p -m 700 /home/u/Library/Logs/saarthi" base.config.home.activation.saarthiLogs.data;
               linux = base.config.systemd.user.services ? saarthi-node;
             }
           else
@@ -355,7 +364,16 @@ let
           cmd = true;
           keep = true;
         }
-        // (if isDarwin then { linux = false; } else { darwin = false; });
+        // (
+          if isDarwin then
+            {
+              linux = false;
+              log = "/home/u/Library/Logs/saarthi/saarthi-node.err.log";
+              made = true;
+            }
+          else
+            { darwin = false; }
+        );
       };
       "test-node-${tag}-flags" = {
         expr = {
@@ -363,13 +381,14 @@ let
             "--spawn-root"
             "--claude "
             "--pi "
+            "--codex "
             "--profiles"
             "--services"
             "--tailnet"
             "--terminal"
           ];
           name = lib.hasInfix "--name rogue" l;
-          tailnet = lib.hasInfix "--claude /opt/claude --pi /opt/pi --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
+          tailnet = lib.hasInfix "--claude /opt/claude --pi /opt/pi --codex /opt/codex --tailnet --tailnet-authkey-file /run/agenix/tk --profiles" l;
           ignore = lib.hasInfix "--ignore-cwd" l && lib.hasInfix "live-work-" l;
           usage = lib.hasInfix "--claude-usage --keep-awake --terminal --spawn-root /home/u/a --spawn-root /home/u/b --claude /opt/claude" l;
           profiles =

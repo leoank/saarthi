@@ -159,6 +159,9 @@ pub struct Profile {
     /// go through no proxy of the node's.
     #[serde(default)]
     pub pi_files: Vec<String>,
+    /// The same of `~/.codex`: `config.toml`, `prompts`. Its login is told to it and is in no sandbox.
+    #[serde(default)]
+    pub codex_files: Vec<String>,
     #[serde(default)]
     pub network: Network,
     /// The hosts of an `allowlist`, and whether it only tells what it would refuse.
@@ -314,6 +317,7 @@ impl Profile {
         match harness.folder() {
             "claude" => &self.claude_files,
             "pi" => &self.pi_files,
+            "codex" => &self.codex_files,
             _ => &[],
         }
     }

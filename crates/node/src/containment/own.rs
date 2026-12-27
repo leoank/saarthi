@@ -229,6 +229,27 @@ impl Own {
         let _ = file.and_then(|f| f.set_modified(std::time::SystemTime::now()));
     }
 
+    /// Takes away what is not to last of a harness's own directory: what the session wrote there would count from now on.
+    pub fn clear(&self, harness: &dyn Harness) -> Result<(), String> {
+        let (Some(lasting), dir) = (harness.lasting(), self.config(harness)) else { return Ok(()) };
+        if dir.symlink_metadata().is_err() {
+            return Ok(());
+        }
+        if !self.has(&dir) {
+            return Err(format!("{} leads out of the sandbox's own directory", dir.display()));
+        }
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if lasting.iter().any(|l| entry.file_name() == *l) {
+                continue;
+            }
+            let path = entry.path();
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            let gone = if is_dir { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            gone.map_err(|e| format!("{} could not be cleared: {e}", path.display()))?;
+        }
+        Ok(())
+    }
+
     /// Makes it, with links to `files` of the user's directory of the harness, `user`, in its own.
     pub fn prepare(&self, harness: &dyn Harness, files: &[String], user: &Path) -> Result<(), String> {
         for d in ["", harness.folder(), "tmp", "home"] {

@@ -177,6 +177,9 @@ struct Serve {
     /// The same of Pi. Where there is one of 1.11 or later, sessions of it can be started too.
     #[arg(long, default_value = "pi")]
     pi: String,
+    /// The same of Codex, 0.180 or later, which is run under a sandboxed profile alone.
+    #[arg(long, default_value = "codex")]
+    codex: String,
     /// A TOML file of launch profiles a spawn may name, such as a sandbox (ADR-0038,
     /// ADR-0105). Without it every spawned session runs on the host.
     #[arg(long)]
@@ -321,6 +324,7 @@ async fn serve(args: Serve) -> Result<()> {
             usage,
             identity: Some(args.identity_file.unwrap_or(joined)),
             pi: args.pi,
+            codex: args.codex,
             ignore_cwd: ignore,
             keep_awake: args.keep_awake,
             reach: std::env::current_exe().and_then(|p| p.canonicalize()).ok(),

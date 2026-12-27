@@ -1,0 +1,9 @@
+     27 another user's: uid 0 root
+      2 another user's: uid 4294967294 nobody
+      1 its program let go of it: proc_pidfdinfo 0, pcblist_n 501
+      2 pcblist_n: uid 501 (I am 501) in 0.29 ms, 254 in the list
+      1 pcblist_n: uid 501 (I am 501) in 0.41 ms, 254 in the list
+      1 proc_pidfdinfo: mine 1 in 1.3 ms, 530 programs, 607 sockets
+      1 proc_pidfdinfo: mine 1 in 1.5 ms, 530 programs, 607 sockets
+      1 proc_pidfdinfo: mine 1 in 1.7 ms, 530 programs, 607 sockets
+      1 root's 50038 -> 5222: proc_pidfdinfo says mine 0

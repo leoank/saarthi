@@ -73,6 +73,10 @@ let
     "--pi"
     cfg.pi
   ]
+  ++ lib.optionals (cfg.codex != null) [
+    "--codex"
+    cfg.codex
+  ]
   ++ lib.optionals cfg.tailnet.enable (
     [ "--tailnet" ]
     ++ lib.optionals (cfg.tailnet.authKeyFile != null) [
@@ -278,6 +282,16 @@ in
       '';
     };
 
+    codex = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/etc/profiles/per-user/me/bin/codex";
+      description = ''
+        The `codex` that sessions of Codex run, 0.180 or later, under a sandboxed profile alone and
+        with an API key alone. Null: `codex` as the login shell finds it.
+      '';
+    };
+
     profiles = lib.mkOption {
       type = lib.types.attrsOf (
         lib.types.submodule {
@@ -322,6 +336,7 @@ in
               denied = paths "What it may not see, however it was granted. On Linux directories, not files.";
               claude_files = paths "What it has of `~/.claude`, as `CLAUDE.md`, `skills`.";
               pi_files = paths "What it has of `~/.pi/agent`. A key in there is in the sandbox.";
+              codex_files = paths "What it has of `~/.codex`, as `config.toml`. Its login is never in the sandbox.";
               network = maybe (lib.types.enum [
                 "open"
                 "none"
@@ -444,9 +459,11 @@ in
 
     logDir = lib.mkOption {
       type = lib.types.str;
-      default = "/tmp";
+      default = "${config.home.homeDirectory}/Library/Logs/saarthi";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Library/Logs/saarthi"'';
       description = ''
-        Directory of the Darwin logs, `<logDir>/saarthi-node.{out,err}.log`. On Linux the
+        Directory of the Darwin logs, `<logDir>/saarthi-node.{out,err}.log`, made for this user
+        alone when it is not there: they name projects and have what agents print. On Linux the
         output goes to the user journal: `journalctl --user -u saarthi-node`.
       '';
     };
@@ -517,6 +534,12 @@ in
       })
 
       (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        # Before the agents are loaded: launchd makes the files and starts nothing where their directory is not there.
+        home.activation.saarthiLogs = {
+          after = [ "writeBoundary" ];
+          before = [ "setupLaunchAgents" ];
+          data = "[ -d ${lib.escapeShellArg cfg.logDir} ] || run mkdir -p -m 700 ${lib.escapeShellArg cfg.logDir}";
+        };
         launchd.agents.saarthi-node = {
           enable = true;
           config = {

@@ -1,0 +1,74 @@
+        UNTRUSTED: the directory; THE PERSON TRUSTS: nothing
+          its top holds
+          a folder within it holds
+          one on the way trusted holds
+          a worktree holds
+          a folder within a worktree holds
+          by a link holds
+          a parent without git holds
+          by /tmp holds
+holds  P13 with the directory alone it holds where nobody trusts  []
+        UNTRUSTED: it and all above; THE PERSON TRUSTS: nothing
+          its top holds
+          a folder within it holds
+          one on the way trusted holds
+          a worktree holds
+          a folder within a worktree holds
+          by a link holds
+          a parent without git holds
+          by /tmp holds
+holds  P15, P16 with every directory above it holds, the person trusting nothing  []
+        UNTRUSTED: the directory, and no top is looked for; THE PERSON TRUSTS: nothing
+          its top holds
+          a folder within it holds
+          one on the way trusted holds
+          a worktree holds
+          a folder within a worktree holds
+          by a link holds
+          a parent without git holds
+          by /tmp holds
+holds  P18 with no top looked for the directory alone holds, the person trusting nothing  []
+        UNTRUSTED: the directory; THE PERSON TRUSTS: where they work
+          its top holds
+          a folder within it {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          one on the way trusted {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          a worktree holds
+          a folder within a worktree {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          by a link holds
+          a parent without git holds
+          by /tmp {"started": {"marks": ["rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["rule", "server"], "asked": 0, "wrote": false}}
+FAILS  P14 with the directory alone it does not, where the person trusts the repository or its main checkout  ["a folder within it", "one on the way trusted", "a folder within a worktree", "by /tmp"]
+        UNTRUSTED: it and all above; THE PERSON TRUSTS: where they work
+          its top holds
+          a folder within it holds
+          one on the way trusted holds
+          a worktree holds
+          a folder within a worktree holds
+          by a link holds
+          a parent without git holds
+          by /tmp holds
+holds  P15, P16 with every directory above it holds, the person trusting it  []
+        UNTRUSTED: the directory, and no top is looked for; THE PERSON TRUSTS: where they work
+          its top holds
+          a folder within it holds
+          one on the way trusted holds
+          a worktree holds
+          a folder within a worktree holds
+          by a link holds
+          a parent without git holds
+          by /tmp holds
+holds  P18 with no top looked for the directory alone holds, the person trusting it, by any name  []
+holds  P20 the person's entry that we do not name is in force beside ours  {"/private/tmp/e35.wf_o7xqa/work/main": {"trust_level": "trusted"}, "/private/tmp/e35.wf_o7xqa/work/tree": {"trust_level": "untrusted"}}
+holds  P19 with a top that it may not read it does not start: it and all above  {"code": -32600, "message": "failed to load configuration: Failed to read project config file /private/tmp/e35.wf_o7xqa/work/repo/.codex/config.toml: Operation not permitted (os error 1)"}
+holds  P19 with a top that it may not read it starts: the directory, and no top is looked for  null
+        THE CONTROL: we say nothing
+          its top {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+holds  each leaves its mark where it is trusted  {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          a folder within it {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          one on the way trusted {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": true}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": true}}
+          a worktree {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          a folder within a worktree {"started": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["hook", "rule", "server"], "asked": 0, "wrote": false}}
+          by a link {"started": {"marks": ["rule", "server"], "asked": 0, "wrote": true}, "resumed": {"marks": ["rule", "server"], "asked": 0, "wrote": true}}
+          a parent without git {"started": {"marks": [], "asked": 1, "wrote": false}, "resumed": {"marks": [], "asked": 1, "wrote": false}}
+          by /tmp {"started": {"marks": ["rule", "server"], "asked": 0, "wrote": false}, "resumed": {"marks": ["rule", "server"], "asked": 0, "wrote": false}}
+===RESULT=== {"holds": 9, "of": 10, "failed": ["P14 with the directory alone it does not, where the person trusts the repository or its main checkout"], "system": "darwin"}

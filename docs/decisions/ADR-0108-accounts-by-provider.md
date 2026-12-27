@@ -1,6 +1,6 @@
 # ADR-0108: An account is a provider's, one table says what each provider needs, and a harness says which accounts it takes
 
-Status: proposed
+Status: proposed; amended by ADR-0116
 Date: 2026-12-25
 Amends: ADR-0039, ADR-0051, ADR-0079, ADR-0092, ADR-0093, ADR-0100
 
@@ -45,7 +45,7 @@ whichever the account's is, so a login of the person's own that comes by is spen
 |---|---|
 | `claude-code` | `anthropic`, both kinds |
 | `pi` | `api-key` of `anthropic`, `openai`, `google` |
-| `acp:codex` | `api-key` of `openai` |
+| `codex` (ADR-0116; was `acp:codex`) | `api-key` of `openai` |
 | `acp:gemini` | `api-key` of `google` |
 | another ACP agent | what its entry in the node's configuration names; nothing when it names none |
 
@@ -90,7 +90,7 @@ tells them: the `Usage` fact gains a cost, empty when it is not told, and the hu
 - **A gateway that others make** (LiteLLM and such) behind the hub: many providers at once, and one more service that holds every key. The table is three rows.
 - **Loopback for every harness**: one kind of route. It is out of reach in seatbelt, and any process of the machine may knock on it.
 - **Any base address as an account's setting**: a local model or a proxy with no release of ours. It lets whoever may edit an account send its secret anywhere. A local model needs no secret, so it needs no account either: that is `local`.
-- **A provider's OAuth login at the hub** (a ChatGPT plan in Pi or Codex): it refreshes, and a second copy revokes the first (ADR-0018, ADR-0039). Such a login stays the machine's own, `local`.
+- **A provider's OAuth login at the hub** (a ChatGPT plan in Pi or Codex): it refreshes, and a second copy revokes the first (ADR-0018, ADR-0039). Such a login stays the machine's own, `local`. *Open again since 2026-12-27*, as the owner has no other of OpenAI's: what has to be asked is in ADR-0116.
 - **A subscription's token in Pi**, which has a way for it: against the terms as I read them.
 
 ## Consequences

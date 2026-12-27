@@ -233,7 +233,7 @@ the node sends its events again.
 ## 4. The harness
 
 `crates/harness` is the one place that knows Claude Code's words (ADR-0100). Each session is of the harness named for it when it started
-(`Session.harness`), of those its node offers: `claude-code`, and `pi` where there is one. It says so as it registers, and by `Harnesses` on the link that there is when one is found after that.
+(`Session.harness`), of those its node offers: `claude-code`, and `pi` and `codex` where there are such. It says so as it registers, and by `Harnesses` on the link that there is when one is found after that.
 
 ### Events
 
@@ -343,6 +343,9 @@ took and in which mode, which go on the call's item.
 What there is to read, and what each cost to learn. The hooks, the lines, the registry, the stream
 and the moving of a transcript are read by `crates/harness/claude`; the node opens the files.
 
+- **Who may post** (`caller.rs`, ADR-0115). A program of the node's own user, by what the system
+  says of the other end when a connection is taken, and nothing with a browser's `Origin`. For `/hook` and `/mcp` alike; a
+  sandboxed session has a socket of its own instead.
 - **Hooks** (`hooks.rs`). Ten events posted to `127.0.0.1:7777/hook`: SessionStart,
   UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, Notification, Stop, StopFailure,
   SubagentStop, SessionEnd. All are recorded, and all but PermissionRequest answered `{}` at
@@ -421,6 +424,17 @@ they are known for Pi's by the directory that it had the last time (`pi-director
   the new id and directory.
 - **Its account** is the machine's own login or key: the hub has none for it (ADR-0108, not built). What it used is counted by its tokens, and by no window.
 - What it lacks: a session that is started by hand is not seen, as that takes an extension in the person's own `~/.pi`; there are no background tasks, no agents and no suggestions.
+
+### Codex
+
+`crates/harness/src/codex` (ADR-0116; [[EXP-20261227-47majk]]). It is looked for as Pi is, by `codex --version` (0.180 or later) and `CODEX_HOME`. It is run in a sandbox alone (`Harness::only_boxed`): a start on the host is refused with what to do.
+
+- **The stream** (`stream.rs`): `codex app-server`, JSON-RPC a line each, both ways. A start shakes hands: its version, the login, whether there is an account, and the thread, which has to say that its policy is the one that was asked for before a prompt goes out. A turn is over at `turn/completed`; a prompt meanwhile is `turn/steer`.
+- **How it asks**: the directory is said to be untrusted, with no project's top looked for, so that no trust of the person's own in a directory above it or in a main checkout counts. The policy is `untrusted`, under which every command and every patch is a request to us, an agent's too. `Codex::invocation` has what else is off, as it would go unasked. Any other request of Codex's is refused. Nothing of this is ours to hold: they are Codex's rules, so
+  `crates/hub/tests/codex.rs` tries the real one (in `nix develop .#codex` and `checks.boxes`; elsewhere it says that it skips), and of a version that it did not try the session says so (`Signal::Note`).
+- **The records** (`records.rs`): `sessions/saarthi/<id>.jsonl`, begun by the node with a first line that has the id; the thread is resumed from it by its path. The lines have no names of their own, so each is known by a hash of it. All else in its directory is cleared at each start (`Harness::lasting`), as a rule or a server that the session wrote there would count.
+- **Its login** is an API key in the person's `auth.json`, which the node reads (`Harness::login`) and says on the stream; Codex keeps it in memory. No box has that file. A ChatGPT login is refused. The hub has no accounts for it.
+- What it lacks: `acceptEdits`, a switch of mode, the node's question tool (as every session in a sandbox), agents as such, quota windows, web search, and sessions that are started by hand.
 
 ## 5. Accounts and the API relay
 
@@ -948,7 +962,7 @@ What a sandbox adds:
   `nix = true`, as it fetches from any host for whoever asks; the node tells clients of both (`LaunchProfile`).
 - What is saarthi's own is kept from every box whatever its profile grants (`containment/kept.rs`): the node's state
   directory, `~/.config/saarthi`, where the wrappers, the API proxies and the shell holder listen, every profile's state
-  directory but one's own, the token files. So are the harnesses' own directories in the home (`~/.claude`, `~/.pi/agent`), but for what a profile names in it, and
+  directory but one's own, the token files. So are the harnesses' own directories in the home (`~/.claude`, `~/.pi/agent`, `~/.codex`), but for what a profile names in it, and
   whatever it names the files with the user's login (`Harness::secrets`). On Linux a session whose grants show the directory of a *file* of these is
   refused, as a mount over a file goes when the file is replaced ([[EXP-20261225-rwyvtp]]). No directory above these can be renamed from inside, on macOS by
   a rule, on Linux as it is mounted on itself: moved, what is denied would be in the open under another name.

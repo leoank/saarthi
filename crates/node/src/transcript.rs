@@ -144,7 +144,7 @@ impl Meta {
 
 /// Whether a raw line is the record `id`, parsed only when it has the id in it at all.
 pub fn is_record(records: &dyn Records, raw: &str, id: &str) -> bool {
-    raw.contains(id) && records.read(raw, true).is_some_and(|r| r.id == id)
+    records.is(raw, id)
 }
 
 /// The session a transcript is of, as far as that says, for one the node knows no more of: it ended. How it

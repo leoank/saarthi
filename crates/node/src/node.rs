@@ -271,7 +271,7 @@ impl Node {
         let sessions = Sessions::new(claude_dir.clone(), outbox.clone(), opts.tuning.transcript_poll, place.ignore_cwd);
         #[cfg(feature = "daemon")]
         let sessions = match &opts.machine {
-            Some(m) => m.with_pi(sessions, &opts.tuning.shell, state),
+            Some(m) => m.with_others(sessions, &opts.tuning.shell, state),
             None => sessions,
         };
         let sessions = Arc::new(sessions);
@@ -465,7 +465,7 @@ impl Node {
             app = app.merge(crate::questions::router(questions, pending));
         }
         tasks.push(tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = crate::caller::serve(listener, app).await;
         }));
         #[cfg(feature = "daemon")]
         if let Some(m) = opts.machine {

@@ -197,6 +197,12 @@ when you have no hooks of your own. Restart sessions that were already running s
 load the hooks; until then the daemon still finds them through the session registry and
 their transcripts, but cannot hold their dialogs.
 
+**Only your own programs may post there**, since 0.31. The daemon asks the system whose the other end of each connection is, and answers
+another user of the machine, root among them, or a web page in your browser, with *403* and a line in its log. The hooks have no part in it, so a block of before goes on
+working. A Claude Code that you run as another user, or in a container with a user of its own, is not heard any more.
+On Linux a hook may be lost whose program is gone before the daemon has looked, as one that was killed: seldom since Linux 6.17, now and then before; the log says *lost a hook*. Claude Code waits for its answer. A
+session that ended so is seen to be over within two seconds, by its process.
+
 If the daemon is not running, the hook calls fail and Claude Code carries on without
 them: a failed HTTP hook does not block a session.
 
@@ -224,12 +230,13 @@ The paths below are those of `nix profile install`. For the files of a release w
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>/tmp/saarthi-node.err.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/saarthi/saarthi-node.err.log</string>
 </dict>
 </plist>
 ```
 
 ```console
+$ mkdir -p -m 700 ~/Library/Logs/saarthi     # launchd starts nothing without it; not /tmp, where every user reads the log
 $ launchctl load ~/Library/LaunchAgents/me.leoank.saarthi-node.plist
 ```
 
@@ -307,8 +314,11 @@ block to the Claude settings home-manager declares (`claudeHooks`, on by default
 secret at the path its `token_file` names. On macOS give `tokenFile` a fixed path: launchd
 does not expand the per-user temporary directory agenix uses by default. A profile that this machine could not hold a session to (a
 word that no profile has, the other system's `backend`, `allow` without a list) fails the switch and not the first session. `pi` names the program
-for [Pi](#pi) when it is not on the login shell's `PATH`. Every option is
+for [Pi](#pi) when it is not on the login shell's `PATH`, and `codex` that for [Codex](#codex). Every option is
 in [`nix/node-module.nix`](https://github.com/leoank/saarthi/blob/main/nix/node-module.nix).
+
+**To 0.31 on a Mac**: the logs move from `/tmp`, where every user reads them, to `~/Library/Logs/saarthi` (`logDir`). The shell holder's service changes with that, so
+home-manager starts it again and **the shells that are open end, this once**. The old files stay until you delete them: `rm /tmp/saarthi-node.*.log /tmp/saarthi-shells.*.log`.
 
 ## 5. The wrapper
 
@@ -388,6 +398,18 @@ app of yours names the `harness`. In the phone's and the terminal's form for a n
 - The mode is a guard rail, as Claude Code's are: a command that you allow may do all that you may. For more than that take a [sandbox](sandboxes.md#pi).
 - Tools are allowed and forbidden by their whole names (`--allow-tool bash`), and by no patterns.
 - A session that you start by hand with `pi` is not seen.
+
+### Codex
+
+Where the login shell finds [Codex](https://developers.openai.com/codex) 0.180 or a later one, or `--codex` names it, sessions of it can be started too, **in a [sandbox](sandboxes.md#codex) and with an API key**: `saarthi start laptop ~/workspace/app "…" --harness codex --profile sandbox --own-login`.
+
+- **A ChatGPT login does not work yet.** A start with one is refused and says so. Give Codex an API key on that machine, `codex login --with-api-key`; it replaces the ChatGPT login there. What sessions use is then billed to the key.
+- **It asks by its own rules**, which saarthi sets to the strictest: in `manual`, the mode when none is picked, before every command and every change to a file. As it reads files by commands, that is for each of those too. `bypassPermissions` asks nothing, and then the sandbox alone holds it. There is no mode between the two. What nobody answers is not run.
+- **It is never started without a sandbox**, as those rules are Codex's and not saarthi's.
+- **saarthi was tried with Codex 0.180.0.** An older one is not started. In a later one the session says at its beginning that whether it asks before everything is not known.
+- **A repository has no say**: its `.codex` (settings, servers, rules, hooks) is not used, whether you trust it in Codex or not. Its `AGENTS.md` is told to the agent, as it is when the session begins.
+- Its web search is off, as nobody would be asked. Tools are allowed and forbidden by no rules, and it has no tool to ask you a question: it asks in its messages.
+- A session that you start by hand with `codex` is not seen.
 
 ## Sandboxed sessions
 
