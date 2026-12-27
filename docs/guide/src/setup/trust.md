@@ -91,7 +91,8 @@ A [profile](sandboxes.md) says how a session is held. `host` is no sandbox, and 
 For a lab's server, or a computer that you share.
 
 - Your sockets and saarthi's files are your user's alone. Root is above all of it. <!-- own_socket.rs: it_is_this_users_alone_whatever_was_put_in_its_place -->
-- **The hook port is open to every user of the machine** (`127.0.0.1:7777`), without a password. Another user can make sessions up in your list, or say that one of yours has ended. They get nothing back, and cannot answer a request. <!-- Read in crates/node/src/hooks.rs; no test. -->
+- **The port that hooks are posted to** (`127.0.0.1:7777`) hears your own programs and nobody else: no other user, and no web page in your browser. <!-- nix/boxes.nix "another user at the hook port", on Linux; crates/hub/tests/hook_port.rs; caller.rs. With another user on a Mac: root's sockets, by spikes/45-hook-port, and not a post of theirs --> In 0.30 and before it hears everybody: another user can make up a session or end one of yours in the list, and ask you something in its name, and has your answer.
+- **While the node does not run, that port is anybody's.** Another user who takes it then is sent what your sessions do, by the hooks in your Claude Code settings, and can allow their calls. The node does not start as long as somebody has the port, so a machine that stays away is worth a look: `lsof -i :7777`. <!-- Read, not tried. Open. -->
 - **On a Mac the node's log lies in `/tmp`** and every user can read it: the names of your projects, and what an agent writes to its error output. Set `logDir` to a directory of yours. <!-- Seen on a machine; no test. -->
 - Everybody sees the arguments of your programs. saarthi puts no credential there.
 

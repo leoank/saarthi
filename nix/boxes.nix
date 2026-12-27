@@ -50,6 +50,11 @@ let
         answer = b"\xc0\x0c\0\1\0\1\0\0\0\0\0\4" + socket.inet_aton(next(turns)) if a else b""
         s.sendto(q[:2] + b"\x85\x80\0\1\0" + bytes([a]) + bytes(4) + q[12:end] + answer, who)
   '';
+  # A hook of session $1, and the status that it is answered with.
+  posts = pkgs.writeShellScript "posts" ''
+    ${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7790/hook \
+      -d "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$1\"}"
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "saarthi-boxes";
@@ -76,6 +81,7 @@ pkgs.testers.runNixOSTest {
         # A service manager of its own, for a box to ask.
         linger = true;
       };
+      users.users.stranger.isNormalUser = true;
       # A resolver on the loopback alone, as systemd-resolved is, and a way out as every machine on a network has.
       services.dnsmasq = {
         enable = true;
@@ -143,6 +149,18 @@ pkgs.testers.runNixOSTest {
     for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxes_pi", "boxed"]:
         with subtest(name):
             test(name)
+    with subtest("another user at the hook port"):
+        one.succeed("systemd-run --unit hooks --uid tester --setenv HOME=/home/tester ${tests}/bin/saarthi-node serve "
+                    "--state-dir /home/tester/hooks --hook-addr 127.0.0.1:7790 --wrapper-socket /home/tester/w.sock")
+        one.wait_for_open_port(7790)
+        def post(who, id):
+            return one.succeed(f"su -l {who} -c '${posts} {id}'").strip()
+        said = [post("stranger", "s-stranger"), post("root", "s-root"), post("tester", "s-tester")]
+        one.wait_until_succeeds("journalctl -u hooks | grep s-tester")
+        heard = one.succeed("journalctl -u hooks")
+        if said != ["403", "403", "200"] or "s-stranger" in heard or "s-root" in heard:
+            failed.append(f"the hook port: {said}")
+        one.succeed("systemctl stop hooks")
     with subtest("a machine that allows none"):
         one.succeed("sysctl -w user.max_user_namespaces=0")
         test("boxes_linux", "SAARTHI_NO_BOXES=user.max_user_namespaces", "a_machine_that_cannot")
