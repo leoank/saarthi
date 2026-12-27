@@ -96,6 +96,8 @@ pub enum Verb {
     Rules(With<Nothing>),
     /// One node: how it is, or change it.
     Node(With<Node>),
+    /// What a folder's own settings would have a session run, and to trust them.
+    Trust(With<Trust>),
     /// An MCP server on stdin and stdout, for an agent to start sessions and work with them.
     Mcp(Mcp),
 }
@@ -510,6 +512,28 @@ pub struct Node {
     /// They run under its own login.
     #[arg(long)]
     pub own_login: bool,
+}
+
+#[derive(Args)]
+pub struct Trust {
+    /// By its name or its id.
+    #[arg(value_parser = id)]
+    pub node: String,
+    /// On the node; quote a `~` that is meant there.
+    #[arg(value_parser = id)]
+    pub dir: String,
+    /// The agent whose settings they are: the node's first when not said.
+    #[arg(long)]
+    pub harness: Option<String>,
+    /// Print the programs of the folder's own that they name, too.
+    #[arg(long, conflicts_with_all = ["seen", "end"])]
+    pub read: bool,
+    /// Trust it without being asked, as it was when it was printed with `--json`, which has this word.
+    #[arg(long, value_name = "WORD", value_parser = id, conflicts_with = "end")]
+    pub seen: Option<String>,
+    /// Trust it no more.
+    #[arg(long)]
+    pub end: bool,
 }
 
 #[derive(Args)]

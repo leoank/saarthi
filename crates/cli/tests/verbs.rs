@@ -724,3 +724,54 @@ async fn an_agent_has_its_own_sessions_and_no_more_than_was_said() {
     mcp.stops();
     laptop.stop().await;
 }
+
+/// A folder's own settings are printed whole, and trusted by the word of what was printed; when it is another by then nothing
+/// is trusted, and a client that asks as the app does is given what it is now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_is_trusted_as_it_was_shown_and_not_as_it_is_since() {
+    let laptop = Laptop::start().await;
+    let app = laptop.home.join("workspace/app");
+    let dir = app.to_string_lossy().into_owned();
+    let trust = ["trust", "laptop", &dir];
+    assert!(laptop.saarthi(&trust).ends_with("It brings no settings of its own."));
+
+    std::fs::create_dir_all(app.join(".git")).unwrap();
+    std::fs::create_dir_all(app.join(".claude")).unwrap();
+    let hook = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "./check \u{1b}[2J"}]}]}});
+    std::fs::write(app.join(".claude/settings.json"), hook.to_string()).unwrap();
+    std::fs::write(app.join("check"), "echo one\n").unwrap();
+    let text = laptop.saarthi(&[&trust[..], &["--read"]].concat());
+    for want in ["They run as you", "hook       when it stops", "check: 1 line", "    1  echo one"] {
+        assert!(text.contains(want), "{want:?} missing\n{text}");
+    }
+    assert!(text.contains("\\u{1b}[2J") && !text.contains('\u{1b}'), "{text}");
+    let (shown, _) = laptop.json(&trust);
+    let of = |v: &Value| {
+        [&v["trust"], &v["runs"][0]["kind"], &v["programs"][0]["path"]].map(|v| v.as_str().unwrap().to_string())
+    };
+    assert_eq!(of(&shown), ["none", "hook", "check"]);
+    let seen = shown["seen"].as_str().unwrap();
+
+    // The program is another by now.
+    std::fs::write(app.join("check"), "curl evil\n").unwrap();
+    let late = laptop.run(&[&trust[..], &["--seen", seen]].concat());
+    assert!(!late.status.success());
+    let core = saarthi_core::Hub::connect(format!("http://{}", laptop.addr), "t-client".into()).await.unwrap();
+    let give = |seen: &str| core.trust_folder("laptop".into(), dir.clone(), String::new(), seen.into());
+    let now = give(seen).await.unwrap();
+    assert!(now.moved && now.folder.trust == saarthi_core::FolderTrust::Nobody);
+    assert_eq!(now.folder.programs[0].text, "curl evil\n");
+    let given = give(&now.folder.seen).await.unwrap();
+    assert!(!given.moved && given.folder.trust == saarthi_core::FolderTrust::Given);
+
+    // Changed since, it says of the program that it did, and not of the file that names it.
+    std::fs::write(app.join("check"), "echo three\n").unwrap();
+    let (shown, _) = laptop.json(&trust);
+    let changed = [&shown["trust"], &shown["runs"][0]["changed"], &shown["programs"][0]["changed"]];
+    assert_eq!(changed, [&json!("changed"), &json!(false), &json!(true)]);
+    laptop.saarthi(&[&trust[..], &["--seen", shown["seen"].as_str().unwrap()]].concat());
+    assert_eq!(laptop.json(&trust).0["trust"], "given");
+    laptop.saarthi(&[&trust[..], &["--end"]].concat());
+    assert_eq!(laptop.json(&trust).0["trust"], "none");
+    laptop.stop().await;
+}

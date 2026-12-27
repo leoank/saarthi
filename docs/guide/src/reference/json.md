@@ -168,6 +168,17 @@ revoked: `ls nodes --all` alone has it.
 }
 ```
 
+**folder**: `trust`. `lacks` is what a session goes without beside what is in `runs`, `seen` the word that `--seen` takes. A program is one of the folder's own that `runs` names; `unread` says why its `text` is not all of it.
+
+```json
+{
+  "folder": "/Users/me/workspace/app", "trust": "none", "by": null, "trusted_ms": null,
+  "runs": [{"kind": "hook", "name": "PreToolUse (Bash)", "what": ".claude/check.sh", "file": ".claude/settings.json", "changed": false, "programs": [".claude/check.sh"]}],
+  "lacks": ["3 skills"], "programs": [{"path": ".claude/check.sh", "text": "#!/bin/sh\nexit 0\n", "lines": 2, "bytes": 17, "unread": null, "changed": false}],
+  "seen": "9f2c51"
+}
+```
+
 **shell**: `node --shells`.
 
 ```json
@@ -345,6 +356,9 @@ A list is one object here, of what is in it. The things in it are as above, with
 | `origin` | `bare` `wrapped` `spawned` |
 | `can` of a session | `read` `send` `interrupt` `kill` `resume` `fork` `set_model` `set_mode` `set_account` `stop_task` `set_labels` `delete` `ask` |
 | `can` of a node | `start` `shell` `service` `keep_awake` `set_account` `trust` |
+| `trust` | `none` `changed` `given` |
+| `kind` of what a folder runs | `hook` `server` `helper` `variables` `rules` `plugin` |
+| `unread` | `cut` `binary` `leads_out` |
 | `role` | `user` `assistant` `thinking` `tool` `notice` `summary` `output` `message` |
 | `from` | `agent` `parent` `session` |
 | `kind` of a tool | `shell` `read` `edit` `write` `search` `fetch` `agent` `todo` `ask` |
