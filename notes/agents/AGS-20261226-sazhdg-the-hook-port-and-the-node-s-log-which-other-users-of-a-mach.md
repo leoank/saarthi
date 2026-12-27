@@ -9,7 +9,7 @@ session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
 host: rogue
 started: 2026-12-26T23:04+00:00
 active: null              # last activity; `yajna log` moves it
-finished: 2026-12-27T05:31+00:00
+finished: 2026-12-26T23:49+00:00
 created_entities: []
 edited_entities: []
 outcome: done          # done | failed | aborted | pending
