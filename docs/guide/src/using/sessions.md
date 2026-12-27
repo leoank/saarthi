@@ -20,7 +20,8 @@ a sideways swipe there steps through it.
 - **Working**, then **Ready**: the rest, busy or idle, newest first.
 
 A session that [another one started](verbs.md#in-a-session) stands under it, a step to the right, in the order they were started,
-three deep at most. Such a family is under *working* for as long as one of it works. One that needs you is under *needs you* like any
+three deep at most. Such a family is under *working* for as long as one of it works: one that is done stays there under
+the one that started it until the others are done too, and the number beside *working* counts it with them. One that needs you is under *needs you* like any
 other, and says there whom it is from, *from Prepare release 2.4*. So does one whose starter is not in the list, as it has ended or needs you
 itself; if that one was deleted or is not yours to see, it says *by another session*. What an app that is
 [installed on the hub](../building/apps.md) started says *by notes*.
@@ -64,6 +65,7 @@ once when a prompt you sent is waiting on it.
 
 *new session*, over the tabs, starts Claude Code on a node, headless; on a machine that has another agent too, as [Pi](../setup/node.md#pi), the line *agent* says which, and begins with that of your last session there. What does not fit an agent is not
 offered with it: Pi runs on the machine's own login, in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
+[Codex](../setup/node.md#codex) runs in a sandbox alone: where the machine has one sandboxed profile *runs as* has it already, of several you pick one, and where it has none the sheet says so and starts nothing.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
 Tap it, or draw it upwards, and a sheet rises from it: write what the session should do and

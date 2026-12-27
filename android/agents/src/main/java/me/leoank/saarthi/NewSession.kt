@@ -32,6 +32,9 @@ import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.QuotaState
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.otherAccount
+import uniffi.saarthi_core.needsSandbox
+import uniffi.saarthi_core.profileFor
+import uniffi.saarthi_core.profilesOffered
 import uniffi.saarthi_core.quotaState
 import uniffi.saarthi_core.shortPath
 import uniffi.saarthi_core.tightestQuota
@@ -66,6 +69,7 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
         harness = agent
         mode = ""
         llm = ""
+        profile = ""
         token = null
     }
 
@@ -114,7 +118,8 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
             val node = c.nodeId
             val said = c.prompt.text
             c.starting = true
-            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, c.profile, if (agentOf(c, conn.node(node))?.ownLogin == true) "" else c.token, c.labels(null), c.harness, taken = { c.starting = false }) { id ->
+            val under = conn.node(node)?.let { profileFor(it, agentOf(c, it), c.profile) } ?: c.profile
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, under, if (agentOf(c, conn.node(node))?.ownLogin == true) "" else c.token, c.labels(null), c.harness, taken = { c.starting = false }) { id ->
                 // Started: the draft is used up (item 7).
                 model.draftTaken("", "", said)
                 c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length))
@@ -153,9 +158,11 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val name = conn.node(c.nodeId)?.name
     val node = here ?: conn.node(c.nodeId) ?: nodes.first()
     val cannot = cannotStart(here?.id, name, c.cwd)
-    val profile = node.profiles.firstOrNull { it.name == c.profile }
-    // A fork goes on with the agent that it was made with.
+    // A fork goes on with the agent that it was made with, and under its profile.
     val agent = if (forkOf != null) node.harnesses.firstOrNull { it.name == forkOf.harness } else agentOf(c, node)
+    val profiles = if (forkOf != null) emptyList() else profilesOffered(node, agent)
+    val profile = if (forkOf != null) null else profileFor(node, agent, c.profile).let { picked -> node.profiles.firstOrNull { it.name == picked } }
+    val unboxed = if (forkOf != null) "" else needsSandbox(node, agent, profile?.name.orEmpty())
     val itsOwn = agent?.ownLogin == true
     val account = if (itsOwn) "" else c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
     val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (itsOwn) "default" else if (account.isNotEmpty()) "auto" else "as set there" }
@@ -179,11 +186,12 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
         else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
-        if (node.profiles.isNotEmpty() && forkOf == null) Pick("account", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
-        val note = if (forkOf == null) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
+        if (profiles.isNotEmpty()) Pick("account", "runs as", profile?.name ?: if (unboxed.isEmpty()) "this node's user" else "pick a sandbox") { choosing = Choosing.Profile }
+        val note = if (forkOf == null && unboxed.isEmpty()) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
+        if (unboxed.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(unboxed, color = p.attention, lines = 4) } }
         if (note.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(note, color = p.textSoft, lines = 5) } }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
-        if (profile?.sandboxed == true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
+        if (profile?.sandboxed == true && agent?.onlyBoxed != true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
         Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
         Lines(foot = 32.dp) {
@@ -200,7 +208,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         )
     }
     // Without a prompt the session waits for its first message.
-    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: if (spent) "its quota is used up" else ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null && !spent, onClick = start)
+    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: if (unboxed.isNotEmpty()) "not without a sandbox" else if (spent) "its quota is used up" else ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null && unboxed.isEmpty() && !spent, onClick = start)
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->
@@ -228,7 +236,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
-        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", listOf(Triple("", "this node's user", "")) + node.profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, c.profile, done) { c.profile = it }
+        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", (if (agent?.onlyBoxed == true) emptyList() else listOf(Triple("", "this node's user", ""))) + profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, profile?.name.orEmpty(), done) { c.profile = it }
         Choosing.Mode -> ModeSheet(mode, { m -> agent == null || agent.modes.isEmpty() || m in agent.modes }, dismiss = done) { c.mode = if (it == "default") "manual" else it }
         Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
         null -> Unit

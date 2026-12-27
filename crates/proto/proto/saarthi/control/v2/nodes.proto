@@ -62,6 +62,7 @@ message Harness {
   // Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
   repeated string modes = 3;
   bool own_login = 4;           // it runs on the machine's own login or key, and under no account of the hub's
+  bool only_boxed = 5;          // it is started under a sandboxed profile alone
 }
 
 message ListNodesRequest {}

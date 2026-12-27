@@ -45,7 +45,7 @@ seconds, so the accounts stay in sight.
 - **Agents**, the home: what waits for you first (permission requests and Claude's
   questions), then the live sessions at work and those ready for a prompt, each in two lines:
   its title, machine and age; the start of Claude's last reply, its directory and branch, and its project.
-  What a session started stands under it, two cells in, as on the [phone's home screen](sessions.md#the-home-screen), and one that waits for you is
+  What a session started stands under it, two cells in and counted with its section, as on the [phone's home screen](sessions.md#the-home-screen), and one that waits for you is
   at the top and says whom it is from, on a line of its own. A session is in the list once: one that waits has the row of its request, on which every key of a session works too.
   How it was started and its account are in the preview. Enter opens a session, or a
   request's session, where the box at the bottom asks the request. `f` filters it as the
@@ -297,7 +297,7 @@ at once.
 | Accounts | `e` | when the token expires: `YYYY-MM-DD`, or `clear` |
 | | `m` | the model its sessions start on |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
-| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions, account and project; ←→ changes a choice |
+| | `n` | start a session: machine, directory (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |

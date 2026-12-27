@@ -855,7 +855,7 @@ the app and the TUI:
   by an id made of the session and of when that turn ended: asked for again it is the same prompt.
 - `sharing.rs`: an account that is shared: whose it is and with whom, one's own part of another's, full at one's limit, and one number for what others used. `Change::Quotas` brings the weeks that it
   goes by (`WeekInfo`), and `QuotaInfo.mine` says which quota is one's own; it is said as *you*.
-- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`). The forms
+- `harnesses.rs`: the agents that a machine says it has, as `Node.harnesses` lists them, each with the modes that it can be started in and whether it runs on the machine's own login alone (`own_login`, from `Harness::takes_accounts`) or under a sandboxed profile alone (`only_boxed`): then `profile_for` picks the machine's one, and `needs_sandbox` has the words where there is none to pick. The forms
   offer whatever is listed; one that the core has never heard of goes by its name. A machine with Claude alone has no such line.
 - `join.rs`: an invite's link, what the hub says it is, and taking it with a secret made here of which the hub gets the hash (ADR-0109), for the app and
   `saarthi join`. An answer that is lost is asked for again for half a minute with the same secret. The app keeps that secret sealed until the hub has

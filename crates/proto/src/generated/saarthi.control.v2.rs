@@ -7338,6 +7338,9 @@ pub struct Harness {
     /// it runs on the machine's own login or key, and under no account of the hub's
     #[prost(bool, tag = "4")]
     pub own_login: bool,
+    /// it is started under a sandboxed profile alone
+    #[prost(bool, tag = "5")]
+    pub only_boxed: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}

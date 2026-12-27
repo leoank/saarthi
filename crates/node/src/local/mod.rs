@@ -149,7 +149,8 @@ impl Local {
             let harness = self.parts.sessions.harness_called(&name).ok()?;
             let modes = harness.starts_in().iter().map(|m| m.to_string()).collect();
             let own_login = !harness.takes_accounts();
-            Some(Harness { name, caps: Some(wire::caps(&harness.caps(Origin::Spawned))), modes, own_login })
+            let caps = Some(wire::caps(&harness.caps(Origin::Spawned)));
+            Some(Harness { name, caps, modes, own_login, only_boxed: harness.only_boxed() })
         };
         let profile = |p: v1::LaunchProfile| Profile {
             name: p.name,
