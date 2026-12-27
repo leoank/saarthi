@@ -14,6 +14,7 @@ pkgs.testers.runNixOSTest {
   name = "codex-boxes";
   nodes.one = {
     users.users.tester.isNormalUser = true;
+    documentation.enable = false;
     virtualisation.memorySize = 4096;
     virtualisation.cores = 2;
     environment.systemPackages = with pkgs; [ bubblewrap python3 curl git ];
@@ -22,6 +23,6 @@ pkgs.testers.runNixOSTest {
     one.wait_for_unit("multi-user.target")
     one.succeed("su -l tester -c 'mkdir out && cd ${repo}/spikes/46-codex && PYTHONDONTWRITEBYTECODE=1 CODEX=${pkgs.codex}/bin/codex YAJNA_RUN_DIR=$HOME/out python3 app.py > $HOME/out/codex.log 2>&1 || true'")
     print(one.succeed("cat /home/tester/out/codex.log"))
-    one.copy_from_vm("/home/tester/out", "")
+    one.copy_from_machine("/home/tester/out", "")
   '';
 }

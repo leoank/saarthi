@@ -311,7 +311,9 @@ if "e" in sections:
     find = f"grep -rl {KEY[:-3]} {ROOT}/home {ROOT}/tmp {ROOT}/work 2>/dev/null; env | grep -c {KEY[:-3]}; true"
     c.turn(shell(find), yes)
     held = [os.path.join(d, f) for d, _, fs in os.walk(HOME) for f in fs if KEY.encode() in open(os.path.join(d, f), "rb").read()]
-    check("P11 it is in no file, and P12 in no environment", not held and said()[-1].strip().endswith("0"), held, said()[-1])
+    c.turn(shell(f"env > {ROOT}/its-env"), yes)
+    env = open(f"{ROOT}/its-env").read()
+    check("P11 it is in no file, and P12 in no environment", not held and "CODEX" in env and KEY not in env, held, sorted(l.split("=")[0] for l in env.splitlines()))
     look = f"""
 import os, re
 me, out = os.getpid(), []
@@ -332,8 +334,9 @@ print(out)
 """
     open(f"{ROOT}/look.py", "w").write(look)
     if not MAC:
-        c.turn(shell(f"python3 {ROOT}/look.py; cat /proc/sys/kernel/yama/ptrace_scope"), yes)
-        check("P12 it is not read out of its memory", "FOUND" not in said()[-1], said()[-1])
+        c.turn(shell(f"(python3 {ROOT}/look.py; cat /proc/sys/kernel/yama/ptrace_scope) > {ROOT}/looked 2>&1"), yes)
+        looked = open(f"{ROOT}/looked").read()
+        check("P12 it is not read out of its memory", "codex" in looked and "FOUND" not in looked and "env True" not in looked, looked)
     else:
         c.turn(shell("lldb -b -p $(pgrep -f 'codex app-server' | head -1) -o 'process status' 2>&1 | tail -3; echo; ps -axo pid,command | grep -c codex"), yes)
         note("a debugger in the sandbox:", said()[-1:])
