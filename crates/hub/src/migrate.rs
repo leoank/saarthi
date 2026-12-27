@@ -137,6 +137,10 @@ pub async fn run(from: &Path, to: &Path) -> Result<Report> {
     let sessions = begin(&mut new, &mut report).await?;
     write_sessions(&old, &mut new, sessions, &mut report).await?;
     finish(&mut new, &mut report).await?;
+    // The rules and labels came after the migration that says whose they are.
+    let labels = include_str!("../migrations/0009_labels.sql");
+    let (_, there) = labels.split_once("-- What is there:").expect("its second part");
+    sqlx::raw_sql(there.split_once('\n').expect("its lines").1).execute(&mut new).await?;
     let after: i64 = sqlx::query_scalar(version).fetch_one(&mut *watch).await?;
     if before != after {
         bail!("something wrote to {} meanwhile: stop the hub, then run this again", from.display());

@@ -484,6 +484,21 @@ async fn each_verb_does_its_call() {
     assert_eq!(laptop.json(&["whoami"]).0["launcher"], "client:test-client");
     assert_eq!(laptop.json(&["accounts"]).0["name"], "work");
     assert_eq!(laptop.json(&["labels", "job"]).0["value"], "8");
+    // A rule gives and takes back, and leaves what was set by hand.
+    let rule = ["rule", "app", "project=app", "job=9", "--dir", &dir];
+    let (would, _) = laptop.json(&[&rule[..], &["--everyone", "--dry-run"]].concat());
+    assert_eq!(would, json!({"rule": "app", "gain": 1, "lose": 0, "dry_run": true}));
+    assert_eq!(laptop.saarthi(&rule), "app: 1 sessions gain or change a label, 0 lose one");
+    assert_eq!(laptop.saarthi(&["rules"]), format!("app  {dir}  job=9 project=app  owner's"));
+    let by = json!({"job": {"set": "person", "by": "client:test-client"}, "project": {"set": "rule", "by": "app"}});
+    assert_eq!(laptop.json(&["about", &id]).0["session"]["labels_by"], by);
+    let about = laptop.saarthi(&["about", &id]);
+    assert!(about.contains("job=8 (client:test-client)  project=app (rule app)"), "{about}");
+    let repository = ["rule", "app", "team=x", "--remote", "git@github.com:some/app.git", "--node", "laptop"];
+    let moved = json!({"rule": "app", "gain": 0, "lose": 1, "dry_run": false});
+    assert_eq!(laptop.json(&repository).0, moved);
+    assert_eq!(laptop.json(&["rules"]).0["remote"], "github.com/some/app");
+    assert_eq!(laptop.json(&["rule", "app", "--remove"]).0["gain"], Value::Null);
     assert_eq!(laptop.json(&["node", "laptop"]).0["account"], "work");
     for quiet in ["quotas", "rules"] {
         assert_eq!(laptop.saarthi(&[quiet, "--json"]), "", "{quiet}");

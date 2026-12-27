@@ -206,7 +206,11 @@ async fn story(seed: u64) -> (u32, u32) {
             1 if !lived.limits.contains_key("b") => lived.set("b", 100 + dice.roll(500)).await,
             2 => {
                 let to = if lived.labels["a2"] == "a" { "b" } else { "a" };
-                lived.db.set_labels(&["a2"], &[("project".into(), to.into())].into(), &[]).await.unwrap();
+                lived
+                    .db
+                    .set_labels(&["a2"], &[("project".into(), to.into())].into(), &[], &Default::default(), true)
+                    .await
+                    .unwrap();
                 lived.labels.insert("a2", to);
                 if let Some(limit) = lived.limits.get_mut(to) {
                     limit.1 = true;

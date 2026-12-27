@@ -111,7 +111,7 @@ macro_rules! json {
 impl Verb {
     pub fn json(&self) -> bool {
         json!(self: Start Send Wait Resume Fork Show About Interrupt Kill Rm Set Label Unqueue Tasks Draft Ask Allow Deny
-            Answer Ls Watch Stats Whoami Accounts Models Quotas Labels Rules Node Trust)
+            Answer Ls Watch Stats Whoami Accounts Models Quotas Labels Rules Rule Node Trust)
     }
 
     pub async fn go(self) -> Did {
@@ -271,7 +271,7 @@ impl Verb {
                 let ask = v2::SetLabelsRequest { sessions, set, remove: args.remove };
                 for l in hub.ask(ask, |c, r| async move { c.sessions().set_labels(r).await }).await?.sessions {
                     let form = forms::labelled(l);
-                    out.say(&form, || format!("{}  {}", form.session, pairs(&form.labels)));
+                    out.say(&form, || format!("{}  {}", form.session, labels(&form.labels, &form.labels_by)));
                 }
                 Ok(code::DONE)
             }
@@ -461,9 +461,37 @@ impl Verb {
                 let (hub, out) = at(to).await?;
                 for r in hub.ask(v2::RulesRequest {}, |c, r| async move { c.labels().rules(r).await }).await?.rules {
                     let form = forms::Rule::from(r);
-                    let of = form.dir.as_ref().or(form.remote.as_ref()).cloned().unwrap_or_default();
-                    out.say(&form, || format!("{}  {}  {}", form.id, name(&of), pairs(&form.labels)));
+                    out.say(&form, || rule_line(&form));
                 }
+                Ok(code::DONE)
+            }
+            Self::Rule(With { args, to }) => {
+                let (hub, out) = at(to).await?;
+                let (id, dry_run) = (args.id.clone(), args.dry_run);
+                let form = if args.remove {
+                    let ask = v2::DeleteRuleRequest { id: args.id };
+                    let r = hub.ask(ask, |c, r| async move { c.labels().delete_rule(r).await }).await?;
+                    forms::Filed { rule: id, gain: None, lose: r.cleared, dry_run }
+                } else {
+                    let rule = v2::Rule {
+                        id: args.id,
+                        cwd: args.dir.unwrap_or_default(),
+                        remote: args.remote.unwrap_or_default(),
+                        node: args.node.unwrap_or_default(),
+                        labels: args.labels.into_iter().collect(),
+                        person: args.person.unwrap_or_default(),
+                        everyone: args.everyone,
+                        ..Default::default()
+                    };
+                    let ask = v2::SetRuleRequest { rule: Some(rule), dry_run };
+                    let r = hub.ask(ask, |c, r| async move { c.labels().set_rule(r).await }).await?;
+                    forms::Filed { rule: id, gain: Some(r.filed), lose: r.cleared, dry_run }
+                };
+                out.say(&form, || {
+                    let gain = form.gain.map(|n| format!("{n} sessions gain or change a label, ")).unwrap_or_default();
+                    let not = if dry_run { " (it is not set)" } else { "" };
+                    format!("{}: {gain}{} lose one{not}", name(&form.rule), form.lose)
+                });
                 Ok(code::DONE)
             }
             Self::Node(With { args, to }) => {
@@ -1124,6 +1152,27 @@ fn pairs(labels: &std::collections::BTreeMap<String, String>) -> String {
     labels.iter().map(|(k, v)| name(&format!("{k}={v}"))).collect::<Vec<_>>().join(" ")
 }
 
+/// Each label with who set it, as far as that is known.
+fn labels(
+    all: &std::collections::BTreeMap<String, String>,
+    by: &std::collections::BTreeMap<String, forms::SetBy>,
+) -> String {
+    let who = |s: &forms::SetBy| match (s.set.as_deref()?, s.by.as_deref()) {
+        ("rule", Some(id)) => Some(format!(" (rule {id})")),
+        ("rule", None) => Some(" (a rule)".into()),
+        (_, by) => by.map(|by| format!(" ({by})")),
+    };
+    let one = |(k, v): (&String, &String)| name(&format!("{k}={v}{}", by.get(k).and_then(who).unwrap_or_default()));
+    all.iter().map(one).collect::<Vec<_>>().join("  ")
+}
+
+fn rule_line(r: &forms::Rule) -> String {
+    let of = r.dir.as_ref().or(r.remote.as_ref()).cloned().unwrap_or_default();
+    let whose = r.person.as_ref().filter(|_| !r.everyone).map_or("everybody's".into(), |p| format!("{p}'s"));
+    let on = r.node_id.as_ref().map(|n| format!("  on {n}")).unwrap_or_default();
+    format!("{}  {}  {}  {}{}", name(&r.id), name(&of), pairs(&r.labels), name(&whose), name(&on))
+}
+
 fn session_line(s: &forms::Session) -> String {
     let title = s.title.as_ref().or(s.first_prompt.as_ref()).and_then(|t| t.lines().next()).unwrap_or_default();
     format!("{}  {}  {}  {}  {}", s.id, s.node, s.state.as_deref().unwrap_or("-"), name(&s.cwd), name(title))
@@ -1142,7 +1191,7 @@ fn node_line(n: &forms::Node) -> String {
 fn about_text(a: &forms::About) -> String {
     let s = &a.session;
     let mut out = session_line(s);
-    let labels = pairs(&s.labels);
+    let labels = labels(&s.labels, &s.labels_by);
     let can = s.can.join(" ");
     let end = s.last_turn.as_ref().and_then(|t| t.error.clone().or(t.end.clone()));
     let pid = a.pid.map(|p| p.to_string());

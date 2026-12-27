@@ -250,6 +250,14 @@ message State {
   optional int64 ended_ms = 9;
   // At each start by a node; with no folder, it follows all that there is.
   Unfollowed unfollowed = 10;
+  // Once, of the directory that it began in, when that is in one.
+  Checkout checkout = 11;
+}
+
+// A checkout of a repository.
+message Checkout {
+  string remote = 1;            // the repository's name, `github.com/some/app`, never its address; empty: it has none
+  string top = 2;               // where it is on the machine
 }
 
 // That a session goes by its person's settings alone, as nobody trusted the folder it is in (ADR-0114).

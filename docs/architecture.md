@@ -492,7 +492,7 @@ answers at once the later to be told of may say less.
 **Which account paid**: the relay notes the account behind each answer, and the session it was for, by its
 request id, which the transcript names too (ADR-0092); switch times are the fallback.
 
-**Quotas** (`quotas.rs`, `spent.rs`, ADR-0111). A quota gives a label's value, the sessions without a label, or what a
+**Quotas** (`quotas.rs`, `spent.rs`, ADR-0111). A quota gives a label's value, the sessions without a label (as they stand or as an admin has them, ADR-0117), or what a
 client launched so many points of an account's window, or so many fresh tokens a day, week or month. Of an account that has
 one, and of no other, the relay reads a copy of each answer: it undoes its gzip, takes the usage out of its events and
 writes it to `spent` before the piece goes on. A rise of the window goes to the sessions whose answers ended since the
@@ -634,7 +634,13 @@ transcript. Of one started without the hub it tells the hub (`Arrival.begun`), w
 **Who launched what.** `Session.launched_by` is the hub's: `client:<name>` or `node:<name>`,
 kept through a resume, and `app:<id>` or `session:<id>`. With it goes what the session that started it is called (`launcher_title`), to whoever may see that one, and
 who launched the first of its line (`launched_first`), so that a filter by whoever began it all keeps what was started further down. Labels are anyone's who may operate the session, at most 16, set on a
-spawn or later; rules give every session under a directory the ones it lacks (ADR-0088).
+spawn or later (ADR-0088).
+
+**Labels and rules** (`labels.rs`, ADR-0117). `sessions.labels` is what stands, and every query reads that. `label_sources` has for each who set it, in two layers: what those have who may set a rule for everybody
+(`Authz::decides`), and over it what the session's own person, their apps and their rules changed who may not. A quota counts a session that either puts under it (`Spenders::counts`), but on an account of that person's own. A rule
+goes by a directory, `~` for the home that the node says of itself (`Register.home`), or by a repository, which the node reads out of git's files once a session
+(`crates/node/src/repository.rs`, `State.checkout`; the name is made by `saarthi_proto::repository`, without what may be a credential). A session is filed by where it began (`session_places`). As a rule is set or goes, each session that it gave
+something or would is filed anew in one transaction, which is also the dry run, taken back. A row in `label_sources` that does not say what `sessions.labels` does was overtaken, by a hub of 0.31 on the way back, and is left out.
 
 ## 7. The hub's data
 
@@ -659,7 +665,11 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `launches` | Who launched a session, its labels, what it is held to and the account, profile and mode it is to run under, written before the node is asked: one killed before it reported the session finds it by its transcript, which says none of that |
 | `deleted_sessions` | Ids of deleted sessions, the harness's too, so that a node cannot bring one back |
 | `drafts` | The prompt being typed for each session, and each person's new-session form |
-| `label_rules` | Labels by directory |
+| `rules` | What labels the sessions that began in a directory or a repository: whose, or everybody's (ADR-0117) |
+| `label_rules` | Those of them that a hub of 0.31 can hold, for the way back |
+| `label_sources` | Who set each label of a session: a rule, a person or an app |
+| `session_places` | The directory and the repository that a session began in |
+| `node_homes` | The home directory of each node's user |
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
 | `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |

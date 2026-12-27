@@ -132,6 +132,8 @@ plan's.
   its pairing and drafts; dusk 11 is for the owner to try. Control v1 stays in the hub until the
   owner says otherwise, as the installed 0.30.0 app and command lines use it.
 - [ ] C8. Projects on the admin page, where labels came from, rules; its ADR
+  Done but for the page: ADR-0117, who set each label, rules by a folder from `~` or a repository, for one's own sessions or
+  everybody's, in the hub and `saarthi rule`. The page is drawn in two answers, for the owner to choose.
 - [x] C9. Agents within a session: who said what from `origin`, the agents as facts, their conversations, in the TUI and the app
 - [x] C10. Quotas for a project, a label or a client on an account: two experiments, an ADR, the relay, the page, the app
   Built whole, for a person too (ADR-0113): the account's page as the owner chose it (A), the

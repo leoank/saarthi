@@ -217,6 +217,9 @@ pub struct Register {
     /// Of this start of the node: by another under the same name an app hears that it was started twice.
     #[prost(string, tag = "11")]
     pub instance: ::prost::alloc::string::String,
+    /// of the user it runs as, which `~` is in a rule for labels
+    #[prost(string, tag = "12")]
+    pub home: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct HubMessage {

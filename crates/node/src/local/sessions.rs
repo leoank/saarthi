@@ -110,6 +110,7 @@ impl Local {
             harness_session: s.harness_session,
             cwd: s.cwd,
             branch: shown.branch,
+            remote: shown.remote,
             started_ms: s.started_ms,
             ended_ms: s.ended_ms.unwrap_or_default(),
             title: shown.title,

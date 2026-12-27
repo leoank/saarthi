@@ -9,7 +9,7 @@ use tonic::{Code, Status};
 
 use super::{check_labels, internal};
 use crate::authz::Res;
-use crate::labels::{from_rules, plain};
+use crate::labels::Setter;
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Period, Quota, Spender, Stand, Whom};
 use crate::who::Who;
@@ -203,13 +203,14 @@ impl Hub {
     pub(crate) async fn spender(
         &self,
         client: &Who,
+        node: &str,
         labels: &HashMap<String, String>,
         cwd: &str,
     ) -> Result<Spender, Status> {
-        let mut all = from_rules(&self.db.label_rules().await.map_err(internal)?, &plain(cwd));
-        all.extend(labels.clone());
+        let by = Setter::launcher(&client.launcher());
+        let all = self.db.labels_there(node, cwd, client.person(), labels, &by).await.map_err(internal)?;
         let launched_by = if let Who::Session { first, .. } = client { first.clone() } else { client.launcher() };
-        Ok(Spender { labels: all, launched_by, person: client.person().into() })
+        Ok(Spender { labels: all.labels(), held: all.held(), launched_by, person: client.person().into() })
     }
 
     /// Whether `client` may have `is` in place of `was` for a session's label. A session changes none that a quota goes by,
@@ -230,7 +231,9 @@ impl Hub {
     }
 
     /// Whose a session is, for the count: what one starts is counted as it is itself.
-    pub(crate) fn spends(&self, s: &saarthi_proto::event::v1::Session) -> Spender {
-        Spender { labels: s.labels.clone(), launched_by: self.authz.first_of(s), person: self.authz.whose(s) }
+    pub(crate) async fn spends(&self, s: &saarthi_proto::event::v1::Session) -> Result<Spender, Status> {
+        let all = self.db.layers_of(&[(&s.id, &s.labels)]).await.map_err(internal)?;
+        let held = all.get(&s.id).map(|l| l.held()).unwrap_or_default();
+        Ok(Spender { labels: s.labels.clone(), held, launched_by: self.authz.first_of(s), person: self.authz.whose(s) })
     }
 }

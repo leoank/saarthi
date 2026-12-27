@@ -1,50 +1,108 @@
 //! The rules that label sessions, and what was used by labels and the rest.
 
-use std::collections::HashMap;
-
-use saarthi_proto::control::v1::LabelRule;
-use saarthi_proto::control::v2::StatsResponse;
+use saarthi_proto::control::v2::{self, StatsResponse};
+use saarthi_proto::repository;
 use serde_json::json;
 use tonic::Status;
 
 use super::{check_labels, internal};
 use crate::authz::Res;
-use crate::node_service::{Hub, now_ms};
+use crate::labels::{Filed, Kind, Rule, Setter, plain};
+use crate::node_service::{Hub, now_ms, publish_session};
 use crate::stats::{GroupBy, Scope};
 use crate::who::Who;
 
 impl Hub {
-    pub(crate) async fn rules(&self, client: &Who) -> Result<Vec<LabelRule>, Status> {
-        self.authz.check(client, "ViewLabelRules", Res::Hub, json!({}))?;
-        self.db.label_rules().await.map_err(internal)
+    /// The rules that a client may see: whoever reads everything all of them, and anybody else their person's.
+    pub(crate) async fn rules(&self, client: &Who) -> Result<Vec<Rule>, Status> {
+        let all = self.authz.allows(client, "ViewLabelRules", Res::Hub, json!({}));
+        if !all {
+            self.authz.check(client, "ManageOwnLabelRules", Res::Hub, json!({}))?;
+        }
+        let mut rules = self.db.rules().await.map_err(internal)?;
+        rules.retain(|r| all || r.person == client.person());
+        Ok(rules)
     }
 
-    /// Sets a rule, or only says how many sessions it would label.
-    pub(crate) async fn set_rule(
-        &self,
-        client: &Who,
-        id: String,
-        cwd_prefix: String,
-        labels: HashMap<String, String>,
-        only_say: bool,
-    ) -> Result<u32, Status> {
-        self.authz.check(client, "ManageLabelRules", Res::Hub, json!({}))?;
-        check_labels(&labels)?;
-        if labels.is_empty() || id.is_empty() || !cwd_prefix.starts_with('/') {
-            return Err(Status::invalid_argument("a rule needs an id, an absolute directory and at least one label"));
-        }
-        let rule = LabelRule { id, cwd_prefix, labels, set_by: client.to_string(), set_ms: now_ms() };
-        match only_say {
-            true => self.db.would_label(&rule).await.map_err(internal),
-            false => self.db.set_label_rule(&rule).await.map_err(internal),
-        }
+    /// Whether a client may set rules for this person's sessions, or with none for everybody's.
+    fn may_rule(&self, client: &Who, person: &str) -> Result<(), Status> {
+        let own = person == client.person() && !person.is_empty();
+        self.authz.check(client, if own { "ManageOwnLabelRules" } else { "ManageLabelRules" }, Res::Hub, json!({}))
     }
 
-    pub(crate) async fn remove_rule(&self, client: &Who, id: &str) -> Result<(), Status> {
-        self.authz.check(client, "ManageLabelRules", Res::Hub, json!({}))?;
-        match self.db.delete_label_rule(id).await.map_err(internal)? {
-            true => Ok(()),
-            false => Err(Status::not_found(format!("no label rule {id}"))),
+    /// Sets a rule, or only says what it would come to.
+    pub(crate) async fn set_rule(&self, client: &Who, mut rule: Rule, only_say: bool) -> Result<Filed, Status> {
+        self.may_rule(client, &rule.person)?;
+        check_labels(&rule.labels.clone().into_iter().collect())?;
+        let invalid = |why: &str| Err(Status::invalid_argument(why));
+        if rule.labels.is_empty() || rule.id.trim().is_empty() || rule.id.len() > 64 {
+            return invalid("a rule needs an id of at most 64 characters and at least one label");
+        }
+        if !rule.person.is_empty() && !self.authz.is_person(&rule.person) {
+            return Err(Status::not_found(format!("no person {}", rule.person)));
+        }
+        match (rule.cwd.as_str(), rule.remote.as_str()) {
+            ("", "") => return invalid("a rule needs a directory or a repository"),
+            (cwd, "") if cwd.starts_with('/') || cwd == "~" || cwd.starts_with("~/") => rule.cwd = plain(cwd),
+            (_, "") => return invalid("a rule's directory is a whole path, or one from ~"),
+            ("", remote) => match repository::meant(remote) {
+                Some(name) => rule.remote = name,
+                None => return invalid("a rule's repository is as github.com/some/app"),
+            },
+            _ => return invalid("a rule goes by a directory or by a repository, not by both"),
+        }
+        if rule.cwd == "/" {
+            return invalid("a rule for all there is would file everything: name a directory");
+        }
+        (rule.set_by, rule.set_ms) = (client.to_string(), now_ms());
+        let filed = self.db.set_rule(&rule, only_say).await.map_err(internal)?;
+        if !only_say {
+            self.labelled(&filed.sessions).await?;
+        }
+        Ok(filed)
+    }
+
+    /// Takes a rule back: the caller's own of this id, or else everybody's.
+    pub(crate) async fn remove_rule(&self, client: &Who, id: &str) -> Result<Filed, Status> {
+        let all = self.rules(client).await?;
+        let its = |person: &str| all.iter().find(|r| r.id == id && r.person == person);
+        let Some(rule) = its(client.person()).or(its("")).or(all.iter().find(|r| r.id == id)) else {
+            return Err(Status::not_found(format!("no label rule {id}")));
+        };
+        self.may_rule(client, &rule.person)?;
+        let filed = self.db.delete_rule(&rule.person, id).await.map_err(internal)?.unwrap_or_default();
+        self.labelled(&filed.sessions).await?;
+        Ok(filed)
+    }
+
+    /// Tells the policies, which know a session by its labels, and whoever watches the ones that live.
+    async fn labelled(&self, ids: &[String]) -> Result<(), Status> {
+        for k in self.db.sessions_of(ids).await.map_err(internal)? {
+            let s = k.session;
+            match s.ended_ms {
+                None => publish_session(self, &s.node_id, &s.id).await.map_err(internal)?,
+                Some(_) => self.authz.set_session(&s.node_id, &s).map_err(internal)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Who set a label, as `client` is told (ADR-0117, 8): of a rule that it may not see that it is one, and of another's
+    /// client whose that is.
+    pub(crate) fn set_by(&self, client: &Who, set: &Setter) -> (v2::Setter, String) {
+        match set.kind {
+            Kind::Rule => {
+                let sees = self.authz.allows(client, "ViewLabelRules", Res::Hub, json!({}));
+                let own = !set.person.is_empty() && set.person == client.person();
+                (v2::Setter::Rule, if sees || own { set.by.clone() } else { String::new() })
+            }
+            Kind::App => (v2::Setter::App, set.by.clone()),
+            Kind::Person => {
+                let whose = set.by.starts_with("client:").then(|| self.authz.owner_of(&set.by));
+                let another = whose.filter(|p| p != client.person());
+                let told = another.filter(|_| !self.authz.allows(client, "ManageTokens", Res::Hub, json!({})));
+                (v2::Setter::Person, told.map_or_else(|| set.by.clone(), |p| format!("person:{p}")))
+            }
         }
     }
 

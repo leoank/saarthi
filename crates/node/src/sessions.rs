@@ -136,6 +136,8 @@ struct Entry {
     tail: Option<Tail>,
     /// Each background shell's output file, as a spawned session's stream named it.
     task_outputs: HashMap<String, String>,
+    /// The hub was told of which repository the directory is that it began in.
+    placed: bool,
 }
 
 /// Where and how to deliver a prompt to a running session.
@@ -359,9 +361,20 @@ impl Sessions {
     /// Tells the hub how a session now stands, after a change to its entry.
     async fn report(&self, id: &str) {
         let _turn = self.reporting.lock().await;
-        let session = self.entries.lock().await.get(id).map(|e| self.stated(e));
-        if let Some(session) = session {
-            self.outbox.session(session).await;
+        let mut began = None;
+        let session = self.entries.lock().await.get_mut(id).map(|e| {
+            if !e.session.cwd.is_empty() && !std::mem::replace(&mut e.placed, true) {
+                began = Some(PathBuf::from(&e.session.cwd));
+            }
+            self.stated(e)
+        });
+        let Some(session) = session else { return };
+        self.outbox.session(session).await;
+        let Some(dir) = began else { return };
+        let checkout = tokio::task::spawn_blocking(move || crate::repository::checkout(&dir)).await;
+        if let Ok(Some(checkout)) = checkout {
+            let state = v2::State { checkout: Some(checkout), ..Default::default() };
+            self.outbox.said(id, vec![wire::fact(v2::fact::Body::State(state))]).await;
         }
     }
 
@@ -1173,6 +1186,7 @@ impl Entry {
             prompted: None,
             tail: None,
             task_outputs: HashMap::new(),
+            placed: false,
         }
     }
 }

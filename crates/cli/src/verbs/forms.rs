@@ -57,10 +57,12 @@ forms! {
         remote: Said, origin: Said, state: Said, started_ms: Option<i64>, ended_ms: Option<i64>, title: Said,
         first_prompt: Said, last_reply: Said, last_turn: Option<LastTurn>, account: Said, model: Said, effort: Said,
         mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, person: Said, parent: Said,
-        labels: BTreeMap<String, String>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
+        labels: BTreeMap<String, String>, labels_by: BTreeMap<String, SetBy>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
         unfollowed: Option<Unfollowed>,
         can: Vec<String>,
     }
+    /// Who set a label: a rule by its id, where it is one that this client may see, or a client.
+    SetBy { set: Said, by: Said, }
     LastTurn { end: Said, error: Said, ended_ms: Option<i64>, }
     Bounds { system_prompt: Said, allowed_tools: Vec<String>, forbidden_tools: Vec<String>, }
     /// It goes by its person's settings alone, as nobody trusts the folder.
@@ -85,7 +87,7 @@ forms! {
     }
     Output { task: String, output: String, truncated: bool, }
     Done { done: bool, note: Said, }
-    Labelled { session: String, labels: BTreeMap<String, String>, }
+    Labelled { session: String, labels: BTreeMap<String, String>, labels_by: BTreeMap<String, SetBy>, }
     Draft { session: String, text: String, updated_ms: Option<i64>, by: Said, }
     Answers { request: Said, answers: BTreeMap<String, Vec<String>>, }
     Node {
@@ -120,6 +122,7 @@ forms! {
         id: String, dir: Said, remote: Said, node_id: Said, labels: BTreeMap<String, String>, person: Said,
         everyone: bool, set_by: Said, set_ms: Option<i64>,
     }
+    Filed { rule: String, gain: Option<u32>, lose: u32, dry_run: bool, }
     Group {
         key: Said, total: bool, sessions: u32, tokens: Tokens, by_account: Vec<Split>, by_model: Vec<Split>, turns: u32,
         active_ms: i64, turn_ms_p50: i64, turn_ms_p90: i64,
@@ -257,8 +260,11 @@ impl Request {
     }
 }
 
-fn labels(all: impl IntoIterator<Item = (String, v2::Label)>) -> BTreeMap<String, String> {
-    all.into_iter().map(|(k, l)| (k, l.value)).collect()
+type Labels = (BTreeMap<String, String>, BTreeMap<String, SetBy>);
+
+fn labels(all: impl IntoIterator<Item = (String, v2::Label)>) -> Labels {
+    let by = |l: &v2::Label| SetBy { set: word(l.set().as_str_name(), "SETTER_"), by: some(&l.by) };
+    all.into_iter().map(|(k, l)| ((k.clone(), l.value.clone()), (k, by(&l)))).unzip()
 }
 
 impl From<v2::Task> for Task {
@@ -291,12 +297,13 @@ impl From<facts::Agent> for Agent {
 }
 
 /// `node` is its name, or its id for one that this client may not see.
-pub fn session(s: v2::Session, node: Option<&str>) -> Session {
+pub fn session(mut s: v2::Session, node: Option<&str>) -> Session {
     let last_turn = s.last_turn.as_ref().map(|t| LastTurn {
         end: word(t.reason().as_str_name(), "REASON_"),
         error: some(&t.error),
         ended_ms: when(t.ended_ms),
     });
+    let (labels, labels_by) = labels(std::mem::take(&mut s.labels));
     Session {
         node: node.unwrap_or(&s.node).to_string(),
         origin: word(s.origin().as_str_name(), "ORIGIN_"),
@@ -328,7 +335,8 @@ pub fn session(s: v2::Session, node: Option<&str>) -> Session {
         launched_by: some(&s.launched_by),
         person: some(&s.person),
         parent: some(&s.parent),
-        labels: labels(s.labels),
+        labels,
+        labels_by,
         tasks: s.tasks.into_iter().map(Into::into).collect(),
         agents: s.agents.into_iter().map(Into::into).collect(),
         waits: s.waits.map(|w| Waits { quota: w.quota, account: w.account, since_ms: when(w.since_ms) }),
@@ -418,7 +426,8 @@ impl From<v2::Node> for Node {
 }
 
 pub fn labelled(l: v2::set_labels_response::Labelled) -> Labelled {
-    Labelled { session: l.session, labels: labels(l.labels) }
+    let (labels, labels_by) = labels(l.labels);
+    Labelled { session: l.session, labels, labels_by }
 }
 
 impl From<facts::RequestClosed> for Closed {
@@ -656,6 +665,7 @@ mod tests {
                 "quota" => again::<Quota>,
                 "value" => again::<Value>,
                 "rule" => again::<Rule>,
+                "filed" => again::<Filed>,
                 "group" => again::<Group>,
                 "at_work" => again::<AtWork>,
                 "items" => again::<Items>,
@@ -668,7 +678,7 @@ mod tests {
             assert_eq!(of(&v).unwrap_or_else(|e| panic!("{name}: {e}")), v, "{name}");
             seen.push(name);
         }
-        assert_eq!(seen.len(), 32, "{seen:?}");
+        assert_eq!(seen.len(), 33, "{seen:?}");
     }
 
     /// Each word that a key can have is in the guide's table.
@@ -685,6 +695,7 @@ mod tests {
             "`state`": v2::State, "STATE_";
             "`end`": Reason, "REASON_";
             "`origin`": v2::Origin, "ORIGIN_";
+            "`set` of a label": v2::Setter, "SETTER_";
             "`can` of a session": v2::Act, "ACT_";
             "`can` of a node": v2::NodeAct, "NODE_ACT_";
             "`trust`": v2::FolderTrust, "FOLDER_TRUST_";

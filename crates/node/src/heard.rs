@@ -32,6 +32,8 @@ pub enum News {
 pub struct Shown {
     pub title: String,
     pub branch: String,
+    /// The repository that it began in, by its name.
+    pub remote: String,
     pub model: String,
     pub effort: String,
     pub first_prompt: String,
@@ -228,6 +230,9 @@ impl Shown {
             if let Some(new) = new {
                 is.clone_from(new);
             }
+        }
+        if let Some(new) = &state.checkout {
+            self.remote.clone_from(&new.remote);
         }
         if let Some(new) = &state.unfollowed {
             self.unfollowed.clone_from(new);

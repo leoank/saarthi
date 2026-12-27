@@ -58,18 +58,18 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**session**: `ls`. `mode` is the permission mode, by the words that `start --mode` takes: `manual` is the one that asks. `bounds` is what it was started with, `waits` is there while it waits for its turn at a quota, and `can` is what you would not be refused now.
+**session**: `ls`. `mode` is the permission mode, by the words that `start --mode` takes: `manual` is the one that asks. `bounds` is what it was started with, `waits` is there while it waits for its turn at a quota, and `can` is what you would not be refused now. `remote` is the repository that it began in, by its name. `labels_by` says who set each label: `by` is the id of the rule or the client, and `null` where nobody wrote it down or it is not for you to know.
 
 ```json
 {
   "id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code",
   "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main",
-  "remote": "git@github.com:me/app.git", "origin": "spawned", "state": "idle", "started_ms": 1798270843781,
+  "remote": "github.com/me/app", "origin": "spawned", "state": "idle", "started_ms": 1798270843781,
   "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test",
   "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120},
   "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host",
   "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]},
-  "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"},
+  "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "labels_by": {"project": {"set": "rule", "by": "app"}},
   "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}],
   "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}],
   "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]},
@@ -81,7 +81,7 @@ The project's tests read each example here as the program writes it, so what is 
 
 ```json
 {
-  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "git@github.com:me/app.git", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]}, "can": ["read", "send", "interrupt", "kill", "fork"]},
+  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "github.com/me/app", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "labels_by": {"project": {"set": "rule", "by": "app"}}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]}, "can": ["read", "send", "interrupt", "kill", "fork"]},
   "pid": 4711, "transcript": "/Users/me/.claude/projects/-Users-me-workspace-app/0b6c3f1e.jsonl",
   "held": {"events": 812, "bytes": 1048576, "lines": 640, "first_ms": 1798270843781, "last_ms": 1798270899120},
   "forked_from": {"session": "s_9d0e11", "node_id": "34c8448e45f342e285d99386e9882fb5"}
@@ -127,7 +127,7 @@ The project's tests read each example here as the program writes it, so what is 
 
 ```json
 {
-  "session": "s_4f1c2a", "labels": {"project": "app"}
+  "session": "s_4f1c2a", "labels": {"project": "app"}, "labels_by": {"project": {"set": "person", "by": "client:ctl"}}
 }
 ```
 
@@ -233,12 +233,20 @@ revoked: `ls nodes --all` alone has it.
 }
 ```
 
-**rule**: `rules`. One of `dir` and `remote`.
+**rule**: `rules`. One of `dir` and `remote`; `person` is whose sessions it labels, `null` where it is everybody's.
 
 ```json
 {
   "id": "app", "dir": "~/workspace/app", "remote": null, "node_id": null, "labels": {"project": "app"},
   "person": "me", "everyone": false, "set_by": "client:ctl", "set_ms": 1798270843781
+}
+```
+
+**filed**: `rule`. How many sessions `gain` a label or have another value by it, and how many `lose` one; with `dry_run` they would. `gain` is `null` where a rule was removed.
+
+```json
+{
+  "rule": "app", "gain": 12, "lose": 0, "dry_run": false
 }
 ```
 
@@ -354,6 +362,7 @@ A list is one object here, of what is in it. The things in it are as above, with
 | `state` | `idle` `busy` `waiting` `ended` |
 | `end` | `done` `interrupted` `error` `killed` `ended` |
 | `origin` | `bare` `wrapped` `spawned` |
+| `set` of a label | `rule` `person` `app` |
 | `can` of a session | `read` `send` `interrupt` `kill` `resume` `fork` `set_model` `set_mode` `set_account` `stop_task` `set_labels` `delete` `ask` |
 | `can` of a node | `start` `shell` `service` `keep_awake` `set_account` `trust` |
 | `trust` | `none` `changed` `given` |

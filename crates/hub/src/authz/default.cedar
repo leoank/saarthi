@@ -309,6 +309,11 @@ when { resource.node == principal };
 permit (principal is Saarthi::Node, action == Saarthi::Action::"ReportSession", resource is Saarthi::Session)
 when { resource.node == principal };
 
+// Whoever has a role makes rules that label their own sessions, and sees those.
+@id("own-label-rules")
+permit (principal, action == Saarthi::Action::"ManageOwnLabelRules", resource is Saarthi::Hub)
+when { principal in Saarthi::Role::"member" || principal in Saarthi::Role::"monitor" };
+
 // Every principal holds its own push registration and notification stream.
 @id("own-notifications")
 permit (

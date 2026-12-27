@@ -122,6 +122,9 @@ namespace Saarthi {
     appliesTo { principal: [Person, Client, App], resource: [Hub] };
   action ManageLabelRules in ["admin"]
     appliesTo { principal: [Person, Client, App], resource: [Hub] };
+  // Those of one's own, which label one's own sessions (ADR-0117).
+  action ManageOwnLabelRules
+    appliesTo { principal: [Person, Client, App], resource: [Hub] };
   // The hub: people, tokens, policies, the audit of refusals.
   action ManagePeople, ManageTokens, ManagePolicies, ViewAudit in ["admin"]
     appliesTo { principal: [Person, Client, App], resource: [Hub] };

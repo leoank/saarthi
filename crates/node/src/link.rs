@@ -422,6 +422,12 @@ fn refused(status: tonic::Status) -> anyhow::Error {
     }
 }
 
+/// The home of this user, as a session in it names its directory: by no link.
+fn home() -> String {
+    let home = std::env::home_dir().and_then(|h| h.canonicalize().ok());
+    home.map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.
 /// Ok means the outbox closed.
 async fn stream(
@@ -450,6 +456,7 @@ async fn stream(
         harnesses: parts.sessions.harnesses(),
         closed: parts.pending.over_lately(),
         instance: cfg.hub.instance(),
+        home: home(),
     };
     tx.send(NodeMessage { body: Some(Body::Register(register)) }).await?;
     let request = cfg.hub.authed(ReceiverStream::new(outbound)).map_err(|e| anyhow!(e))?;

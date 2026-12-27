@@ -380,6 +380,21 @@ pub struct State {
     /// At each start by a node; with no folder, it follows all that there is.
     #[prost(message, optional, tag = "10")]
     pub unfollowed: ::core::option::Option<Unfollowed>,
+    /// Once, of the directory that it began in, when that is in one.
+    #[prost(message, optional, tag = "11")]
+    pub checkout: ::core::option::Option<Checkout>,
+}
+/// A checkout of a repository.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Checkout {
+    /// the repository's name, `github.com/some/app`, never its address; empty: it has none
+    #[prost(string, tag = "1")]
+    pub remote: ::prost::alloc::string::String,
+    /// where it is on the machine
+    #[prost(string, tag = "2")]
+    pub top: ::prost::alloc::string::String,
 }
 /// That a session goes by its person's settings alone, as nobody trusted the folder it is in (ADR-0114).
 #[derive(serde::Serialize, serde::Deserialize)]

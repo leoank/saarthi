@@ -267,6 +267,9 @@ async fn erase(c: &mut SqliteConnection, id: &str) -> Result<()> {
         "DELETE FROM sent_prompts WHERE session_id = ?1",
         "DELETE FROM drafts WHERE session_id = ?1",
         "DELETE FROM refused WHERE session_id = ?1",
+        "DELETE FROM session_places WHERE session_id = ?1",
+        // By which quota it counts of what it used is known by them still.
+        "DELETE FROM label_sources WHERE session_id = ?1 AND session_id NOT IN (SELECT session_id FROM spenders)",
     ] {
         sqlx::query(sql).bind(id).execute(&mut *c).await?;
     }

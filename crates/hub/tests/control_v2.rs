@@ -194,8 +194,20 @@ async fn accounts_labels_and_people_are_read_and_set() {
     assert!(labels.rules(req(RulesRequest {})).await.unwrap().into_inner().rules.is_empty());
     let r = labels.set_rule(req(SetRuleRequest { rule: Some(rule("")), dry_run: false })).await.unwrap();
     assert_eq!(r.into_inner().filed, 2);
-    let e = labels.set_rule(req(SetRuleRequest { rule: Some(rule("github.com/x")), dry_run: false })).await;
-    assert!(matches!(why(&e.unwrap_err()), Some(Why::Unsupported(u)) if u.what == "rule.remote"));
+    // One that says less than it means is refused.
+    for wrong in [
+        rule("github.com/x"),
+        Rule { cwd: String::new(), ..rule("") },
+        Rule { cwd: "w/app".into(), ..rule("") },
+        Rule { cwd: "/w/..".into(), ..rule("") },
+        Rule { person: "owner".into(), ..rule("") },
+        Rule { labels: Default::default(), ..rule("") },
+    ] {
+        let e = labels.set_rule(req(SetRuleRequest { rule: Some(wrong.clone()), dry_run: true })).await.unwrap_err();
+        assert_eq!(e.code(), Code::InvalidArgument, "{wrong:?}");
+    }
+    let nowhere = SetRuleRequest { rule: Some(Rule { node: "nope".into(), ..rule("") }), dry_run: true };
+    assert_eq!(labels.set_rule(req(nowhere)).await.unwrap_err().code(), Code::NotFound);
     let mut sessions = SessionsClient::new(ch.clone());
     until(&mut sessions, "s3", |_| true).await;
     let set = [("project".to_string(), "other".to_string())].into();
@@ -204,7 +216,43 @@ async fn accounts_labels_and_people_are_read_and_set() {
     let mut values: Vec<_> = values.into_iter().map(|v| (v.value, v.sessions)).collect();
     values.sort();
     assert_eq!(values, [("app".to_string(), 2), ("other".to_string(), 1)]);
-    labels.delete_rule(req(DeleteRuleRequest { id: "app".into() })).await.unwrap();
+    // Each label says who set it, and of the owner's own another rule may have the same id.
+    let set = |s: Session| s.labels.into_iter().map(|(k, l)| (k, l.value, l.set, l.by)).collect::<Vec<_>>();
+    let project = |v: &str, set: Setter, by: &str| vec![("project".to_string(), v.to_string(), set as i32, by.into())];
+    assert_eq!(set(until(&mut sessions, "s1", |_| true).await), project("app", Setter::Rule, "app"));
+    assert_eq!(set(until(&mut sessions, "s3", |_| true).await), project("other", Setter::Person, "client:test-client"));
+    let own = Rule {
+        cwd: String::new(),
+        everyone: false,
+        node: "test-node".into(),
+        ..rule("https://ana@GitHub.com/x/y.git")
+    };
+    labels.set_rule(req(SetRuleRequest { rule: Some(own), dry_run: false })).await.unwrap();
+    let rules = labels.rules(req(RulesRequest {})).await.unwrap().into_inner().rules;
+    let said: Vec<_> =
+        rules.iter().map(|r| (r.cwd.as_str(), r.remote.as_str(), r.person.as_str(), r.everyone)).collect();
+    assert_eq!(said, [("/w/app", "", "", true), ("", "github.com/x/y", "owner", false)]);
+    assert!(rules[0].node.is_empty() && !rules[1].node.is_empty() && rules[1].set_by.contains("test-client"));
+    // A client of 0.31 is told of what it has words for, and what it sets is for everybody.
+    let v1 = channel(&addr).await;
+    let mut v1 = saarthi_proto::control::v1::control_service_client::ControlServiceClient::new(v1);
+    let listed = v1.list_label_rules(req(saarthi_proto::control::v1::ListLabelRulesRequest {})).await.unwrap();
+    let old = listed.into_inner().rules.remove(0);
+    assert_eq!((old.id.as_str(), old.cwd_prefix.as_str()), ("app", "/w/app"));
+    let set_old = saarthi_proto::control::v1::SetLabelRuleRequest {
+        id: old.id,
+        cwd_prefix: "/w/app/sub".into(),
+        labels: old.labels,
+    };
+    assert_eq!(v1.set_label_rule(req(set_old)).await.unwrap().into_inner().rules.len(), 1);
+    assert!(until(&mut sessions, "s1", |s| s.labels.is_empty()).await.labels.is_empty(), "it goes with its rule");
+    for cleared in [0, 1] {
+        let r = labels.delete_rule(req(DeleteRuleRequest { id: "app".into() })).await.unwrap().into_inner();
+        assert_eq!(r.cleared, cleared, "one's own first, and then everybody's");
+    }
+    let e = labels.delete_rule(req(DeleteRuleRequest { id: "app".into() })).await.unwrap_err();
+    assert_eq!(e.code(), Code::NotFound);
+    assert_eq!(set(until(&mut sessions, "s3", |_| true).await).len(), 1);
 
     // What a filter cannot be judged by is refused.
     let mut stats = StatsClient::new(ch.clone());
@@ -353,6 +401,39 @@ async fn list(c: &mut SessionsClient<Channel>, filter: Filter) -> Vec<String> {
 
 fn labels(all: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
     all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// The node reads which repository a session began in, and a credential in the address goes nowhere (ADR-0117).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_filed_by_its_repository_and_the_credential_in_the_address_stays_where_it_is() {
+    let m = Machine::start().await;
+    std::fs::create_dir(m.at("work/app/.git")).unwrap();
+    std::fs::create_dir(m.at("work/app/src")).unwrap();
+    let config = "[remote \"origin\"]\n\turl = https://ana:merlin@github.com/some/app.git\n";
+    std::fs::write(m.at("work/app/.git/config"), config).unwrap();
+    std::fs::write(m.at("work/app/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let mut labels = LabelsClient::new(channel(&m.addr).await);
+    let rule = Rule {
+        id: "app".into(),
+        remote: "github.com/some".into(),
+        labels: [("project".to_string(), "app".to_string())].into(),
+        everyone: true,
+        ..Default::default()
+    };
+    let set = SetRuleRequest { rule: Some(rule), dry_run: false };
+    assert_eq!(labels.set_rule(req(set)).await.unwrap().into_inner().filed, 0);
+    let mut sessions = m.sessions().await;
+    let start = |cwd: &str| StartRequest { cwd: m.at(cwd), ..m.asked("one") };
+    let there = sessions.start(req(start("work/app/src"))).await.unwrap().into_inner().session;
+    let s = until(&mut sessions, &there, |s| !s.labels.is_empty()).await;
+    assert_eq!((s.remote.as_str(), s.labels["project"].set()), ("github.com/some/app", Setter::Rule));
+    let elsewhere = sessions.start(req(start("work/other"))).await.unwrap().into_inner().session;
+    let s = until(&mut sessions, &elsewhere, |s| s.state() == State::Idle).await;
+    assert!(s.remote.is_empty() && s.labels.is_empty());
+    for file in ["hub.db", "hub.db-wal"] {
+        let held = std::fs::read(m.at(file)).unwrap_or_default();
+        assert!(!held.windows(6).any(|w| w == b"merlin"), "{file}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -46,6 +46,8 @@ pub struct Db {
     /// Since when the hub hears a node as things happen: from its link on, or the last it said that was old. One
     /// that is not linked has none. What is not heard of is no silence.
     hearing: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<String, i64>>>,
+    /// What the record has not itself: whose a session is, for the rules that label it.
+    pub(crate) people: std::sync::Arc<std::sync::OnceLock<crate::labels::People>>,
 }
 
 /// How old an event is, at least, that tells of a time in which the hub did not hear its node.
@@ -113,7 +115,7 @@ impl Db {
         let deleted: Vec<(String, String)> =
             sqlx::query_as("SELECT node_id, session_id FROM deleted_sessions").fetch_all(&pool).await?;
         let deleted = std::sync::Arc::new(std::sync::RwLock::new(deleted.into_iter().collect()));
-        Ok(Self { pool, deleted, hearing: Default::default() })
+        Ok(Self { pool, deleted, hearing: Default::default(), people: Default::default() })
     }
 
     /// The hub hears a node from `since_ms` on, or with none no more.
@@ -368,14 +370,16 @@ impl Db {
         }
         let at = if first { s.started_ms } else { crate::node_service::now_ms() };
         self.note_account(node_id, &s.id, &s.account, at).await?;
-        // Labelled by the rules for its directory (ADR-0088), once, when first stored.
+        // Labelled by the rules for where it began (ADR-0088), once, when first stored.
         if first {
             sqlx::query("DELETE FROM launches WHERE node_id = ?1 AND session_id = ?2")
                 .bind(node_id)
                 .bind(&s.id)
                 .execute(&self.pool)
                 .await?;
-            self.label_by_rules(&s.id, &s.cwd).await?;
+            let place = crate::labels::Place { node: node_id.into(), cwd: s.cwd.clone(), ..Default::default() };
+            Self::began_in(&mut *self.pool.acquire().await?, &s.id, &place).await?;
+            self.label_by_rules(&s.id).await?;
         }
         Ok(just_ended)
     }
@@ -620,6 +624,12 @@ impl Db {
 
     /// Takes back that a session was launched, which came to nothing.
     pub async fn forget_launch(&self, node_id: &str, id: &str) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM label_sources WHERE session_id = ?1 AND NOT EXISTS (SELECT 1 FROM sessions WHERE id = ?1)",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         sqlx::query("DELETE FROM launches WHERE node_id = ?1 AND session_id = ?2")
             .bind(node_id)
             .bind(id)
@@ -833,6 +843,12 @@ impl Db {
         let mut sessions: Vec<Session> = known.iter_mut().map(|k| std::mem::take(&mut k.session)).collect();
         self.with_agents(&mut sessions).await?;
         known.iter_mut().zip(sessions).for_each(|(k, s)| k.session = s);
+        let labels: Vec<_> = known.iter().map(|k| (k.session.id.as_str(), &k.session.labels)).collect();
+        let (mut sources, mut remotes) = (self.layers_of(&labels).await?, self.remotes_of(&labels).await?);
+        for k in &mut known {
+            k.sources = sources.remove(&k.session.id).unwrap_or_default();
+            k.remote = remotes.remove(&k.session.id).unwrap_or_default();
+        }
         let by = |k: &Known| k.session.launched_by.strip_prefix("session:").map(str::to_string);
         let starters: Vec<String> = known.iter().filter_map(by).collect();
         if !starters.is_empty() {
@@ -1107,6 +1123,10 @@ pub struct Known {
     pub last_turn: Option<LastTurn>,
     pub held: Held,
     pub spent: Vec<Spent>,
+    /// Who set each of its labels.
+    pub(crate) sources: crate::labels::Layers,
+    /// The repository that it began in, by its name; empty for none that is known.
+    pub remote: String,
     /// What it does not follow of its folder.
     pub unfollowed: Option<Unfollowed>,
     /// The session that started it, where one did and is there still.
@@ -1146,6 +1166,8 @@ fn known_from(r: &SqliteRow) -> Known {
         spent: spent(r.get("usage")),
         unfollowed: v2::State::decode(r.get::<&[u8], _>("state")).ok().and_then(|s| s.unfollowed),
         starter: None,
+        sources: Default::default(),
+        remote: String::new(),
     }
 }
 

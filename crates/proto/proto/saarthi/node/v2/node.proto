@@ -163,6 +163,7 @@ message Register {
   repeated saarthi.event.v1.PendingClosed closed = 10;
   // Of this start of the node: by another under the same name an app hears that it was started twice.
   string instance = 11;
+  string home = 12;             // of the user it runs as, which `~` is in a rule for labels
 }
 
 message HubMessage {
