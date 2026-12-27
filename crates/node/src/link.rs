@@ -425,7 +425,8 @@ fn refused(status: tonic::Status) -> anyhow::Error {
 /// The home of this user, as a session in it names its directory: by no link.
 fn home() -> String {
     let home = std::env::home_dir().and_then(|h| h.canonicalize().ok());
-    home.map(|h| h.to_string_lossy().into_owned()).unwrap_or_default()
+    let home = home.map(|h| h.to_string_lossy().into_owned());
+    home.filter(|h| saarthi_proto::repository::is_dir(h)).unwrap_or_default()
 }
 
 /// One connection: register, resend what the hub lacks, then stream live until it breaks.

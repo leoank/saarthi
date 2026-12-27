@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use saarthi_proto::event::v2::Checkout;
 use saarthi_proto::repository;
@@ -11,11 +11,34 @@ use saarthi_proto::repository;
 /// More than any configuration of git's.
 const MOST: u64 = 1 << 20;
 
+/// How many directories are looked at at once. One on a disk that does not answer has its thread until that does, and nobody
+/// can take it back, so there are no more of them than this; whoever comes after waits, and holds none.
+static LOOKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+
+/// [`checkout`], on a thread of its own: the runtime's would be waited for as the node ends.
+pub async fn read(dir: PathBuf) -> Option<Checkout> {
+    look(move || checkout(&dir)).await
+}
+
+async fn look<T: Send + 'static>(at: impl FnOnce() -> Option<T> + Send + 'static) -> Option<T> {
+    let place = LOOKS.acquire().await.ok()?;
+    let (done, read) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("repository".into())
+        .spawn(move || {
+            let _place = place;
+            let _ = done.send(at());
+        })
+        .ok()?;
+    read.await.ok()?
+}
+
 /// The checkout that `dir` is in, by the path that it was named with.
 pub fn checkout(dir: &Path) -> Option<Checkout> {
     let top = crate::fork::checkout(dir)?;
     let remote = config(top).and_then(|text| remote(&text)).and_then(|address| repository::name(&address));
-    Some(Checkout { remote: remote.unwrap_or_default(), top: top.to_string_lossy().into_owned() })
+    let top = Some(top.to_string_lossy().into_owned()).filter(|top| repository::is_dir(top))?;
+    Some(Checkout { remote: remote.unwrap_or_default(), top })
 }
 
 /// The repository's own configuration, which its worktrees share.
@@ -68,8 +91,40 @@ fn remote(config: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    /// As if every place were taken by a directory that does not answer, until it is dropped.
+    pub async fn nothing_answers() -> tokio::sync::SemaphorePermit<'static> {
+        super::LOOKS.acquire_many(8).await.unwrap()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_disk_that_does_not_answer_has_so_many_threads_and_no_more() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static RUN: AtomicUsize = AtomicUsize::new(0);
+        let (go, answers) = std::sync::mpsc::channel::<()>();
+        let answers = std::sync::Arc::new(std::sync::Mutex::new(answers));
+        let looks: Vec<_> = (0..40)
+            .map(|n| {
+                let answers = answers.clone();
+                tokio::spawn(look(move || {
+                    RUN.fetch_add(1, SeqCst);
+                    let _ = answers.lock().unwrap().recv();
+                    Some(n)
+                }))
+            })
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!((1..=8).contains(&RUN.load(SeqCst)), "{}", RUN.load(SeqCst));
+        drop(go); // and then it does
+        for (n, look) in looks.into_iter().enumerate() {
+            assert_eq!(look.await.unwrap(), Some(n));
+        }
+    }
 
     const ORIGIN: &str = "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://me:secret@github.com/some/app.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n";
 

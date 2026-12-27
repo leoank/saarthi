@@ -578,7 +578,7 @@ impl Db {
     }
 
     /// The same of a session that its node started without the hub: before the node reports it as at a start, and once
-    /// after, beside the labels that its directory gave it. Whether it is there already.
+    /// after, beside the labels that its directory gave it.
     pub(crate) async fn begun_there(
         &self,
         node_id: &str,
@@ -587,7 +587,7 @@ impl Db {
         labels: &HashMap<String, String>,
         held: &Held,
         begun: &Session,
-    ) -> Result<bool> {
+    ) -> Result<Told> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         anyhow::ensure!(may_name(&mut tx, node_id, id).await?, "the session is another machine's");
         // One that was started by way of the hub has all of it from there.
@@ -598,12 +598,21 @@ impl Db {
                 .fetch_optional(&mut *tx)
                 .await?;
         let Some((by, given)) = there else {
+            let known: Option<String> =
+                sqlx::query_scalar("SELECT launched_by FROM launches WHERE node_id = ?1 AND session_id = ?2")
+                    .bind(node_id)
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
             drop(tx);
+            if known.is_some_and(|by| by != launched_by) {
+                return Ok(Told::Not);
+            }
             self.record_launch(node_id, id, launched_by, labels, held, begun).await?;
-            return Ok(false);
+            return Ok(Told::Before);
         };
         if by != format!("node:{}", launched_by.split_once(':').map_or("", |(_, name)| name)) {
-            return Ok(false);
+            return Ok(Told::Not);
         }
         let mut all: HashMap<String, String> = serde_json::from_str(&given).unwrap_or_default();
         all.extend(labels.clone());
@@ -619,7 +628,7 @@ impl Db {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(Told::After)
     }
 
     /// Takes back that a session was launched, which came to nothing.
@@ -1131,6 +1140,15 @@ pub struct Known {
     pub unfollowed: Option<Unfollowed>,
     /// The session that started it, where one did and is there still.
     pub starter: Option<Box<Session>>,
+}
+
+/// What came of a node's word on how a session was begun there: it is taken before the session is there or after, or not, as the
+/// hub has that already.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Told {
+    Before,
+    After,
+    Not,
 }
 
 /// Who waits for a person on a session: its agent, which goes on after it, or apps alone.

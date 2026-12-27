@@ -133,6 +133,10 @@ impl Hub {
             Arc::new(move |person: &str| authz.decides(person))
         };
         db.knows(crate::labels::People { whose: whose.clone(), decides });
+        let missed = db.file_what_was_missed().await?;
+        for k in db.sessions_of(&missed).await? {
+            authz.set_session(&k.session.node_id, &k.session)?;
+        }
         Ok(Self {
             notifier: Arc::new(notifier),
             activity: crate::activity::Activity::new(db.clone()),

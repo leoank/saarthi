@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS rules (
   labels   TEXT NOT NULL,          -- JSON
   set_by   TEXT NOT NULL,
   set_ms   INTEGER NOT NULL,
+  decided  INTEGER NOT NULL,       -- by somebody who may set one for everybody: its person cannot change or leave it
   PRIMARY KEY (person, id)
 );
 -- A label that no row is of was set by a person, before it was written down who.
@@ -41,8 +42,12 @@ CREATE TABLE IF NOT EXISTS node_homes (
 -- What is there: every rule is everybody's, and a label that the rule which wins it still gives is that rule's.
 -- Of those that 0.31 can hold what it says is the last word.
 DELETE FROM rules WHERE person = '' AND node_id = '' AND cwd LIKE '/%';
-INSERT OR REPLACE INTO rules (person, id, cwd, remote, node_id, labels, set_by, set_ms)
-  SELECT '', id, cwd_prefix, '', '', labels, set_by, set_ms FROM label_rules;
+INSERT OR REPLACE INTO rules (person, id, cwd, remote, node_id, labels, set_by, set_ms, decided)
+  SELECT '', id, cwd_prefix, '', '', labels, set_by, set_ms, 1 FROM label_rules;
+-- What one gave that was deleted there stays, as 0.31 left it, and is nobody's rule any more: another of its name takes it over
+-- for no reason.
+UPDATE label_sources SET kind = 'person', by = '', person = ''
+  WHERE kind = 'rule' AND NOT EXISTS (SELECT 1 FROM rules r WHERE r.person = label_sources.person AND r.id = label_sources.by);
 INSERT OR IGNORE INTO label_sources (session_id, key, own, value, kind, by, person)
   SELECT session, key, 0, value, 'rule', rule, '' FROM (
     SELECT s.id AS session, l.key AS key, l.value AS value,

@@ -15,6 +15,7 @@ use saarthi_proto::event::v2::{
 use saarthi_proto::node::v2::Arrival as NodeArrival;
 use saarthi_proto::prices::LONG;
 use saarthi_proto::prost::Message;
+use saarthi_proto::repository;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
@@ -1077,7 +1078,10 @@ impl<'a> Batch<'a> {
             _ => p.title = None,
         }
         // Where it began, and that once.
-        if let Some(at) = p.checkout.take() {
+        if let Some(mut at) = p.checkout.take().filter(|at| repository::is_dir(&at.top)) {
+            if !repository::is_name(&at.remote) {
+                at.remote.clear();
+            }
             let place = Place {
                 node: self.node_id.into(),
                 remote: at.remote.clone(),
@@ -1432,7 +1436,7 @@ mod tests {
     use super::testing::put;
     use super::*;
     use saarthi_proto::event::v1::Session;
-    use saarthi_proto::event::v2::{Context, Title};
+    use saarthi_proto::event::v2::{Checkout, Context, Title};
     use serde_json::json;
 
     async fn hub() -> (tempfile::TempDir, Db, String) {
@@ -1664,6 +1668,37 @@ mod tests {
         assert_eq!(db.end_turns(&node, "s", 9).await.unwrap().len(), 1);
         assert_eq!(db.turn_end_after("s", 6, "").await.unwrap().unwrap().1.reason(), Reason::Ended);
         assert!(db.end_turns(&node, "s", 9).await.unwrap().is_empty());
+    }
+
+    /// Another node may be made to send anything as the name of a repository.
+    #[tokio::test]
+    async fn what_a_node_calls_a_repository_is_a_name_or_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let (node, _) = db.register_node("mac", "0", 1).await.unwrap();
+        for (n, (remote, top, kept)) in [
+            ("github.com/some/app".to_string(), "/w/app".to_string(), "github.com/some/app"),
+            (format!("h/{}", "x".repeat(1_000_000)), "/w/app".into(), ""),
+            ("h/\u{202e}ppa".into(), "/w/app".into(), ""),
+            ("me:secret@h/x".into(), "/w/app".into(), ""),
+            ("github.com/some/app".into(), format!("/{}", "x".repeat(1_000_000)), ""),
+            ("github.com/some/app".into(), "w\n".into(), ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("s{n}");
+            let s = Session { id: id.clone(), harness: "h".into(), cwd: "/w/app".into(), ..Default::default() };
+            db.store_session(&node, &s).await.unwrap();
+            let state = State { checkout: Some(Checkout { remote, top }), ..Default::default() };
+            let facts = vec![Fact { body: Some(Body::State(state)) }];
+            let event = Event { session: id.clone(), time_ms: 1, facts, ..Default::default() };
+            db.ingest(&node, vec![Arrival { link_seq: 0, event, record: None }]).await.unwrap();
+            assert_eq!(db.sessions_of(&[id]).await.unwrap()[0].remote, kept, "{n}");
+        }
+        let most: i64 =
+            sqlx::query_scalar("SELECT coalesce(max(length(body)), 0) FROM events").fetch_one(&db.pool).await.unwrap();
+        assert!(most < 10_000, "{most}");
     }
 
     #[tokio::test]

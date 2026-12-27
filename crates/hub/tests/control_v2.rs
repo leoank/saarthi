@@ -244,6 +244,13 @@ async fn accounts_labels_and_people_are_read_and_set() {
         cwd_prefix: "/w/app/sub".into(),
         labels: old.labels,
     };
+    let from_home = saarthi_proto::control::v1::SetLabelRuleRequest { cwd_prefix: "~/w".into(), ..set_old.clone() };
+    assert_eq!(v1.set_label_rule(req(from_home)).await.unwrap_err().code(), Code::InvalidArgument);
+    let home = Rule { id: "home".into(), cwd: "~/w".into(), ..rule("") };
+    labels.set_rule(req(SetRuleRequest { rule: Some(home), dry_run: false })).await.unwrap();
+    let home = saarthi_proto::control::v1::DeleteLabelRuleRequest { id: "home".into() };
+    assert_eq!(v1.delete_label_rule(req(home)).await.unwrap_err().code(), Code::NotFound, "which it was not told of");
+    labels.delete_rule(req(DeleteRuleRequest { id: "home".into() })).await.unwrap();
     assert_eq!(v1.set_label_rule(req(set_old)).await.unwrap().into_inner().rules.len(), 1);
     assert!(until(&mut sessions, "s1", |s| s.labels.is_empty()).await.labels.is_empty(), "it goes with its rule");
     for cleared in [0, 1] {

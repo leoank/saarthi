@@ -26,7 +26,7 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::accounts::Accounts;
-use crate::db::Db;
+use crate::db::{Db, Told};
 
 use crate::live::{Live, Offers, Serving, ToNode};
 use crate::notify::Notifier;
@@ -340,7 +340,7 @@ async fn serve_node(
         None => (String::new(), String::new()),
     };
     db.set_node_tailnet(&node_id, &tailnet, &peer).await?;
-    if register.home.starts_with('/') {
+    if saarthi_proto::repository::is_dir(&register.home) {
         db.set_home(&node_id, register.home.trim_end_matches('/')).await?;
     }
     let mut names = Vec::new();
@@ -610,9 +610,12 @@ async fn begun_there(hub: &Hub, node_id: &str, id: &str, begun: &node::Begun) ->
     let held = crate::db::Held { bounds: bounds.unwrap_or_default(), lent };
     let how = Session { profile, permission_mode, ..Default::default() };
     let there = hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await?;
+    if there == Told::Not {
+        return Ok(());
+    }
     let decides = hub.db.decides(&person.unwrap_or_else(|| hub.authz.owner().into()));
     hub.db.note_setter(id, &labels, &crate::labels::Setter::launcher(&by), decides).await?;
-    if there {
+    if there == Told::After {
         publish_session(hub, node_id, id).await?;
     }
     Ok(())

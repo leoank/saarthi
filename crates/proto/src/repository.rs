@@ -1,7 +1,22 @@
 //! What a repository is called, the same on every machine that has it (ADR-0117): the host and the path of its address,
 //! `github.com/some/app`. Who asks for it, a password that lies in it and the way there are left out, and never told.
 
-/// The name for an address of git's; none for one that is of this machine alone, as a path is.
+/// The longest that one is, and the longest directory that is taken from a node.
+const LONGEST: usize = 300;
+const LONGEST_PATH: usize = 4096;
+
+/// Whether this is a name as [`name`] makes them: what a node says is asked, as another may have made it.
+pub fn is_name(text: &str) -> bool {
+    text.split_once('/').and_then(|(host, path)| of(host, path)).is_some_and(|name| name == text)
+}
+
+/// Whether this can be a whole directory of a machine's, to be written down and shown.
+pub fn is_dir(text: &str) -> bool {
+    text.starts_with('/') && text.len() <= LONGEST_PATH && !text.chars().any(char::is_control)
+}
+
+/// The name for an address of git's; none for one that is of this machine alone, as a path is, and none for one that cannot
+/// be told from something else: what is mistyped there may be a password.
 pub fn name(address: &str) -> Option<String> {
     let address = address.trim();
     let (host, path) = match address.split_once("://") {
@@ -35,13 +50,23 @@ pub fn meant(typed: &str) -> Option<String> {
 fn of(host: &str, path: &str) -> Option<String> {
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path).trim_end_matches('/');
-    let whole = plain(host) && !path.is_empty() && !path.contains(|c: char| c.is_control() || matches!(c, '?' | '#'));
-    let steps = path.split('/').all(|p| !matches!(p, "" | "." | ".."));
-    (whole && steps).then(|| format!("{}/{path}", host.to_lowercase()))
+    // Letters and digits of any script, and of the signs those that no address gives a meaning: an `@`, a `:` or a `=` stands
+    // beside what is secret, plain or as its number, and what cannot be seen is a sign of nothing good.
+    let sign = |c: char| c.is_alphanumeric() || "-_.~+%".contains(c);
+    let hides = |p: &str| ["%40", "%3a", "%3d"].iter().any(|n| p.to_ascii_lowercase().contains(n));
+    let step = |p: &str| !matches!(p, "" | "." | "..") && p.chars().all(sign) && !hides(p);
+    let whole = plain(host) && host.len() + path.len() < LONGEST && path.split('/').all(step);
+    whole.then(|| format!("{}/{path}", host.to_lowercase()))
 }
 
+/// A colon only within the brackets of an address in numbers: else a word before it is a user, and one after it a password.
 fn plain(host: &str) -> bool {
-    !host.is_empty() && host.chars().all(|c| c.is_alphanumeric() || ".-_[]:".contains(c)) && host != "." && host != ".."
+    let numbers = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
+    let signs = match numbers {
+        Some(h) => h.chars().all(|c| c.is_ascii_hexdigit() || ".:".contains(c)),
+        None => host.chars().all(|c| c.is_alphanumeric() || ".-_".contains(c)),
+    };
+    !host.is_empty() && signs && host != "." && host != ".."
 }
 
 #[cfg(test)]
@@ -68,9 +93,45 @@ mod tests {
         {
             assert_eq!(name(none), None, "{none}");
         }
+        for as_it_is in ["github.com/some/app", "h/a/é-1", "[::1]/x/y", "dev.azure.com/org/My%20Project"] {
+            assert!(is_name(as_it_is), "{as_it_is}");
+        }
+        for not in
+            ["github.com", "GitHub.com/x/y", "h/x/", "h/x.git", "h/a\nb", "h/\u{202e}x", "me:pw/x", "/x/y", "", "h//x"]
+        {
+            assert!(!is_name(not), "{not}");
+        }
+        let long = format!("h:{}", "x".repeat(1_000_000));
+        assert_eq!((name(&long), is_name(&format!("h/{}", "x".repeat(1000)))), (None, false));
+        assert!(
+            is_dir("/home/ana") && !is_dir("home") && !is_dir("/a\nb") && !is_dir(&format!("/{}", "x".repeat(5000)))
+        );
         // Whatever stands before the host is told nobody.
         let odd = name("https://a:b@c:secret@github.com/some/app").unwrap();
         assert_eq!(odd, "github.com/some/app");
+        // An address that somebody mistyped has no name, rather than one with what was to stay secret.
+        for typed in [
+            "me:secret@github.com/some/app.git",
+            "me:secret@github.com:some/app.git",
+            "https://me:pa/ss-secret@github.com/some/app",
+            "https://me:12/ss-secret@github.com/some/app",
+            "https:me:secret@github.com/some/app",
+            "http:/me:secret@h/x",
+            "https//me:secret@github.com/some/app",
+            "ext::ssh -i secret h x/y",
+            "https://github.com/some/app@secret",
+            "https://h/x;token=secret",
+            "https://h/some/app.git secret",
+            "https://me%3Asecret%40github.com/x/y",
+            "https://h/me%3Asecret%40github.com/x",
+            "https://github.com\\@me:secret/x",
+            "https://me:secret/github.com/x",
+            "h:a/\u{202e}b",
+            "h:a\u{200b}/b",
+        ] {
+            let name = name(typed);
+            assert!(name.as_deref().is_none_or(|n| n == "github.com/some/app"), "{typed} is called {name:?}");
+        }
     }
 
     #[test]
