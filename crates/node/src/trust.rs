@@ -81,6 +81,8 @@ pub struct Stands {
     riddle: bool,
     /// That there is no end of it, and why.
     endless: Option<&'static str>,
+    /// The person's home is in it: what a session there goes by is their own anyway.
+    homes: bool,
     trees: Vec<PathBuf>,
 }
 
@@ -139,6 +141,7 @@ impl Trust {
             seen,
             riddle: riddle || endless.is_some(),
             endless,
+            homes: files.home.starts_with(&cwd),
             trees,
             trust: FolderTrust::None,
             ..Default::default()
@@ -474,8 +477,9 @@ impl Stands {
     pub fn unfollowed(&self) -> Unfollowed {
         let mut counts: BTreeMap<Kind, usize> = BTreeMap::new();
         self.runs().for_each(|(r, ..)| *counts.entry(r.kind).or_default() += 1);
+        let endless = self.endless.filter(|_| !self.homes).map(|why| format!("its settings, as there is {why}"));
         let lacks: Vec<String> =
-            counts.into_iter().map(|(kind, n)| kind.counted(n)).chain(self.lacks.clone()).collect();
+            counts.into_iter().map(|(kind, n)| kind.counted(n)).chain(self.lacks.clone()).chain(endless).collect();
         if !self.alone() || lacks.is_empty() {
             return Unfollowed::default();
         }
@@ -984,6 +988,19 @@ mod tests {
         assert!(home.alone() && home.unfollowed() == Unfollowed::default());
         assert_eq!(home.shown().runs[0].name, "more in it than can be looked through");
         assert!(w.gives("..", &home.word()).unwrap_err().contains("more in it than"));
+    }
+
+    /// Nobody can trust it, so a session there is without its settings for good, and has to say so.
+    #[test]
+    fn a_session_says_that_a_repository_has_too_much_in_it() {
+        let w = World::new();
+        std::fs::File::create(w.repo.join(".claude/big")).unwrap().set_len(300 << 20).unwrap();
+        let stands = w.starts("repo");
+        let said = stands.unfollowed();
+        assert!(stands.alone() && said.folder == w.repo.to_string_lossy());
+        assert_eq!(said.lacks, ["its settings, as there is more in it than can be looked through"]);
+        // The page of the folder has the reason in a line of its own already.
+        assert!(stands.shown().lacks.is_empty());
     }
 
     #[test]
