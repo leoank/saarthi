@@ -27,7 +27,7 @@ import uniffi.saarthi_core.shownText
 
 /** Notifications through UnifiedPush (ADR-0026): the ntfy app on the phone is the
  *  distributor; saarthi registers with it, gives the endpoint to the hub, and shows each
- *  message as its own notification, with Deny on a permission request, and Allow where all of the call can be seen there. */
+ *  message as its own notification, with Deny on a permission request, and Allow where all of the call can be seen there and the phone is unlocked for it. */
 object Push {
     private const val TAG = "saarthi.push"
     private const val CHANNEL = "waiting"
@@ -108,7 +108,8 @@ object Push {
             .setAutoCancel(true)
         if (m.optString("kind") == "permission") {
             val said = { name: String -> if (m.has(name)) m.optBoolean(name) else null }
-            val here = allowedFromNotification(m.optString("title"), m.optString("body"), said("whole"), said("sandbox_off"), context.resources.configuration.fontScale)
+            // Whoever holds the phone locked may deny and not allow. Before Android 12 a button cannot ask for that.
+            val here = Build.VERSION.SDK_INT >= 31 && allowedFromNotification(m.optString("title"), m.optString("body"), said("whole"), said("sandbox_off"), context.resources.configuration.fontScale)
             if (!here) builder.addAction(android.app.Notification.Action.Builder(null, "See all", open).build())
             for (decision in if (here) listOf("allow", "deny") else listOf("deny")) {
                 val intent = Intent(context, ActionReceiver::class.java)
@@ -120,7 +121,9 @@ object Push {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 val label = decision.replaceFirstChar { it.uppercase() }
-                builder.addAction(android.app.Notification.Action.Builder(null, label, action).build())
+                val button = android.app.Notification.Action.Builder(null, label, action)
+                if (Build.VERSION.SDK_INT >= 31 && decision == "allow") button.setAuthenticationRequired(true)
+                builder.addAction(button.build())
             }
         }
         manager.notify(id, builder.build())

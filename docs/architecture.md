@@ -780,7 +780,8 @@ that finished, once for each thing asked and when its agents are done too (`fini
 an account on the session's row, `work`, that each stored event moves on, and every 10 s time does for those marked `waits`), a session that ended, a rate-limit window nearly used, used up or going too
 fast (once per window), and an account about to expire. Each goes to three places: the
 clients that hold the `Notifications` stream (ADR-0075), the UnifiedPush endpoints of those
-that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub.
+that do not (ADR-0026), and an optional ntfy topic. A kind can be switched off at the hub. The phone answers a request from its
+notification (`Push.kt`): *Deny* always, *Allow* where all of the call fits in it, once the phone is unlocked, which only Android 12 and later can ask for.
 
 **Drafts** (ADR-0089): what is typed and not sent is kept at the hub and shown on every client;
 the last write wins. In the app a session's line belongs to the model and not to a screen (`Draft.kt`): it knows what the hub and it

@@ -466,6 +466,11 @@ Shown were three ways to meet that, the page that all three lead to, what is the
 - **One tap trusts, once the end was in view**, as for a command. *leave it out* never waits.
 - **Changed before it was shown:** "without what tally would run", which nobody understands at a glance; what comes first is what trust gives away, in plain words; an event is said once over its hooks and not over each of forty.
 
+## On the phone: 0.31.0 in the hand
+
+- **The owner**, on 2026-12-27, to whether *Allow* in a notification should ask to unlock a locked phone: *"Yes, unlock first"*.
+- So whoever holds the phone locked can deny, which only stops something, and cannot allow. Android has that for a button since 12. Before, *Allow* is not in a notification.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
