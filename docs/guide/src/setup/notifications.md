@@ -35,7 +35,8 @@ so no Google services are needed.
 
 From then on the hub posts every notification to that endpoint, and saarthi shows it as
 its own notification. A permission request carries **Deny**, and **Allow** when its one
-line is all of the call; both act without opening the app. At a hub of 0.30, which does not say so, *Allow* is in the app alone; tapping any notification opens the session it is about, or
+line is all of the call; both act without opening the app. On a locked phone *Allow* asks you to unlock it first, and *Deny* does not.
+Before Android 12 a notification cannot ask for that, and at a hub of 0.30 it cannot tell whether the line is all: there *Allow* is in the app alone, and *See all* opens it. Tapping any notification opens the session it is about, or
 for a usage alert the node's health. If a phone uninstalls the app, the push server
 answers 404 or 410 and the hub forgets the endpoint.
 

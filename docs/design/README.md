@@ -571,7 +571,7 @@ seen*. A call that fits, as `ls`, has none of this.
   sandbox?*, then beside *allow*.
 - What does not show by itself, as an escape or a sign that turns the writing round, is written out.
 - While one writes why not, *allow* steps aside.
-- **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else it has *See all* and *Deny*.
+- **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else, and before Android 12, it has *See all* and *Deny*. On a locked phone *Allow* asks to unlock it, and *Deny* does not.
 
 **Quotas** are met where they matter, in the words *demo has used 26% of work, may use 30%*. Never a percent of the quota beside percents of the account's window.
 
