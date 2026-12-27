@@ -700,6 +700,33 @@ async fn a_terminal_is_told_that_its_session_waits_and_that_it_does_no_more() {
     rig.hub.take().unwrap().stop();
 }
 
+/// A turn that was refused as the account is gone, or is shared no more, says so too, and at no quota.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_was_refused_an_account_says_so() {
+    let mut rig = Rig::start().await;
+    rig.sessions(&[("s_a", "a")]).await;
+    let owner = saarthi_client::Hub::at(&format!("http://{}", rig.addr), "t-client").unwrap();
+    let r = RevokeAccountRequest { name: "work".into() };
+    owner.ask(r, |c, r| async move { c.admin().revoke_account(r).await }).await.unwrap();
+    let (status, _, body) = relayed(&rig.addr, "work", "s_a", 1, 0).await;
+    let error: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(status, 402, "{error}");
+    let error = format!("API Error: 402 {}", error["error"]["message"].as_str().unwrap());
+    rig.hub.take().unwrap().stop();
+    let db = Db::open(&rig.db()).await.unwrap();
+    let (node, _) = db.register_node("test-node", "0", 1).await.unwrap();
+    let ended = Ended { reason: Reason::Error.into(), error, ..Default::default() };
+    let turn = Body::Turn(Turn { id: "t".into(), ended: Some(ended) });
+    db.said(&node, "s_a", 5, vec![Fact { body: Some(turn) }]).await.unwrap();
+    db.close().await;
+    rig.begin();
+    let mut c = SessionsClient::connect(format!("http://{}", rig.addr)).await.unwrap();
+    let s = c.get(req(GetRequest { session: "s_a".into() })).await.unwrap().into_inner().session.unwrap();
+    let at = AtQuota { quota: String::new(), account: "work".into(), until_ms: 0 };
+    assert_eq!(s.last_turn.unwrap().at_quota, Some(at));
+    rig.hub.take().unwrap().stop();
+}
+
 /// An account of the owner's that ana may use as well (ADR-0113): on her machine and on the owner's, up to a quota of her own,
 /// and from the moment that it is shared no more by nobody for her, whatever she is at.
 #[tokio::test(flavor = "multi_thread")]

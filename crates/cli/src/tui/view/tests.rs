@@ -85,6 +85,45 @@ fn sample() -> State {
     s
 }
 
+/// An account of another's (ADR-0113): whose it is, one's own part full at one's limit, and nobody else's by name.
+#[test]
+fn an_account_that_is_shared_says_whose_it_is_and_what_of_it_is_mine() {
+    use saarthi_core::{QuotaInfo, WeekInfo};
+    let mut s = sample();
+    let own = s.live.accounts[0].clone();
+    s.live.accounts = vec![
+        ClaudeTokenInfo { person: "maya".into(), ..own.clone() },
+        ClaudeTokenInfo { name: "studio".into(), person: "ines".into(), yours: true, can_set: true, ..own },
+    ];
+    let mine = QuotaInfo {
+        account: "work".into(),
+        person: "ines".into(),
+        mine: true,
+        used: 9.0,
+        most: 20.0,
+        ..Default::default()
+    };
+    s.live.quotas = vec![mine];
+    s.live.weeks = vec![WeekInfo { account: "work".into(), used: 38.0, others: 29.0, ..Default::default() }];
+    s.key(Key::Char('4'));
+    let screen = text(&s, 120, 30);
+    for want in [
+        "work  maya's, shared with you",
+        "yours    ━━━━━━━━━━━─────────────  9%, may use 20%",
+        "38% of it is used, 29% by others",
+        "studio  yours",
+    ] {
+        assert!(screen.contains(want), "{want:?} missing\n{screen}");
+    }
+    assert!(!screen.contains("quotas, 7 days"), "it is not told twice\n{screen}");
+    s.key(Key::Char('e'));
+    assert_eq!(s.mode(), &Mode::Normal);
+    assert!(s.status.as_ref().unwrap().0.contains("it is maya's"));
+    s.key(Key::Down);
+    s.key(Key::Char('m'));
+    assert!(matches!(s.mode(), Mode::AccountModel { .. }));
+}
+
 #[test]
 fn rows_are_counted_as_words_wrap() {
     assert_eq!(wrapped_rows("", 10), 1);

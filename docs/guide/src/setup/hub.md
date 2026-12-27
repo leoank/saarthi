@@ -190,9 +190,10 @@ $ saarthi ctl share work ana --end
 - **They spend it** on their machines, and so do their apps and agents. They change nothing of it and share it no further.
 - **They see** that it is there and whose, its kind, its usual model, until when its token is good, how full its windows are, and the quotas that hold them, each with how much of it was
   theirs. Of what others do under it they see nothing but that the rest is used. They hear of it when a window is used up, or a quota of theirs is nearly or wholly.
+- **In the app and the terminal** the account has your name beside it, *yours* with a bar that is full at their limit, and under it how much of the account is used in all and how much of that by others. In your own app a line for each person says how much they have.
 - **They are told** by a notification that you share it with them, and how much of it is theirs. When it ends they are told only while a session of theirs is under it, as that one stops at its next request.
 - **To end it holds from their next request**, on whatever machine. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
-  can go on under another account. The same happens when you offboard them, and to everybody when the account is revoked.
+  can go on under another account: the app offers one under the refused turn and sends the prompt again with it, the terminal by `ctrl-r`. The same happens when you offboard them, and to everybody when the account is revoked.
 - Who shares learns whether there is a person of that name on the hub. The page shows the names to admins alone; anybody else writes one.
 - How much somebody has used is counted while the account has a quota, any one. Without one their line says only that they may use all of it.
 

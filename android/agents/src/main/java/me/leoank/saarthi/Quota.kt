@@ -72,6 +72,10 @@ internal fun KeepQuotas(conn: Connection, s: SessionInfo) = LaunchedEffect(s.id,
     } while (s.busy)
 }
 
+/** The account that a session was refused, as it is shared with this person no more or gone (ADR-0113), while it is not there. */
+internal fun Connection.lost(s: SessionInfo): String? =
+    s.refused?.takeIf { r -> r.quota.isEmpty() && r.account == s.claudeToken && claudeTokens.none { it.name == r.account } }?.account
+
 /** A session's tightest quota in its head, from four fifths on. */
 @Composable
 internal fun QuotaHead(q: QuotaInfo) {
@@ -93,8 +97,11 @@ internal fun GoOn(model: AgentsModel, s: SessionInfo, at: RefusedTurn, prompt: S
     val said = prompt?.replace('\n', ' ')?.let { if (enlarged) "" else "“" + (if (it.length > 18) it.take(17) + "…" else it) + "”" }
     Column(Modifier.padding(top = 12.dp)) {
         if (q != null && q.canSet) Act("raise it", "now ${quotaAmount(q, q.most)}", icon = "prompt") { raising = true }
-        if (prompt != null) Act("send it again", said.orEmpty(), icon = "prompt") { model.sendAgain(s, prompt) }
-        if (prompt != null && other != null) Act("go on with ${other.name}", accountLeft(other), icon = "prompt") { model.sendAgain(s, prompt, account = other.name) }
+        // Refused the account itself: the same again is refused again, until it is there for this person once more.
+        val gone = conn.lost(s) != null
+        if (prompt != null && !gone) Act("send it again", said.orEmpty(), icon = "prompt") { model.sendAgain(s, prompt) }
+        if (prompt != null && other != null) Act("go on with ${other.name}", accountLeft(other).ifEmpty { if (enlarged) "" else "and send it again" }, icon = "prompt") { model.sendAgain(s, prompt, account = other.name) }
+        if (gone && other == null) Lines(hang = true) { Line(Modifier.step(20.dp)) { Words("There is no other account to go on with.", color = paint.textSoft, lines = 2) } }
     }
     if (raising && q != null) RaiseSheet(conn, q, dismiss = { raising = false }, again = prompt?.let { words -> { most, done -> model.sendAgain(s, words, most = most, done = done) } })
 }

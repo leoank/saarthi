@@ -1041,16 +1041,23 @@ pub(crate) async fn refused_at(c: &mut SqliteConnection, session: &str, error: &
 }
 
 impl Db {
-    /// Keeps that a session is refused something with these words.
-    pub(crate) async fn note_refused(&self, session: &str, words: &str, stand: &Stand) -> Result<()> {
+    /// Keeps that a session is refused something with these words: at a quota, or at none, as the account may not be used.
+    pub(crate) async fn note_refused(
+        &self,
+        session: &str,
+        words: &str,
+        quota: &str,
+        account: &str,
+        until_ms: i64,
+    ) -> Result<()> {
         sqlx::query(
             "INSERT OR REPLACE INTO refused (session_id, words, quota, account, until_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
         )
         .bind(session)
         .bind(words)
-        .bind(&stand.quota.id)
-        .bind(&stand.quota.account)
-        .bind(stand.until_ms.unwrap_or_default())
+        .bind(quota)
+        .bind(account)
+        .bind(until_ms)
         .execute(&self.pool)
         .await?;
         Ok(())

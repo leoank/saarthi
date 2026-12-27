@@ -590,7 +590,12 @@ fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session()
 #[test]
 fn machines_show_health_switch_keep_awake_and_take_a_default_account_and_accounts_change() {
     let mut s = state();
-    s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), default_model: "opus".into(), ..Default::default() }];
+    s.live.accounts = vec![ClaudeTokenInfo {
+        name: "work".into(),
+        default_model: "opus".into(),
+        can_set: true,
+        ..Default::default()
+    }];
     s.key(Key::Char('3'));
     assert_eq!(s.key(Key::Enter), Some(Action::Health { node: "a".into() }));
     assert_eq!(s.key(Key::Down), Some(Action::Health { node: "b".into() }), "its health the first time");
@@ -1153,7 +1158,7 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
     s.key(Key::Ctrl('r'));
     assert_eq!(s.mode(), &Mode::Normal, "nothing was refused");
     s.told([refused.clone()]);
-    s.apply(Change::Quotas { quotas: vec![quota.clone()] });
+    s.apply(Change::Quotas { quotas: vec![quota.clone()], weeks: Vec::new() });
     let account = |name: &str| ClaudeTokenInfo { name: name.into(), seven_day_pct: Some(18.0), ..Default::default() };
     s.live.accounts = ["work", "family"].map(account).to_vec();
     s.screen.as_mut().unwrap().prompt = Some("move it over".into());
@@ -1185,12 +1190,21 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
         assert_eq!(s.key(Key::Enter), action);
     }
     // Who may not raise it is not offered to; and of a turn that nobody's prompt began there is nothing to send.
-    s.apply(Change::Quotas { quotas: vec![QuotaInfo { can_set: false, ..quota }] });
+    s.apply(Change::Quotas { quotas: vec![QuotaInfo { can_set: false, ..quota }], weeks: Vec::new() });
     assert_eq!(ways(&mut s), all[1..3]);
     s.key(Key::Esc);
     s.screen.as_mut().unwrap().prompt = None;
     s.key(Key::Ctrl('r'));
     assert_eq!((s.mode(), s.status.as_ref().unwrap().0.as_str()), (&Mode::Normal, "an admin can raise the quota"));
+    // Refused the account itself (ADR-0113) there is no sending it again while that is not there, but under another.
+    let theirs = RefusedTurn { quota: String::new(), account: "osprey".into(), ended_ms: 9 };
+    s.told([SessionInfo { claude_token: "osprey".into(), refused: Some(theirs), ..refused.clone() }]);
+    s.screen.as_mut().unwrap().prompt = Some("move it over".into());
+    assert_eq!(ways(&mut s), ["go on with family, 82% left"]);
+    s.key(Key::Esc);
+    s.live.accounts.push(account("osprey"));
+    assert_eq!(ways(&mut s)[0], "send the prompt again, as things are", "it is shared again");
+    s.key(Key::Esc);
     // Once it works again there is nothing to go on from.
     s.told([SessionInfo { busy: true, ..refused }]);
     s.key(Key::Ctrl('r'));

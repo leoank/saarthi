@@ -182,7 +182,7 @@ any thread.
 `session.can` has what your app would not be refused on a session now, `node.can` the same of
 a machine. A session is `Idle` up to two seconds before `last_turn` and `last_reply` say how
 its turn ended; `wait` has the end that belongs to a prompt. With `waits` set it is `Busy`, and what it does is wait for
-its turn at a quota. A turn or an agent that failed as a quota was used up has `at_quota`: which one, of which account.
+its turn at a quota. A turn or an agent that failed as a quota was used up has `at_quota`: which one, of which account. With an empty `quota` it was none: the account may not be used any more, and another one is what helps.
 
 ## Everything else
 

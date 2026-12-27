@@ -31,6 +31,7 @@ import uniffi.saarthi_core.quotaAmount
 import uniffi.saarthi_core.quotaWho
 import uniffi.saarthi_core.PendingInfo
 import uniffi.saarthi_core.SessionInfo
+import uniffi.saarthi_core.WeekInfo
 import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
 
@@ -85,6 +86,8 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     val claudeTokens = mutableStateListOf<ClaudeTokenInfo>()
     /** The quotas on them that this phone may see (ADR-0111). */
     val quotas = mutableStateListOf<QuotaInfo>()
+    /** Whose the week was, of the accounts that have a quota (ADR-0113). */
+    val weeks = mutableStateListOf<WeekInfo>()
     /** Each account's models as the hub lists them from the Models API (ADR-0093), by
      *  account; empty until loaded, and then the pickers offer the aliases only. */
     val models = mutableStateMapOf<String, List<ModelInfo>>()
@@ -358,7 +361,10 @@ class Connection(val app: Application, val scope: CoroutineScope) {
                 pending.removeAll { it.sessionId == change.sessionId }
             }
             is Change.Accounts -> claudeTokens.replaceAll(change.accounts)
-            is Change.Quotas -> quotas.replaceAll(change.quotas)
+            is Change.Quotas -> {
+                quotas.replaceAll(change.quotas)
+                weeks.replaceAll(change.weeks)
+            }
             is Change.Models -> models[change.account] = change.models
             is Change.Ready -> linked()
             is Change.Away -> lost(change.why)

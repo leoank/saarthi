@@ -75,6 +75,11 @@ impl State {
             _ => {}
         }
         let Some(t) = self.live.accounts.get(row) else { return (Mode::Normal, None) };
+        if matches!(key, Key::Char('e' | 'm')) && !t.can_set {
+            let whose = format!("nothing of {} is yours to change: it is {}'s", t.name, t.person);
+            self.say(&whose, false);
+            return (Mode::Normal, None);
+        }
         match key {
             Key::Char('e') => {
                 let text = if t.expiry_set { saarthi_core::format::date(t.expires_ms) } else { String::new() };

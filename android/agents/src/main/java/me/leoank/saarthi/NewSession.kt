@@ -111,6 +111,12 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
     }
 }
 
+/** An account as the form's line has it: whose it is too, when that is somebody else. */
+@Composable
+private fun whose(conn: Connection, account: String): String = conn.claudeTokens.firstOrNull { it.name == account }.let {
+    if (account.isEmpty()) "own login" else if (it == null || it.yours || it.person.isEmpty() || enlarged) account else "$account, ${it.person}'s"
+}
+
 private enum class Choosing { Machine, Folder, Project, Account, Profile, Mode, Model }
 
 /** What a new session is begun with (docs/design, *A new session*): the machine, folder and account,
@@ -143,7 +149,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
         Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
-        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+        if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
         if (node.profiles.isNotEmpty() && forkOf == null) Pick("account", "runs as", profile?.name ?: "this node's user") { choosing = Choosing.Profile }
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
@@ -182,7 +188,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
             Pane.RunsWith, "account",
             // Of the node's default and its own login only one shows where they are the same.
             listOf(Triple("\u0000", (forkOf?.claudeToken ?: node.defaultClaudeToken).ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
-                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, "") } +
+                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, if (it.yours || it.person.isEmpty()) "" else "${it.person}'s") } +
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }

@@ -100,6 +100,12 @@ pub struct ClaudeTokenInfo {
     /// What a session under it starts on when none is picked (ADR-0079); empty for Claude
     /// Code's own default.
     pub default_model: String,
+    /// Whether it is this client's person's own; of another's they may use it, and nothing of it is theirs to change.
+    pub yours: bool,
+    /// Whether this client may change its date and model.
+    pub can_set: bool,
+    /// The people beside its owner who may use it (ADR-0113), as the owner and an admin are told.
+    pub shared_with: Vec<String>,
 }
 
 /// One slice of a group's usage (ADR-0088): an account, a model or an effort.
@@ -268,7 +274,7 @@ pub struct SessionInfo {
     pub agents: Vec<Agent>,
     /// A request of its waits for its turn at a quota (ADR-0111). It is busy then.
     pub waits: Option<TurnWait>,
-    /// Its last turn was refused at a quota.
+    /// Its last turn was refused at a quota, or as its account may not be used any more.
     pub refused: Option<RefusedTurn>,
 }
 
@@ -551,11 +557,15 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
     }
 }
 
-pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
+/// `me` is whom this client is of.
+pub(super) fn account(a: v2::Account, me: &str) -> ClaudeTokenInfo {
     let windows = a.windows.unwrap_or_default().windows;
     let window = |name: &str| windows.iter().find(|w| w.name == name);
     let (five, seven) = (window("five_hour"), window("seven_day"));
     ClaudeTokenInfo {
+        yours: a.person == me,
+        can_set: a.can_set,
+        shared_with: a.shared_with,
         person: a.person,
         first_seen_ms: a.first_seen_ms,
         expires_ms: a.expires_ms,

@@ -430,12 +430,17 @@ impl Conversation {
             Reason::Interrupted => (Role::Stopped, "Interrupted".into(), None),
             Reason::Killed => (Role::Stopped, "Killed".into(), None),
             Reason::Ended => (Role::Stopped, "The session ended".into(), None),
-            // Refused at a quota, by the hub's own words, which claude hands on with its own before them.
-            Reason::Error if end.at_quota.is_some() => {
+            // Refused by the hub, in its own words, which claude hands on with its own before them: at a quota, or the account
+            // itself, as it may not be used any more. That begins with a person's name.
+            Reason::Error if let Some(at) = &end.at_quota => {
                 let words = end.error.split_once("saarthi: ").map_or(end.error.as_str(), |(_, words)| words);
-                let mut letters = words.chars();
-                let first = letters.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-                (Role::Stopped, "Refused at a quota".into(), Some(first + letters.as_str()))
+                if at.quota.is_empty() {
+                    (Role::Stopped, "Refused the account".into(), Some(words.into()))
+                } else {
+                    let mut letters = words.chars();
+                    let first = letters.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+                    (Role::Stopped, "Refused at a quota".into(), Some(first + letters.as_str()))
+                }
             }
             Reason::Error => (Role::Stopped, "Failed".into(), Some(end.error.clone()).filter(|e| !e.is_empty())),
         };
@@ -582,7 +587,7 @@ pub fn key_input(input: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saarthi_proto::event::v2::{Before, Context, Fact, Queue, Queued, Turn, Usage};
+    use saarthi_proto::event::v2::{AtQuota, Before, Context, Fact, Queue, Queued, Turn, Usage};
 
     fn event(seq: u64, facts: Vec<Body>) -> Event {
         let facts = facts.into_iter().map(|body| Fact { body: Some(body) }).collect();
@@ -700,10 +705,19 @@ mod tests {
         let failed = stopped(Reason::Error, "API Error: 529 Overloaded");
         assert_eq!(failed, (Role::Stopped, "Failed".into(), Some("API Error: 529 Overloaded".into())));
         let words = "API Error: 402 saarthi: the project demo has used its 30%.".to_string();
-        let refused = Ended { error: words, at_quota: Some(Default::default()), ..Default::default() };
+        let refused = Ended {
+            error: words,
+            at_quota: Some(AtQuota { quota: "q".into(), ..Default::default() }),
+            ..Default::default()
+        };
         let (role, text, detail) = one(c.push(&event(5, vec![ended("t", Reason::Error, refused)])));
         assert_eq!((role, text.as_str()), (Role::Stopped, "Refused at a quota"));
         assert_eq!(detail.as_deref(), Some("The project demo has used its 30%."));
+        // The account itself, at no quota: none is named.
+        let words = "API Error: 402 saarthi: ines may not use the account work any more.".to_string();
+        let refused = Ended { error: words, at_quota: Some(AtQuota::default()), ..Default::default() };
+        let (_, text, detail) = one(c.push(&event(6, vec![began("u"), ended("u", Reason::Error, refused)])));
+        assert_eq!((&*text, &*detail.unwrap()), ("Refused the account", "ines may not use the account work any more."));
     }
 
     /// A stream that begins midway has what came before in its first event, and one that goes on after a
