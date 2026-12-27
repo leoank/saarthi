@@ -21,6 +21,7 @@ use sqlx::{Row, SqliteConnection};
 use crate::agents;
 use crate::db::Db;
 use crate::finished::{self, Work};
+use crate::labels::Place;
 use crate::node_service::now_ms;
 use crate::quotas::refused_at;
 
@@ -1074,6 +1075,18 @@ impl<'a> Batch<'a> {
                 (s.title, stored.shown) = (title, true);
             }
             _ => p.title = None,
+        }
+        // Where it began, and that once.
+        if let Some(at) = p.checkout.take() {
+            let place = Place {
+                node: self.node_id.into(),
+                remote: at.remote.clone(),
+                top: at.top.clone(),
+                ..Default::default()
+            };
+            if Db::began_in(self.c, &s.id, &place).await? {
+                (p.checkout, stored.shown) = (Some(at), true);
+            }
         }
         match &p.branch {
             Some(b) if *b != s.branch => (s.branch, stored.shown) = (b.clone(), true),

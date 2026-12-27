@@ -434,6 +434,11 @@ impl Authz {
         self.allows(&self.by_name(client), "ManageTokens", Res::Hub, json!({}))
     }
 
+    /// Whether a person's word on a label is for everybody, and so for what a quota counts (ADR-0117).
+    pub(crate) fn decides(&self, person: &str) -> bool {
+        self.allows(&Who::Person(person.into()), "ManageLabelRules", Res::Hub, json!({}))
+    }
+
     /// Whether a notification reaches `client`, or with `None` the owner, who the ntfy topic is for: one about a session
     /// whom the policies let hear of that, one about an account who may see it, and one about a machine who may read its
     /// health. What is about none of them is for who may read the audit. Of an account that is only shared with somebody

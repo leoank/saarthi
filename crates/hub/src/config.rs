@@ -128,6 +128,11 @@ impl Hub {
             let authz = authz.clone();
             Arc::new(move |session: &str, by: &str| authz.person_for(session, by))
         };
+        let decides = {
+            let authz = authz.clone();
+            Arc::new(move |person: &str| authz.decides(person))
+        };
+        db.knows(crate::labels::People { whose: whose.clone(), decides });
         Ok(Self {
             notifier: Arc::new(notifier),
             activity: crate::activity::Activity::new(db.clone()),

@@ -18,6 +18,7 @@ use tonic::Status;
 use super::{Attempt, Beside, check_labels, internal, kept_mode, runs_in};
 use crate::authz::{account_context, spawn_context};
 use crate::db::Held;
+use crate::labels::Setter;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
 use crate::node_service::{Hub, now_ms, publish_session};
 use crate::who::Who;
@@ -141,7 +142,7 @@ impl Hub {
         self.may_hold(client, &b.node, &held.bounds, &b.was, &b.beside.extras)?;
         // Asked again, it may have been made.
         if !by.again {
-            self.has_room(&under.name, &self.spender(client, &b.beside.labels, &b.cwd).await?).await?;
+            self.has_room(&under.name, &self.spender(client, &b.node, &b.beside.labels, &b.cwd).await?).await?;
         }
         let (id, launcher) = (by.session.clone(), client.launcher());
         let begun = Session {
@@ -153,6 +154,8 @@ impl Hub {
             ..Default::default()
         };
         self.db.record_launch(&b.node, &id, &launcher, &b.beside.labels, &held, &begun).await.map_err(internal)?;
+        let (setter, decides) = (Setter::launcher(&launcher), self.db.decides(client.person()));
+        self.db.note_setter(&id, &b.beside.labels, &setter, decides).await.map_err(internal)?;
         let action = Action::Spawn(Spawn {
             cwd: b.cwd,
             prompt: b.prompt,
@@ -225,7 +228,7 @@ impl Hub {
         }
         let account_ = self.account(&under)?;
         if !by.again {
-            let whose = self.spends(&session);
+            let whose = self.spends(&session).await?;
             self.has_room(&under.name, &whose).await?;
         }
         let was = self.held(id).await?;
@@ -437,7 +440,7 @@ impl Hub {
         if session.account == account {
             return done(format!("already under {account}"));
         }
-        let whose = self.spends(&session);
+        let whose = self.spends(&session).await?;
         self.has_room(account, &whose).await?;
         if session.ended_ms.is_some() {
             self.db.set_session_account(node, id, account).await.map_err(internal)?;
@@ -527,7 +530,8 @@ impl Hub {
             }
         }
         let ids: Vec<&str> = sessions.iter().map(|(_, id)| id.as_str()).collect();
-        let labels = match self.db.set_labels(&ids, set, remove).await {
+        let (by, decides) = (Setter::launcher(&client.launcher()), self.db.decides(client.person()));
+        let labels = match self.db.set_labels(&ids, set, remove, &by, decides).await {
             Ok(Some(labels)) => labels,
             Ok(None) => return Err(Status::not_found("no such session")),
             Err(e) if e.downcast_ref::<crate::labels::TooMany>().is_some() => {

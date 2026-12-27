@@ -19,6 +19,7 @@ use tonic::Status;
 use crate::authz::{account_context, spawn_context};
 use crate::control::{Attempt, Begun, Beside, LINE_WAIT, internal, kept_mode, made_before};
 use crate::db::{Db, Held};
+use crate::labels::Setter;
 use crate::live::CARRY_TIMEOUT;
 use crate::node_service::{Hub, now_ms};
 use crate::record::{Chain, add_up, find, place};
@@ -60,6 +61,8 @@ pub struct Child<'a> {
     pub upto: u64,
     /// Beside its parent's, and in place of those of the same key.
     pub labels: &'a HashMap<String, String>,
+    /// Whether who forks decides on labels for everybody.
+    pub decides: bool,
     pub held: &'a Held,
     /// The account, profile and mode it is to run under.
     pub begun: &'a Session,
@@ -143,6 +146,8 @@ impl Db {
         .fetch_one(&mut *tx)
         .await?;
         crate::keep::inherit(&mut tx, child.id, &parent.id, child.upto).await?;
+        let by = Setter::launcher(child.by);
+        Self::inherit_labels(&mut tx, child.id, &parent.id, &by).await?;
         let chain = self.chain_of(&mut tx, child.id).await?.expect("just written");
         add_up(&mut tx, n, &chain).await?;
         if let Some(reply) = last_reply(&mut tx, &chain).await? {
@@ -153,7 +158,7 @@ impl Db {
                 .await?;
         }
         tx.commit().await?;
-        Ok(())
+        self.note_setter(child.id, child.labels, &by, child.decides).await
     }
 
     /// How a session was forked, when the hub made it.
@@ -445,7 +450,7 @@ impl Hub {
         let _place = self.may_start(client, by, &r.to_node_id, context).await?;
         // `both` are its labels, and its directory's rules give it what it has none of.
         if !by.again {
-            self.has_room(&under.name, &self.spender(client, &both, &r.cwd).await?).await?;
+            self.has_room(&under.name, &self.spender(client, &r.to_node_id, &both, &r.cwd).await?).await?;
         }
         let was = self.held(&parent.id).await?;
         let (held, without) = beside.held(&was);
@@ -545,6 +550,7 @@ impl Hub {
             by: &launcher,
             upto: point.upto,
             labels: &beside.labels,
+            decides: self.db.decides(client.person()),
             held: &held,
             begun: &begun,
         };

@@ -1361,6 +1361,61 @@ async fn a_session_may_no_more_than_whom_it_is_for() {
 
 /// Who has the owner's account shared with them sees that it is there, whose, and how full, and the quotas that hold them. Of
 /// what else is done under it they learn nothing: not by whom, not in what, not what others are given of it.
+/// Labels and rules between an admin and a member (ADR-0117).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_files_their_own_sessions_and_sees_no_rule_of_others() {
+    let h = Hub_::start().await;
+    let set = async |by: &saarthi_client::Hub, rule: Rule| {
+        h.asks(by, async |c| c.labels().set_rule(SetRuleRequest { rule: Some(rule), dry_run: false }).await).await
+    };
+    let shows = async |by: &saarthi_client::Hub, key: &str| {
+        let l = by.session(&h.own).get().await.unwrap().labels.remove(key).unwrap_or_default();
+        (l.value.clone(), l.set(), l.by)
+    };
+    let rules = async |by: &saarthi_client::Hub| {
+        let all = h.asks(by, async |c| c.labels().rules(RulesRequest {}).await).await.unwrap().rules;
+        all.into_iter().map(|r| (r.id, r.person)).collect::<Vec<_>>()
+    };
+    let project = |v: &str| HashMap::from([("project".to_string(), v.to_string())]);
+    let dir = h.dir.join("ana/work").to_string_lossy().into_owned();
+    let everybodys =
+        Rule { id: "dunlin".into(), cwd: dir.clone(), labels: project("all"), everyone: true, ..Default::default() };
+    assert_eq!(set(&h.owner, everybodys.clone()).await.unwrap().filed, 1);
+    assert_eq!(shows(&h.owner, "project").await, ("all".into(), Setter::Rule, "dunlin".into()));
+    assert_eq!(shows(&h.ana, "project").await, ("all".into(), Setter::Rule, String::new()));
+    assert_eq!(shows(&h.ana, "mine").await, ("yes".into(), Setter::Person, "client:anas-phone".into()));
+    assert!(rules(&h.ana).await.is_empty());
+
+    // Of her own she makes one, by the same id, that nobody else's sessions go by.
+    let hers = Rule { labels: project("hers"), everyone: false, ..everybodys.clone() };
+    assert_eq!(set(&h.ana, hers.clone()).await.unwrap().filed, 1);
+    assert_eq!(rules(&h.ana).await, [("dunlin".into(), "ana".into())]);
+    assert_eq!(shows(&h.ana, "project").await, ("hers".into(), Setter::Rule, "dunlin".into()));
+    let all = Rule { cwd: h.dir.to_string_lossy().into_owned(), id: "wide".into(), ..hers.clone() };
+    assert_eq!(set(&h.ana, all).await.unwrap().filed, 0);
+    assert!(!h.owner.session(&h.theirs).get().await.unwrap().labels.contains_key("project"));
+    let refused = |r: Result<SetRuleResponse, Status>| r.unwrap_err().code();
+    assert_eq!(refused(set(&h.ana, everybodys).await), tonic::Code::PermissionDenied);
+    for person in ["owner", "bittern", "nobodys"] {
+        let of = Rule { person: person.into(), ..hers.clone() };
+        assert_eq!(refused(set(&h.ana, of).await), tonic::Code::PermissionDenied, "{person}");
+    }
+    // A session has no rules to make, for itself or others.
+    let session = as_session(&h.addr, &h.node, &h.own).await;
+    assert_eq!(refused(set(&session, hers).await), tonic::Code::PermissionDenied);
+
+    let label = |v: &str| SetLabelsRequest { sessions: vec![h.own.clone()], set: project(v), remove: vec![] };
+    h.asks(&h.owner, async |c| c.sessions().set_labels(label("his")).await).await.unwrap();
+    assert_eq!(shows(&h.owner, "project").await, ("his".into(), Setter::Person, "client:heron".into()));
+    assert_eq!(shows(&h.ana, "project").await, ("his".into(), Setter::Person, "person:owner".into()));
+
+    // As she goes her rules do.
+    let r = OffboardRequest { name: "ana".into() };
+    h.asks(&h.owner, async |c| c.admin().offboard(r).await).await.unwrap();
+    assert_eq!(rules(&h.owner).await, [("dunlin".into(), String::new()), ("ruff".into(), String::new())]);
+    h.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn whom_an_account_is_shared_with_sees_it_and_no_more_of_others() {
     let h = Hub_::start().await;

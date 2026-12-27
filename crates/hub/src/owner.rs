@@ -8,7 +8,7 @@ use crate::authz::OWNER;
 use crate::db::Db;
 
 /// Where a person is named by the name alone.
-const NAMES: [(&str, &str); 9] = [
+const NAMES: [(&str, &str); 11] = [
     ("tokens", "person"),
     ("accounts", "person"),
     ("passkeys", "person"),
@@ -18,11 +18,13 @@ const NAMES: [(&str, &str); 9] = [
     ("apps", "person"),
     ("begun", "person"),
     ("shares", "person"),
+    ("rules", "person"),
+    ("label_sources", "person"),
 ];
 
 /// Where it is said who did something: a person as `Saarthi::Person::"ana"`, and in the older ones by the name alone, as a
 /// client is too.
-const BY: [(&str, &str); 19] = [
+const BY: [(&str, &str); 20] = [
     ("people", "created_by"),
     ("people", "offboarded_by"),
     ("tokens", "created_by"),
@@ -36,6 +38,7 @@ const BY: [(&str, &str); 19] = [
     ("refusals", "principal"),
     ("policies", "updated_by"),
     ("label_rules", "set_by"),
+    ("rules", "set_by"),
     ("drafts", "updated_by"),
     ("quotas", "set_by"),
     ("requests", "by"),
@@ -46,13 +49,14 @@ const BY: [(&str, &str); 19] = [
 
 /// And where a person's name is in what is written: the policies and what they refused, and by a prefix.
 const WITHIN: [(&str, &str); 3] = [("policies", "text"), ("refusals", "resource"), ("refusals", "reason")];
-const PREFIXED: [(&str, &str, &str); 6] = [
+const PREFIXED: [(&str, &str, &str); 7] = [
     ("quotas", "client", "person:"),
     ("drafts", "session_id", "new:"),
     ("sessions", "launched_by", "person:"),
     ("launches", "launched_by", "person:"),
     ("spenders", "launched_by", "person:"),
     ("begun", "launcher", "person:"),
+    ("label_sources", "by", "person:"),
 ];
 
 fn principal(name: &str) -> String {

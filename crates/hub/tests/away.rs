@@ -344,6 +344,9 @@ async fn what_is_asked_as_the_sides_change_is_done_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_node_says_of_a_session_what_the_hub_says() {
     let mut world = World::new().await;
+    let git = world.dir.join("work/app/.git");
+    std::fs::create_dir_all(&git).unwrap();
+    std::fs::write(git.join("config"), "[remote \"origin\"]\n\turl = git@github.com:some/app.git\n").unwrap();
     let node = node(&world.dir).await;
     let own = own(&world.dir);
     side(&own, false).await;
@@ -375,7 +378,7 @@ async fn the_node_says_of_a_session_what_the_hub_says() {
             .collect(),
         ..s.clone()
     };
-    assert_eq!(theirs(&here), theirs(&at_hub));
+    assert_eq!((theirs(&here), here.remote.as_str()), (theirs(&at_hub), "github.com/some/app"));
     assert!(here.labels.is_empty() && here.launched_by.is_empty() && !at_hub.launched_by.is_empty());
     let ends = |all: &[Body]| {
         let ended = |b: &Body| if let Body::Turn(t) = b { t.ended.clone().map(|e| (t.id.clone(), e)) } else { None };

@@ -286,7 +286,7 @@ mod tests {
             |by: &str, id| hub.authz.allows(&who(by), "ViewSession", Res::Session { node: &node, id }, json!({}));
         assert!(sees("s_1", "s_3") && sees("s_3", "s_3") && !sees("s_3", "s_1"));
         let s = hub.db.session(&node, "s_3").await.unwrap().unwrap();
-        assert_eq!(hub.spends(&s).launched_by, "client:phone");
+        assert_eq!(hub.spends(&s).await.unwrap().launched_by, "client:phone");
     }
 
     /// What a client launched that was revoked since is its person's still, after a restart too.

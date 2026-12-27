@@ -374,6 +374,9 @@ pub async fn offboard(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     }
     for q in [
         "DELETE FROM shares WHERE person = ?1 OR account IN (SELECT name FROM accounts WHERE person = ?1)",
+        // Their rules go, and what those gave stays on the record.
+        "UPDATE label_sources SET kind = 'person', by = '', person = '' WHERE kind = 'rule' AND person = ?1",
+        "DELETE FROM rules WHERE person = ?1",
         "DELETE FROM passkeys WHERE person = ?1",
         "DELETE FROM admin_sessions WHERE person = ?1",
         "DELETE FROM enrolments WHERE person = ?1 OR used_ms IS NULL AND created_by IN (

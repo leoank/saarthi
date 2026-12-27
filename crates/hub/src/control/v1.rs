@@ -20,6 +20,7 @@ use super::events::{After, Span, Waited};
 use super::{Attempt, Begin, Begun, Beside, Onward, Outgoing, Stream_, async_stream, filter, internal};
 use crate::authz::Res;
 use crate::db::Filter;
+use crate::labels::Rule;
 use crate::live::News;
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
@@ -154,9 +155,18 @@ impl Hub {
         Ok(Response::new(ListPoliciesResponse { bootstrap, bootstrap_source, stored }))
     }
 
-    async fn rule_list(&self, applied: u32) -> Result<Response<ListLabelRulesResponse>, Status> {
-        let rules = self.db.label_rules().await.map_err(internal)?;
-        Ok(Response::new(ListLabelRulesResponse { rules, applied }))
+    async fn rule_list(&self, client: &Who, applied: u32) -> Result<Response<ListLabelRulesResponse>, Status> {
+        // The others it has no words for.
+        let rules = self.rules(client).await?.into_iter();
+        let rules = rules.filter(|r| r.person.is_empty() && r.node.is_empty() && !r.cwd.is_empty());
+        let rule = |r: Rule| LabelRule {
+            id: r.id,
+            cwd_prefix: r.cwd,
+            labels: r.labels.into_iter().collect(),
+            set_by: r.set_by,
+            set_ms: r.set_ms,
+        };
+        Ok(Response::new(ListLabelRulesResponse { rules: rules.map(rule).collect(), applied }))
     }
 }
 
@@ -504,8 +514,7 @@ impl ControlService for Hub {
         &self,
         request: Request<ListLabelRulesRequest>,
     ) -> Result<Response<ListLabelRulesResponse>, Status> {
-        let rules = self.rules(&self.client(&request)?).await?;
-        Ok(Response::new(ListLabelRulesResponse { rules, applied: 0 }))
+        self.rule_list(&self.client(&request)?, 0).await
     }
 
     async fn set_label_rule(
@@ -514,8 +523,10 @@ impl ControlService for Hub {
     ) -> Result<Response<ListLabelRulesResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let applied = self.set_rule(&client, r.id, r.cwd_prefix, r.labels, false).await?;
-        self.rule_list(applied).await
+        let labels = r.labels.into_iter().collect();
+        let rule = Rule { id: r.id, cwd: r.cwd_prefix, labels, ..Default::default() };
+        let filed = self.set_rule(&client, rule, false).await?;
+        self.rule_list(&client, filed.filed).await
     }
 
     async fn delete_label_rule(
@@ -525,7 +536,7 @@ impl ControlService for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         self.remove_rule(&client, &r.id).await?;
-        self.rule_list(0).await
+        self.rule_list(&client, 0).await
     }
 
     async fn stats(&self, request: Request<StatsRequest>) -> Result<Response<StatsResponse>, Status> {

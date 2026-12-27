@@ -22,6 +22,7 @@ use crate::control::events::{After, Span, Waited};
 use crate::control::requests::by_launcher;
 use crate::control::{Asked, Attempt, Begin, Begun, Beside, Came, Hash, Onward, Outgoing, Stream_, leaves, runs_in};
 use crate::db::{Asker, Filter as Kept, Known};
+use crate::labels::{Layers, Setter as SetBy};
 use crate::line::as_bound;
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
@@ -70,12 +71,15 @@ fn task(t: BackgroundTask) -> Task {
     }
 }
 
-/// Who set each is not known yet.
-fn labels(all: HashMap<String, String>) -> HashMap<String, Label> {
-    all.into_iter().map(|(k, value)| (k, Label { value, ..Default::default() })).collect()
-}
-
 impl Hub {
+    fn labels_for(&self, client: &Who, all: &Layers) -> HashMap<String, Label> {
+        let label = |(key, value, set): (&str, &str, &SetBy)| {
+            let (kind, by) = self.set_by(client, set);
+            (key.to_string(), Label { value: value.into(), set: kind.into(), by })
+        };
+        all.told().map(label).collect()
+    }
+
     /// What `client` would not be refused now of a session: the policies allow it, its harness can, and it is in a
     /// state for it.
     fn can(&self, client: &Who, k: &Known, caps: &Caps, state: State, asked: Option<Asker>) -> Vec<i32> {
@@ -125,6 +129,7 @@ impl Hub {
             true => s.cwd.rsplit('/').next().unwrap_or_default().to_string(),
             false => s.title,
         });
+        let labels = self.labels_for(client, &k.sources);
         let s = k.session;
         let waits = self.quotas.waits(&s.id);
         Session {
@@ -145,7 +150,7 @@ impl Hub {
             harness_session: s.harness_session,
             cwd: s.cwd,
             branch: s.git_branch,
-            remote: String::new(),
+            remote: k.remote,
             started_ms: s.started_ms,
             ended_ms: s.ended_ms.unwrap_or_default(),
             title: s.title,
@@ -163,7 +168,7 @@ impl Hub {
             launched_first: first,
             person,
             parent: s.parent_id,
-            labels: labels(s.labels),
+            labels,
             tasks: s.background_tasks.into_iter().map(task).collect(),
             suggestion: s.prompt_suggestion,
             agents: s.agents,
@@ -788,8 +793,13 @@ impl sessions_server::Sessions for Hub {
             of.push((self.found(&client, id).await?.session.node_id, id.clone()));
         }
         let all = self.label_sessions(&client, &of, &r.set, &r.remove).await?;
-        let labelled = |(session, all)| set_labels_response::Labelled { session, labels: labels(all) };
-        Ok(Response::new(SetLabelsResponse { sessions: r.sessions.into_iter().zip(all).map(labelled).collect() }))
+        let now: Vec<_> = r.sessions.iter().map(String::as_str).zip(&all).collect();
+        let mut sources = self.db.layers_of(&now).await.map_err(internal)?;
+        let labelled = |session: String| {
+            let labels = self.labels_for(&client, &sources.remove(&session).unwrap_or_default());
+            set_labels_response::Labelled { session, labels }
+        };
+        Ok(Response::new(SetLabelsResponse { sessions: r.sessions.into_iter().map(labelled).collect() }))
     }
 
     async fn delete(&self, request: Request<DeleteRequest>) -> Result<Response<DeleteResponse>, Status> {

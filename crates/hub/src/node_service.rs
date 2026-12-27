@@ -340,6 +340,9 @@ async fn serve_node(
         None => (String::new(), String::new()),
     };
     db.set_node_tailnet(&node_id, &tailnet, &peer).await?;
+    if register.home.starts_with('/') {
+        db.set_home(&node_id, register.home.trim_end_matches('/')).await?;
+    }
     let mut names = Vec::new();
     for s in &mut register.sessions {
         s.account = hub.of_its_own(&node_id, std::mem::take(&mut s.account));
@@ -606,7 +609,10 @@ async fn begun_there(hub: &Hub, node_id: &str, id: &str, begun: &node::Begun) ->
     };
     let held = crate::db::Held { bounds: bounds.unwrap_or_default(), lent };
     let how = Session { profile, permission_mode, ..Default::default() };
-    if hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await? {
+    let there = hub.db.begun_there(node_id, id, &by, &labels, &held, &how).await?;
+    let decides = hub.db.decides(&person.unwrap_or_else(|| hub.authz.owner().into()));
+    hub.db.note_setter(id, &labels, &crate::labels::Setter::launcher(&by), decides).await?;
+    if there {
         publish_session(hub, node_id, id).await?;
     }
     Ok(())
@@ -636,6 +642,10 @@ pub(crate) async fn tell(hub: &Hub, s: Stored) -> Result<()> {
     }
     if let Some(windows) = s.windows() {
         token_usage(hub, node_id, id, windows, s.event.time_ms).await?;
+    }
+    let its = s.facts().any(|b| matches!(b, v2::fact::Body::State(s) if s.checkout.is_some()));
+    if its {
+        hub.db.label_by_rules(id).await?;
     }
     if s.shown {
         publish_session(hub, node_id, id).await?;

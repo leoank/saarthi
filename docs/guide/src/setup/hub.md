@@ -245,8 +245,9 @@ as nothing is counted there. Somebody who sees the account and sets no quotas on
   terminal UI): **raise it and send the prompt again**, in one touch and once; send it again as things are; or go on under another of the
   hub's accounts. When raising fails nothing is sent. Raising is offered only to those who may.
   The form of a new session in the app says what is left for it under the account.
-- A session counts for the labels that it has now, for each quota that is of them. Whoever may label a session may
-  so take it out of one; [an agent](#what-an-agent-may-that-starts-others) may not. What a deleted session used stays used.
+- A session counts for the labels that it has now, for each quota that is of them. **Nobody gets out of a quota by a label of their own**: when a member labels a session otherwise than you or a rule of yours did, by hand, by an app
+  or by a [rule of their own](../using/statistics.md#rules), it counts for both, and is refused when either is used up. So the sums of the projects can be more than the account's. An admin's label moves it, and so does
+  a member's on an account that is theirs, as they set the quotas there. [An agent](#what-an-agent-may-that-starts-others) changes no such label at all. What a deleted session used stays used.
 - The hub reads the answers only of accounts that have a quota, and keeps their numbers, never their text. The first quota of an
   account counts from what the transcripts have told of the last 32 days. When there are answers that the hub cannot read,
   they go through, and `saarthi ctl quotas` says how many they are.
@@ -333,8 +334,8 @@ another's is *not found* as one that nobody has, and no notification is of anoth
 Of [an account that is shared with them](#sharing-an-account) they see what it says there, and no more. What they do learn, as it cannot be otherwise:
 
 - **a name that is taken**: machines and clients have one name each on the whole hub (an app's is its owner's alone), so *there is a client called phone already* tells that somebody has it, and not who;
-- **who did something to what is theirs**: the client that answered their session's request or began one there; and that an admin invited or revoked, by the person and not the device;
-- **the labels that a rule of the hub's gives their sessions**, by the directory.
+- **who did something to what is theirs**: the client that answered their session's request or began one there; that an admin invited or revoked, and who labelled a session of theirs, by the person and not the device;
+- **the labels that a rule of the hub's gives their sessions**, and that a rule did, but not which: of [the rules](../using/statistics.md#rules) they see their own.
 
 A member may add and revoke devices and machines of their own. The tailnet's key goes into an invite by an admin alone. A push of theirs goes to no address on the hub's own machine. What their machine says counts for them alone: a session
 that it says runs under another's account is not counted there.

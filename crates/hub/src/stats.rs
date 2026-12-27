@@ -605,7 +605,7 @@ mod tests {
         for (id, project, token) in [("a1", "app", "work"), ("a2", "app", ""), ("w1", "web", "work")] {
             let s = s(id, project, token);
             db.store_session(&node, &s).await.unwrap();
-            db.set_labels(&[id], &s.labels, &[]).await.unwrap();
+            db.set_labels(&[id], &s.labels, &[], &Default::default(), true).await.unwrap();
         }
         let lines = [
             // a1: a turn of 60 s with one message over two lines and a subagent's answer

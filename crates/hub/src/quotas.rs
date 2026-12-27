@@ -64,6 +64,8 @@ pub enum Whom {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spender {
     pub labels: HashMap<String, String>,
+    /// Of the labels that its own person changed, who may set none for everybody, what is there without that (ADR-0117).
+    pub held: HashMap<String, Option<String>>,
     pub launched_by: String,
     /// Whom it is for.
     pub person: String,
@@ -76,6 +78,11 @@ impl Whom {
             Self::Person(name) => s.person == *name,
             Self::Client(name) => !name.is_empty() && crate::who::counted(&s.launched_by) == name,
         }
+    }
+
+    /// The same where it is not for the session's person to say: nobody takes themselves out of a quota of another's by a label.
+    fn counts_still(&self, s: &Spender) -> bool {
+        matches!(self, Self::Label(key, value) if s.held.get(key).is_some_and(|was| was == value))
     }
 }
 
@@ -407,7 +414,7 @@ impl Counted {
     }
 
     fn stand(&self, q: &Quota, all: &Spenders, at_ms: i64) -> Result<Stand> {
-        self.stand_of(q, all, at_ms, |s| q.whom.counts(s))
+        self.stand_of(q, all, at_ms, |s| all.counts(q, s))
     }
 
     /// The same of those sessions alone that `counts` says.
@@ -437,7 +444,7 @@ impl Counted {
     fn room(&self, session: &str, tokens: f64, all: &Spenders, ticket: Option<u64>, at_ms: i64) -> Result<Room> {
         let (mut wait, me) = (None, &*all.of(session));
         let mine = self.turn(session, ticket);
-        for q in self.quotas.iter().filter(|q| !q.warns && q.whom.counts(me)) {
+        for q in self.quotas.iter().filter(|q| !q.warns && all.counts(q, me)) {
             let stand = self.stand(q, all, at_ms)?;
             if stand.is_spent() {
                 return Ok(Room::No(Box::new(stand)));
@@ -445,7 +452,7 @@ impl Counted {
             let others: Vec<&UnderWay> = self
                 .under_way
                 .values()
-                .filter(|u| u.heard.elapsed() < LAPSES && q.whom.counts(&all.of(&u.session)))
+                .filter(|u| u.heard.elapsed() < LAPSES && all.counts(q, &all.of(&u.session)))
                 .collect();
             let held = match q.period.window() {
                 Some(i) => (others.len() + 1) as f64 * POINTS_HELD[i],
@@ -477,6 +484,12 @@ struct Spenders {
 }
 
 impl Spenders {
+    /// Whether a quota counts a session: by its labels as they stand, or as those who may set the quota have them.
+    fn counts(&self, q: &Quota, s: &Spender) -> bool {
+        // An account goes by whom it is of, as a launcher does by its.
+        q.whom.counts(s) || q.whom.counts_still(s) && (self.whose)("", &format!("account:{}", q.account)) != s.person
+    }
+
     fn of(&self, session: &str) -> Cow<'_, Spender> {
         match self.all.get(session) {
             Some(s) => Cow::Borrowed(s),
@@ -677,8 +690,10 @@ impl Quotas {
 
     async fn spenders(&self) -> Result<Spenders> {
         let mut all = self.db.spenders().await?;
+        let mut held = self.db.held_labels().await?;
         for (id, s) in &mut all {
             s.person = (self.whose)(id, &s.launched_by);
+            s.held = held.remove(id).unwrap_or_default();
         }
         Ok(Spenders { all, whose: self.whose.clone() })
     }
@@ -690,8 +705,8 @@ impl Quotas {
         let mut out = Vec::new();
         for c in counted.values() {
             for q in &c.quotas {
-                let yours = c.stand_of(q, &all, at_ms, |s| q.whom.counts(s) && mine(s))?.used;
-                out.push((c.stand(q, &all, at_ms)?, yours, all.all.values().any(|s| q.whom.counts(s) && mine(s))));
+                let yours = c.stand_of(q, &all, at_ms, |s| all.counts(q, s) && mine(s))?.used;
+                out.push((c.stand(q, &all, at_ms)?, yours, all.all.values().any(|s| all.counts(q, s) && mine(s))));
             }
         }
         out.sort_by(|(a, ..), (b, ..)| (&a.quota.account, &a.quota.id).cmp(&(&b.quota.account, &b.quota.id)));
@@ -706,7 +721,7 @@ impl Quotas {
         let quotas = counted.get(account).map(|c| c.quotas.as_slice()).unwrap_or_default();
         let held = |q: &Quota| {
             let apps = |s: &Spender| Some(s.launched_by.clone()).filter(|by| by.starts_with("app:"));
-            let its = all.all.values().filter(|s| !q.warns && q.whom.counts(s));
+            let its = all.all.values().filter(|s| !q.warns && all.counts(q, s));
             let mut people: Vec<_> = its.flat_map(|s| [Some(s.person.clone()), apps(s)]).flatten().collect();
             // Its first request may have named no session.
             people.extend(if let Whom::Person(name) = &q.whom { Some(name.clone()) } else { None });
@@ -780,7 +795,8 @@ impl Quotas {
             return Ok(None);
         }
         let mut all = self.stand(now_ms()).await?;
-        all.retain(|s| s.quota.account == account && !s.quota.warns && s.is_spent() && s.quota.whom.counts(whose));
+        let by = Spenders { all: HashMap::new(), whose: self.whose.clone() };
+        all.retain(|s| s.quota.account == account && !s.quota.warns && s.is_spent() && by.counts(&s.quota, whose));
         Ok(all.into_iter().next())
     }
 
@@ -839,7 +855,7 @@ impl Quotas {
                             use sha2::Digest;
                             let asked: [u8; 32] = sha2::Sha256::digest(ask.body).into();
                             let me = all.of(ask.session);
-                            let of = c.quotas.iter().filter(|q| !q.warns && q.whom.counts(&me)).map(|q| q.id.clone());
+                            let of = c.quotas.iter().filter(|q| !q.warns && all.counts(q, &me)).map(|q| q.id.clone());
                             let of = of.collect();
                             c.left.retain(|l| l.at.elapsed() < PLACE_KEPT);
                             let again = c.left.iter().position(|l| l.session == ask.session && l.asked == asked);
@@ -1359,7 +1375,7 @@ mod tests {
         let (node, _) = db.register_node("mac", "0", 1).await.unwrap();
         let labels = [("project".to_string(), of.to_string())].into();
         db.record_launch(&node, id, "client:phone", &labels, &Default::default(), &Default::default()).await.unwrap();
-        let s = Session { id: id.into(), harness: "h".into(), started_ms: 1, ..Default::default() };
+        let s = Session { id: id.into(), harness: "h".into(), cwd: "/w".into(), started_ms: 1, ..Default::default() };
         db.store_session(&node, &s).await.unwrap();
         node
     }
@@ -1423,6 +1439,7 @@ mod tests {
             labels: [("project".into(), "a".into())].into(),
             launched_by: "client:phone".into(),
             person: "ana".into(),
+            ..Default::default()
         };
         assert!(project("a").counts(&s) && !project("b").counts(&s));
         let without = Whom::Label("project".into(), None);
@@ -1430,6 +1447,12 @@ mod tests {
         assert!(Whom::Client("phone".into()).counts(&s) && !Whom::Client("ctl".into()).counts(&s));
         let node = Spender { launched_by: "node:phone".into(), ..Default::default() };
         assert!(!Whom::Client("phone".into()).counts(&node), "a machine of that name is no client");
+        // What those who decide have it as counts too, whatever its person calls it.
+        let counted = |of: &Whom, s: &Spender| of.counts(s) || of.counts_still(s);
+        let held = |was: Option<&str>| Spender { held: [("project".into(), was.map(Into::into))].into(), ..s.clone() };
+        let of = |s: &Spender| [counted(&project("a"), s), counted(&project("b"), s), counted(&without, s)];
+        assert_eq!(of(&held(Some("b"))), [true, true, false]);
+        assert_eq!(of(&held(None)), [true, false, true]);
     }
 
     /// However many ask at once, what goes over is less than one answer; and all is counted, by the next hub too.
@@ -1496,6 +1519,58 @@ mod tests {
         drop(gone);
         drop((third, hangs));
         tokio::time::timeout(Duration::from_secs(1), enter(&q, "a1")).await.expect("nobody is before it").unwrap();
+    }
+
+    /// Whoever may set no rule for everybody files their sessions as they like, and leaves no quota of another's by it.
+    #[tokio::test]
+    async fn a_label_takes_a_session_out_of_no_quota_but_by_somebody_who_decides() {
+        use crate::labels::{People, Rule, Setter};
+        let dir = tempfile::tempdir().unwrap();
+        let db = db(&dir).await;
+        // Everything is ana's but the account `work`, which the owner has.
+        let whose: Whose = Arc::new(|_, of| if of == "account:work" { "owner" } else { "ana" }.into());
+        db.knows(People { whose: whose.clone(), decides: Arc::new(|person| person == "owner") });
+        for id in ["a1", "a2"] {
+            session(&db, id, "a").await;
+        }
+        let q = Quotas::load(db.clone(), Live::new(), whose).await.unwrap();
+        q.set(&quota("a", project("a"), Period::Day, 20.0)).await.unwrap();
+        q.set(&quota("b", project("b"), Period::Day, 1000.0)).await.unwrap();
+        q.set(&quota("none", Whom::Label("project".into(), None), Period::Day, 1000.0)).await.unwrap();
+        let on_her_own = Quota { account: "anas".into(), ..quota("own", project("a"), Period::Day, 1.0) };
+        q.set(&on_her_own).await.unwrap();
+        answer(enter(&q, "a1").await.unwrap(), 10, 10, None).await;
+
+        let (ana, owner) = (Setter::launcher("client:anas"), Setter::launcher("client:phone"));
+        let named = |v: &str| HashMap::from([("project".to_string(), v.to_string())]);
+        db.set_labels(&["a1"], &named("b"), &[], &ana, false).await.unwrap();
+        assert_eq!([used(&q, "a").await, used(&q, "b").await, used(&q, "none").await], [20.0, 20.0, 0.0], "in both");
+        assert!(enter(&q, "a1").await.is_err_and(|s| s.quota.id == "a"), "and held by the first");
+        db.set_labels(&["a1"], &HashMap::new(), &["project".into()], &ana, false).await.unwrap();
+        assert_eq!([used(&q, "a").await, used(&q, "none").await], [20.0, 20.0]);
+        let rule = Rule {
+            id: "mine".into(),
+            person: "ana".into(),
+            cwd: "/w".into(),
+            labels: named("b").into_iter().collect(),
+            ..Default::default()
+        };
+        db.set_rule(&rule, false).await.unwrap();
+        assert!(enter(&q, "a1").await.is_err() && enter(&q, "a2").await.is_err());
+        // On her account she may set the quota itself.
+        let ask = |session| Ask { account: "anas", session, body: &[b'x'; 30], most: 90 };
+        db.set_labels(&["a1"], &named("b"), &[], &ana, false).await.unwrap();
+        assert!(q.enter(ask("a1"), |_| ()).await.unwrap().is_ok());
+        // Who decides takes it out of one, also when the hub starts anew.
+        db.set_labels(&["a1"], &named("b"), &[], &owner, true).await.unwrap();
+        assert_eq!([used(&q, "a").await, used(&q, "b").await], [0.0, 20.0]);
+        drop(enter(&q, "a1").await.unwrap());
+        // One that is deleted is counted as it was.
+        db.set_labels(&["a1"], &named("a"), &[], &owner, true).await.unwrap();
+        db.set_labels(&["a1"], &named("b"), &[], &ana, false).await.unwrap();
+        let node = db.register_node("mac", "0", 1).await.unwrap().0;
+        db.delete_session(&node, "a1", 9).await.unwrap();
+        assert_eq!([used(&q, "a").await, used(&q, "b").await], [20.0, 20.0]);
     }
 
     /// Raised or taken away it lets those go that it held.

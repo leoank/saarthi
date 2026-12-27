@@ -15,6 +15,7 @@ use tonic::{Request, Response, Status};
 use super::super::Stream_;
 use super::internal;
 use crate::authz::Res;
+use crate::labels;
 use crate::node_service::Hub;
 use crate::quotas::{Period, Stand, Whom};
 use crate::stats::{GroupBy as By, Scope};
@@ -234,14 +235,16 @@ impl Stats for Hub {
 impl Labels for Hub {
     async fn rules(&self, request: Request<RulesRequest>) -> Result<Response<RulesResponse>, Status> {
         let rules = Hub::rules(self, &self.client(&request)?).await?;
-        let rule = |r: v1::LabelRule| Rule {
+        let rule = |r: labels::Rule| Rule {
             id: r.id,
-            cwd: r.cwd_prefix,
-            labels: r.labels,
-            everyone: true,
+            cwd: r.cwd,
+            remote: r.remote,
+            node: r.node,
+            labels: r.labels.into_iter().collect(),
+            everyone: r.person.is_empty(),
+            person: r.person,
             set_by: r.set_by,
             set_ms: r.set_ms,
-            ..Default::default()
         };
         Ok(Response::new(RulesResponse { rules: rules.into_iter().map(rule).collect() }))
     }
@@ -249,24 +252,24 @@ impl Labels for Hub {
     async fn set_rule(&self, request: Request<SetRuleRequest>) -> Result<Response<SetRuleResponse>, Status> {
         let client = self.client(&request)?;
         let SetRuleRequest { rule, dry_run } = request.into_inner();
-        let rule = rule.unwrap_or_default();
-        // What this hub does not do yet it says, rather than file everybody's sessions of every machine by it.
-        for (what, set) in [("remote", !rule.remote.is_empty()), ("node", !rule.node.is_empty())] {
-            if set {
-                return Err(super::unsupported(&format!("rule.{what}"), "this hub's rules go by a directory alone"));
-            }
-        }
-        if !rule.everyone || !rule.person.is_empty() {
-            return Err(super::unsupported("rule.person", "this hub's rules label everybody's sessions"));
-        }
-        let filed = Hub::set_rule(self, &client, rule.id, rule.cwd, rule.labels, dry_run).await?;
-        Ok(Response::new(SetRuleResponse { filed, cleared: 0 }))
+        let r = rule.unwrap_or_default();
+        let person = match (r.everyone, r.person.as_str()) {
+            (true, "") => String::new(),
+            (true, _) => return Err(Status::invalid_argument("a rule is for everybody or for one person")),
+            (false, "" | "me") => client.person().into(),
+            (false, person) => person.into(),
+        };
+        let node = if r.node.is_empty() { r.node } else { self.node_called(&client, &r.node).await? };
+        let labels = r.labels.into_iter().collect();
+        let rule = labels::Rule { id: r.id, person, cwd: r.cwd, remote: r.remote, node, labels, ..Default::default() };
+        let done = Hub::set_rule(self, &client, rule, dry_run).await?;
+        Ok(Response::new(SetRuleResponse { filed: done.filed, cleared: done.cleared }))
     }
 
     async fn delete_rule(&self, request: Request<DeleteRuleRequest>) -> Result<Response<DeleteRuleResponse>, Status> {
         let client = self.client(&request)?;
-        self.remove_rule(&client, &request.into_inner().id).await?;
-        Ok(Response::new(DeleteRuleResponse { cleared: 0 }))
+        let done = self.remove_rule(&client, &request.into_inner().id).await?;
+        Ok(Response::new(DeleteRuleResponse { cleared: done.cleared }))
     }
 
     async fn values(&self, request: Request<ValuesRequest>) -> Result<Response<ValuesResponse>, Status> {
