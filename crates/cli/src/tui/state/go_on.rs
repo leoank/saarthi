@@ -46,8 +46,8 @@ impl GoOn {
             Way::RaiseAndSend => format!("raise it to ‹ {to} › and send the prompt again"),
             Way::Raise => format!("only raise it to ‹ {to} ›"),
             Way::Send => "send the prompt again, as things are".into(),
-            Way::Under(name, left) if left.is_empty() => format!("go on with {name}"),
-            Way::Under(name, left) => format!("go on with {name}, {left}"),
+            Way::Under(name, left) if left.is_empty() => format!("go on under {name}"),
+            Way::Under(name, left) => format!("go on under {name}, {left}"),
         }
     }
 }
@@ -74,7 +74,7 @@ impl State {
         }
         ways.extend(quota.as_ref().map(|_| Way::Raise));
         if ways.is_empty() {
-            let why = if gone { "there is no other account to go on with" } else { "an admin can raise the quota" };
+            let why = if gone { "there is no other account to go on under" } else { "an admin can raise the quota" };
             self.say(why, false);
             return Mode::Normal;
         }

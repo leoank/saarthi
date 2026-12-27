@@ -23,7 +23,7 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     let of = |field: Field| -> (&str, String, bool) {
         let on = form.field == field;
         match field {
-            Field::Node => ("Node", node.name.clone(), true),
+            Field::Node => ("Machine", node.name.clone(), true),
             Field::Agent => {
                 ("Agent", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default()), node.harnesses.len() > 1)
             }
@@ -31,10 +31,12 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
                 p if p.is_empty() => ("Runs as", "(no sandbox yet)".into(), true),
                 p => ("Runs as", p, true),
             },
-            Field::Directory => ("Directory", form.cwd.clone(), false),
+            Field::Directory => ("Folder", form.cwd.clone(), false),
             Field::Prompt if form.prompt.is_empty() && !on => ("Prompt", "(none: starts idle)".into(), false),
             Field::Prompt => ("Prompt", form.prompt.replace('\n', " ⏎ "), false),
-            Field::Model if its_own => ("Model", "its own".into(), true),
+            Field::Model if its_own => {
+                ("Model", format!("{}'s", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default())), true)
+            }
             Field::Model => {
                 let account = crate::tui::state::form_account(node, &accounts, form.account);
                 ("Model", model_label(&s.model_choices(&account), form.model), true)

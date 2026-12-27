@@ -1279,7 +1279,7 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
     let all = [
         "raise it to ‹ 40% › and send the prompt again",
         "send the prompt again, as things are",
-        "go on with family, 82% left",
+        "go on under family, 82% left",
         "only raise it to ‹ 40% ›",
     ];
     assert_eq!(ways(&mut s), all);
@@ -1305,7 +1305,7 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
     let theirs = RefusedTurn { quota: String::new(), account: "osprey".into(), ended_ms: 9 };
     s.told([SessionInfo { claude_token: "osprey".into(), refused: Some(theirs), ..refused.clone() }]);
     s.screen.as_mut().unwrap().prompt = Some("move it over".into());
-    assert_eq!(ways(&mut s), ["go on with family, 82% left"]);
+    assert_eq!(ways(&mut s), ["go on under family, 82% left"]);
     s.key(Key::Esc);
     s.live.accounts.push(account("osprey"));
     assert_eq!(ways(&mut s)[0], "send the prompt again, as things are", "it is shared again");

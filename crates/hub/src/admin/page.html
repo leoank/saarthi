@@ -127,13 +127,13 @@
         <tbody id="nodes-rows"></tbody>
       </table><p class="empty" id="nodes-empty" hidden></p>
       <p class="hint" data-may="tokens">One that is set up by a token file instead: <button type="button" id="node-token" class="btn prompt row" data-may="tokens">make a token</button></p>
-      <p class="hint">The load is the last hour's. A node's token may name the app it is embedded in. Revoking a token ends its link at once.</p>
+      <p class="hint">The load is the last hour's. A machine's token may name the app it is embedded in. Revoking a token ends its link at once.</p>
     </section>
 
     <!-- Claude accounts -->
     <section data-view="claude" hidden>
       <div class="head" data-word="कोष"><h1>accounts</h1></div>
-      <p class="lead">The Claude accounts that sessions run under. Nodes relay their sessions' requests here, and only the hub adds the token.</p>
+      <p class="lead">The Claude accounts that sessions run under. Machines relay their sessions' requests here, and only the hub adds the token.</p>
       <div class="figures" id="claude-sum"></div>
       <button type="button" id="claude-open" class="btn prompt main" data-may="tokens"><span>add an account</span><small>a name and a token</small></button>
       <p id="no-key" class="needs" hidden>The hub has no secrets key (<code>--secrets-key-file</code>), so it cannot keep an account added here. Accounts from the token file still work.</p>
@@ -256,7 +256,7 @@
     <label class="field"><span>name</span><input name="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="letters, digits, - and _"></label>
     <fieldset class="field"><legend>role</legend>
       <label class="choice"><input type="radio" name="role" value="member" checked><span><strong>member</strong><span>their own machines, clients and sessions, and the accounts that are shared with them</span></span></label>
-      <label class="choice"><input type="radio" name="role" value="monitor"><span><strong>monitor</strong><span>reads every session, node and account; changes nothing</span></span></label>
+      <label class="choice"><input type="radio" name="role" value="monitor"><span><strong>monitor</strong><span>reads every session, machine and account; changes nothing</span></span></label>
       <label class="choice"><input type="radio" name="role" value="admin"><span><strong>admin</strong><span>anything, including people, tokens and policies</span></span></label>
     </fieldset>
     <p class="hint">You get a one-time link that registers their first passkey.</p>

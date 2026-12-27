@@ -145,7 +145,7 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
     for want in [
         "agent        pi",
         "ghost001's own login",
-        "model        its own",
+        "model        pi's",
         "before every command and every change",
         "│   under",
     ] {
@@ -378,9 +378,9 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     let form = text(&s, 110, 24);
     assert!(
         form.contains("new session")
-            && form.contains("node         ghost001")
+            && form.contains("machine      ghost001")
             && form.contains("/home/ank/workspace█")
-            && form.contains("node default (work)"),
+            && form.contains("the machine's (work)"),
         "{form}"
     );
 }

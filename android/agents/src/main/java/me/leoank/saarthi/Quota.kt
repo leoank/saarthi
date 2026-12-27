@@ -101,8 +101,8 @@ internal fun GoOn(model: AgentsModel, s: SessionInfo, at: RefusedTurn, prompt: S
         // Refused the account itself: the same again is refused again, until it is there for this person once more.
         val gone = conn.lost(s) != null
         if (prompt != null && !gone) Act("send it again", said.orEmpty(), icon = "prompt") { model.sendAgain(s, prompt) }
-        if (prompt != null && other != null) Act("go on with ${other.name}", accountLeft(other).ifEmpty { if (enlarged) "" else "and send it again" }, icon = "prompt") { model.sendAgain(s, prompt, account = other.name) }
-        if (gone && other == null) Lines(hang = true) { Line(Modifier.step(20.dp)) { Words("There is no other account to go on with.", color = paint.textSoft, lines = 2) } }
+        if (prompt != null && other != null) Act("go on under ${other.name}", accountLeft(other).ifEmpty { if (enlarged) "" else "and send it again" }, icon = "prompt") { model.sendAgain(s, prompt, account = other.name) }
+        if (gone && other == null) Lines(hang = true) { Line(Modifier.step(20.dp)) { Words("There is no other account to go on under.", color = paint.textSoft, lines = 2) } }
     }
     if (raising && q != null) RaiseSheet(conn, q, dismiss = { raising = false }, again = prompt?.let { words -> { most, done -> model.sendAgain(s, words, most = most, done = done) } })
 }

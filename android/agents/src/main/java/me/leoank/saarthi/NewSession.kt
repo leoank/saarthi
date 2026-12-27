@@ -191,7 +191,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
         else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
-        if (profiles.isNotEmpty()) Pick("account", "runs as", profile?.name ?: if (unboxed.isEmpty()) "this node's user" else "pick a sandbox") { choosing = Choosing.Profile }
+        if (profiles.isNotEmpty()) Pick("account", "runs as", profile?.name ?: if (unboxed.isEmpty()) "the machine's user" else "pick a sandbox") { choosing = Choosing.Profile }
         val note = if (forkOf == null && unboxed.isEmpty()) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
         if (unboxed.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(unboxed, color = p.attention, lines = 4) } }
         if (note.isNotEmpty()) Lines(hang = true, foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(note, color = p.textSoft, lines = 5) } }
@@ -234,14 +234,14 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Choosing.Project -> ProjectSheet(model.projects, c.projectOr(forkOf), model.projects.choices(c.nodeId, c.cwd), "What the session belongs to: history and usage are kept by it.", done) { c.project = it }
         Choosing.Folder -> FolderSheet(c, node, model.spawnDirs(node), done)
         Choosing.Account -> ChoiceSheet(
-            Pane.RunsWith, "account",
+            Pane.Accounts, "account",
             // Of the node's default and its own login only one shows where they are the same.
             listOf(Triple("\u0000", (forkOf?.claudeToken ?: node.defaultClaudeToken).ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
                 conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, if (it.yours || it.person.isEmpty()) "" else "${it.person}'s") } +
                 if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
-        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", (if (agent?.onlyBoxed == true) emptyList() else listOf(Triple("", "this node's user", ""))) + profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, profile?.name.orEmpty(), done) { c.profile = it }
+        Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", (if (agent?.onlyBoxed == true) emptyList() else listOf(Triple("", "the machine's user", ""))) + profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, profile?.name.orEmpty(), done) { c.profile = it }
         Choosing.Mode -> ModeSheet(mode, { m -> agent == null || agent.modes.isEmpty() || m in agent.modes }, dismiss = done) { c.mode = if (it == "default") "manual" else it }
         Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
         null -> Unit

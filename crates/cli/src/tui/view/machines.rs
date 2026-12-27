@@ -250,7 +250,7 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
                     None => l.push(Span::styled("–", t::dim())),
                 }
                 if let Some(ms) = resets.map(|r| r * 1000 - now_ms).filter(|ms| *ms > 0) {
-                    l.push(Span::styled(format!("   resets in {}", until(ms)), t::dim()));
+                    l.push(Span::styled(format!("   anew in {}", until(ms)), t::dim()));
                 }
                 lines.push(Line::from(l));
             }

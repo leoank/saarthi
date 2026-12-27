@@ -21,7 +21,7 @@ pub type FilterChoice = (String, String, Option<usize>);
 pub const PICK_ROWS: usize = 12;
 
 /// The Agents tab's filter fields, in the form's order.
-pub const FILTER_FIELDS: [&str; 4] = ["Machine", "Launched by", "Repository", "Label"];
+pub const FILTER_FIELDS: [&str; 4] = ["machine", "launched by", "repository", "label"];
 
 /// Whether a value typed in a picker can be set though nothing listed has it: a repository,
 /// or a label as `key=value` (the hub may hold sessions the client has not loaded).
