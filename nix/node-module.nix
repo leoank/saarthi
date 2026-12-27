@@ -444,9 +444,11 @@ in
 
     logDir = lib.mkOption {
       type = lib.types.str;
-      default = "/tmp";
+      default = "${config.home.homeDirectory}/Library/Logs/saarthi";
+      defaultText = lib.literalExpression ''"''${config.home.homeDirectory}/Library/Logs/saarthi"'';
       description = ''
-        Directory of the Darwin logs, `<logDir>/saarthi-node.{out,err}.log`. On Linux the
+        Directory of the Darwin logs, `<logDir>/saarthi-node.{out,err}.log`, made for this user
+        alone when it is not there: they name projects and have what agents print. On Linux the
         output goes to the user journal: `journalctl --user -u saarthi-node`.
       '';
     };
@@ -517,6 +519,12 @@ in
       })
 
       (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+        # Before the agents are loaded: launchd makes the files and starts nothing where their directory is not there.
+        home.activation.saarthiLogs = {
+          after = [ "writeBoundary" ];
+          before = [ "setupLaunchAgents" ];
+          data = "[ -d ${lib.escapeShellArg cfg.logDir} ] || run mkdir -p -m 700 ${lib.escapeShellArg cfg.logDir}";
+        };
         launchd.agents.saarthi-node = {
           enable = true;
           config = {

@@ -228,12 +228,13 @@ The paths below are those of `nix profile install`. For the files of a release w
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>/tmp/saarthi-node.err.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/Library/Logs/saarthi/saarthi-node.err.log</string>
 </dict>
 </plist>
 ```
 
 ```console
+$ mkdir -p -m 700 ~/Library/Logs/saarthi     # launchd starts nothing without it; not /tmp, where every user reads the log
 $ launchctl load ~/Library/LaunchAgents/me.leoank.saarthi-node.plist
 ```
 
@@ -313,6 +314,9 @@ does not expand the per-user temporary directory agenix uses by default. A profi
 word that no profile has, the other system's `backend`, `allow` without a list) fails the switch and not the first session. `pi` names the program
 for [Pi](#pi) when it is not on the login shell's `PATH`. Every option is
 in [`nix/node-module.nix`](https://github.com/leoank/saarthi/blob/main/nix/node-module.nix).
+
+**To 0.31 on a Mac**: the logs move from `/tmp`, where every user reads them, to `~/Library/Logs/saarthi` (`logDir`). The shell holder's service changes with that, so
+home-manager starts it again and **the shells that are open end, this once**. The old files stay until you delete them: `rm /tmp/saarthi-node.*.log /tmp/saarthi-shells.*.log`.
 
 ## 5. The wrapper
 
