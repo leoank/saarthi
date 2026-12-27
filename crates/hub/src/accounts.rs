@@ -19,6 +19,7 @@ use crate::authz::Authz;
 use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
 use crate::people::{SecretsKey, active_person, conflict, internal};
+use crate::quotas::{Quota, Whom};
 
 /// A year, the life of a `setup-token` token, from when the hub first reads it.
 pub const LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
@@ -238,6 +239,7 @@ pub(crate) async fn tell(db: &Db, authz: &Authz, name: &str) -> Result<()> {
 /// Shares an account with a person, or no more: it holds from their next request.
 pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &str) -> Result<(), Status> {
     let _changing = hub.changing.lock().await;
+    let mut tell_first = false;
     if ends {
         let done = sqlx::query("DELETE FROM shares WHERE account = ?1 AND person = ?2")
             .bind(name)
@@ -255,7 +257,7 @@ pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &
         if !active_person(hub, person).await? {
             return Err(Status::not_found(format!("no person {person}")));
         }
-        sqlx::query("INSERT OR IGNORE INTO shares (account, person, since_ms, by) VALUES (?1, ?2, ?3, ?4)")
+        let new = sqlx::query("INSERT OR IGNORE INTO shares (account, person, since_ms, by) VALUES (?1, ?2, ?3, ?4)")
             .bind(name)
             .bind(person)
             .bind(now_ms())
@@ -263,11 +265,45 @@ pub(crate) async fn share(hub: &Hub, name: &str, person: &str, ends: bool, by: &
             .execute(&hub.db.pool)
             .await
             .map_err(internal)?;
+        tell_first = new.rows_affected() > 0;
     }
     tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
     hub.live.tell(crate::live::News::Rights);
     tracing::info!(account = %name, %person, %ends, %by, "sharing changed");
+    if ends {
+        // How much of it was theirs goes with it: only once the policies have heard, as what waits at the limit is let go by
+        // this, and has to be refused then.
+        for q in hub.db.quotas().await.map_err(internal)? {
+            if q.account == name && matches!(&q.whom, Whom::Person(p) if p == person) {
+                hub.quotas.remove(&q.id).await.map_err(internal)?;
+            }
+        }
+        say_shared_no_more(hub, name, &[person.into()]).await;
+    } else if tell_first {
+        // A quota is set before the account is shared, so what they may use is known.
+        let quotas = hub.db.quotas().await.map_err(internal)?;
+        let theirs = |q: &&Quota| q.account == name && matches!(&q.whom, Whom::Person(p) if p == person);
+        hub.notifier.shared(name, person, &hub.authz.owner_of(&format!("account:{name}")), quotas.iter().find(theirs));
+    }
     Ok(())
+}
+
+/// Tells people that an account is shared with them no more, those who have a session under it: it stops at its next
+/// request. Nobody else has anything to do about it.
+pub(crate) async fn say_shared_no_more(hub: &Hub, account: &str, people: &[String]) {
+    if people.is_empty() {
+        return;
+    }
+    let live = crate::db::Filter { ended: Some(false), ..Default::default() };
+    let sessions = match hub.db.sessions(&live).await {
+        Ok(all) => all,
+        Err(e) => return tracing::warn!(error = %format!("{e:#}"), "who is under an account could not be read"),
+    };
+    for person in people {
+        let theirs: Vec<_> =
+            sessions.iter().filter(|s| s.account == account && hub.authz.whose(s) == *person).collect();
+        hub.notifier.shared_no_more(account, person, &theirs);
+    }
 }
 
 fn account(r: &SqliteRow) -> Account {
@@ -522,9 +558,14 @@ pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
         .execute(&hub.db.pool)
         .await
         .map_err(internal)?;
-    sqlx::query("DELETE FROM shares WHERE account = ?1").bind(name).execute(&hub.db.pool).await.map_err(internal)?;
+    let had: Vec<String> = sqlx::query_scalar("DELETE FROM shares WHERE account = ?1 RETURNING person")
+        .bind(name)
+        .fetch_all(&hub.db.pool)
+        .await
+        .map_err(internal)?;
     hub.accounts.remove(name);
     tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
+    say_shared_no_more(hub, name, &had).await;
     tracing::info!(%name, %by, "account revoked");
     Ok(())
 }
@@ -545,7 +586,7 @@ pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
         let file =
             if live { hub.accounts.is_the_files(&a.name) } else { r.get::<Option<i64>, _>("added_ms").is_none() };
         json!({
-            "name": a.name, "person": if file { hub.authz.owner().to_string() } else { a.person }, "bootstrap": file,
+            "name": a.name, "kind": a.kind, "person": if file { hub.authz.owner().to_string() } else { a.person }, "bootstrap": file,
             "created_ms": r.get::<Option<i64>, _>("added_ms").filter(|_| !file),
             "created_by": r.get::<Option<String>, _>("added_by").filter(|_| !file),
             "revoked_ms": r.get::<Option<i64>, _>("revoked_ms").filter(|_| !live),

@@ -143,6 +143,20 @@ pub struct Quota {
     pub set_ms: i64,
 }
 
+impl Quota {
+    /// How much it is: `20% of its week`, `2,000,000 fresh tokens a month`.
+    pub fn much(&self) -> String {
+        let of = match self.period {
+            Period::FiveHour => return format!("{}% of its five hours", self.most),
+            Period::SevenDay => return format!("{}% of its week", self.most),
+            Period::Day => "day",
+            Period::Week => "week",
+            Period::Month => "month",
+        };
+        format!("{} fresh tokens a {of}", grouped(self.most))
+    }
+}
+
 /// How a quota stands.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stand {
@@ -684,14 +698,15 @@ impl Quotas {
         Ok(out)
     }
 
-    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id.
+    /// The people whom each quota of an account holds, and the apps, `app:<id>`, by its id. One that only warns holds nobody
+    /// but the person whose it is.
     pub async fn held(&self, account: &str) -> Result<HashMap<String, Vec<String>>> {
         let all = self.spenders().await?;
         let counted = self.counted.lock().expect("not poisoned");
         let quotas = counted.get(account).map(|c| c.quotas.as_slice()).unwrap_or_default();
         let held = |q: &Quota| {
             let apps = |s: &Spender| Some(s.launched_by.clone()).filter(|by| by.starts_with("app:"));
-            let its = all.all.values().filter(|s| q.whom.counts(s));
+            let its = all.all.values().filter(|s| !q.warns && q.whom.counts(s));
             let mut people: Vec<_> = its.flat_map(|s| [Some(s.person.clone()), apps(s)]).flatten().collect();
             // Its first request may have named no session.
             people.extend(if let Whom::Person(name) = &q.whom { Some(name.clone()) } else { None });
@@ -1027,16 +1042,23 @@ pub(crate) async fn refused_at(c: &mut SqliteConnection, session: &str, error: &
 }
 
 impl Db {
-    /// Keeps that a session is refused something with these words.
-    pub(crate) async fn note_refused(&self, session: &str, words: &str, stand: &Stand) -> Result<()> {
+    /// Keeps that a session is refused something with these words: at a quota, or at none, as the account may not be used.
+    pub(crate) async fn note_refused(
+        &self,
+        session: &str,
+        words: &str,
+        quota: &str,
+        account: &str,
+        until_ms: i64,
+    ) -> Result<()> {
         sqlx::query(
             "INSERT OR REPLACE INTO refused (session_id, words, quota, account, until_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
         )
         .bind(session)
         .bind(words)
-        .bind(&stand.quota.id)
-        .bind(&stand.quota.account)
-        .bind(stand.until_ms.unwrap_or_default())
+        .bind(quota)
+        .bind(account)
+        .bind(until_ms)
         .execute(&self.pool)
         .await?;
         Ok(())

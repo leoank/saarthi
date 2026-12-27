@@ -36,7 +36,7 @@ schema, so that no machine's client has it, and neither an app nor a session is 
 - that it is there, whose it is, of which kind, which model its sessions begin with, until when it is good, and how full its windows are;
 - the quotas that hold them: their own as a person, and those by a label or a client that a session of theirs is counted by, or a new one without labels would be. Of each: how much is used of it, and how much of that by them (`Quota.yours`), so that the rest is one number. Not who set it;
 - whose a window was (`UsedBy`), as their own projects and one number for all else: what others used, what no session did and what was used elsewhere are not told apart;
-- no other quota, and not that there is one;
+- no other quota, and not that there is one. One that only warns is another, unless it is their own: it refuses them nothing, so it is for its owner to know of (2026-12-27);
 - alerts for the quotas that hold them, and for a window that is wholly used up. None that it fills, and none of its token.
 
 Its owner and an admin see with whom it is shared (`Account.shared_with`), and all of its quotas.
@@ -48,6 +48,11 @@ Its owner and an admin see with whom it is shared (`Account.shared_with`), and a
 **6. It ends with those it is of.** Offboarding ends what was shared with a person and of theirs. An account that is revoked, or that the hub's file takes over from the page, is shared with nobody. A new token under the same name changes nothing.
 
 **7. On the record**: one table, `shares`. A person's quota is a row of `quotas` whose client is `person:<name>`, which no client is called.
+
+**8. Who is told.** The person, by a notification, that an account is shared with them and how much of it is theirs: a client sets the quota first, so the hub knows it. At the end, only if a session of theirs is under the account, as nothing else changes for them then; by *share no more*, as the account is
+revoked, and as its owner leaves. Said once: an account that is shared already is shared again in silence. Its owner and an admin hear neither.
+- Decided by the owner on 2026-12-27, with the rest of what the screens show: they see how full it is, their own part and everybody else's as one number, and whoever owns an account shares it.
+- **How much was theirs ends with it.** The hub removes that person's quotas on the account as the sharing ends, whoever ends it and by which client. Shared again, a limit is set again.
 
 ## Alternatives considered
 - **Ending the sessions when the sharing ends**: loses work that could go on under another account.
@@ -63,4 +68,4 @@ Its owner and an admin see with whom it is shared (`Account.shared_with`), and a
 - Whoever shares learns whether somebody of a name is on the hub.
 - With the first person who shares, the model an account begins with is chosen by one and used by both.
 
-**What the owner might decide otherwise**: that the other person sees the windows at all, or the date and the model; that an owner who is no admin sets quotas.
+The owner was asked whether the other person sees the windows, the date and the model, and whether an owner who is no admin shares: yes to both (2026-12-27).

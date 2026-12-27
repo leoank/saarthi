@@ -64,8 +64,10 @@ impl Rig {
         let none = String::new;
         let labels = [("project".to_string(), "demo".to_string())].into();
         let work_ = Some("work".to_string());
-        let session =
-            hub.spawn(at, cwd, "first".into(), none(), false, none(), none(), work_, labels, none()).await.unwrap();
+        let session = hub
+            .spawn(at, cwd, "first".into(), none(), false, none(), none(), work_, labels, none(), none())
+            .await
+            .unwrap();
         let q = v2::Quota {
             account: "work".into(),
             whom: Some(quota::Whom::Label(quota::OfLabel { key: "project".into(), value: Some("demo".into()) })),

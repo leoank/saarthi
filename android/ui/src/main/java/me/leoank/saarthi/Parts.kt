@@ -417,6 +417,12 @@ fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: 
     }
 }
 
+/** A line among those of [Pick] that says what is so, with nothing to choose. */
+@Composable
+fun Stands(icon: String, name: String, value: String) = Lines(foot = 15.dp) {
+    Line(Modifier.step(25.dp), sign = { GlyphSign(icon) }, end = { Words(value, color = paint.textSoft) }) { Words(name, color = paint.textDim) }
+}
+
 /** A setting that is on or off, and is switched by a tap: a word, and what it is. [why] only where the word does
  *  not say it. */
 @Composable

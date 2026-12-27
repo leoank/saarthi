@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.dollars
+import uniffi.saarthi_core.harnessWord
 import uniffi.saarthi_core.launcherLabel
 import uniffi.saarthi_core.modelName
 import uniffi.saarthi_core.sessionWorking
@@ -75,7 +76,8 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
             Headline(Pane.RunsWith, Modifier.padding(top = 31.dp, bottom = 10.dp))
             // Moved to another of the hub's accounts (ADR-0086): a running session under one from its next
             // request, an ended one from its next resume.
-            if (conn.claudeTokens.isNotEmpty() && (ended || s.claudeToken.isNotEmpty())) Pick("account", "account", s.claudeToken.ifEmpty { "own login" }, seal = s.claudeToken.ifEmpty { null }, kind = SealKind.Account) { account = true }
+            if (harnessWord(s.harness) != "claude") Told("agent", harnessWord(s.harness))
+            if (conn.claudeTokens.isNotEmpty() && conn.node(s.nodeId)?.harnesses?.firstOrNull { it.name == s.harness }?.ownLogin != true && (ended || s.claudeToken.isNotEmpty())) Pick("account", "account", s.claudeToken.ifEmpty { "own login" }, seal = s.claudeToken.ifEmpty { null }, kind = SealKind.Account) { account = true }
             else Told("account", s.claudeToken.ifEmpty { "the machine's own login" })
             model.modelOf(s)?.let { m -> Told("model", listOf(m.label.lowercase(), effortLabel(m.effort).lowercase()).filter { it.isNotEmpty() }.joinToString(", ")) }
             // An app's, a rule's for its folder, or set here (ADR-0088).

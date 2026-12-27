@@ -299,6 +299,9 @@ pub struct UsedBy {
     /// and are 0: one number for all that is not its own.
     #[prost(double, tag = "8")]
     pub others: f64,
+    /// for whom the sessions were, the most first; as the account's owner and an admin are told
+    #[prost(message, repeated, tag = "9")]
+    pub people: ::prost::alloc::vec::Vec<used_by::Person>,
 }
 /// Nested message and enum types in `UsedBy`.
 pub mod used_by {
@@ -307,6 +310,13 @@ pub mod used_by {
         /// absent: the sessions without one
         #[prost(string, optional, tag = "1")]
         pub name: ::core::option::Option<::prost::alloc::string::String>,
+        #[prost(double, tag = "2")]
+        pub used: f64,
+    }
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Person {
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
         #[prost(double, tag = "2")]
         pub used: f64,
     }
@@ -7319,6 +7329,9 @@ pub struct Harness {
     /// Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
     #[prost(string, repeated, tag = "3")]
     pub modes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// it runs on the machine's own login or key, and under no account of the hub's
+    #[prost(bool, tag = "4")]
+    pub own_login: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}

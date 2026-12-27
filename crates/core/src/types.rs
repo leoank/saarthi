@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::agents::Agent;
 use crate::asked::{self, CallInput};
 use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
+use crate::harnesses::HarnessInfo;
 use crate::lists;
 use crate::quotas::{RefusedTurn, TurnWait};
 use crate::vocabulary::network_word;
@@ -43,6 +44,8 @@ pub struct NodeInfo {
     pub app: String,
     /// Its way in to the hub is over: it is not away, and not among the machines that there are.
     pub over: bool,
+    /// The agents that it can start, the first when none is named; empty from an older hub or node.
+    pub harnesses: Vec<HarnessInfo>,
 }
 
 /// A shell a node's holder keeps (ADR-0078), to attach to again.
@@ -100,6 +103,12 @@ pub struct ClaudeTokenInfo {
     /// What a session under it starts on when none is picked (ADR-0079); empty for Claude
     /// Code's own default.
     pub default_model: String,
+    /// Whether it is this client's person's own; of another's they may use it, and nothing of it is theirs to change.
+    pub yours: bool,
+    /// Whether this client may change its date and model.
+    pub can_set: bool,
+    /// The people beside its owner who may use it (ADR-0113), as the owner and an admin are told.
+    pub shared_with: Vec<String>,
 }
 
 /// One slice of a group's usage (ADR-0088): an account, a model or an effort.
@@ -248,6 +257,8 @@ pub struct SessionInfo {
     pub parent_id: String,
     /// Claude's own id for it, as `claude --resume` takes it at a terminal.
     pub harness_session: String,
+    /// The harness that it is of, `claude-code` or another: [`crate::harnesses::runs_with`] says it.
+    pub harness: String,
     /// Who launched it, as the hub stamped it (ADR-0082): `client:<name>` for a client's
     /// spawn, `node:<name>` for one started at its machine.
     pub launched_by: String,
@@ -268,7 +279,7 @@ pub struct SessionInfo {
     pub agents: Vec<Agent>,
     /// A request of its waits for its turn at a quota (ADR-0111). It is busy then.
     pub waits: Option<TurnWait>,
-    /// Its last turn was refused at a quota.
+    /// Its last turn was refused at a quota, or as its account may not be used any more.
     pub refused: Option<RefusedTurn>,
 }
 
@@ -547,15 +558,20 @@ pub(super) fn node(n: v2::Node) -> NodeInfo {
         terminal,
         tailnet: n.tailnet,
         app: n.app,
+        harnesses: n.harnesses.into_iter().map(Into::into).collect(),
         over: n.over,
     }
 }
 
-pub(super) fn account(a: v2::Account) -> ClaudeTokenInfo {
+/// `me` is whom this client is of.
+pub(super) fn account(a: v2::Account, me: &str) -> ClaudeTokenInfo {
     let windows = a.windows.unwrap_or_default().windows;
     let window = |name: &str| windows.iter().find(|w| w.name == name);
     let (five, seven) = (window("five_hour"), window("seven_day"));
     ClaudeTokenInfo {
+        yours: a.person == me,
+        can_set: a.can_set,
+        shared_with: a.shared_with,
         person: a.person,
         first_seen_ms: a.first_seen_ms,
         expires_ms: a.expires_ms,
@@ -630,6 +646,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         last_reply: s.last_reply,
         parent_id: s.parent,
         harness_session: s.harness_session,
+        harness: s.harness,
         launched_by: s.launched_by,
         person: s.person,
         labels: s.labels.into_iter().map(|(k, l)| (k, l.value)).collect(),

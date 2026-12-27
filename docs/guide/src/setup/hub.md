@@ -176,21 +176,26 @@ that machine has.
 
 ### Sharing an account
 
-Another person on the hub can run their sessions under an account of yours. You share it, or an admin does, from a client of your own or on the page:
+Another person on the hub can run their sessions under an account of yours, whether you are an admin or not. On the hub's page, *accounts*, open the account and take *share it*: with whom, and how
+much of it, "at most 20% of its 7 days" unless you say something else, or all of it. Under *shared with* each person is a line then, with a bar that is full at their limit; *change* has their limit and *share no more*.
+An admin can do the same, and a client of your own:
 
 ```console
 $ saarthi ctl set-quota work --person ana --percent 20       # first how much, if it is not to be all
 $ saarthi ctl share work ana
 work is shared with ana
-$ saarthi ctl share work ana --end
+$ saarthi ctl share work ana --end                          # her limit on it goes too
 ```
 
 - **They spend it** on their machines, and so do their apps and agents. They change nothing of it and share it no further.
-- **They see** that it is there and whose, its kind, its usual model, until when its token is good, how full its windows are, and the quotas that hold them, each with how much of it was
+- **They see** that it is there and whose, its kind, its usual model, until when its token is good, how full its windows are, and the quotas that could refuse them something, each with how much of it was
   theirs. Of what others do under it they see nothing but that the rest is used. They hear of it when a window is used up, or a quota of theirs is nearly or wholly.
-- **To end it holds from their next request**, on whatever machine. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
-  can go on under another account. The same happens when you offboard them, and to everybody when the account is revoked.
-- Who shares learns whether there is a person of that name on the hub.
+- **In the app and the terminal** the account has your name beside it, *yours* with a bar that is full at their limit, and under it how much of the account is used in all and how much of that by others. In your own app a line for each person says how much they have.
+- **They are told** by a notification that you share it with them, and how much of it is theirs. When it ends they are told only while a session of theirs is under it, as that one stops at its next request.
+- **To end it holds from their next request**, on whatever machine, and their limit on the account is removed with it, wherever you end it. What Claude is just writing is finished. Then the turn ends with *ana may not use the account work any more*, and the session
+  can go on under another account: the app offers one under the refused turn and sends the prompt again with it, the terminal by `ctrl-r`. The same happens when you offboard them, and to everybody when the account is revoked.
+- Who shares learns whether there is a person of that name on the hub. The page shows the names to admins alone; anybody else writes one.
+- How much somebody has used is counted while the account has a quota, any one. Without one their line says only that they may use all of it.
 
 ### Quotas
 

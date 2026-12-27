@@ -220,7 +220,7 @@ pub async fn relay(hub: &Hub, node: &str, mut inbound: Streaming<ClaudeApiReques
         counted: if head.session.is_empty() { crate::quotas::of_a_machine(node) } else { head.session.clone() },
         node: node_id,
     };
-    if let Err(refusal) = whose.may_spend(hub, &head.account) {
+    if let Err(refusal) = whose.may_spend(hub, &head.account, &head.session).await {
         return Ok(refusal);
     }
     if known.is_none() && !head.session.is_empty() && hub.quotas.counts(&head.account) {
@@ -257,7 +257,7 @@ struct Whose {
 impl Whose {
     /// Whether it may be answered under an account now: the machine may use it and the person may. If not, the answer that
     /// ends its turn (ADR-0113).
-    fn may_spend(&self, hub: &Hub, account: &str) -> Result<(), ResponseStream> {
+    async fn may_spend(&self, hub: &Hub, account: &str, session: &str) -> Result<(), ResponseStream> {
         let (on, none) = (crate::authz::Res::Account(account), || serde_json::json!({}));
         let person = Who::Person(self.person.clone());
         let there = hub.accounts.get(account).is_some();
@@ -276,6 +276,7 @@ impl Whose {
             false => format!("saarthi: the hub has the account {account} no more. Go on under another account."),
         };
         tracing::info!(%account, session = %self.counted, "refused a Claude API request: {words}");
+        note_refused(hub, session, &words, "", account, None).await;
         Err(refusal(&words, None))
     }
 }
@@ -329,7 +330,7 @@ async fn answer(
         false => None,
     };
     // It may have waited for its turn for minutes.
-    if let Err(refusal) = whose.may_spend(hub, &head.account) {
+    if let Err(refusal) = whose.may_spend(hub, &head.account, &head.session).await {
         return Ok(refusal);
     }
     let mut headers = reqwest::header::HeaderMap::new();
@@ -455,13 +456,17 @@ async fn enter(
     };
     let words = if stand.is_spent() { stand.words() } else { stand.never_came() };
     tracing::info!(%account, %session, quota = %stand.quota.id, "refused a Claude API request: {words}");
-    // Before it is told, as its turn's end may come at once.
-    if !session.is_empty()
-        && let Err(e) = hub.db.note_refused(session, &words, &stand).await
-    {
-        tracing::warn!(error = %format!("{e:#}"), "a refusal was not kept: the turn will not say at which quota");
-    }
+    note_refused(hub, session, &words, &stand.quota.id, account, stand.until_ms).await;
     Ok(Err(refusal(&words, stand.until_ms)))
+}
+
+/// Keeps why a session is refused before it is told, as its turn's end may come at once.
+async fn note_refused(hub: &Hub, session: &str, words: &str, quota: &str, account: &str, until_ms: Option<i64>) {
+    if !session.is_empty()
+        && let Err(e) = hub.db.note_refused(session, words, quota, account, until_ms.unwrap_or_default()).await
+    {
+        tracing::warn!(error = %format!("{e:#}"), "a refusal was not kept: the turn will not say what refused it");
+    }
 }
 
 /// The answer that ends a turn with these words after one request, and that claude does not ask for again

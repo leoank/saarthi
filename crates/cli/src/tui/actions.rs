@@ -308,9 +308,10 @@ pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc:
                         "its copies had diverged: it went on as a fork".into()
                     }
                 }
-                Action::Spawn { node, cwd, prompt, model, mode, token, project } => {
+                Action::Spawn { node, cwd, prompt, model, mode, token, project, harness } => {
                     let labels = [(PROJECT.to_string(), project)].into_iter().filter(|(_, p)| !p.is_empty()).collect();
-                    let started = hub.spawn(node, cwd, prompt, model, true, mode, String::new(), token, labels, id);
+                    let started =
+                        hub.spawn(node, cwd, prompt, model, true, mode, String::new(), token, labels, harness, id);
                     format!("started {}", short(&started.await?))
                 }
                 Action::Fork { session, to, cwd, prompt, model, token, .. } => {

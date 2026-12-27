@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
@@ -27,6 +33,10 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import uniffi.saarthi_core.ClaudeTokenInfo
+import uniffi.saarthi_core.OwnPart
+import uniffi.saarthi_core.QuotaState
+import uniffi.saarthi_core.Sharing
+import uniffi.saarthi_core.accountSharing
 import uniffi.saarthi_core.ago
 
 /** Within this many days of expiring, a token is shown as due (the hub reminds then too). */
@@ -51,7 +61,7 @@ fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Uni
                 if (model.claudeTokens.isEmpty()) item { Lines { Line(Modifier.step(31.dp)) { Words("None yet. The hub holds them, from its page or its --claude-tokens file.", color = p.textDim, lines = 3) } } }
                 itemsIndexed(model.claudeTokens, key = { _, t -> t.name }) { i, t ->
                     if (i > 0) Hairline(Modifier.padding(top = 12.dp))
-                    Account(t, model.nodes.filter { it.defaultClaudeToken == t.name }.map { it.name }, model.modelChoices(t.name).firstOrNull { it.value == t.defaultModel && it.value.isNotEmpty() }?.label ?: t.defaultModel, ends = { ends = t }) { starts = t }
+                    Account(t, model.nodes.filter { it.defaultClaudeToken == t.name }.map { it.name }, model.modelChoices(t.name).firstOrNull { it.value == t.defaultModel && it.value.isNotEmpty() }?.label ?: t.defaultModel, accountSharing(t, model.claudeTokens, model.quotas, model.weeks), ends = { ends = t }) { starts = t }
                 }
             }
         }
@@ -79,7 +89,7 @@ fun TokensScreen(model: Connection, snackbar: SnackbarHostState, back: () -> Uni
 
 /** One account: its seal and name, its two windows, and what of it can be changed. */
 @Composable
-private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, ends: () -> Unit, pick: () -> Unit) {
+private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, shared: Sharing, ends: () -> Unit, pick: () -> Unit) {
     val now = System.currentTimeMillis()
     val days = (t.expiresMs - now) / 86_400_000
     /** How much of a window is used and when it begins anew, as Claude's answers say. */
@@ -96,7 +106,8 @@ private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, ends: 
     }
     Box {
         Lines(foot = 11.dp) {
-            Line(Modifier.step(32.dp), broad = true) { Words(t.name, strong = true) }
+            Line(Modifier.step(32.dp), broad = true, end = if (shared.whose.isEmpty()) null else ({ Words(shared.whose, color = paint.textSoft) })) { Words(t.name, strong = true) }
+            if (shared.with.isNotEmpty()) Line(Modifier.step(20.dp), broad = true) { Words(shared.with, color = paint.textSoft, lines = 3) }
             Line(Modifier.step(20.dp), broad = true) { Words(if (on.isEmpty()) "no machine starts under it" else "where ${on.joinToString(", ")} starts", color = paint.textDim, lines = 2) }
         }
         Seal(t.name, 40.dp, Modifier.padding(start = Guide.Broad - 20.dp, top = 15.dp), kind = SealKind.Account)
@@ -104,12 +115,34 @@ private fun Account(t: ClaudeTokenInfo, on: List<String>, starts: String, ends: 
     if (t.usageMs > 0) {
         Told("5 hours", window(t.fiveHourPct, t.fiveHourResetsS))
         Told("7 days", window(t.sevenDayPct, t.sevenDayResetsS))
+        shared.part?.let { Part(it) }
+        if (shared.rest.isNotEmpty()) Lines(foot = 9.dp) { Line(Modifier.step(20.dp)) { Words(shared.rest, color = paint.textSoft, lines = 2) } }
         Told("seen", ago(t.usageMs, System.currentTimeMillis()))
     } else Told("used", "not seen yet: it shows once a session ran under it")
+    for (person in shared.people) Lines(foot = 3.dp) { Line(Modifier.step(20.dp)) { Words(person, color = paint.textSoft, lines = 2) } }
     Told("ends", "${date.format(Instant.ofEpochMilli(t.expiresMs).atZone(ZoneOffset.UTC))}, " + when {
         t.expiresMs <= now -> "it has ended"
         days == 0L -> "today"
         else -> "in $days days"
-    }, bad = days < DUE_DAYS, change = ends)
-    Told("starts on", starts.lowercase().ifEmpty { "Claude's own choice" }, change = pick)
+    }, bad = days < DUE_DAYS, change = ends.takeIf { t.canSet })
+    Told("starts on", starts.lowercase().ifEmpty { "Claude's own choice" }, change = pick.takeIf { t.canSet })
+}
+
+/** What somebody has of another's account (ADR-0113): a bar that is full at their limit, however full the account is. */
+@Composable
+private fun Part(of: OwnPart) {
+    val p = paint
+    Told("yours", of.numbers)
+    val ink = when (of.state) {
+        QuotaState.QUIET -> p.run
+        QuotaState.NEARLY, QuotaState.SPENT_WARNS -> p.attention
+        QuotaState.SPENT -> p.bad
+    }
+    Box(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 2.dp, bottom = 8.dp).height(14.dp).clearAndSetSemantics {}.drawBehind {
+        val (top, foot) = 5.dp.toPx() to 13.dp.toPx()
+        drawRect(ink, Offset(0f, top), Size((of.full * size.width).toFloat(), foot - top))
+        drawRect(p.textSoft, Offset(0f, foot), Size(size.width, 1.dp.toPx()))
+        val mark = 2.dp.toPx()
+        drawRect(p.text, Offset(size.width - mark, 0f), Size(mark, size.height))
+    })
 }

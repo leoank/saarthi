@@ -29,14 +29,14 @@ From then on `saarthi ls`, `saarthi start` and `saarthi tui` work there as her. 
 
 ## 3. An account
 
-Her sessions run on her laptop's own Claude login, if there is one. For one of yours, say first how much of it is hers, then share it:
+Her sessions run on her laptop's own Claude login, if there is one. For one of yours, open it on the hub's page under *accounts* and take *share it*: whom, and how much. Or say first how much of it is hers, then share it:
 
 ```console
 $ saarthi ctl set-quota work --person ana --percent 20    # of its week
 $ saarthi ctl share work ana
 ```
 
-On her side it is there at once, but nothing uses it unasked: a session of hers runs on her machine's own login, and she is told so as it starts, with the account that she could pick. She makes it the usual one of her machine, or names it at each start:
+Her phone tells her. On her side it is there at once, but nothing uses it unasked: a session of hers runs on her machine's own login, and she is told so as it starts, with the account that she could pick. She makes it the usual one of her machine, or names it at each start:
 
 ```console
 $ saarthi accounts
@@ -59,7 +59,7 @@ She invites it on the page, *clients*, *invite a phone or a laptop*, and points 
 
 ## When she goes
 
-- **The account alone**: `saarthi ctl share work ana --end`. Her next request under it is refused, whatever it is at.
+- **The account alone**: `saarthi ctl share work ana --end`. Her next request under it is refused, whatever it is at, and her limit on it is removed.
 - **Altogether**: the page, *people*, her row, *offboard*; or `saarthi ctl admin offboard ana --yes`. Her passkeys, clients, machines and apps stop at once, and what was shared with her or was hers. What ran on her laptop is over on your
   record. There it may run on, under its own login: `saarthi` on it says *the hub knows this machine no more*, and it is hers.
 - Her machines are no more among yours that are away: `saarthi ls nodes --all` has them, and on the page *show revoked*.

@@ -48,7 +48,7 @@ Turn off a kind on the hub with `--no-notify`, once per kind:
 $ saarthi-hub … --no-notify turn --no-notify ended
 ```
 
-The kinds are `permission`, `question`, `turn` (finished and failed), `ended` and `usage`. The setting applies
+The kinds are `permission`, `question`, `turn` (finished and failed), `ended`, `usage` and `sharing` (an account that is [shared with you](hub.md#sharing-an-account), or no more). The setting applies
 to both ways of delivery.
 
 Which sessions you hear of is up to the hub's policies: a notification about a session

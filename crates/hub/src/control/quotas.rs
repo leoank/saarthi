@@ -19,7 +19,8 @@ const PROJECT: &str = "project";
 
 impl Hub {
     /// How the quotas stand of the accounts that a client may see, each with how much of it its own sessions used. Of an
-    /// account that is only shared with it, those that hold it, and no word of who set them.
+    /// account that is only shared with it, its person's own and those that could refuse it something, and no word of who set
+    /// them. One that only warns is its owner's to know of.
     pub(crate) async fn quotas_for(&self, client: &Who) -> Result<Vec<(Stand, f64)>, Status> {
         let person = client.person();
         // What an app has are its own and those that they started.
@@ -36,7 +37,9 @@ impl Hub {
                 continue;
             }
             if !self.authz.knows_all(client, account) {
-                if !holds && !stand.quota.whom.counts(&new) {
+                let own = stand.quota.whom == Whom::Person(person.into());
+                let holds = holds || stand.quota.whom.counts(&new);
+                if !own && (!holds || stand.quota.warns) {
                     continue;
                 }
                 (stand.quota.set_by, stand.quota.set_ms) = Default::default();
@@ -58,12 +61,14 @@ impl Hub {
             let admins = self.authz.allows(client, "ManageTokens", Res::Hub, json!({}));
             let sees_all = admins && self.sets_quotas(client, &w.account);
             let mut by: HashMap<Option<String>, f64> = HashMap::new();
+            let mut people: HashMap<String, f64> = HashMap::new();
             let (mut unknown, mut others) = (0.0, 0.0);
             for (session, spender, used) in w.sessions {
                 let Some(mut spender) = spender else {
                     unknown += used;
                     continue;
                 };
+                *people.entry(spender.person.clone()).or_default() += used;
                 // Of one that is deleted, or was never heard of, there is left whom it was for.
                 let own = matches!(client, Who::Client { .. } | Who::Person(_))
                     && spender.person == client.person()
@@ -77,7 +82,10 @@ impl Hub {
             let mut elsewhere = w.elsewhere;
             if !self.authz.knows_all(client, &w.account) {
                 others += std::mem::take(&mut unknown) + std::mem::take(&mut elsewhere);
+                people.clear();
             }
+            let mut people: Vec<_> = people.into_iter().map(|(name, used)| used_by::Person { name, used }).collect();
+            people.sort_by(|a, b| b.used.total_cmp(&a.used).then_with(|| a.name.cmp(&b.name)));
             let mut projects: Vec<_> = by.into_iter().map(|(name, used)| used_by::Project { name, used }).collect();
             projects.sort_by(|a, b| b.used.total_cmp(&a.used).then_with(|| a.name.cmp(&b.name)));
             out.push(UsedBy {
@@ -93,6 +101,7 @@ impl Hub {
                 elsewhere,
                 unknown,
                 others,
+                people,
             });
         }
         Ok(out)
