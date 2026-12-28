@@ -155,6 +155,9 @@ struct Tail {
     task: JoinHandle<TailState>,
 }
 
+/// How long the files of a session's shells are looked at for one list.
+const LOOKS_FOR: Duration = Duration::from_secs(10);
+
 /// How often the running shells of terminal sessions are checked for an end the transcript
 /// did not record.
 const SHELL_SWEEP: Duration = Duration::from_secs(30);
@@ -654,7 +657,11 @@ impl Sessions {
                 files.push((t, path));
             }
         }
-        let look = move || files.iter().filter_map(|(t, path)| crate::tasks::look(t, path)).collect();
+        // Whoever asked has given up by then.
+        let until = std::time::Instant::now() + LOOKS_FOR;
+        let in_time = move |_: &&(saarthi_proto::event::v1::BackgroundTask, PathBuf)| std::time::Instant::now() < until;
+        let look =
+            move || files.iter().take_while(in_time).filter_map(|(t, path)| crate::tasks::look(t, path)).collect();
         tokio::task::spawn_blocking(look).await.unwrap_or_default()
     }
 

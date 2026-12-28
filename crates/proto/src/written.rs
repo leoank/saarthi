@@ -2,9 +2,13 @@
 //! colours, and all else that a terminal does by a sign is left out. For the output of a shell in the background, which was
 //! written into a file and is anybody's text ([[EXP-20261228-39sbs7]]).
 
+use std::collections::BTreeMap;
+
 /// How many lines are kept, the last ones, and how long one can be: a program may write either without an end.
 const LINES: usize = 5000;
 const LONGEST: usize = 4000;
+/// How wide all of them are together, with what is empty between their letters: a few bytes make a line of the longest.
+const WIDEST: usize = 500_000;
 
 /// A colour as a terminal has it: one of 256, or its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,12 +34,28 @@ pub struct Span {
     pub style: Style,
 }
 
-type Cell = (char, Style);
+/// What is written in a line, by its column. What was only passed over is not there, so that a sign costs no more than its bytes.
+type Line = BTreeMap<u16, (char, Style)>;
+
+fn wide(line: &Line) -> usize {
+    line.last_key_value().map_or(0, |(col, _)| usize::from(*col) + 1)
+}
+
+/// Its letters in their places, with blanks between them.
+fn letters(line: &Line) -> impl Iterator<Item = (char, Style)> {
+    let mut next = 0;
+    line.iter().flat_map(move |(col, cell)| {
+        let blanks = std::mem::replace(&mut next, col + 1)..*col;
+        blanks.map(|_| (' ', Style::default())).chain([*cell])
+    })
+}
 
 /// Takes what was written in pieces that are cut anywhere.
 #[derive(Debug, Default)]
 pub struct Reader {
-    lines: Vec<Vec<Cell>>,
+    lines: Vec<Line>,
+    /// How wide they are together.
+    wide: usize,
     row: usize,
     col: usize,
     style: Style,
@@ -45,10 +65,19 @@ pub struct Reader {
     gone: usize,
 }
 
-/// What nobody sees, and what turns the words of a line round.
+/// What turns the words of a line round: it is written out, so that nobody reads them otherwise than they are.
+fn turns(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// What nobody sees.
 fn unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        || matches!(
+            c,
+            '\u{ad}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}' | '\u{2028}' | '\u{2029}' | '\u{3164}'
+        )
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 impl Reader {
@@ -78,40 +107,53 @@ impl Reader {
         }
     }
 
-    fn line(&mut self) -> &mut Vec<Cell> {
+    /// Changes the line that is written in.
+    fn line(&mut self, does: impl FnOnce(&mut Line)) {
         while self.lines.len() <= self.row {
-            self.lines.push(Vec::new());
+            self.lines.push(Line::new());
         }
-        &mut self.lines[self.row]
+        let line = &mut self.lines[self.row];
+        self.wide -= wide(line);
+        does(line);
+        self.wide += wide(line);
+        if self.wide > WIDEST {
+            // More than has to go, as each time takes as long as all.
+            let mut left = self.wide;
+            let mut first = 0;
+            while first < self.row && left > WIDEST / 10 * 9 {
+                left -= wide(&self.lines[first]);
+                first += 1;
+            }
+            self.goes(first);
+        }
+    }
+
+    /// The first of them go.
+    fn goes(&mut self, first: usize) {
+        self.wide -= self.lines.drain(..first).map(|l| wide(&l)).sum::<usize>();
+        (self.row, self.gone) = (self.row - first, self.gone + first);
     }
 
     fn put(&mut self, c: char) {
         match c {
             '\n' => {
-                self.line();
+                self.line(|_| ());
                 (self.row, self.col) = (self.row + 1, 0);
                 if self.row >= LINES {
-                    // A tenth at once, as each takes as long as all.
-                    let most = LINES / 10;
-                    self.lines.drain(..most);
-                    (self.row, self.gone) = (self.row - most, self.gone + most);
+                    self.goes(LINES / 10);
                 }
             }
             '\r' => self.col = 0,
             '\u{8}' => self.col = self.col.saturating_sub(1),
             '\t' => self.col = (self.col / 8 + 1) * 8,
+            c if turns(c) => c.escape_unicode().for_each(|c| self.put(c)),
             c if unseen(c) => {}
             c => {
                 let (col, style) = (self.col, self.style);
                 self.col += 1;
-                if col >= LONGEST {
-                    return;
+                if col < LONGEST {
+                    self.line(|line| _ = line.insert(col as u16, (c, style)));
                 }
-                let line = self.line();
-                while line.len() <= col {
-                    line.push((' ', Style::default()));
-                }
-                line[col] = (c, style);
             }
         }
     }
@@ -120,23 +162,27 @@ impl Reader {
         let n = by.first().copied().unwrap_or(0);
         let steps = (n.max(1) as usize).min(LONGEST);
         let col = self.col;
+        // Letter by letter: none goes twice.
+        let from = |line: &mut Line| {
+            while line.last_entry().filter(|c| usize::from(*c.key()) >= col).map(|c| c.remove()).is_some() {}
+        };
+        let upto = |line: &mut Line| {
+            while line.first_entry().filter(|c| usize::from(*c.key()) <= col).map(|c| c.remove()).is_some() {}
+        };
         match last {
             'm' => self.styled(&by),
-            'K' => {
-                let line = self.line();
-                match n {
-                    0 => line.truncate(col),
-                    1 => line.iter_mut().take(col + 1).for_each(|c| *c = (' ', Style::default())),
-                    _ => line.clear(),
-                }
-            }
+            'K' => match n {
+                0 => self.line(from),
+                1 => self.line(upto),
+                _ => self.line(Line::clear),
+            },
             'J' if n == 0 => {
-                self.line().truncate(col);
-                self.lines.truncate(self.row + 1);
+                self.line(from);
+                self.wide -= self.lines.drain(self.row + 1..).map(|l| wide(&l)).sum::<usize>();
             }
             'J' => {
                 self.gone += self.lines.len();
-                (self.lines, self.row, self.col) = (Vec::new(), 0, 0);
+                (self.lines, self.wide, self.row, self.col) = (Vec::new(), 0, 0, 0);
             }
             'A' | 'F' => self.row = self.row.saturating_sub(steps),
             'B' | 'E' => self.row = (self.row + steps).min(self.lines.len().saturating_sub(1).max(self.row)),
@@ -204,14 +250,14 @@ impl Reader {
 
     /// The lines from `from` on, each in pieces of one style, with nothing at their ends that is not seen.
     pub fn lines(&self, from: usize) -> Vec<Vec<Span>> {
-        let shown = |line: &Vec<Cell>| {
-            let blank = |c: &Cell| c.0 == ' ' && c.1.ground.is_none() && !c.1.inverse;
-            let most = line.iter().rposition(|c| !blank(c)).map_or(0, |i| i + 1);
+        let shown = |line: &Line| {
+            let seen = |(_, (c, style)): &(&u16, &(char, Style))| *c != ' ' || style.ground.is_some() || style.inverse;
+            let most = line.iter().rfind(seen).map_or(0, |(col, _)| usize::from(*col) + 1);
             let mut out: Vec<Span> = Vec::new();
-            for (c, style) in &line[..most] {
+            for (c, style) in letters(line).take(most) {
                 match out.last_mut() {
-                    Some(s) if s.style == *style => s.text.push(*c),
-                    _ => out.push(Span { text: c.to_string(), style: *style }),
+                    Some(s) if s.style == style => s.text.push(c),
+                    _ => out.push(Span { text: c.into(), style }),
                 }
             }
             out
@@ -220,7 +266,7 @@ impl Reader {
     }
 
     fn plain(&self) -> impl DoubleEndedIterator<Item = String> {
-        self.lines.iter().map(|l| l.iter().map(|c| c.0).collect::<String>())
+        self.lines.iter().map(|l| letters(l).map(|c| c.0).collect::<String>())
     }
 }
 
@@ -308,7 +354,10 @@ mod tests {
         );
         assert_eq!(plain("a\tb\u{8}c"), ["a       c"]);
         assert_eq!(plain("\u{1b}]0;a title\u{7}\u{1b}]8;;http://x\u{1b}\\link\u{1b}[?25l\u{1b}(B!"), ["link!"]);
-        assert_eq!(plain("a\u{202e}b\u{200b}\u{0}c"), ["abc"]);
+        assert_eq!(plain("a\u{200b}\u{ad}\u{180e}\u{e0041}\u{0}c"), ["ac"]);
+        assert_eq!(plain("a\u{202e}b\u{61c}c"), ["a\\u{202e}b\\u{61c}c"], "nothing turns it round unseen");
+        assert_eq!(plain("क्\u{200d}ष"), ["क्\u{200d}ष"]);
+        assert_eq!(plain("\u{1b}[10Cx\u{1b}[3Dabcdef\u{1b}[9G\u{1b}[1Kz"), ["        zbcdef"]);
         let many = (0..1000).map(|i| format!("{i}/1000\r")).collect::<String>();
         assert_eq!(last_line(&(many + "\n\n   \n"), 80), "999/1000");
     }
@@ -339,6 +388,18 @@ mod tests {
         assert_eq!(r.lines(0)[0][0].text.len(), LONGEST);
         r.take(&"line\n".repeat(20_000));
         assert!(r.len() <= LINES && r.gone() + r.len() >= 20_000, "{} {}", r.len(), r.gone());
+        // A few bytes that make a line of the longest: however many, and also from the last line up.
+        for sign in ["\u{1b}[3990CX\n", "\u{1b}[3999GX\r\u{1b}[K\n", "\u{1b}[3999G.\u{1b}[1K", "\t\t\t\t\t\t\t\tX\n"] {
+            for up in ["", "\u{1b}[999A", "\u{1b}[2A"] {
+                let mut r = Reader::default();
+                for _ in 0..200 {
+                    r.take(&(sign.repeat(100) + up));
+                    let all: usize = r.lines.iter().map(wide).sum();
+                    assert!(r.wide == all && all <= WIDEST + LONGEST, "{sign:?} {up:?}: {all} {}", r.wide);
+                }
+                assert!(r.lines.iter().map(Line::len).sum::<usize>() <= 20_000, "no more than was written");
+            }
+        }
         let odd = [
             "\u{1b}[999999999999A",
             "\u{1b}[;;;;m",
