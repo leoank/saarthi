@@ -285,7 +285,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     Column(Modifier.fillMaxSize()) {
         PageHead("earlier sessions", Pane.History, back)
         FindBar(e, on.size) { sifting = true }
-        if (on.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (on.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp, bottom = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (x in on) Row(Modifier.background(p.rule).press("Take it off", onClick = x.off).heightIn(min = 36.dp).padding(start = 10.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Words(x.said(), color = if (x.on == "without a project") p.attention else p.text)
                 Glyph("close", p.textDim, Modifier.padding(start = 10.dp).size(12.dp))
@@ -296,7 +296,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             val n = if (finds) e.hits.size else e.items.size
             // What is on its way is not "nothing".
             val settled = !e.loading && e.searched == e.query && e.error == null
-            LazyColumn(state = e.list, contentPadding = PaddingValues(top = 9.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = e.list, contentPadding = PaddingValues(top = if (on.isEmpty()) 9.dp else 0.dp, bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
                 if (n > 0 || !settled) item(key = "many") {
                     val total = e.counts?.total?.toInt()
                     val said = when {
