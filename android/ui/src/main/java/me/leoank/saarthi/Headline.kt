@@ -86,7 +86,7 @@ private const val HEADLINE = 0.638f
 /** A Hindi word as its outline: shaped and joined by the phone's own text engine from Anek
  *  Devanagari, and drawn as a path, so that where its ink begins and ends is known to the pixel.
  *  A text's box would not say. */
-internal class Hindi(context: Context, word: String, size: Float, wide: Int) {
+internal class Hindi private constructor(context: Context, word: String, size: Float, wide: Int) {
     val path: Path
     /** What is drawn of it, its baseline at 0. */
     val ink: Rect
@@ -106,13 +106,19 @@ internal class Hindi(context: Context, word: String, size: Float, wide: Int) {
         ink = Rect(b.left, b.top, b.right, b.bottom)
     }
 
-    private companion object { var face: Typeface? = null }
+    companion object {
+        private var face: Typeface? = null
+        private val cut = HashMap<Triple<String, Float, Int>, Hindi>()
+
+        /** Cut once: the outline of a word takes the third of a frame, and there are some thirty words. */
+        fun of(context: Context, word: String, size: Float, wide: Int) = cut.getOrPut(Triple(word, size, wide)) { Hindi(context, word, size, wide) }
+    }
 }
 
 @Composable
 internal fun hindi(word: String, size: Float, wide: Int = 92): Hindi {
     val context = LocalContext.current
-    return remember(word, size, wide) { Hindi(context, word, size, wide) }
+    return remember(word, size, wide) { Hindi.of(context, word, size, wide) }
 }
 
 /** The line a pane hangs from (docs/design, *The headline*): the Hindi word's own headline is
