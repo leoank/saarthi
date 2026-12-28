@@ -504,11 +504,12 @@ internal const val LATEST = " (latest)"
 
 /** Picks a model and an effort for the session: a tap switches it, from the next reply on. The
  *  models are the aliases and the session's account's list ([choices], ADR-0093), then Claude
- *  Code's default; the efforts those the model takes. Under them what is left to think with. The efforts and that stand still. */
+ *  Code's default; the efforts those the model takes. Under them what is left to think with. The efforts and that stand still.
+ *  Where there is no list one writes the model, and [without] says why there is none. */
 @Composable
-internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: ClaudeTokenInfo?, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
+internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: ClaudeTokenInfo?, without: String?, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
     val p = paint
-    val rows = choices.drop(1) + ModelChoice("default", "Default", "what the account picks", EFFORTS)
+    val rows = if (choices.isEmpty()) emptyList() else choices.drop(1) + ModelChoice("default", "Default", "what the account picks", EFFORTS)
     // What runs now: its model's line ("Opus 5.6"), else its alias.
     val nowLabel = now?.label.orEmpty()
     val nowValue = rows.firstOrNull { it.label == nowLabel }?.value
@@ -529,17 +530,28 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
             }
         }
     }
-    val chosen = efforts.indexOf(now?.effort.orEmpty())
-    Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty().takeIf { chosen >= 0 }.orEmpty())
-    // As high without an effort as with one: nothing moves as another model is picked.
-    Row(Modifier.fillMaxWidth().height(60.dp + 28.dp * grown).padding(start = Guide.Margin, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(if (enlarged) 0.dp else 8.dp)) {
-        if (efforts.isEmpty()) Words("This model takes no effort.", Modifier.align(Alignment.CenterVertically), color = p.textDim)
-        efforts.forEachIndexed { i, e ->
-            Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = if (enlarged) 1.dp else 0.dp).height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
+    if (without != null) {
+        var written by remember { mutableStateOf(TextFieldValue()) }
+        Lines(Modifier.imePadding(), foot = 11.dp, hang = true) {
+            ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
+                GlyphButton("enter", "Switch to it", p.text, enabled = written.text.isNotBlank()) { pick(written.text.trim(), "") }
+            }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another model", waits = false) }
+            Line(Modifier.step(24.dp)) { Words(without, color = p.textDim, lines = 3) }
+        }
+    }
+    if (choices.isNotEmpty()) {
+        val chosen = efforts.indexOf(now?.effort.orEmpty())
+        Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty().takeIf { chosen >= 0 }.orEmpty())
+        // As high without an effort as with one: nothing moves as another model is picked.
+        Row(Modifier.fillMaxWidth().height(60.dp + 28.dp * grown).padding(start = Guide.Margin, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(if (enlarged) 0.dp else 8.dp)) {
+            if (efforts.isEmpty()) Words("This model takes no effort.", Modifier.align(Alignment.CenterVertically), color = p.textDim)
+            efforts.forEachIndexed { i, e ->
+                Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = if (enlarged) 1.dp else 0.dp).height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
+                    }
+                    Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
                 }
-                Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
             }
         }
     }

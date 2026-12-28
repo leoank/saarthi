@@ -417,11 +417,9 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     }
 
     /** A picker's lines for sessions under [account] (ADR-0093): Claude Code's default, the
-     *  aliases with the model each names, then the account's models, else any account's. */
-    fun modelChoices(account: String): List<ModelChoice> =
-        uniffi.saarthi_core.modelChoices(
-            (models[account]?.takeIf { it.isNotEmpty() } ?: models.values.firstOrNull { it.isNotEmpty() }).orEmpty()
-        )
+     *  aliases, and with the account's own list the model each names and the models. Never another account's: what that
+     *  has this one may not. */
+    fun modelChoices(account: String): List<ModelChoice> = uniffi.saarthi_core.modelChoices(models[account].orEmpty())
 
     /** The model a session under a token starts on when none is picked (ADR-0079); empty
      *  for Claude Code's own default. */
