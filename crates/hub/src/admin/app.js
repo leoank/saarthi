@@ -909,7 +909,7 @@ function waysIn(t, now) {
 // What a client did, by the protocol's name for the call: two words, as its column has room for. A test holds this to have them all.
 const CALLS = {
   AddAccount: "account added", AnswerQuestion: "answered", Activity: "activity seen", Apps: "apps seen", Ask: "question put", AwaitTurn: "turn awaited",
-  Credentials: "tokens seen", Delete: "a deletion", DeleteLabelRule: "rule deleted", DeletePolicy: "policy deleted", DeleteRule: "rule deleted",
+  Credentials: "tokens seen", Count: "sessions counted", Delete: "a deletion", DeleteLabelRule: "rule deleted", DeletePolicy: "policy deleted", DeleteRule: "rule deleted",
   DeleteSession: "a deletion", EnrolAdmin: "link made", Events: "session read", Exec: "command run", Fork: "fork made", Get: "session seen",
   GetDraft: "draft read", GetHealth: "machine seen", Health: "machine seen", Hello: "connected", History: "history read", Interrupt: "interrupted",
   Invite: "invite made", Invited: "invite seen", Invites: "invites seen", Kill: "session ended", KillShell: "shell ended", List: "list seen",
