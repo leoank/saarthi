@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -88,7 +89,12 @@ fun SheetHost(notices: SnackbarHostState, content: @Composable () -> Unit) {
         Box(Modifier.fillMaxSize()) {
             // What lies under one is not there for a screen reader.
             Box(Modifier.fillMaxSize().then(if (sheets.up.any { !it.goes }) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
-            sheets.up.forEachIndexed { i, r -> key(r) { Standing(r, under = sheets.up.getOrNull(i - 1)) { sheets.up.remove(r) } } }
+            // By themselves, after the pages: as a phone is unfolded a page moves to another place on the screen, and what it had given a sheet to
+            // hold was made anew in the middle of that, which ended the app.
+            SubcomposeLayout(Modifier.fillMaxSize()) { c ->
+                val all = subcompose(Unit) { sheets.up.forEachIndexed { i, r -> key(r) { Standing(r, under = sheets.up.getOrNull(i - 1)) { sheets.up.remove(r) } } } }.map { it.measure(c) }
+                layout(c.maxWidth, c.maxHeight) { for (one in all) one.place(0, 0) }
+            }
             // What the page under them says at its foot or its head lies under them: that a fork was refused, for one.
             if (sheets.up.any { !it.goes }) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
         }
