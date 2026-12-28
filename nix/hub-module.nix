@@ -165,10 +165,34 @@ in
       default = null;
       example = "/run/agenix/saarthiAccounts";
       description = ''
-        File of `<name> <token>` lines: `claude setup-token` tokens that spawned sessions
+        File of `<name> <token>` lines, or `<name> <server> <key>` for one of `modelServers`:
+        `claude setup-token` tokens that spawned sessions
         may run under, chosen per session or by a node's default (ADR-0039). Readable by the
         service user; read at start, so a changed file takes a restart. Null: sessions run
         under each node's own login.
+      '';
+    };
+
+    modelServers = lib.mkOption {
+      inherit (pkgs.formats.toml { }) type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          qwen = {
+            address = "http://127.0.0.1:8767/v1";
+            models.qwen4-35b-a3b = {
+              context = 1048576;
+              output = 32768;
+              efforts = { off = "none"; low = "low"; high = "high"; };
+            };
+          };
+        }
+      '';
+      description = ''
+        Servers of your own that speak OpenAI's completions, as vLLM does (ADR-0108), each a
+        provider of accounts for sessions of Pi: where one is, as this machine reaches it, and
+        its models. This is world-readable in the store and holds no key: that is the account's,
+        in `accountsFile` or added on the admin page, and is sent to this address alone.
       '';
     };
 
@@ -384,6 +408,10 @@ in
           ++ lib.optionals (cfg.accountsFile != null) [
             "--accounts"
             (toString cfg.accountsFile)
+          ]
+          ++ lib.optionals (cfg.modelServers != { }) [
+            "--model-servers"
+            "${(pkgs.formats.toml { }).generate "saarthi-model-servers.toml" cfg.modelServers}"
           ]
           ++ lib.optionals (cfg.secretsKeyFile != null) [
             "--secrets-key-file"

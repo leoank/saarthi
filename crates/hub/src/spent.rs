@@ -45,6 +45,14 @@ impl Usage {
             }
         }
     }
+
+    /// The same of OpenAI's completions, whose input has what was read from the cache in it, and which say nothing of what was
+    /// written to it.
+    fn take_completions(&mut self, usage: &Value) {
+        let (input, output) = (usage["prompt_tokens"].as_u64(), usage["completion_tokens"].as_u64());
+        let cached = usage["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or_default();
+        self.tokens = [input.unwrap_or_default().saturating_sub(cached), output.unwrap_or_default(), cached, 0, 0];
+    }
 }
 
 /// Reads an answer's usage as its bytes pass, in pieces cut anywhere: from a copy, with its compression undone, which
@@ -120,6 +128,9 @@ impl Reader {
     fn line(&mut self, line: &[u8]) -> bool {
         let Some(data) = line.strip_prefix(b"data:") else { return false };
         let Ok(v) = serde_json::from_slice::<Value>(data) else { return false };
+        if v["choices"].is_array() {
+            return self.completions(&v);
+        }
         match v["type"].as_str() {
             Some("message_start") => {
                 let mut usage = Usage { model: text(&v["message"]["model"]), ..Default::default() };
@@ -142,13 +153,34 @@ impl Reader {
         }
     }
 
+    /// A piece as OpenAI's completions have it, whose last says the use.
+    fn completions(&mut self, v: &Value) -> bool {
+        // So that one that is broken off is known by its letters.
+        let usage = self.usage.get_or_insert_with(|| Usage { model: text(&v["model"]), ..Default::default() });
+        for c in v["choices"].as_array().into_iter().flatten() {
+            let of = |v: &Value| v.as_str().map_or(0, |t| t.chars().count() as u64);
+            let calls = c["delta"]["tool_calls"].as_array().into_iter().flatten();
+            let said = ["content", "reasoning", "reasoning_content"].iter().map(|k| of(&c["delta"][k])).sum::<u64>();
+            self.letters += said + calls.map(|t| of(&t["function"]["arguments"])).sum::<u64>();
+        }
+        if !v["usage"].is_object() {
+            return false;
+        }
+        usage.take_completions(&v["usage"]);
+        (self.whole, self.letters) = (true, 0);
+        true
+    }
+
     /// No more comes. One that was broken off has written a token for about every four letters that came.
     pub fn end(&mut self) -> Option<&Usage> {
         if !self.events {
             let v: Value = serde_json::from_slice(&std::mem::take(&mut self.part)).unwrap_or_default();
             if v["usage"].is_object() {
                 let mut usage = Usage { model: text(&v["model"]), ..Default::default() };
-                usage.take(&v["usage"]);
+                match v["choices"].is_array() {
+                    true => usage.take_completions(&v["usage"]),
+                    false => usage.take(&v["usage"]),
+                }
                 (self.usage, self.whole) = (Some(usage), true);
             }
         }
@@ -300,6 +332,38 @@ mod tests {
             assert_eq!((usage.model.as_str(), usage.tokens), ("claude-opus-5-6", [3, 210, 50000, 1000, 600]));
             assert_eq!(usage.fresh(), 1213);
         }
+    }
+
+    #[test]
+    fn a_server_of_ones_own_says_its_use_at_the_end_and_its_input_has_the_cache_in_it() {
+        let piece = |delta: &str| {
+            format!(
+                r#"data: {{"model":"m","choices":[{{"index":0,"delta":{delta}}}],"usage":null}}
+
+"#
+            )
+        };
+        let said = [
+            piece(r#"{"role":"assistant","content":""}"#),
+            piece(r#"{"reasoning":"twelve words"}"#),
+            piece(r#"{"tool_calls":[{"function":{"arguments":"{\"a\":1}!"}}]}"#),
+        ];
+        let end = r#"data: {"model":"m","choices":[],"usage":{"prompt_tokens":130,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":30}}}"#;
+        let all = format!("{}{end}\n\ndata: [DONE]\n\n", said.concat());
+        for size in 1..=all.len() {
+            let mut r = Reader::new("text/event-stream", "");
+            all.as_bytes().chunks(size).for_each(|c| _ = r.take(c));
+            assert!(r.whole);
+            assert_eq!((r.end().unwrap().tokens, r.end().unwrap().worth()), ([100, 7, 30, 0, 0], 0.0));
+        }
+        // One that is cut has its letters alone.
+        let mut r = Reader::new("text/event-stream", "");
+        r.take(said.concat().as_bytes());
+        assert_eq!((r.whole, r.end().unwrap().tokens), (false, [0, 5, 0, 0, 0]));
+        // Whole, as one object.
+        let mut r = Reader::new("application/json", "");
+        r.take(br#"{"model":"m","choices":[{}],"usage":{"prompt_tokens":3,"completion_tokens":4}}"#);
+        assert_eq!(r.end().unwrap().tokens, [3, 4, 0, 0, 0]);
     }
 
     /// As the API sends it: each event is flushed, so that it can be read before the next one comes.

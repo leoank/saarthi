@@ -322,7 +322,12 @@ async fn answer(
     say: tokio::sync::oneshot::Sender<String>,
 ) -> Result<ResponseStream, Status> {
     let (hub, node) = (&hub, node.as_str());
-    let mut passing = match costs(&method, &head.path) {
+    let server = hub.server_of(&head.account);
+    if let Some(words) = server.and_then(|s| s.refuses(method.as_str(), &head.path, &body)) {
+        tracing::warn!(%node, account = %head.account, "refused a request: {words}");
+        return Ok(refusal(&words, None));
+    }
+    let mut passing = match server.is_some() || costs(&method, &head.path) {
         true => match enter(hub, &whose, &head, &body, say).await? {
             Ok(passing) => passing,
             Err(refusal) => return Ok(refusal),
@@ -348,6 +353,9 @@ async fn answer(
     let Some(token) = hub.accounts.get(&head.account) else {
         return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
     };
+    if let Some(server) = server {
+        return at_a_server(hub, server, &head, &token, body, passing).await;
+    }
     let bearer = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Status::internal("the account's token is not valid in a header"))?;
     headers.insert(reqwest::header::AUTHORIZATION, bearer);
@@ -417,6 +425,74 @@ async fn answer(
     Ok(Box::pin(head.chain(body)))
 }
 
+/// The answer of a server of somebody's own (ADR-0108). It may show the key it was asked with, which goes to nobody.
+async fn at_a_server(
+    hub: &Hub,
+    server: &crate::servers::Server,
+    head: &ClaudeApiHead,
+    key: &str,
+    body: Vec<u8>,
+    mut passing: Option<Passing>,
+) -> Result<ResponseStream, Status> {
+    let headers = server.headers(&head.headers, key).map_err(|e| Status::internal(format!("{e:#}")))?;
+    let sent = hub.asks_servers.post(server.url()).headers(headers).body(body).send().await;
+    let resp = sent.map_err(|e| {
+        // By its address one would know the owner's network.
+        tracing::warn!(server = %server.name, error = %e, "a server of one's own could not be reached");
+        Status::internal(format!("the hub could not reach {}", server.name))
+    })?;
+    let status = resp.status();
+    tracing::debug!(account = %head.account, server = %server.name, %status, "relayed a request to a server of one's own");
+    let mut cover = crate::servers::Cover::new(key);
+    let mut back = Vec::new();
+    for (name, value) in resp.headers().iter().filter(|(n, _)| crate::servers::comes_back(n.as_str())) {
+        if !value.as_bytes().windows(key.len()).any(|w| w == key.as_bytes()) {
+            back.push(HttpHeader { name: name.as_str().into(), value: value.as_bytes().to_vec() });
+        }
+    }
+    if let Some(passing) = &mut passing {
+        let of = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        passing.head(status.is_success(), of, None).await;
+    }
+    if let Some(words) = server.instead(status, &head.account) {
+        tracing::error!(account = %head.account, %status, "{words}");
+        return Ok(refusal(&words, None));
+    }
+    let head_ = ClaudeApiStatus { status: status.as_u16().into(), headers: back };
+    let first = tokio_stream::once(Ok(ClaudeApiResponse { head: Some(head_), ..Default::default() }));
+    let name = server.name.clone();
+    let mut pieces = resp.bytes_stream();
+    let body = crate::control::async_stream(|tx| async move {
+        loop {
+            let piece = tokio::select! {
+                piece = pieces.next() => piece,
+                // Whoever asked has hung up: the server is to stop writing.
+                () = tx.closed() => return,
+            };
+            let last = piece.is_none();
+            let piece = match piece {
+                Some(Ok(bytes)) => Ok(cover.take(&bytes)),
+                None => Ok(cover.rest()),
+                Some(Err(e)) => {
+                    tracing::warn!(server = %name, error = %e, "an answer broke off");
+                    Err(Status::unavailable(format!("the answer of {name} broke off")))
+                }
+            };
+            let over = last || piece.is_err();
+            let some = piece.as_ref().map_or(true, |p| !p.is_empty());
+            if some && tx.send(piece.map(|body| ClaudeApiResponse { body, ..Default::default() })).await.is_err()
+                || over
+            {
+                return;
+            }
+        }
+    });
+    Ok(match passing {
+        Some(passing) => Box::pin(first.chain(counted(hub.clone(), head.account.clone(), passing, body))),
+        None => Box::pin(first.chain(body)),
+    })
+}
+
 /// Whether a request uses something of its account: counting the tokens of one does not. A path that the API may read
 /// otherwise than it is written, as `/v1/%6dessages`, counts as one that does: claude writes none so.
 fn costs(method: &reqwest::Method, path: &str) -> bool {
@@ -437,7 +513,7 @@ async fn enter(
 ) -> Result<Result<Option<Passing>, ResponseStream>, Status> {
     #[derive(serde::Deserialize, Default)]
     struct Asks {
-        #[serde(default)]
+        #[serde(default, alias = "max_completion_tokens")]
         max_tokens: u64,
     }
     let (account, session) = (head.account.as_str(), head.session.as_str());

@@ -533,6 +533,7 @@ async fn people(State(a): S, Extension(who): Extension<Who>) -> Answer {
         "people": people,
         "tokens": tokens,
         "accounts": accounts,
+        "servers": a.hub.servers.names(),
         "secrets_key": a.hub.secrets_key.is_some(),
         "may": {
             "people": people_,
@@ -790,13 +791,17 @@ async fn rotate_token(State(a): S, Extension(who): Extension<Who>, UrlPath(id): 
 #[derive(serde::Deserialize)]
 struct NewAccount {
     name: String,
+    /// Empty for Anthropic.
+    #[serde(default)]
+    provider: String,
     token: String,
     person: String,
 }
 
 async fn add_account(State(a): S, Extension(who): Extension<Who>, Json(body): Json<NewAccount>) -> Answer {
     a.hub.authz.check(&who, "ManageTokens", Res::Hub, json!({}))?;
-    crate::accounts::add(&a.hub, &body.name, &body.token, &body.person, &who.principal().to_string()).await?;
+    crate::accounts::add(&a.hub, &body.name, &body.provider, &body.token, &body.person, &who.principal().to_string())
+        .await?;
     ok(json!({}))
 }
 

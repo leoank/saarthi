@@ -1,5 +1,6 @@
 //! Accounts, statistics, labels and notifications.
 
+use saarthi_harness::KNOWN;
 use saarthi_proto::control::v1;
 use saarthi_proto::control::v2::accounts_server::Accounts;
 use saarthi_proto::control::v2::labels_server::Labels;
@@ -41,6 +42,12 @@ impl Hub {
         Account {
             can_set: may("SetAccountExpiry") && may("SetAccountModel"),
             can_share: may("ShareAccount"),
+            harnesses: KNOWN
+                .iter()
+                .map(|h| h.id())
+                .filter(|h| self.goes_under(h, &a.name))
+                .map(str::to_string)
+                .collect(),
             shared_with: a.shared_with,
             windows_ms: a.windows.map(|w| w.time_ms).unwrap_or_default(),
             windows,

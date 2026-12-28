@@ -64,7 +64,7 @@ once when a prompt you sent is waiting on it.
 ## Starting a session
 
 *new session*, over the tabs, starts Claude Code on a node, headless; on a machine that has another agent too, as [Pi](../setup/node.md#pi), the line *agent* says which, and begins with that of your last session there. What does not fit an agent is not
-offered with it: Pi runs on the machine's own login, in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
+offered with it: Pi runs on the machine's own login or on [a model of your own](../setup/hub.md#a-model-of-your-own), in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
 [Codex](../setup/node.md#codex) runs in a sandbox alone: where the machine has one sandboxed profile *runs as* has it already, of several you pick one, and where it has none the sheet says so and starts nothing.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).

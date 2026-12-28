@@ -4,7 +4,7 @@ pub struct Account {
     /// never `local`, which is a machine's own
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// `anthropic`
+    /// `anthropic`, or a server of the hub's owner's own by its name (ADR-0108)
     #[prost(string, tag = "2")]
     pub provider: ::prost::alloc::string::String,
     #[prost(enumeration = "account::Kind", tag = "3")]
@@ -14,6 +14,7 @@ pub struct Account {
     pub person: ::prost::alloc::string::String,
     #[prost(int64, tag = "5")]
     pub first_seen_ms: i64,
+    /// 0: it has no end that anybody said, as a key has none
     #[prost(int64, tag = "6")]
     pub expires_ms: i64,
     /// by hand; else a year after it was first seen
@@ -36,6 +37,9 @@ pub struct Account {
     /// whether this caller may
     #[prost(bool, tag = "13")]
     pub can_share: bool,
+    /// which can run under it; none said by a hub before 0.32, whose are `claude-code`'s
+    #[prost(string, repeated, tag = "14")]
+    pub harnesses: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Nested message and enum types in `Account`.
 pub mod account {
@@ -1651,6 +1655,7 @@ pub struct RevokeCredentialResponse {
 pub struct AddAccountRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// empty: `anthropic`; else a server that the hub's own configuration names
     #[prost(string, tag = "2")]
     pub provider: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -7466,12 +7471,15 @@ pub struct Harness {
     /// Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
     #[prost(string, repeated, tag = "3")]
     pub modes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// it runs on the machine's own login or key, and under no account of the hub's
+    /// it runs on the machine's own login or key: there is no account for it that the caller sees
     #[prost(bool, tag = "4")]
     pub own_login: bool,
     /// it is started under a sandboxed profile alone
     #[prost(bool, tag = "5")]
     pub only_boxed: bool,
+    /// what its sessions run under when none is picked; `local` for its own login
+    #[prost(string, tag = "6")]
+    pub account: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}
@@ -7504,6 +7512,9 @@ pub struct Sample {
 pub struct SetNodeRequest {
     #[prost(string, tag = "1")]
     pub node: ::prost::alloc::string::String,
+    /// whose sessions run under `account`; empty: `claude-code`'s
+    #[prost(string, tag = "4")]
+    pub harness: ::prost::alloc::string::String,
     #[prost(oneof = "set_node_request::Change", tags = "2, 3")]
     pub change: ::core::option::Option<set_node_request::Change>,
 }

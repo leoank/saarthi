@@ -16,11 +16,11 @@ service Accounts {
 
 message Account {
   string name = 1;              // never `local`, which is a machine's own
-  string provider = 2;          // `anthropic`
+  string provider = 2;          // `anthropic`, or a server of the hub's owner's own by its name (ADR-0108)
   Kind kind = 3;
   string person = 4;            // whose it is
   int64 first_seen_ms = 5;
-  int64 expires_ms = 6;
+  int64 expires_ms = 6;         // 0: it has no end that anybody said, as a key has none
   bool expiry_set = 7;          // by hand; else a year after it was first seen
   string default_model = 8;     // empty: the harness's own
   saarthi.event.v2.Windows windows = 9; // its quota as last heard, absent when never
@@ -28,6 +28,7 @@ message Account {
   bool can_set = 11;            // whether this caller may
   repeated string shared_with = 12; // people beside its owner, as the owner and an admin are told
   bool can_share = 13;          // whether this caller may
+  repeated string harnesses = 14; // which can run under it; none said by a hub before 0.32, whose are `claude-code`'s
 
   enum Kind {
     KIND_UNSPECIFIED = 0;

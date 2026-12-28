@@ -227,11 +227,14 @@ pub(super) fn accounts(f: &mut Frame, area: Rect, s: &State, now_ms: i64) {
     for (i, a) in s.live.accounts.iter().enumerate() {
         let shared = account_sharing(a, &s.live.accounts, &s.live.quotas, &s.live.weeks);
         let days = (a.expires_ms - now_ms) / 86_400_000;
-        let left = format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" });
+        let left = match a.expires_ms {
+            0 => format!("   a key at {}", a.provider),
+            _ => format!("   token expires in {days} d{}", if a.expiry_set { "" } else { " (estimated)" }),
+        };
         let mut head = vec![
             Span::styled(format!(" {}", a.name), t::strong()),
             Span::styled(both(&shared.whose, &shared.with), t::soft()),
-            Span::styled(left, if days < 30 { t::bad() } else { t::dim() }),
+            Span::styled(left, if a.expires_ms > 0 && days < 30 { t::bad() } else { t::dim() }),
         ];
         if !a.default_model.is_empty() {
             head.push(Span::styled(format!(" · default model {}", a.default_model), t::dim()));

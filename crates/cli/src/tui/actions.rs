@@ -559,7 +559,7 @@ async fn call(hub: &Hub, action: Action) -> Result<Did, CoreError> {
             noted(if on { "keep awake on" } else { "keep awake off" }, hub.set_keep_awake(node, on).await?)
         }
         Action::SetDefaultAccount { node, name } => {
-            hub.set_default_claude_token(node, name.clone()).await?;
+            hub.set_default_claude_token(node, name.clone(), String::new()).await?;
             if name.is_empty() { "now on its own login".into() } else { format!("now under {name}") }
         }
         Action::SetExpiry { name, expires_ms } => {

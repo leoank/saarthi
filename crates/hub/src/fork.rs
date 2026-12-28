@@ -450,6 +450,7 @@ impl Hub {
         let account = self.account(&under)?;
         let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model, &beside.mode);
         let _place = self.may_start(client, by, &r.to_node_id, context).await?;
+        self.goes_with(&r.to_node_id, &parent.harness, &under.name, &under.model).await?;
         // `both` are its labels, and its directory's rules give it what it has none of.
         if !by.again {
             self.has_room(&under.name, &self.spender(client, &r.to_node_id, &both, &r.cwd).await?).await?;

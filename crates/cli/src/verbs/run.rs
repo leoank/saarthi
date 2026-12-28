@@ -1086,7 +1086,11 @@ async fn node(out: Out, hub: &Hub, args: args::Node, since: Option<i64>) -> Did 
         _ => None,
     };
     if change.is_some() {
-        let r = hub.ask(v2::SetNodeRequest { node, change }, |c, r| async move { c.nodes().set(r).await }).await?;
+        let r = hub
+            .ask(v2::SetNodeRequest { node, change, harness: args.agent.unwrap_or_default() }, |c, r| async move {
+                c.nodes().set(r).await
+            })
+            .await?;
         return over(out, &r.note);
     }
     if let Some(since_ms) = since {
@@ -1217,6 +1221,9 @@ fn about_text(a: &forms::About) -> String {
 
 fn account_line(a: &forms::Account) -> String {
     let mut line = a.name.clone();
+    if let Some(provider) = a.provider.as_deref().filter(|p| *p != "anthropic") {
+        line += &format!("  at {provider}");
+    }
     if let Some(person) = &a.person {
         line += &format!("  {person}'s");
     }

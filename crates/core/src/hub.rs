@@ -490,7 +490,11 @@ impl Hub {
 
     /// Switches a node's keep-awake hold on or off (ADR-0031).
     pub async fn set_keep_awake(&self, node_id: String, on: bool) -> Result<String, CoreError> {
-        let req = v2::SetNodeRequest { node: node_id, change: Some(set_node_request::Change::KeepAwake(on)) };
+        let req = v2::SetNodeRequest {
+            node: node_id,
+            change: Some(set_node_request::Change::KeepAwake(on)),
+            ..Default::default()
+        };
         Ok(self.ask(req, |c, r| async move { c.nodes().set(r).await }).await?.note)
     }
 
@@ -558,11 +562,17 @@ impl Hub {
         Ok(got.models.into_iter().map(Into::into).collect())
     }
 
-    /// Sets the token a node's spawned sessions run under when none is picked; empty for
-    /// the node's own login.
-    pub async fn set_default_claude_token(&self, node_id: String, name: String) -> Result<(), CoreError> {
+    /// Sets the account that an agent's sessions run under on a node when none is picked, of `claude-code` when it is not
+    /// said; an empty name for the node's own login.
+    #[uniffi::method(default(harness = ""))]
+    pub async fn set_default_claude_token(
+        &self,
+        node_id: String,
+        name: String,
+        harness: String,
+    ) -> Result<(), CoreError> {
         let change = Some(set_node_request::Change::Account(named(name)));
-        let req = v2::SetNodeRequest { node: node_id, change };
+        let req = v2::SetNodeRequest { node: node_id, change, harness };
         self.ask(req, |c, r| async move { c.nodes().set(r).await }).await.map(|_| ())
     }
 

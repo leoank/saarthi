@@ -722,12 +722,15 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     );
     assert_eq!(nodes.name_for(&format!("Bearer {new_mac}")), None);
     let claude = Accounts::parse("").unwrap();
-    claude.load(&hub.db, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz).await.unwrap();
+    claude.load(&hub.db, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz, &hub.servers).await.unwrap();
     assert_eq!(claude.names(), ["kept"]);
     assert_eq!(claude.get("kept").as_deref(), Some("sk-ant-oat01-kept"));
     // Under another key it does not open, and is left out.
     let other = Accounts::parse("").unwrap();
-    other.load(&hub.db, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz).await.unwrap();
+    other
+        .load(&hub.db, Some(&SecretsKey::parse(&KEY.replace('0', "f")).unwrap()), &hub.authz, &hub.servers)
+        .await
+        .unwrap();
     assert!(other.names().is_empty());
 }
 
@@ -859,7 +862,7 @@ async fn two_changes_of_who_may_what_at_once_leave_the_record_and_the_rule_as_on
             },
             async {
                 later(2).await;
-                saarthi_hub::accounts::add(&hub, &name, &secret, &ana, "x").await
+                saarthi_hub::accounts::add(&hub, &name, "", &secret, &ana, "x").await
             },
             async {
                 later(3).await;

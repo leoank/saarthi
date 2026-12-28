@@ -10,7 +10,7 @@ use tonic::Status;
 use super::internal;
 use crate::accounts::Account;
 use crate::authz::Res;
-use crate::db::Filter;
+use crate::db::{Filter, NodeRow};
 use crate::node_service::Hub;
 use crate::stats::{DAYS, Scope};
 use crate::who::Who;
@@ -25,8 +25,13 @@ impl Hub {
         let names: Vec<String> =
             self.accounts.names().into_iter().filter(|name| self.views_account(who, name)).collect();
         let nodes = self.nodes_for(who).await?;
+        let mut others = HashMap::new();
+        for n in &nodes {
+            others.insert(n.id.clone(), self.db.default_accounts(&n.id).await.map_err(internal)?);
+        }
         let usual = |a: Account| {
-            let on = nodes.iter().filter(|n| n.default_account == a.name).map(|n| n.name.clone()).collect();
+            let is = |n: &&NodeRow| n.default_account == a.name || others[&n.id].values().any(|name| *name == a.name);
+            let on = nodes.iter().filter(is).map(|n| n.name.clone()).collect();
             (a, on)
         };
         Ok(self.accounts_now(&names).await?.into_iter().map(usual).collect())

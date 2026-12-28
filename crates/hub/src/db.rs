@@ -521,28 +521,39 @@ impl Db {
         Ok(())
     }
 
-    /// The account a node's spawned sessions run under when none is picked; empty for
-    /// its own login.
     /// The id of the node registered under `name`, if it ever registered.
     pub async fn node_id(&self, name: &str) -> Result<Option<String>> {
         Ok(sqlx::query_scalar("SELECT id FROM nodes WHERE name = ?1").bind(name).fetch_optional(&self.pool).await?)
     }
 
-    pub async fn default_account(&self, node_id: &str) -> Result<Option<String>> {
-        Ok(sqlx::query_scalar("SELECT default_account FROM nodes WHERE id = ?1")
-            .bind(node_id)
-            .fetch_optional(&self.pool)
-            .await?)
+    /// The account that a harness's sessions run under on a node when none is picked; empty for its own login.
+    pub async fn default_account(&self, node_id: &str, harness: &str) -> Result<String> {
+        let sql = match harness {
+            CLAUDE => "SELECT default_account FROM nodes WHERE id = ?1 AND ?2 <> ''",
+            _ => "SELECT account FROM node_accounts WHERE node_id = ?1 AND harness = ?2",
+        };
+        let name: Option<String> =
+            sqlx::query_scalar(sql).bind(node_id).bind(harness).fetch_optional(&self.pool).await?;
+        Ok(name.unwrap_or_default())
     }
 
-    /// Sets a node's default account; false when there is no such node.
-    pub async fn set_default_account(&self, node_id: &str, name: &str) -> Result<bool> {
-        let done = sqlx::query("UPDATE nodes SET default_account = ?2 WHERE id = ?1")
-            .bind(node_id)
-            .bind(name)
-            .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected() == 1)
+    /// Those of a node's other harnesses, each with its account.
+    pub async fn default_accounts(&self, node_id: &str) -> Result<HashMap<String, String>> {
+        let all = sqlx::query_as("SELECT harness, account FROM node_accounts WHERE node_id = ?1").bind(node_id);
+        Ok(all.fetch_all(&self.pool).await?.into_iter().collect())
+    }
+
+    /// Sets one of them; false when there is no such node.
+    pub async fn set_default_account(&self, node_id: &str, harness: &str, name: &str) -> Result<bool> {
+        let sql = match (harness, name) {
+            (CLAUDE, _) => "UPDATE nodes SET default_account = ?3 WHERE id = ?1 AND ?2 <> ''",
+            (_, "") => "DELETE FROM node_accounts WHERE node_id = ?1 AND harness = ?2 AND ?3 = ''",
+            _ => {
+                "INSERT OR REPLACE INTO node_accounts (node_id, harness, account) SELECT id, ?2, ?3 FROM nodes WHERE id = ?1"
+            }
+        };
+        let done = sqlx::query(sql).bind(node_id).bind(harness).bind(name).execute(&self.pool).await?;
+        Ok(done.rows_affected() == 1 || (name.is_empty() && self.node(node_id).await?.is_some()))
     }
 
     /// Records who launched session `id` on the node (ADR-0082), its labels and the account, profile and mode
@@ -1098,6 +1109,9 @@ pub(crate) async fn may_name(c: &mut sqlx::SqliteConnection, node_id: &str, id: 
     .await?;
     Ok(of.is_none_or(|of| of == node_id))
 }
+
+/// The harness whose usual account is on its node's own row, as it was the only one.
+pub(crate) const CLAUDE: &str = "claude-code";
 
 const KNOWN_AS: &str = "SELECT id FROM sessions WHERE node_id = ?1 AND harness = ?2 AND harness_session = ?3
        AND harness_session <> ''

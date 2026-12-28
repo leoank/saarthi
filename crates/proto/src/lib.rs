@@ -46,7 +46,8 @@ pub mod control {
         /// Goes up by one with what is added to the package. 2: `OpenRequest.tool_name`. 3: `Quotas`, `Failure.spent`,
         /// `Session.waits`, `at_quota` of a turn's end and an agent, `Profile.audit`, `OpenRequest.call`, and invites:
         /// `Hub.Invited`, `Hub.Redeem`, `Admin.Invites`, `Admin.Withdraw`; `Nodes.LookAtFolder`, `Nodes.TrustFolder`,
-        /// `Session.unfollowed`. 4: `Sessions.Count`, and `Filter.remote` of a list.
+        /// `Session.unfollowed`. 4: `Sessions.Count`, `Filter.remote` of a list,
+        /// `Account.harnesses`, `Harness.account` and `SetNodeRequest.harness`.
         pub const REVISION: u32 = 4;
 
         include!("generated/saarthi.control.v2.rs");

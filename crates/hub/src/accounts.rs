@@ -20,6 +20,7 @@ use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
 use crate::people::{SecretsKey, active_person, conflict, internal};
 use crate::quotas::{Quota, Whom};
+use crate::servers::{ANTHROPIC, Servers};
 
 /// A year, the life of a `setup-token` token, from when the hub first reads it.
 pub const LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
@@ -30,10 +31,27 @@ pub const REMIND_MS: i64 = 30 * 24 * 3600 * 1000;
 /// What a start calls the machine's own login, which no account may be called.
 pub const LOCAL: &str = "local";
 
-/// The tokens by account, each with whether it is from the file. Those added on the admin page come and go
-/// while the hub runs.
+/// The secrets by account. Those added on the admin page come and go while the hub runs.
 #[derive(Default)]
-pub struct Accounts(RwLock<BTreeMap<String, (String, bool)>>);
+pub struct Accounts(RwLock<BTreeMap<String, Held>>);
+
+#[derive(Clone)]
+struct Held {
+    secret: String,
+    provider: String,
+    /// It is from the file.
+    file: bool,
+}
+
+/// What an account of `provider` is, as the table has it.
+fn kind(provider: &str) -> &'static str {
+    if provider == ANTHROPIC { "oauth-token" } else { "api-key" }
+}
+
+/// What a secret is sealed beside: another provider's does not open under a hub that would send it to Anthropic (ADR-0108).
+fn beside(name: &str, provider: &str) -> String {
+    if provider == ANTHROPIC { name.into() } else { format!("{name}\n{provider}") }
+}
 
 // Never print a value, even in a debug log.
 impl std::fmt::Debug for Accounts {
@@ -51,8 +69,9 @@ pub struct Account {
     /// Whose it is; the owner's, of one that the record has as nobody's.
     pub person: String,
     pub first_seen_ms: i64,
+    /// 0 for a key that has no end that anybody said.
     pub expires_ms: i64,
-    /// By hand; else a year after it was first seen.
+    /// By hand; else a year after it was first seen, for a token.
     pub expiry_set: bool,
     /// Empty for the harness's own.
     pub default_model: String,
@@ -90,23 +109,25 @@ impl Accounts {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let mut map: BTreeMap<String, (String, bool)> = BTreeMap::new();
+        let mut map: BTreeMap<String, Held> = BTreeMap::new();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let mut parts = line.split_whitespace();
-            let (Some(name), Some(token), None) = (parts.next(), parts.next(), parts.next()) else {
-                bail!("line {}: expected `<name> <token>`", n + 1);
+            let (name, provider, token) = match line.split_whitespace().collect::<Vec<_>>()[..] {
+                [name, token] => (name, ANTHROPIC, token),
+                [name, provider, token] => (name, provider, token),
+                _ => bail!("line {}: expected `<name> <token>`, or `<name> <provider> <key>`", n + 1),
             };
             if let Err(why) = valid_name(name) {
                 bail!("line {}: {why}", n + 1);
             }
-            if map.values().any(|(t, _)| t == token) {
+            if map.values().any(|h| h.secret == token) {
                 bail!("line {}: the same token under two names", n + 1);
             }
-            if map.insert(name.to_string(), (token.to_string(), true)).is_some() {
+            let held = Held { secret: token.into(), provider: provider.into(), file: true };
+            if map.insert(name.to_string(), held).is_some() {
                 bail!("line {}: {name} named twice", n + 1);
             }
         }
@@ -116,11 +137,19 @@ impl Accounts {
     /// At start: of the file's, the ones revoked from the admin page go, while the file has the same token under
     /// the name; those added on the page are opened with the key and put beside them, a name in both being the
     /// file's, whatever became of the page's; and the table is brought up to the tokens there are. Without the key the page's are left out, and
-    /// said so.
-    pub async fn load(&self, db: &Db, key: Option<&SecretsKey>, authz: &Authz) -> Result<()> {
-        let rows = sqlx::query("SELECT name, person, fingerprint, nonce, sealed, added_ms, revoked_ms FROM accounts")
-            .fetch_all(&db.pool)
-            .await?;
+    /// said so, and so is one of a provider that the hub does not offer.
+    pub async fn load(&self, db: &Db, key: Option<&SecretsKey>, authz: &Authz, servers: &Servers) -> Result<()> {
+        let of = |name: &str| self.provider(name).unwrap_or_default();
+        for (name, why) in self.names().iter().filter_map(|n| Some((n, servers.offers(&of(n)).err()?))) {
+            // By its place in the line it may be the key, for a file that has the two the other way round.
+            tracing::error!(%name, "an account of the file is left out: {}", why.replace(&of(name), "of that name"));
+            self.remove(name);
+        }
+        let rows = sqlx::query(
+            "SELECT name, provider, person, fingerprint, nonce, sealed, added_ms, revoked_ms FROM accounts",
+        )
+        .fetch_all(&db.pool)
+        .await?;
         for r in &rows {
             let (name, print): (String, String) = (r.get("name"), r.get("fingerprint"));
             let revoked = r.get::<Option<i64>, _>("revoked_ms").is_some();
@@ -141,28 +170,38 @@ impl Accounts {
             else {
                 continue;
             };
+            let provider: String = r.get("provider");
+            if let Err(why) = servers.offers(&provider) {
+                tracing::error!(%name, "an account added on the admin page is left out: {why}");
+                continue;
+            }
             let Some(key) = key else {
                 tracing::warn!(%name, "an account added on the admin page is left out: the hub has no --secrets-key-file");
                 continue;
             };
-            match key.open(&name, &nonce, &sealed) {
-                Ok(token) => self.insert(&name, &token),
+            match key.open(&beside(&name, &provider), &nonce, &sealed) {
+                Ok(token) => self.insert(&name, &provider, &token),
                 Err(e) => {
                     tracing::error!(%name, error = %format!("{e:#}"), "an account added on the admin page is left out")
                 }
             }
         }
-        db.sync_accounts(&self.fingerprints(), now_ms()).await?;
+        db.sync_accounts(&self.told(), now_ms()).await?;
         tell(db, authz, "").await
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
-        self.0.read().unwrap().get(name).map(|(token, _)| token.clone())
+        self.0.read().unwrap().get(name).map(|h| h.secret.clone())
     }
 
-    /// Every name with its token's fingerprint.
-    fn fingerprints(&self) -> Vec<(String, String)> {
-        self.0.read().unwrap().iter().map(|(n, (t, _))| (n.clone(), fingerprint(t))).collect()
+    pub fn provider(&self, name: &str) -> Option<String> {
+        self.0.read().unwrap().get(name).map(|h| h.provider.clone())
+    }
+
+    /// Every name with its provider and its secret's fingerprint.
+    fn told(&self) -> Vec<(String, String, String)> {
+        let one = |(n, h): (&String, &Held)| (n.clone(), h.provider.clone(), fingerprint(&h.secret));
+        self.0.read().unwrap().iter().map(one).collect()
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -170,11 +209,12 @@ impl Accounts {
     }
 
     fn is_the_files(&self, name: &str) -> bool {
-        self.0.read().unwrap().get(name).is_some_and(|(_, file)| *file)
+        self.0.read().unwrap().get(name).is_some_and(|h| h.file)
     }
 
-    fn insert(&self, name: &str, token: &str) {
-        self.0.write().unwrap().insert(name.to_string(), (token.to_string(), false));
+    fn insert(&self, name: &str, provider: &str, secret: &str) {
+        let held = Held { secret: secret.into(), provider: provider.into(), file: false };
+        self.0.write().unwrap().insert(name.to_string(), held);
     }
 
     pub fn remove(&self, name: &str) -> bool {
@@ -311,11 +351,11 @@ fn account(r: &SqliteRow) -> Account {
     let set: Option<i64> = r.get("expires_ms");
     Account {
         name: r.get("name"),
+        expires_ms: set.unwrap_or(if r.get::<&str, _>("kind") == "api-key" { 0 } else { first_seen_ms + LIFETIME_MS }),
         provider: r.get("provider"),
         kind: r.get("kind"),
         person: Some(r.get::<String, _>("person")).filter(|p| !p.is_empty()).unwrap_or_else(|| r.get("owner")),
         first_seen_ms,
-        expires_ms: set.unwrap_or(first_seen_ms + LIFETIME_MS),
         expiry_set: set.is_some(),
         default_model: r.get("default_model"),
         windows: r.get::<Option<i64>, _>("windows_ms").map(|time_ms| Windows {
@@ -333,21 +373,26 @@ impl Db {
     /// Brings the table up to the tokens the hub holds: a new name is first seen now; a known name whose
     /// fingerprint changed has a renewed token, first seen now, with its hand-set expiry, reminder and usage
     /// cleared and its revocation over. Names it holds no more keep their rows.
-    async fn sync_accounts(&self, fingerprints: &[(String, String)], now_ms: i64) -> Result<()> {
+    async fn sync_accounts(&self, held: &[(String, String, String)], now_ms: i64) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        for (name, fp) in fingerprints {
+        for (name, provider, fp) in held {
             sqlx::query(
-                "INSERT INTO accounts (name, fingerprint, first_seen_ms) VALUES (?1, ?2, ?3)
+                "INSERT INTO accounts (name, fingerprint, first_seen_ms, provider, kind) VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (name) DO UPDATE SET
+                   -- Another provider's models are others.
+                   default_model = CASE provider WHEN excluded.provider THEN default_model ELSE '' END,
+                   provider = excluded.provider, kind = excluded.kind,
                    fingerprint = excluded.fingerprint, first_seen_ms = excluded.first_seen_ms,
                    expires_ms = NULL, reminded_ms = NULL, windows_ms = NULL,
                    five_hour_pct = NULL, five_hour_resets_s = NULL,
                    seven_day_pct = NULL, seven_day_resets_s = NULL, revoked_ms = NULL, revoked_by = NULL
-                 WHERE accounts.fingerprint <> excluded.fingerprint",
+                 WHERE accounts.fingerprint <> excluded.fingerprint OR accounts.provider <> excluded.provider",
             )
             .bind(name)
             .bind(fp)
             .bind(now_ms)
+            .bind(provider)
+            .bind(kind(provider))
             .execute(&mut *tx)
             .await?;
         }
@@ -419,7 +464,7 @@ impl Db {
     pub async fn claim_expiry_reminder(&self, name: &str, now_ms: i64) -> Result<bool> {
         let done = sqlx::query(
             "UPDATE accounts SET reminded_ms = ?2
-             WHERE name = ?1 AND reminded_ms IS NULL
+             WHERE name = ?1 AND reminded_ms IS NULL AND (kind <> 'api-key' OR expires_ms IS NOT NULL)
                AND coalesce(expires_ms, first_seen_ms + ?3) - ?4 <= ?2",
         )
         .bind(name)
@@ -501,16 +546,20 @@ const OTHERS: [(&str, &str); 8] = [
 ];
 
 /// An account added on the admin page, its token sealed, for a person; needs the key.
-pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> Result<(), Status> {
+pub async fn add(hub: &Hub, name: &str, provider: &str, token: &str, person: &str, by: &str) -> Result<(), Status> {
+    let provider = if provider.is_empty() { ANTHROPIC } else { provider };
+    hub.servers.offers(provider).map_err(Status::invalid_argument)?;
+    let theirs = provider == ANTHROPIC;
     let Some(key) = &hub.secrets_key else {
         return Err(Status::failed_precondition("the hub has no --secrets-key-file to keep an account's token under"));
     };
     valid_name(name).map_err(Status::invalid_argument)?;
     let token = token.trim();
     if token.is_empty() || token.chars().any(char::is_whitespace) {
-        return Err(Status::invalid_argument("paste the token `claude setup-token` printed"));
+        let what = if theirs { "the token `claude setup-token` printed" } else { "the key that the server asks for" };
+        return Err(Status::invalid_argument(format!("paste {what}")));
     }
-    if let Some((_, whose)) = OTHERS.iter().find(|(begins, _)| token.starts_with(begins)) {
+    if let (true, Some((_, whose))) = (theirs, OTHERS.iter().find(|(begins, _)| token.starts_with(begins))) {
         return Err(Status::invalid_argument(format!(
             "that is a key of {whose}'s, and an account is Claude's: paste the token `claude setup-token` printed"
         )));
@@ -522,9 +571,12 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
     if hub.accounts.get(name).is_some() {
         return Err(conflict(format!("the hub has an account named {name}")));
     }
-    let (nonce, sealed) = key.seal(name, token);
+    let (nonce, sealed) = key.seal(&beside(name, provider), token);
     let now = now_ms();
-    hub.db.sync_accounts(&[(name.to_string(), fingerprint(token))], now).await.map_err(internal)?;
+    hub.db
+        .sync_accounts(&[(name.to_string(), provider.to_string(), fingerprint(token))], now)
+        .await
+        .map_err(internal)?;
     sqlx::query(
         "UPDATE accounts SET person = ?2, nonce = ?3, sealed = ?4, added_ms = ?5, added_by = ?6, revoked_ms = NULL,
            revoked_by = NULL WHERE name = ?1",
@@ -538,9 +590,9 @@ pub async fn add(hub: &Hub, name: &str, token: &str, person: &str, by: &str) -> 
     .execute(&hub.db.pool)
     .await
     .map_err(internal)?;
-    hub.accounts.insert(name, token);
+    hub.accounts.insert(name, provider, token);
     tell(&hub.db, &hub.authz, name).await.map_err(internal)?;
-    tracing::info!(%name, %person, %by, "account added");
+    tracing::info!(%name, %provider, %person, %by, "account added");
     Ok(())
 }
 
@@ -586,7 +638,7 @@ pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
         let file =
             if live { hub.accounts.is_the_files(&a.name) } else { r.get::<Option<i64>, _>("added_ms").is_none() };
         json!({
-            "name": a.name, "kind": a.kind, "person": if file { hub.authz.owner().to_string() } else { a.person }, "bootstrap": file,
+            "name": a.name, "provider": a.provider, "kind": a.kind, "person": if file { hub.authz.owner().to_string() } else { a.person }, "bootstrap": file,
             "created_ms": r.get::<Option<i64>, _>("added_ms").filter(|_| !file),
             "created_by": r.get::<Option<String>, _>("added_by").filter(|_| !file),
             "revoked_ms": r.get::<Option<i64>, _>("revoked_ms").filter(|_| !live),
@@ -608,7 +660,7 @@ mod tests {
         assert_eq!(fingerprint("sk-a").len(), 16);
         assert_ne!(fingerprint("sk-a"), fingerprint("sk-b"));
         assert!(!format!("{t:?}").contains("sk-"));
-        for bad in ["work", "a sk-b c", "a sk-t\na sk-u", "a sk-t\nb sk-t", "wo/rk sk-t", "local sk-t"] {
+        for bad in ["work", "a b sk-c d", "a sk-t\na sk-u", "a sk-t\nb sk-t", "wo/rk sk-t", "local sk-t"] {
             let why = Accounts::parse(bad).unwrap_err().to_string();
             assert!(!why.contains("sk-"), "{why}");
         }
@@ -618,7 +670,7 @@ mod tests {
     async fn a_renewed_token_starts_its_year_again_and_reminds_once_per_expiry() {
         let dir = tempfile::tempdir().unwrap();
         let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
-        let fp = |n: &str, f: &str| vec![(n.to_string(), f.to_string())];
+        let fp = |n: &str, f: &str| vec![(n.to_string(), ANTHROPIC.to_string(), f.to_string())];
         db.sync_accounts(&fp("work", "aaaa"), 1_000).await.unwrap();
         // The same token at the next start: nothing changes.
         db.sync_accounts(&fp("work", "aaaa"), 2_000).await.unwrap();
@@ -700,7 +752,7 @@ mod tests {
         let authz = Authz::new(crate::authz::DEFAULT_POLICIES, [], []).unwrap();
         let start = async |text: &str| {
             let accounts = Accounts::parse(text).unwrap();
-            accounts.load(&db, None, &authz).await.unwrap();
+            accounts.load(&db, None, &authz, &Default::default()).await.unwrap();
             accounts.names()
         };
         assert_eq!(start("work sk-a\nhome sk-h").await, ["home", "work"]);
@@ -712,6 +764,48 @@ mod tests {
         assert_eq!(start("work sk-new\nhome sk-h").await, ["home", "work"]);
         assert_eq!(start("work sk-new").await, ["work"]);
     }
+
+    /// A key at a server of one's own is one of that server's and of nobody else's.
+    #[tokio::test]
+    async fn an_account_at_a_server_is_there_with_its_server_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("hub.db")).await.unwrap();
+        let authz = Authz::new(crate::authz::DEFAULT_POLICIES, [], []).unwrap();
+        let servers = Servers::parse(crate::servers::tests::FILE).unwrap();
+        let key = SecretsKey::parse(&"ab".repeat(32)).unwrap();
+        let there = async |text: &str, servers: &Servers| {
+            let accounts = Accounts::parse(text).unwrap();
+            accounts.load(&db, Some(&key), &authz, servers).await.unwrap();
+            accounts.names()
+        };
+        let file = "work sk-a\nmine qwen sk-q\nkey openai sk-o";
+        assert_eq!(there(file, &servers).await, ["mine", "work"]);
+        assert_eq!(there(file, &Servers::default()).await, ["work"], "nowhere to send it");
+        let mine = &db.accounts(&["mine".into()]).await.unwrap()[0];
+        assert_eq!((mine.provider.as_str(), mine.kind.as_str(), mine.expires_ms), ("qwen", "api-key", 0));
+        assert!(!db.claim_expiry_reminder("mine", i64::MAX / 2).await.unwrap(), "no end that anybody said");
+        db.set_account_model("mine", "qwen4-35b-a3b").await.unwrap();
+        // The same words as a token of Claude's: its model was the server's.
+        assert_eq!(there("mine sk-q", &servers).await, ["mine"]);
+        let mine = &db.accounts(&["mine".into()]).await.unwrap()[0];
+        assert_eq!((mine.provider.as_str(), mine.default_model.as_str()), ("anthropic", ""));
+
+        // One of the page's, which a hub of 0.31 would send to Anthropic if it could open it.
+        let (nonce, sealed) = key.seal(&beside("page", "qwen"), "sk-p");
+        assert!(key.open("page", &nonce, &sealed).is_err());
+        sqlx::query(
+            "INSERT INTO accounts (name, provider, kind, person, fingerprint, first_seen_ms, nonce, sealed, added_ms)
+             VALUES ('page', 'qwen', 'api-key', '', 'x', 1, ?1, ?2, 1)",
+        )
+        .bind(nonce)
+        .bind(sealed)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(there("", &servers).await, ["page"]);
+        assert!(there("", &Servers::default()).await.is_empty());
+    }
+
     async fn with_a_page(db: &Db, name: &str, person: &str, token: &str) -> SecretsKey {
         let key = SecretsKey::parse(&"ab".repeat(32)).unwrap();
         let (nonce, sealed) = key.seal(name, token);
@@ -739,7 +833,7 @@ mod tests {
         let key = with_a_page(&db, "local", "ana", "sk-ana").await;
         with_a_page(&db, "team", "ana", "sk-team").await;
         let accounts = Accounts::parse("").unwrap();
-        accounts.load(&db, Some(&key), &authz).await.unwrap();
+        accounts.load(&db, Some(&key), &authz, &Default::default()).await.unwrap();
         assert_eq!(accounts.names(), ["team"]);
     }
 
@@ -758,7 +852,7 @@ mod tests {
                 .unwrap();
             for _ in 0..2 {
                 let accounts = Accounts::parse(&format!("team {token}")).unwrap();
-                accounts.load(&db, Some(&key), &authz).await.unwrap();
+                accounts.load(&db, Some(&key), &authz, &Default::default()).await.unwrap();
                 assert_eq!(accounts.names(), ["team"], "{token}");
             }
             let left: (String, Option<i64>, Option<String>, Option<i64>) =

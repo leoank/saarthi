@@ -233,7 +233,7 @@ fn accounts_line(s: &State, now_ms: i64, width: usize) -> Line<'static> {
                 }
             }
             let days = (a.expires_ms - now_ms) / 86_400_000;
-            if days_too || days < 30 {
+            if a.expires_ms > 0 && (days_too || days < 30) {
                 spans.push(Span::styled(format!(" · {days}d left"), if days < 30 { t::bad() } else { t::dim() }));
             }
         }

@@ -315,10 +315,11 @@
 
 <dialog id="dlg-claude">
   <form>
-    <div class="head"><h2>add a Claude account</h2></div>
+    <div class="head"><h2>add an account</h2></div>
     <label class="field"><span>name</span><input name="name" required pattern="[A-Za-z0-9_\-]+" autocomplete="off" placeholder="work, personal"></label>
     <label class="field"><span>for</span><select name="person"></select></label>
-    <label class="field"><span>token, from <code>claude setup-token</code></span><input name="token" type="password" required autocomplete="off"></label>
+    <label class="field" id="account-at"><span>at</span><select name="provider"></select></label>
+    <label class="field"><span id="account-secret"></span><input name="token" type="password" required autocomplete="off"></label>
     <p class="hint">Kept encrypted under the hub's secrets key and never shown again.</p>
     <div class="actions-row"><span class="spacer"></span><button type="button" class="btn prompt" data-close>cancel</button><button class="btn prompt does">add the account</button></div>
   </form>

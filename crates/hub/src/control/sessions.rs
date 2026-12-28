@@ -126,18 +126,28 @@ impl Hub {
         self.has_account(&under.name).map_err(|_| {
             Status::failed_precondition(format!("the hub has no account named {} ({})", under.name, under.why))
         })?;
-        Ok(Some(node::Account { name: under.name.clone() }))
+        let server = self.server_of(&under.name);
+        Ok(Some(node::Account {
+            name: under.name.clone(),
+            provider: server.map(|s| s.name.clone()).unwrap_or_default(),
+            models: server.map(|s| s.told()).unwrap_or_default(),
+        }))
     }
 
     /// Starts a session under an id given here, so that a client can open it as soon as this returns.
     pub(crate) async fn begin(&self, client: &Who, by: &Attempt, b: Begin) -> Result<Begun, Status> {
         check_labels(&b.beside.labels)?;
-        let usual = self.db.default_account(&b.node).await.map_err(internal)?.unwrap_or_default();
+        let harness = match b.harness.is_empty() {
+            true => self.live.offers(&b.node).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default(),
+            false => b.harness.clone(),
+        };
+        let usual = self.db.default_account(&b.node, &harness).await.map_err(internal)?;
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
         self.may_use_usual(client, &under)?;
         let account = self.account(&under)?;
         let context = spawn_context(&b.node, &b.profile, &under.name, &under.model, &b.beside.mode);
         let _place = self.may_start(client, by, &b.node, context).await?;
+        self.goes_with(&b.node, &harness, &under.name, &under.model).await?;
         let (held, _) = b.beside.held(&Default::default());
         self.may_hold(client, &b.node, &held.bounds, &b.was, &b.beside.extras)?;
         // Asked again, it may have been made.
@@ -230,6 +240,7 @@ impl Hub {
         if !prompt.is_empty() {
             self.may_session(client, "Prompt", node, id, json!({})).await?;
         }
+        self.goes_with(node, &session.harness, &under.name, &under.model).await?;
         let account_ = self.account(&under)?;
         if !by.again {
             let whose = self.spends(&session).await?;
@@ -440,6 +451,7 @@ impl Hub {
         };
         self.may_session(client, "SwitchAccount", node, id, account_context(account)).await?;
         self.account(&Under { name: account.into(), model: String::new(), why: "picked" })?;
+        self.goes_with(node, &session.harness, account, "").await?;
         let done = |note| Ok(CommandResult { ok: true, note, ..Default::default() });
         if session.account == account {
             return done(format!("already under {account}"));
@@ -455,6 +467,15 @@ impl Hub {
             let why = Why::Unsupported(Unsupported { what: "account".into() });
             return Err(fail(
                 "a session that runs cannot be moved to its machine's own login: end it and resume it so",
+                why,
+            ));
+        }
+        if self.accounts.provider(&session.account) != self.accounts.provider(account) && !session.account.is_empty() {
+            let why = Why::Unsupported(Unsupported { what: "account".into() });
+            return Err(fail(
+                format!(
+                    "{account} is another provider's, with other models: end the session and resume it under {account}"
+                ),
                 why,
             ));
         }

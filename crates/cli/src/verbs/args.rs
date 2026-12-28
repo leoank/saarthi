@@ -541,6 +541,9 @@ pub struct Node {
     pub shells: bool,
     #[arg(long, value_parser = ["on", "off"])]
     pub keep_awake: Option<String>,
+    /// With `--account` or `--own-login`: of which agent the sessions are, `pi`; Claude Code's when it is not said.
+    #[arg(long, value_name = "AGENT")]
+    pub agent: Option<String>,
     /// Its sessions run under this account of the hub's when none is picked.
     #[arg(long, value_parser = id)]
     pub account: Option<String>,

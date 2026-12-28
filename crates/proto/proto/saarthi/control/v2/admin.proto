@@ -209,7 +209,7 @@ message RevokeCredentialResponse {
 
 message AddAccountRequest {
   string name = 1;
-  string provider = 2;
+  string provider = 2;          // empty: `anthropic`; else a server that the hub's own configuration names
   string secret = 3;
   string person = 4;
 }

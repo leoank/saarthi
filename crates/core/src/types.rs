@@ -94,7 +94,7 @@ pub struct ClaudeTokenInfo {
     /// Whose it is.
     pub person: String,
     pub first_seen_ms: i64,
-    /// Set by hand, else a year after first seen.
+    /// Set by hand, else a year after first seen; 0 for a key, which has no end that anybody said.
     pub expires_ms: i64,
     pub expiry_set: bool,
     /// When a session under it last reported the account's windows; 0 for never.
@@ -112,6 +112,10 @@ pub struct ClaudeTokenInfo {
     pub can_set: bool,
     /// The people beside its owner who may use it (ADR-0113), as the owner and an admin are told.
     pub shared_with: Vec<String>,
+    /// `anthropic`, or a server of the hub's owner's own by its name (ADR-0108).
+    pub provider: String,
+    /// The agents that run under it; none said by a hub before 0.32 ([`runs_under`](crate::runs_under)).
+    pub harnesses: Vec<String>,
 }
 
 /// One slice of a group's usage (ADR-0088): an account, a model or an effort.
@@ -554,14 +558,14 @@ pub(super) fn notebooks(node_id: &str, body: &[u8]) -> Result<Vec<NotebookInfo>,
 }
 
 /// The machine's own login or token, as an account; here that has an empty name.
-const LOCAL: &str = "local";
+pub(crate) const LOCAL: &str = "local";
 
 /// An account as the hub calls it.
 pub(super) fn named(account: String) -> String {
     if account.is_empty() { LOCAL.into() } else { account }
 }
 
-fn unless(own: &str, name: String) -> String {
+pub(crate) fn unless(own: &str, name: String) -> String {
     if name == own { String::new() } else { name }
 }
 
@@ -632,6 +636,8 @@ pub(super) fn account(a: v2::Account, me: &str) -> ClaudeTokenInfo {
         yours: a.person == me,
         can_set: a.can_set,
         shared_with: a.shared_with,
+        provider: a.provider,
+        harnesses: a.harnesses,
         person: a.person,
         first_seen_ms: a.first_seen_ms,
         expires_ms: a.expires_ms,

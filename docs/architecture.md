@@ -472,6 +472,16 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
   default model that the hub keeps (ADR-0079, [[EXP-20261124-1pg2cq]]).
 - Revoking a node's token on the admin page cuts it off at once, running turns included.
 
+**Whose provider an account is** (ADR-0108): Anthropic's, or a server of the hub's owner's own that speaks OpenAI's completions, which a
+file of the hub's names with its address and its models (`--model-servers`, `servers.rs`); no page and no call can say where a
+key is sent. Of such a server the relay lets one call through, `POST /v1/chat/completions` for a model of the file's, with nothing
+of the session's headers but how the body is written; it answers in the hub's words where the server's are about the key, and
+covers the key elsewhere. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
+server's. The node hears the server's name and models with the start and Pi from our extension, which sends each request of a
+model over the session's socket whatever Pi's own `models.json` says ([[EXP-20261228-058fy4]]). A secret is sealed beside its
+provider's name, so a hub from before this, which would send it to Anthropic, cannot open it. The usual account of a machine
+is each harness's own: Claude Code's on the machine's row, others in `node_accounts`.
+
 **Which account.** A spawn's own choice, else the node's default, which clients set. A resume
 or fork without a choice keeps the session's last. `saarthi run` follows the node's default,
 or `--account` or `--own-login`; when the default cannot be had it says so and uses the

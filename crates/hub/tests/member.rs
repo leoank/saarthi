@@ -409,9 +409,12 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
     say!("Nodes.List", c.nodes().list(ListNodesRequest {}));
     say!("Nodes.Health", c.nodes().health(HealthRequest { node: node(), since_ms: 0 }));
     let awake = Some(set_node_request::Change::KeepAwake(false));
-    say!("Nodes.Set", c.nodes().set(SetNodeRequest { node: node(), change: awake }));
+    say!("Nodes.Set", c.nodes().set(SetNodeRequest { node: node(), change: awake, ..Default::default() }));
     let usual = Some(set_node_request::Change::Account(of.account.clone()));
-    say!("Nodes.Set account", c.nodes().set(SetNodeRequest { node: "anabox".into(), change: usual }));
+    say!(
+        "Nodes.Set account",
+        c.nodes().set(SetNodeRequest { node: "anabox".into(), change: usual, ..Default::default() })
+    );
     let look = LookAtFolderRequest { node: node(), cwd: of.cwd.clone(), ..Default::default() };
     say!("Nodes.LookAtFolder", c.nodes().look_at_folder(look));
     let trust = TrustFolderRequest { node: node(), cwd: of.cwd.clone(), ..Default::default() };

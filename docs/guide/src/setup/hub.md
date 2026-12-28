@@ -35,6 +35,7 @@ That is a whole hub, with the machine's address on your tailnet. Then make [the 
 | `--address` | Where nodes and clients reach this hub, as its invites say it. Without it that is the hub's name on its own tailnet, or `--listen` when that is an address that others reach. **With `--listen 0.0.0.0:7700` or `127.0.0.1:7700` say it**, `http://hub:7700`, or no invite can be made. |
 | `--invite-authkey-file` | A file with a tailnet's auth key, which an invite carries when you ask for that, for whoever is on no network that has the hub. It outlives the invite: give a key whose tag reaches the hub's port and nothing else. |
 | `--accounts` | The accounts file; `--claude-tokens` until 0.29, which still works. Read at start, like the others. Without it, or when it does not parse (the log says why), sessions run under each node's own login. |
+| `--model-servers` | A file that names [servers of your own](#a-model-of-your-own), each with its address and models, for accounts that sessions of Pi run under. No key is in it. The NixOS module's `modelServers`. |
 | `--secrets-key-file` | A 32-byte key (`openssl rand -hex 32`, kept as an agenix secret) that the tokens of accounts added on the admin page are encrypted under. Without it the page adds none. Losing it loses those tokens, not the file's. |
 | `--usage-probe-node` | A node that runs a throwaway Haiku turn under each account about every `--usage-probe-minutes` (default 30), so every account's usage stays fresh. It must allow headless sessions. |
 | `--policies` | A file of [policies of your own](#policies-of-your-own) in place of the built-in ones. |
@@ -183,6 +184,35 @@ removing a token of the file's is an edit and a restart. Then:
 
 Interactive sessions you start in a terminal are never touched: they use whatever login
 that machine has.
+
+### A model of your own
+
+A server of yours that speaks OpenAI's completions, as vLLM does, can be a provider of accounts for sessions of [Pi](node.md#pi) (ADR-0108). They then have your model on every machine and in a sandbox, and its key stays with the hub. <!-- crates/hub/tests/own_model.rs, with the real Pi and a stand-in for the server; EXP-20261228-058fy4 -->
+
+1. Name the server in a file for `--model-servers`, as the machine with the hub reaches it. This is the one place where it can be said, as an account's key is sent there:
+
+   ```toml
+   [qwen]
+   address = "http://127.0.0.1:8767/v1"
+   [qwen.models.qwen4-35b-a3b]     # what the server calls it
+   context = 1048576               # tokens that it reads
+   output = 32768                  # and writes in one answer
+   efforts = { off = "none", low = "low", high = "high" }  # Pi's levels, as the server says them
+   # images = true                 # it takes pictures
+   ```
+
+   `https`, or `http` to this machine or over a tailnet: elsewhere the key could be read on the way. A model that you add to the server you add here, and restart the hub. With a mistake in the file the accounts at its servers are left out, and the log says why.
+2. Add an account on the [admin page](#people-and-tokens), *at* that server, with the key that it asks for. Or a line in the accounts file: `mine qwen <key>`. For a server that wants none, give any word.
+3. Pick it for a session (`saarthi start laptop ~/workspace/app "…" --harness pi --account mine`), or make it what sessions of Pi run under on a machine: `saarthi node laptop --account mine --agent pi`.
+
+What to know:
+
+- **Only a model that is in the file is asked for**, and only by the one call that Pi makes. The server's word about the key is not passed on, and a key that it would show is covered.
+- **It goes through the hub**, also when the model is on the session's own machine. With the hub away its sessions wait; on the host `--own-login` with your own `~/.pi` is the way then.
+- The machine has to be of 0.32. A program that a session runs can reach the model through it, as it can Claude under a hub account, and never sees the key.
+- It has no windows and no price: statistics have its tokens, and a [quota](#quotas) on it is in tokens.
+- A running session can move to another account at the same server, and to one elsewhere only by being resumed under it.
+- Keys of Anthropic's, OpenAI's and Google's are not offered: nobody has tried one with saarthi yet.
 
 ### Sharing an account
 
@@ -562,7 +592,7 @@ opened row and asks there first.
 - **Claude accounts**: paste a `claude setup-token` token under a name, for a person; it is
   encrypted under `--secrets-key-file` and never shown again. What is plainly another
   provider's key (OpenAI's, Google's, OpenRouter's, Groq's or xAI's) is refused: accounts are
-  Claude's only. Revoking one stops relaying
+  Claude's, or at a [server of your own](#a-model-of-your-own), whose key you paste. Revoking one stops relaying
   under it.
 
 The token files' lines are listed as *from the file*. Revoking one from the page holds while

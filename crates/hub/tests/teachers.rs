@@ -50,6 +50,7 @@ fn a_lesson_has_its_teacher() {
     let mut fleet = runtime.block_on(Fleet::start());
     // Its sessions have no account named, so the node has one of its own.
     let set = saarthi_client::v2::SetNodeRequest {
+        harness: String::new(),
         node: "test-node".into(),
         change: Some(saarthi_client::v2::set_node_request::Change::Account("work".into())),
     };

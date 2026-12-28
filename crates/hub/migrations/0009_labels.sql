@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS session_places (
   top        TEXT NOT NULL         -- of the checkout
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS session_places_by_cwd ON session_places (node_id, cwd);
+-- The account that sessions of a harness run under on a machine when none is picked (ADR-0108); of `claude-code` it is on the
+-- machine's own row, where 0.31 has it.
+CREATE TABLE IF NOT EXISTS node_accounts (
+  node_id TEXT NOT NULL,
+  harness TEXT NOT NULL,
+  account TEXT NOT NULL,
+  PRIMARY KEY (node_id, harness)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS node_homes (
   node_id TEXT PRIMARY KEY,
   home    TEXT NOT NULL

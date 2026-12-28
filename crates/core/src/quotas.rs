@@ -312,7 +312,10 @@ pub fn other_account(
         let at = tightest_quota(quotas, &a.name, labels, launched_by);
         left(a) > 0.0 && at.is_none_or(|q| quota_state(&q) != QuotaState::Spent)
     };
-    let others = accounts.iter().filter(|a| a.name != account).filter(has_room);
+    // A session goes on with the models that it has.
+    let at = accounts.iter().find(|a| a.name == account).map(|a| a.provider.as_str());
+    let alike = |a: &&ClaudeTokenInfo| at.is_none_or(|p| p == a.provider);
+    let others = accounts.iter().filter(|a| a.name != account).filter(alike).filter(has_room);
     others.max_by(|a, b| left(a).total_cmp(&left(b))).cloned()
 }
 
