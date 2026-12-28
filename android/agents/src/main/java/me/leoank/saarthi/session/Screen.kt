@@ -330,9 +330,21 @@ fun SessionScreen(
         model.projects, model.projects.of(s), model.projects.choices(s.nodeId, s.cwd, s.gitBranch), "What this session belongs to: history and usage are kept by it.", dismiss = { askProject = false },
     ) { model.projects.give(listOf(s.nodeId to s.id), it) }
 
-    if (pickMode) ModeSheet(modeOf(s), { it in s.caps.modes && it != "bypassPermissions" }, dismiss = { pickMode = false }) { m ->
-        model.setPermissionMode(s, m)
-        modeChanged = true
+    // Claude Code goes into *bypass* only where it was started in it; another agent does as saarthi says.
+    val claudes = s.harness.isEmpty() || s.harness == "claude-code"
+    var confirmBypass by remember { mutableStateOf(false) }
+    if (pickMode) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, dismiss = { pickMode = false }) { m ->
+        if (m == "bypassPermissions") confirmBypass = true
+        else {
+            model.setPermissionMode(s, m) { modeChanged = it }
+        }
+    }
+    if (confirmBypass) AsksFirst(
+        "let “${s.title()}” run everything?", "From here on no command and no change of it waits for you, until you switch it back.",
+        keep = "keep it asking", go = "let it run", dismiss = { confirmBypass = false },
+    ) {
+        confirmBypass = false
+        model.setPermissionMode(s, "bypassPermissions") { modeChanged = it }
     }
 
     if (showUsage) {

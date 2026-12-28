@@ -603,7 +603,7 @@ class AgentsModel(val conn: Connection) {
 
     /** Switches a session's permission mode (phase PHS-20261209-gmam6v item 18): a spawned one
      *  at once, one under `saarthi run` by Shift+Tab at its terminal; its next hook confirms. */
-    fun setPermissionMode(s: SessionInfo, mode: String) = conn.withHub {
+    fun setPermissionMode(s: SessionInfo, mode: String, taken: (Boolean) -> Unit) = conn.withHub(taken) {
         conn.done(it.setPermissionMode(s.id, mode), "Mode: ${modeWord(mode)}")
     }
 
