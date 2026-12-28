@@ -513,6 +513,10 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 - **Earlier sessions: A**, three times: they open on the list and the keyboard waits; the filters are a line each that opens, where we had picked all of them at once; the home's line says in words where it leads, where we had picked the bar itself.
 - **The agents: B**, a table over the talk, against our pick of a wider pane beside it.
 - **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It is drawn once more.
+- **The prompt, drawn again**: C, the facts in rows under the words, and D, all of them in one block at the left. **The owner**, the same day: *"I like D. Maybe we can switch to C on narrow terminal. Built both and give option to toggle and by default
+  keep D and on narrow swithc to C"*.
+- **The motion in the hand.** **The owner**, the same day: *"The app feels good, but it sometimes stutter. Also some tearing like artifact happens when i jump to the machines tab. May something happens with the graph rendering?"* It was the seals
+  more than the graphs: the tone of an animal is some hundred dots, and each was drawn anew in every frame; so were the borders' leaves. They are pictures now, drawn once. And the machines' numbers change together, once the page has come.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## Rejected, and why
