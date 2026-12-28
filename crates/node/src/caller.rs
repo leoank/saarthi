@@ -21,22 +21,38 @@ use tokio::sync::mpsc;
 /// Serves `app` to the programs of this user. Whose a connection is, is looked up as it is taken and before anything of it is
 /// read, by a thread that does nothing else: Linux forgets it 40 ms after the program is gone, which may post and go.
 pub async fn serve(listener: TcpListener, app: Router) -> std::io::Result<()> {
+    serve_by(listener, app, look).await
+}
+
+/// Says whose program has the first end of a connection to the second.
+type Look = fn(SocketAddr, SocketAddr) -> Caller;
+
+async fn serve_by(listener: TcpListener, app: Router, look: Look) -> std::io::Result<()> {
     let listener = listener.into_std()?;
     let (taken, connections) = mpsc::unbounded_channel();
     let alone = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let thread =
-        std::thread::Builder::new().name("hook-port".into()).spawn(move || alone.block_on(take(listener, taken)))?;
+    let thread = std::thread::Builder::new()
+        .name("hook-port".into())
+        .spawn(move || alone.block_on(take(listener, taken, look)))?;
     // Joined when this is over or dropped, after `connections` is gone, by which the thread ends: the port is free then.
     let _taking = Joins(Some(thread));
     let app = app.layer(axum::middleware::from_fn(ours_only));
     axum::serve(Taken { connections }, app.into_make_service_with_connect_info::<Caller>()).await
 }
 
-async fn take(listener: std::net::TcpListener, taken: mpsc::UnboundedSender<(std::net::TcpStream, Caller)>) {
+async fn take(
+    listener: std::net::TcpListener,
+    taken: mpsc::UnboundedSender<(std::net::TcpStream, Caller)>,
+    look: Look,
+) {
     let Ok(mut listener) = TcpListener::from_std(listener) else { return };
     let tells = can_be_told().await;
     if !tells {
         tracing::warn!("the system does not say whose a connection is: every user of this machine can post hooks here");
+    }
+    #[cfg(target_os = "macos")]
+    if tells {
+        tokio::spawn(others_are_told(look));
     }
     loop {
         let (stream, from) = tokio::select! {
@@ -48,8 +64,12 @@ async fn take(listener: std::net::TcpListener, taken: mpsc::UnboundedSender<(std
         let pass = move || {
             // Its own address here, which the listener's need not name.
             let caller = match stream.local_addr() {
-                Ok(at) if tells => look(from, at),
-                _ if tells => Caller::Gone,
+                Ok(at) if tells => match look(from, at) {
+                    // One that was broken off while it was looked for has left its port to anybody.
+                    _ if stream.peer_addr().is_err() => Caller::Untold,
+                    caller => caller,
+                },
+                _ if tells => Caller::Untold,
                 _ => Caller::Ours,
             };
             if let Ok(stream) = stream.into_std() {
@@ -79,8 +99,8 @@ impl Drop for Joins {
 enum Caller {
     Ours,
     Another,
-    /// The system no longer knows whose it was.
-    Gone,
+    /// The system does not say whose: its program is gone, or it does not tell this one of others.
+    Untold,
 }
 
 /// The connections whose other end was looked up.
@@ -161,6 +181,29 @@ async fn can_be_told() -> bool {
     tried.await.unwrap_or(false)
 }
 
+/// Says in the log when the system tells this node of its own connections alone, as macOS 27 does to some programs: tried with a
+/// program that every Mac has. Nothing is opened by it, as a stranger could bring it about.
+#[cfg(target_os = "macos")]
+async fn others_are_told(look: Look) {
+    let tried = async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
+        let at = listener.local_addr().ok()?;
+        let mut other = tokio::process::Command::new("/usr/bin/curl");
+        other.args(["-s", "-m", "30", "--noproxy", "*", &format!("http://{at}/")]).kill_on_drop(true);
+        let _other = other.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn().ok()?;
+        let (_held, from) = tokio::time::timeout(Duration::from_secs(30), listener.accept()).await.ok()?.ok()?;
+        tokio::task::spawn_blocking(move || (look(from, at), system::user(from, at).is_some())).await.ok()
+    };
+    match tried.await {
+        Some((Caller::Untold, _)) => tracing::error!(
+            "the system does not tell this node whose the connections of other programs are: every hook is refused, so \
+             sessions here ask nobody through saarthi and have no question tool"
+        ),
+        Some((_, false)) => tracing::info!("the system lists no connection of another program: each program is asked"),
+        _ => {}
+    }
+}
+
 /// Lets a request pass that a program of this user's sent. What cannot be told is refused: a stranger could post and go too.
 async fn ours_only(ConnectInfo(caller): ConnectInfo<Caller>, request: Request, next: Next) -> Response {
     // A browser says where a page's request comes from, and lets every page post here. No harness has such a header.
@@ -169,8 +212,11 @@ async fn ours_only(ConnectInfo(caller): ConnectInfo<Caller>, request: Request, n
         _ if page => tracing::warn!("refused what a web page sent to the hook port"),
         Caller::Ours => return next.run(request).await,
         Caller::Another => tracing::warn!("refused what another user of this machine sent to the hook port"),
-        Caller::Gone => {
-            tracing::warn!("lost a hook: its program was gone before the system could be asked whose it is")
+        Caller::Untold => {
+            tracing::warn!(
+                "refused a hook, as the system does not say whose program sent it: that is gone, or the system does not \
+                 tell of it"
+            )
         }
     }
     StatusCode::FORBIDDEN.into_response()
@@ -178,12 +224,18 @@ async fn ours_only(ConnectInfo(caller): ConnectInfo<Caller>, request: Request, n
 
 /// Whose program has the end `from` of a connection to `at` on this machine.
 fn look(from: SocketAddr, at: SocketAddr) -> Caller {
+    whose(system::user(from, at), from, at)
+}
+
+/// By the user that the system named for it. Where it named none, one of this user's programs may be found to hold it.
+fn whose(user: Option<u32>, from: SocketAddr, at: SocketAddr) -> Caller {
     // SAFETY: it takes nothing and cannot fail.
     let me = unsafe { libc::geteuid() };
-    match system::user(from, at) {
+    match user {
         Some(user) if user == me => Caller::Ours,
         Some(_) => Caller::Another,
-        None => Caller::Gone,
+        None if system::holds(me, from, at) => Caller::Ours,
+        None => Caller::Untold,
     }
 }
 
@@ -203,6 +255,11 @@ mod system {
         let (from, at) = (plain(from), plain(at));
         let (user, inode) = asked(from, at).or_else(|| (0..3).find_map(|_| listed(from, at)))?;
         (user != 0 || inode != 0).then_some(user)
+    }
+
+    /// The system says it of every program alike.
+    pub fn holds(_: u32, _: SocketAddr, _: SocketAddr) -> bool {
+        false
     }
 
     /// The user and the inode by a question for this one (`sock_diag(7)`): an `inet_diag_req_v2`, answered by an `inet_diag_msg`.
@@ -309,14 +366,87 @@ mod system {
     const SOCKET: u32 = 0x01;
     const USER: usize = 64;
     const ENDS: u32 = 0x10;
-    const THEIR_PORT: usize = 16;
-    const OWN_PORT: usize = 18;
-    const VERSION: usize = 44;
-    const THEIR_ADDRESS: usize = 48;
-    const OWN_ADDRESS: usize = 64;
+    const LISTED_ENDS: Ends = Ends { version: 44, own: (64, 18), theirs: (48, 16) };
 
     pub fn user(from: SocketAddr, at: SocketAddr) -> Option<u32> {
         ends(&list(), (plain(from), plain(at)))
+    }
+
+    /// Whether a program of `user`'s has this end open, by `libproc.h`: each of them is asked for its sockets, 3 ms for 550
+    /// programs. The list knows those that are gone too, and so goes before it; macOS 27 gives some
+    /// programs their own connections alone, by a rule that is not known ([[EXP-20261228-r1475x]]).
+    pub fn holds(user: u32, from: SocketAddr, at: SocketAddr) -> bool {
+        let wanted = (plain(from), plain(at));
+        programs(user).into_iter().any(|pid| sockets(pid).any(|socket| socket == wanted))
+    }
+
+    const OF_A_USER: u32 = 4; // PROC_UID_ONLY
+    const A_SOCKET: u32 = 2; // PROX_FDTYPE_SOCKET
+    const ITS_SOCKET: i32 = 3; // PROC_PIDFDSOCKETINFO
+    /// `struct socket_fdinfo` of `sys/proc_info.h`, and what is read of it.
+    const SOCKET_INFO: usize = 792;
+    const SOCKET_KIND: usize = 256;
+    const TCP: u32 = 2; // SOCKINFO_TCP
+    const TCP_ENDS: Ends = Ends { version: 288, own: (312, 268), theirs: (296, 264) };
+
+    /// What `ask` writes, in as many parts as there are: it says how many bytes, given room for them.
+    fn told<T: Copy>(ask: impl Fn(*mut libc::c_void, i32) -> i32) -> Vec<T> {
+        let one = size_of::<T>();
+        let mut all: Vec<T> = Vec::with_capacity(ask(std::ptr::null_mut(), 0).max(0) as usize / one + 32);
+        loop {
+            let room = all.capacity() * one;
+            let got = ask(all.as_mut_ptr().cast(), room as i32).max(0) as usize;
+            if got < room {
+                // SAFETY: that many were written, each of them whole.
+                unsafe { all.set_len(got / one) };
+                return all;
+            }
+            // There may be more by now.
+            all.reserve(all.capacity() * 2);
+        }
+    }
+
+    fn programs(user: u32) -> Vec<i32> {
+        // SAFETY: `to` has room for `size` bytes, or is null.
+        told(|to, size| unsafe { libc::proc_listpids(OF_A_USER, user, to, size) })
+    }
+
+    /// The ends of a program's TCP sockets, its own first.
+    fn sockets(pid: i32) -> impl Iterator<Item = ((IpAddr, u16), (IpAddr, u16))> {
+        // SAFETY: as above.
+        let open = told::<libc::proc_fdinfo>(move |to, size| unsafe {
+            libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, to, size)
+        });
+        open.into_iter().filter(|fd| fd.proc_fdtype == A_SOCKET).filter_map(move |fd| {
+            let mut info = [0u8; SOCKET_INFO];
+            // SAFETY: `info` is as long as is said.
+            let got = unsafe {
+                libc::proc_pidfdinfo(pid, fd.proc_fd, ITS_SOCKET, info.as_mut_ptr().cast(), SOCKET_INFO as i32)
+            };
+            let kind = u32::from_ne_bytes(info[SOCKET_KIND..SOCKET_KIND + 4].try_into().ok()?);
+            (got as usize == SOCKET_INFO && kind == TCP).then(|| TCP_ENDS.of(&info))?
+        })
+    }
+
+    /// Where a socket's two ends stand in what the system says of it: the address in sixteen bytes, of which an IPv4 one has
+    /// the last four, and the port in two.
+    struct Ends {
+        version: usize,
+        own: (usize, usize),
+        theirs: (usize, usize),
+    }
+
+    impl Ends {
+        fn of(&self, part: &[u8]) -> Option<((IpAddr, u16), (IpAddr, u16))> {
+            let v4 = part.get(self.version)? & 1 == 1;
+            let end = |(address, port): (usize, usize)| {
+                let ip: [u8; 16] = part.get(address..address + 16)?.try_into().ok()?;
+                let last: [u8; 4] = ip[12..].try_into().ok()?;
+                let ip = if v4 { last.into() } else { IpAddr::from(ip).to_canonical() };
+                Some((ip, u16::from_be_bytes(part.get(port..port + 2)?.try_into().ok()?)))
+            };
+            Some((end(self.own)?, end(self.theirs)?))
+        }
     }
 
     fn list() -> Vec<u8> {
@@ -346,15 +476,7 @@ mod system {
             let (len, kind) = (number(at)?, number(at + 4)?);
             let part = all.get(at..at + len as usize).filter(|p| p.len() >= 8)?;
             match kind {
-                ENDS => {
-                    let end = |address: usize, port: usize| {
-                        let ip: [u8; 16] = part.get(address..address + 16)?.try_into().ok()?;
-                        let v4: [u8; 4] = ip[12..].try_into().ok()?;
-                        let ip = if part[VERSION] & 1 == 1 { v4.into() } else { IpAddr::from(ip).to_canonical() };
-                        Some((ip, u16::from_be_bytes([part[port], part[port + 1]])))
-                    };
-                    found = (end(OWN_ADDRESS, OWN_PORT)?, end(THEIR_ADDRESS, THEIR_PORT)?) == wanted;
-                }
+                ENDS => found = LISTED_ENDS.of(part)? == wanted,
                 SOCKET if found => return number(at + USER),
                 _ => {}
             }
@@ -367,6 +489,10 @@ mod system {
 mod system {
     pub fn user(_: super::SocketAddr, _: super::SocketAddr) -> Option<u32> {
         None
+    }
+
+    pub fn holds(_: u32, _: super::SocketAddr, _: super::SocketAddr) -> bool {
+        false
     }
 }
 
@@ -420,6 +546,57 @@ mod tests {
         assert!(heard.is_ok(), "{} of 200", sessions.snapshot().await.len());
     }
 
+    /// As on macOS 27, whose list may have no connection of another program for this one. That system is played here:
+    /// nothing is ever found in the list.
+    #[cfg(target_os = "macos")]
+    const HIDES: Look = |from, at| whose(None, from, at);
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hook_of_another_program_is_heard_where_the_list_does_not_have_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let app = Router::new().route("/hook", axum::routing::post(|body: String| async move { body }));
+        tokio::spawn(serve_by(listener, app, HIDES));
+        let posts = async |more: &[&str]| {
+            let mut it = tokio::process::Command::new("/usr/bin/curl");
+            it.args(["-s", "-w", " %{http_code}", "-d", "heard"]).args(more).arg(format!("http://{at}/hook"));
+            String::from_utf8(it.output().await.unwrap().stdout).unwrap()
+        };
+        for _ in 0..20 {
+            assert_eq!(posts(&[]).await, "heard 200");
+        }
+        assert_eq!(posts(&["-H", "Origin: http://x"]).await, " 403", "a page is refused all the same");
+    }
+
+    /// Nobody but who has it open is found to: not by another user's programs, nor by the node's own end, which has the two the
+    /// other way round, nor once it is closed.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_connection_is_held_by_the_programs_of_its_user_alone() {
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        for here in ["127.0.0.1:0", "[::1]:0", "[::ffff:127.0.0.1]:0"] {
+            let Ok(listener) = TcpListener::bind(here).await else { continue };
+            let at = listener.local_addr().unwrap();
+            let mut other = tokio::process::Command::new("/usr/bin/curl");
+            let to = format!("http://{}/", SocketAddr::from(plain(at)));
+            let mut other = other.args(["-s", "-g", "-m", "60", &to]).kill_on_drop(true).spawn().unwrap();
+            let (taken, from) = listener.accept().await.unwrap();
+            assert!(system::holds(me, from, at), "{here}");
+            assert_eq!(system::user(from, at), Some(me), "{here}: as the list says");
+            for stranger in [0, me + 1] {
+                assert!(!system::holds(stranger, from, at), "{here}");
+            }
+            let mut third = from;
+            third.set_port(if from.port() == 1 { 2 } else { 1 });
+            assert_eq!((HIDES(third, at), HIDES(from, third)), (Caller::Untold, Caller::Untold), "{here}");
+            other.kill().await.unwrap();
+            assert!(!system::holds(me, from, at), "{here}: its program is gone");
+            drop(taken);
+        }
+    }
+
     #[tokio::test]
     async fn a_program_of_this_user_is_told_from_a_connection_that_is_none() {
         assert!(can_be_told().await);
@@ -431,7 +608,7 @@ mod tests {
             assert_eq!(look(seen, at), Caller::Ours, "{here}");
             let mut other = seen;
             other.set_port(if seen.port() == 1 { 2 } else { 1 });
-            assert_eq!((look(other, at), look(seen, other)), (Caller::Gone, Caller::Gone), "{here}");
+            assert_eq!((look(other, at), look(seen, other)), (Caller::Untold, Caller::Untold), "{here}");
             drop(from);
         }
     }

@@ -36,3 +36,11 @@ What cannot be told is refused, as whoever holds many connections open could bri
 - No hook, setting or session changes.
 - A Claude Code run as another user on purpose, or by root, is not heard any more.
 - Root can be anybody, and is not kept out by this.
+
+## Amended 2026-12-28: a system that does not tell of other programs (proposed)
+On a Mac with macOS 27.3.1 the node refused every hook. That system gives some programs the whole list and others their own connections alone, by how they were started; the rule is not known ([[EXP-20261228-r1475x]]). The node was given its own, and so its trial at the start, on a connection of its own, had passed.
+
+- **Where the list on a Mac has no such connection, each program of this user is asked for its sockets** (`proc_pidfdinfo`, of a public header). It is `Ours` only if one of them has that very end open. What is found nowhere stays refused, so a stranger gets in by nothing that he can bring about. It takes 3 ms for 550 programs. Tried on that Mac: 40 of 40 that wait were let in.
+- The list still goes first, as it knows whose a connection was whose program is gone. **By libproc alone such a hook is lost**: 40 of 40 there that posted and went at once. Claude Code waits for its answers over one connection, so it would have to be killed within milliseconds of making it; the end of its session is then seen by its process or by the registry, as above.
+- **The node tries a connection of another program too**, `/usr/bin/curl`, which every Mac has, and says in its log when it is told nothing of that. It opens nothing then: where the system tells of nothing at all everybody is heard, as before, but here a stranger could spoil the trial and have the port opened. Linux says it of every program alike, and is tried with the node's own.
+- A refusal that nobody can explain says that, and no longer that the program was gone.

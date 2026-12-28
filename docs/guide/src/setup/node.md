@@ -204,7 +204,7 @@ their transcripts, but cannot hold their dialogs.
 **Only your own programs may post there**, since 0.31. The daemon asks the system whose the other end of each connection is, and answers
 another user of the machine, root among them, or a web page in your browser, with *403* and a line in its log. The hooks have no part in it, so a block of before goes on
 working. A Claude Code that you run as another user, or in a container with a user of its own, is not heard any more.
-On Linux a hook may be lost whose program is gone before the daemon has looked, as one that was killed: seldom since Linux 6.17, now and then before; the log says *lost a hook*. Claude Code waits for its answer. A
+On Linux a hook may be lost whose program is gone before the daemon has looked, as one that was killed: seldom since Linux 6.17, now and then before; the log says that the system does not tell whose program sent it. So it is on a Mac with macOS 27, where the system may tell the daemon of programs that are still there alone. Claude Code waits for its answer. A
 session that ended so is seen to be over within two seconds, by its process.
 
 If the daemon is not running, the hook calls fail and Claude Code carries on without
