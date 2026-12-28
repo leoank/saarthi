@@ -12,10 +12,11 @@ use std::time::Duration;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use common::{HubProc, app, free, linked, write_program};
-use saarthi_client::facts::Reason;
+use saarthi_client::facts::{Event, Reason, fact::Body};
 use saarthi_client::{Failure, Hub, On, Start, Waited, v2};
 use saarthi_node::containment::Profiles;
 use saarthi_node::node::{Machine, Node, Options, Tuning};
+use saarthi_node::unanswered::Limits;
 use serde_json::{Value, json};
 
 const KEY: &str = "the-owners-key-0123456789";
@@ -48,6 +49,9 @@ async fn answers(State(seen): State<Server>, req: Request) -> Response {
         json!({"id": "c", "object": "chat.completion.chunk", "model": MODEL,
             "choices": [{"index": 0, "delta": delta, "finish_reason": end}]})
     };
+    if last["role"] == "user" && said.starts_with("slow") {
+        tokio::time::sleep(Duration::from_secs(22)).await;
+    }
     let mut out = vec![piece(json!({"role": "assistant", "content": ""}), None)];
     if last["role"] == "user" && said.starts_with("wrong-key") {
         return (axum::http::StatusCode::UNAUTHORIZED, format!("Incorrect key: {KEY}")).into_response();
@@ -175,6 +179,7 @@ impl Laptop {
             tuning: Tuning {
                 shell: "/bin/sh".into(),
                 transcript_poll: Duration::from_millis(20),
+                quiet: Limits { nothing: Duration::from_secs(7), ..Default::default() },
                 ..Default::default()
             },
             machine: Some(Machine { pi: home.join("bin/pi").to_string_lossy().into_owned(), ..Machine::of(home) }),
@@ -351,6 +356,32 @@ async fn a_session_of_pi_runs_under_an_account_at_a_server_of_ones_own() {
         }
     })
     .await;
+    // Two at once have room for one: the other waits at the hub, which says so after five seconds, and that is no silence of
+    // the model's.
+    let tight = v2::Quota { most: used().await + 107.0 + 4_000.0 + 100.0, ..is.clone() };
+    holds(v2::SetQuotaRequest { quota: Some(tight) }).await.unwrap();
+    let mut slow = soon(laptop.starts("slow one").into_future()).await.unwrap();
+    common::until(&slow, |s| s.unanswered.is_some()).await;
+    let mut s = soon(laptop.starts("after it").into_future()).await.unwrap();
+    let (mut waited, mut quiet) = (false, false);
+    let turn = soon(async {
+        loop {
+            let is = s.get().await.unwrap();
+            (waited, quiet) = (waited || is.waits.is_some(), quiet || is.unanswered.is_some());
+            if let Ok(turn) = tokio::time::timeout(Duration::from_millis(50), s.wait()).await {
+                break turn.unwrap();
+            }
+        }
+    })
+    .await;
+    assert_eq!((turn.reply.as_str(), waited, quiet), ("did: after it", true, false));
+    let silent = |e: &Event| {
+        let of = |b: &Option<Body>| matches!(b, Some(Body::State(s)) if s.unanswered.as_ref().is_some_and(|u| u.since_ms > 0));
+        e.facts.iter().any(|f| of(&f.body))
+    };
+    assert!(!s.events().all().await.unwrap().iter().any(silent), "nor was it said and hidden");
+    assert!(slow.events().all().await.unwrap().iter().any(silent));
+    assert_eq!(soon(slow.wait()).await.unwrap().reply, "did: slow one");
     let (_, before) = laptop.asked();
     let less = v2::Quota { most: 100.0, ..is };
     holds(v2::SetQuotaRequest { quota: Some(less) }).await.unwrap();

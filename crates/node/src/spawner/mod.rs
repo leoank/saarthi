@@ -161,6 +161,16 @@ async fn looking<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -
     tokio::task::spawn_blocking(look).await.expect("a look does not panic")
 }
 
+/// The next that is said there; never, where nobody can say more.
+async fn changes(waiting: &mut Option<tokio::sync::watch::Receiver<usize>>) -> usize {
+    if let Some(n) = waiting
+        && n.changed().await.is_ok()
+    {
+        return *n.borrow_and_update();
+    }
+    std::future::pending().await
+}
+
 /// The models of an account at a server of somebody's own, as a harness has them.
 fn served(a: &Account) -> Vec<ServedModel> {
     let model = |m: &node::ServedModel| ServedModel {
@@ -545,6 +555,7 @@ impl Spawner {
         self.there.lock().unwrap().insert(id.to_string());
         drop(making);
         let own = contained.map(|(_, own)| own);
+        let mut waiting = proxy.as_ref().map(|p| p.waiting());
         if let Some(account) = proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -629,6 +640,11 @@ impl Spawner {
                         tokio::select! {
                             line = out.next_line() => break line,
                             quiet = watch.due() => this.sessions.outbox().said(&sid, vec![quiet]).await,
+                            held = changes(&mut waiting) => {
+                                if let Some(over) = watch.holds(held > 0) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
                         }
                     };
                     let Ok(Some(line)) = line else { break };

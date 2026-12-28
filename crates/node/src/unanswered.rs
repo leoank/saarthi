@@ -41,6 +41,8 @@ pub struct Watch {
     quiet: Option<Quiet>,
     /// What was said last, while it is so.
     said: Option<Unanswered>,
+    /// The request waits at the hub for its turn at a quota, and the model has not been asked.
+    held: bool,
 }
 
 fn fact(is: Unanswered) -> Fact {
@@ -54,7 +56,7 @@ pub fn none() -> Fact {
 
 impl Watch {
     pub fn new(limits: Limits) -> Self {
-        Self { limits, quiet: None, said: None }
+        Self { limits, quiet: None, said: None, held: false }
     }
 
     /// Takes what the stream says, and gives what is to be told of it: that it is over.
@@ -79,9 +81,20 @@ impl Watch {
         self.said.take().map(|_| none())
     }
 
+    /// Takes that the request waits at the hub, or goes on from there: the model has as long as it ever has from then on. Gives
+    /// what is to be told.
+    pub fn holds(&mut self, held: bool) -> Option<Fact> {
+        self.held = held;
+        if let Some(quiet) = &mut self.quiet {
+            *quiet = Quiet { since: Instant::now(), since_ms: now_ms(), begun: false, why: String::new() };
+        }
+        self.said.take().map(|_| none())
+    }
+
     /// Waits until there is something to say, and gives it: nothing for as long as the model answers, or has nothing to.
     pub async fn due(&mut self) -> Fact {
-        let news = self.quiet.as_ref().map(|q| Unanswered { since_ms: q.since_ms, why: q.why.clone() });
+        let news =
+            self.quiet.as_ref().filter(|_| !self.held).map(|q| Unanswered { since_ms: q.since_ms, why: q.why.clone() });
         let (Some(quiet), Some(news)) = (&self.quiet, news.filter(|n| self.said.as_ref() != Some(n))) else {
             return std::future::pending().await;
         };
@@ -131,6 +144,21 @@ mod tests {
         assert_eq!(w.hears(Answering::Rests), None);
         w.hears(Answering::Refused("429: an agent's".into()));
         assert_eq!(within(&mut w, 9999).await, None, "nor is it the session's when an agent's request fails");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_for_a_turn_at_a_quota_is_not_the_models() {
+        let mut w = Watch::new(Limits::default());
+        w.hears(Answering::Asked);
+        assert_eq!(within(&mut w, 100).await, None);
+        assert_eq!(w.holds(true), None);
+        assert_eq!(within(&mut w, 9999).await, None, "it was not asked yet");
+        assert_eq!(w.holds(false), None);
+        assert_eq!(within(&mut w, 9999).await, Some((120, String::new())), "and is asked from now on");
+        assert_eq!(w.holds(true).map(unanswered), Some(Unanswered::default()), "what was said is taken back");
+        w.hears(Answering::Rests);
+        w.holds(false);
+        assert_eq!(within(&mut w, 9999).await, None);
     }
 
     #[tokio::test(start_paused = true)]
