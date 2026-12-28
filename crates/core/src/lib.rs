@@ -5,6 +5,7 @@
 
 pub mod agents;
 pub mod asked;
+pub mod code;
 pub mod conversation;
 mod demo;
 pub mod draft;
@@ -23,7 +24,7 @@ pub mod projects;
 pub mod quotas;
 pub mod rows;
 pub mod sharing;
-pub mod shell;
+mod shell;
 mod streams;
 pub mod tailnet;
 mod types;

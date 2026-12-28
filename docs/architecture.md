@@ -895,6 +895,8 @@ the app and the TUI:
 - `lists.rs`, `markdown.rs`, `models.rs`: the order of the live sessions (`arrange`: what needs a person, the longest waiting first, then families under the one that
   began them), the session filter and history by day, Markdown (CommonMark and
   GitHub's tables, by `pulldown-cmark`) as blocks and runs, how wide a table's columns are or that it has no room for them, the model picker's choices.
+- `code.rs`, `shell.rs`: what the parts of code are, to be coloured: commands by a reader of our own, other languages by `syntect`. All letters stay, in their
+  order. Not for where a screen is drawn: the text is plain until it is there.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to
   pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.
 - `format.rs`, `vocabulary.rs`: amounts, spans, ages and paths as a person reads them; the words and
