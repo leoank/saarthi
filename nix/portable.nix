@@ -53,7 +53,9 @@ let
         dontFixup = true;
         postInstall = ''
           mkdir objects && cd objects && ar x $out/lib/libtailscale.a
-          readelf -SW go.o | grep -q ' \.init_array' || { echo "Go starts itself in another way now: see nix/portable/start.c"; exit 1; }
+          # No pipe: `grep -q` leaves at the first match, and by chance readelf still writes and is ended for it.
+          readelf -SW go.o > sections
+          grep -q ' \.init_array' sections || { echo "Go starts itself in another way now: see nix/portable/start.c"; exit 1; }
           objcopy --remove-section .init_array --remove-section .rela.init_array --globalize-symbol=${goEntry} go.o
           ${cc} -O2 -DGO_ENTRY=${goEntry} -c ${./portable/start.c} -o start.o
           ld -r go.o start.o -o both.o && mv both.o go.o && rm start.o
