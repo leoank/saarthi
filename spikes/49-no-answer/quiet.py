@@ -25,8 +25,11 @@ CASES = {
     "429 twice": [429, 429, "ok"],
     "529 twice": [529, 529, "ok"],
     "429 for good": [429],
+    # Nothing is wrong: it reads for 70 s, with signs of life as servers send them, or thinks for as long and shows none of it.
+    "reads a long prompt": ["reads"],
+    "thinks unseen": ["thinks"],
 }
-SECS = {"silent": 900 if LONG else 100, "silent after its first words": 900 if LONG else 100, "gone for good": 150, "429 for good": 150}
+SECS = {"reads a long prompt": 100, "thinks unseen": 100, "silent": 900 if LONG else 100, "silent after its first words": 900 if LONG else 100, "gone for good": 150, "429 for good": 150}
 
 
 class Door(http.server.ThreadingHTTPServer):
@@ -90,6 +93,8 @@ class Through(http.server.BaseHTTPRequestHandler):
                 self.send_header(k, v)
             self.end_headers()
             return self.wfile.write(data)
+        if how == "thinks" and not self.path.split("?")[0].endswith("/completions"):
+            return self.thinks()
         up = http.client.HTTPConnection("127.0.0.1", n)
         up.request(self.command, self.path, body, {k: v for k, v in self.headers.items() if k.lower() not in ("host", "transfer-encoding", "content-length", "connection")})
         r = up.getresponse()
@@ -100,6 +105,10 @@ class Through(http.server.BaseHTTPRequestHandler):
         self.send_header("connection", "close")
         self.end_headers()
         self.close_connection = True
+        for _ in range(7 if how in ("reads", "thinks") else 0):
+            self.wfile.write(b'event: ping\ndata: {"type": "ping"}\n\n' if "messages" in self.path else b": still here\n\n")
+            self.wfile.flush()
+            time.sleep(10)
         most, events = {"begun": 3, "cut": 12}.get(how), 0
         try:
             while line := r.readline():
@@ -115,6 +124,45 @@ class Through(http.server.BaseHTTPRequestHandler):
                     return self.hang_up()
         except OSError:
             d.log("the agent hung up")
+
+
+def thinks(self):
+    """An answer by hand: a thought that is announced, 70 s of nothing but pings, and a word."""
+    def e(kind, **d):
+        self.wfile.write(f"event: {kind}\ndata: {json.dumps({'type': kind, **d})}\n\n".encode())
+        self.wfile.flush()
+    self.send_response(200)
+    self.send_header("content-type", "text/event-stream")
+    self.send_header("connection", "close")
+    self.end_headers()
+    self.close_connection = True
+    use = {"input_tokens": 9, "output_tokens": 9, "total_tokens": 18}
+    if "messages" in self.path:
+        e("message_start", message={"id": "msg_t", "type": "message", "role": "assistant", "model": "m", "content": [], "stop_reason": None, "stop_sequence": None, "usage": use})
+        e("content_block_start", index=0, content_block={"type": "thinking", "thinking": "", "signature": ""})
+        for _ in range(7):
+            e("ping")
+            time.sleep(10)
+        e("content_block_delta", index=0, delta={"type": "signature_delta", "signature": "c2lnbmVk"})
+        e("content_block_stop", index=0)
+        e("content_block_start", index=1, content_block={"type": "text", "text": ""})
+        e("content_block_delta", index=1, delta={"type": "text_delta", "text": "thought"})
+        e("content_block_stop", index=1)
+        e("message_delta", delta={"stop_reason": "end_turn", "stop_sequence": None}, usage=use)
+        return e("message_stop")
+    r = {"id": "resp_t", "object": "response", "created_at": 1, "model": "m", "status": "in_progress", "output": []}
+    think = {"id": "rs_t", "type": "reasoning", "summary": []}
+    say = {"id": "msg_t", "type": "message", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": "thought", "annotations": []}]}
+    e("response.created", sequence_number=0, response=r)
+    e("response.output_item.added", sequence_number=1, output_index=0, item=think)
+    time.sleep(70)
+    e("response.output_item.done", sequence_number=2, output_index=0, item=think)
+    e("response.output_item.added", sequence_number=3, output_index=1, item={**say, "status": "in_progress", "content": []})
+    e("response.output_item.done", sequence_number=4, output_index=1, item=say)
+    e("response.completed", sequence_number=5, response={**r, "status": "completed", "output": [think, say], "usage": {**use, "input_tokens_details": {"cached_tokens": 0}, "output_tokens_details": {"reasoning_tokens": 5}}})
+
+
+Through.thinks = thinks
 
 
 def pi(base, env):
