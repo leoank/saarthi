@@ -19,12 +19,33 @@ fn kind(v: &Value) -> String {
     if v == "local_bash" { "shell".into() } else { s(v) }
 }
 
+/// The exit code at the end of the words that Claude Code has for an end ([[EXP-20261228-39sbs7]]). What the shell is called stands
+/// before them, and may be anything.
+fn code(summary: &str) -> Option<i32> {
+    let summary = summary.trim_end();
+    let well = summary.strip_suffix(')').and_then(|s| s.rsplit_once(" completed (exit code "));
+    let failed = || summary.rsplit_once(" failed with exit code ");
+    well.or_else(failed)?.1.parse().ok()
+}
+
+/// The last line that Claude Code writes into the file of a shell that is over, and what came before it. With the code, where it
+/// is one that ended by itself.
+pub fn at_its_end(written: &str) -> (&str, Option<i32>) {
+    let whole = written.trim_end_matches('\n');
+    let (before, last) = whole.rsplit_once('\n').unwrap_or(("", whole));
+    if last == "[killed]" {
+        return (before, None);
+    }
+    let code = last.strip_prefix("[exited with code ").and_then(|s| s.strip_suffix(']')).and_then(|n| n.parse().ok());
+    if code.is_some() { (before, code) } else { (written, None) }
+}
+
 /// A message of the stream, when it is about them.
 pub(super) fn in_stream(msg: &Value) -> Option<Vec<TaskNews>> {
     let id = s(&msg["task_id"]);
     let ended = |status: &Value, at_ms| {
         let status = status.as_str().filter(|s| *s != RUNNING)?.to_string();
-        Some(TaskNews::Ended { id: id.clone(), status, at_ms })
+        Some(TaskNews::Ended { id: id.clone(), status, at_ms, code: code(&s(&msg["summary"])) })
     };
     Some(match msg["subtype"].as_str()? {
         "background_tasks_changed" => {
@@ -71,7 +92,10 @@ pub(super) fn in_hook(input: &Value) -> Vec<TaskNews> {
         .filter(|t| !agents::is_task(&t["type"]))
         .partition(|t| t["status"].as_str().is_none_or(|s| s == RUNNING));
     let over = over.into_iter().filter(|t| t["id"].as_str().is_some_and(|i| !i.is_empty())).flat_map(|t| {
-        [TaskNews::Started(task(t)), TaskNews::Ended { id: s(&t["id"]), status: s(&t["status"]), at_ms: None }]
+        [
+            TaskNews::Started(task(t)),
+            TaskNews::Ended { id: s(&t["id"]), status: s(&t["status"]), at_ms: None, code: None },
+        ]
     });
     over.chain([listed(running.into_iter().map(task))]).collect()
 }
@@ -111,12 +135,12 @@ pub(super) fn in_line(raw: &str, v: &Value, st: &mut ParseState) -> Vec<TaskNews
             out.push(TaskNews::Output { id: id.into(), path: path.into() });
         }
     }
-    let ended = |id: String, status: &str| TaskNews::Ended { id, status: status.into(), at_ms: None };
+    let ended = |id: String, status: &str, code| TaskNews::Ended { id, status: status.into(), at_ms: None, code };
     // Stopped by Claude's TaskStop: its result says which.
     if let Some(at) = raw.find("Successfully stopped task: ") {
         let id: String = raw[at + 27..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
         if !id.is_empty() {
-            out.push(ended(id, "stopped"));
+            out.push(ended(id, "stopped", None));
         }
     }
     if raw.contains("task-notification") && !agents::typed(v) {
@@ -132,7 +156,8 @@ pub(super) fn in_line(raw: &str, v: &Value, st: &mut ParseState) -> Vec<TaskNews
             let block = &rest[at..];
             let end = block.find("</task-notification>").map_or(block.len(), |e| e + 20);
             if let (Some(id), Some(status)) = (tag("task-id", &block[..end]), tag("status", &block[..end])) {
-                out.push(ended(id, &status));
+                let code = tag("summary", &block[..end]).and_then(|s| code(&s));
+                out.push(ended(id, &status, code));
             }
             rest = &block[end..];
         }
@@ -151,7 +176,30 @@ mod tests {
     }
 
     fn ended(id: &str, status: &str, at_ms: Option<i64>) -> TaskNews {
-        TaskNews::Ended { id: id.into(), status: status.into(), at_ms }
+        TaskNews::Ended { id: id.into(), status: status.into(), at_ms, code: None }
+    }
+
+    #[test]
+    fn the_code_is_the_last_word_of_an_end_and_not_of_what_the_shell_is_called() {
+        for (summary, is) in [
+            (r#"Background command "x" completed (exit code 0)"#, Some(0)),
+            (r#"Background command "x" failed with exit code 3"#, Some(3)),
+            (r#"Background command "it failed with exit code 9" completed (exit code 0)"#, Some(0)),
+            (r#"Background command "a completed (exit code 0)" failed with exit code 101"#, Some(101)),
+            (r#"Background command "failed with exit code 9""#, None),
+            ("x", None),
+            ("", None),
+        ] {
+            assert_eq!(code(summary), is, "{summary}");
+        }
+        let block = "<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n<summary>Background command \"x\" failed \
+                     with exit code 3</summary>\n</task-notification>";
+        let v = json!({"type": "queue-operation", "operation": "enqueue", "content": block});
+        let news = in_line(&v.to_string(), &v, &mut ParseState::default());
+        assert!(matches!(&news[..], [TaskNews::Ended { code: Some(3), .. }]), "{news:?}");
+        assert_eq!(at_its_end("half\n[exited with code 0]\n"), ("half", Some(0)));
+        assert_eq!(at_its_end("a\n\n[killed]\n"), ("a\n", None));
+        assert_eq!(at_its_end("a\n[exited with code x]\n"), ("a\n[exited with code x]\n", None));
     }
 
     #[test]

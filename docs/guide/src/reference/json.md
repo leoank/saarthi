@@ -70,7 +70,7 @@ The project's tests read each example here as the program writes it, so what is 
   "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host",
   "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]},
   "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "labels_by": {"project": {"set": "rule", "by": "app"}},
-  "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}],
+  "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null, "exit_code": null, "wrote_ms": null, "last_line": null, "first_error": null}],
   "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}],
   "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]},
   "unanswered": {"since_ms": 1798270899120, "why": "429: rate limit"},
@@ -82,7 +82,7 @@ The project's tests read each example here as the program writes it, so what is 
 
 ```json
 {
-  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "github.com/me/app", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "labels_by": {"project": {"set": "rule", "by": "app"}}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]}, "unanswered": null, "can": ["read", "send", "interrupt", "kill", "fork"]},
+  "session": {"id": "s_4f1c2a", "node": "laptop", "node_id": "34c8448e45f342e285d99386e9882fb5", "harness": "claude-code", "harness_session": "0b6c3f1e-6d0e-4c1a-9a51-1f2f6c3d8e77", "cwd": "/Users/me/workspace/app", "branch": "main", "remote": "github.com/me/app", "origin": "spawned", "state": "idle", "started_ms": 1798270843781, "ended_ms": null, "title": "Fix the failing test", "first_prompt": "fix the failing test", "last_reply": "All 41 pass now.", "last_turn": {"end": "done", "error": null, "ended_ms": 1798270899120}, "account": "work", "model": "claude-opus-5-6", "effort": "high", "mode": "manual", "profile": "host", "bounds": {"system_prompt": "Write no code.", "allowed_tools": ["Read"], "forbidden_tools": ["WebFetch"]}, "launched_by": "client:ctl", "person": "me", "parent": null, "labels": {"project": "app"}, "labels_by": {"project": {"set": "rule", "by": "app"}}, "tasks": [{"id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev", "started_ms": 1798270843781, "ended_ms": null, "exit_code": null, "wrote_ms": null, "last_line": null, "first_error": null}], "agents": [{"id": "a41", "name": "look for the clock", "kind": "Explore", "model": "claude-haiku-4-5", "parent": null, "state": "done", "error": null, "started_ms": 1798270850000}], "waits": {"quota": "q_1f", "account": "work", "since_ms": 1798270899120}, "suggestion": "run the whole suite", "unfollowed": {"folder": "/Users/me/workspace/app", "changed": false, "lacks": ["2 hooks", "1 server"]}, "unanswered": null, "can": ["read", "send", "interrupt", "kill", "fork"]},
   "pid": 4711, "transcript": "/Users/me/.claude/projects/-Users-me-workspace-app/0b6c3f1e.jsonl",
   "held": {"events": 812, "bytes": 1048576, "lines": 640, "first_ms": 1798270843781, "last_ms": 1798270899120},
   "forked_from": {"session": "s_9d0e11", "node_id": "34c8448e45f342e285d99386e9882fb5"}
@@ -99,12 +99,13 @@ The project's tests read each example here as the program writes it, so what is 
 }
 ```
 
-**task**: `tasks`.
+**task**: `tasks`. `exit_code` is there when somebody said one, `wrote_ms` while it runs, and `first_error` of one that failed: the first line that begins as programs begin one with an error, where there is such a line.
 
 ```json
 {
   "id": "b1840y4bv", "kind": "shell", "state": "running", "description": "the dev server", "command": "npm run dev",
-  "started_ms": 1798270843781, "ended_ms": null
+  "started_ms": 1798270843781, "ended_ms": null, "exit_code": null, "wrote_ms": 1798270899000,
+  "last_line": "ready on http://localhost:5173", "first_error": null
 }
 ```
 

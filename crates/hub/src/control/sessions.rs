@@ -9,13 +9,13 @@ use saarthi_proto::control::v2::{Bounds, Cursor, Extras, Refused, State, Unsuppo
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
-    self as node, Attachment, CommandResult, Interrupt, Kill, Prompt, Resume, SetModel, SetPermissionMode, Spawn,
-    StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
+    self as node, Attachment, CommandResult, Interrupt, Kill, LookAtTasks, Prompt, Resume, SetModel, SetPermissionMode,
+    Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
 };
 use serde_json::json;
 use tonic::Status;
 
-use super::{Attempt, Beside, check_labels, internal, kept_mode, runs_in};
+use super::{Attempt, Beside, check_labels, goes_on_in, internal, runs_in};
 use crate::authz::{account_context, spawn_context};
 use crate::db::Held;
 use crate::labels::Setter;
@@ -250,7 +250,7 @@ impl Hub {
         // A session goes on with one as that was last, and with nobody's own mode.
         let mode = match client {
             Who::Session { .. } => runs_in(&session).to_string(),
-            _ => kept_mode(&session.harness, &session.permission_mode),
+            _ => goes_on_in(&session.harness, &session.permission_mode),
         };
         let own = if matches!(client, Who::Session { .. }) { mode.clone() } else { String::new() };
         let beside = Beside { extras, mode: own, ..Default::default() };
@@ -434,6 +434,7 @@ impl Hub {
         if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
             self.may_change_mode(client, node, &session, &mode)?;
         }
+        tracing::info!(%client, %node, session = %id, %mode, "a session's mode is switched");
         self.ask(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
     }
 
@@ -495,9 +496,20 @@ impl Hub {
         node: &str,
         id: &str,
         task_id: String,
+        from: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "TaskOutput", node, id, json!({})).await?;
-        self.ask(node, id, Action::TaskOutput(TaskOutput { task_id })).await
+        self.ask(node, id, Action::TaskOutput(TaskOutput { task_id, from })).await
+    }
+
+    /// How a session's background shells go on, by what they wrote; none from a machine that cannot say.
+    pub(crate) async fn look_at_tasks(&self, client: &Who, node: &str, id: &str) -> Result<CommandResult, Status> {
+        self.may_session(client, "TaskOutput", node, id, json!({})).await?;
+        let row = self.db.node(node).await.map_err(internal)?;
+        if row.is_none_or(|n| !super::accounts::knows_servers(&n.version)) {
+            return Ok(CommandResult { ok: true, ..Default::default() });
+        }
+        self.ask(node, id, Action::LookAtTasks(LookAtTasks {})).await
     }
 
     pub(crate) async fn end_task(

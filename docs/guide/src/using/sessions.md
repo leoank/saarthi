@@ -119,9 +119,9 @@ profile's token), as `claude -p` with its input and output owned by the node, so
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
   runs. Afterwards `claude --resume` in its directory continues it.
 
-A session of [Pi](../setup/node.md#pi) is much the same. **Your own Pi extensions are not there**, nor the project's: saarthi loads its own alone, which asks you before a call runs, as another could change the call after you allowed it. In a terminal `pi` has them as always.
+A session of [Pi](../setup/node.md#pi) is much the same. **Your own Pi extensions are not there**, nor the project's: saarthi loads its own alone, which asks you before a call runs, as another could change the call after you allowed it. In a terminal `pi` has them as always. Its mode is known from the start and switched as Claude's is, to *bypass* too.
 
-A session of [Codex](../setup/node.md#codex) is started in a sandbox alone and asks before each command and each change, reading included, by its own rules.
+A session of [Codex](../setup/node.md#codex) is started in a sandbox alone and asks before each command and each change, reading included, by its own rules. Its mode, *ask* or *bypass*, is switched between two turns.
 
 ## A session
 
@@ -355,7 +355,8 @@ of what it wrote (the last 64 KB), followed every three seconds while it runs; *
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
 shells and the latest ten that ended; one of a terminal session shows *ended* when its node
-did not hear how it ended.
+did not hear how it ended. `saarthi tasks <session>` lists them with the exit code, where Claude Code says one, and the last line
+that each wrote, or the first that begins as an error. One that a signal ended has the code that Claude Code makes of it, which is 1.
 
 While Claude is working, send becomes *queue* (three lines).
 A queued prompt waits on the node, not in Claude Code, and shows as a line over the

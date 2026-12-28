@@ -124,7 +124,7 @@ kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 tools forbidden are kept on the session's row, as Claude Code keeps no tool's limit, and given to the node at every
 start: a resume by anybody, and a fork that is not given others. A session started in a mode that nothing
 switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit; to take it out of that asks for
-`AllowTools`. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
+`AllowTools`. Pi and Codex know no setting of their person's for it (`Harness::usual_mode`): theirs go on in the mode that they were in, and a switch to one that asks less than the usual is judged as a start in it would be. Codex takes other rules between two turns (`thread/settings/update`), and refuses while one is at work. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
 without; the node writes the servers to a file of the user's alone (`lent/` in its state directory), which is gone when
 the session ends, or when the next node starts after one that was killed, and refuses both for a sandbox. Each part is
 an action of the policies.
@@ -390,6 +390,13 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   it, set its mode, model and effort, stop a background shell, read its output and tell how
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
   documented by Anthropic.
+- **The end of a background shell** ([[EXP-20261228-39sbs7]]). Its exit code stands at the end of the words of its notification, and
+  in a last line that Claude Code writes into the shell's file; one that was stopped has none, and where nobody says one it is
+  absent. How each goes on (`Sessions.Tasks`: when it last wrote, its last line, the first that begins as an error) the node reads
+  as it is asked, by 8 KB at the end of each file (`tasks::look`), and of one that failed by the whole when that is a MiB or less.
+  Its output is read from a place on (`TaskOutput.from`): the file's own number and how far it was read, so that a file that began
+  anew says so. A program's text is read as a terminal would show it by one reader for the node and the clients
+  (`saarthi_proto::written`; `written.rs` in the core).
 - **Questions.** `AskUserQuestion` is held like a permission and answered with `updatedInput`
   ([[EXP-20261016-rq1404]]). Once the hold has ended, a client finds it open in the transcript,
   and at a wrapped terminal the node types the answer (ADR-0091). `-p` has no such tool, so the
@@ -427,7 +434,7 @@ With 1.11 or later it offers Pi, however late the answer comes, and looks in its
 they are known for Pi's by the directory that it had the last time (`pi-directory` in the state directory). Where there is none it is asked for again by each start that wants it (`harness_wanted`). Such a start waits five seconds for the answer and is `Away` then; the asking goes on. An embedded node offers none.
 
 - **The stream** (`stream.rs`): `pi --mode rpc`, a command a line, each answered by its id. A turn is over at `agent_settled` and at nothing before. A prompt is a `prompt` that steers when a turn runs; an interrupt is `clear_queue` and then `abort`.
-- **The gate** (`gate.js`): an extension that the node writes for each start, with what the session is given in its first line. It asks through a dialog of Pi's (`extension_ui_request`), and runs the call on an answer that begins with this start's word alone. A prompt goes out once it has said that word. Pi
+- **The gate** (`gate.js`): an extension that the node writes for each start, with what the session is given in its first line. It asks through a dialog of Pi's (`extension_ui_request`), and runs the call on an answer that begins with this start's secret alone. The mode is told and changed by a second dialog that stays open for as long as the session runs ([[EXP-20261228-2d5kb5]]): its first answer, before any turn, is that secret, which is in no file, no argument and no variable; each after it is the secret and a mode, from the next call on, and what the extension then says is what the session tells. A call that is held goes by itself when the new mode would have asked nobody (`Signal::Free`). A prompt goes out once it has said that word. Pi
   itself does not start with an extension that it cannot load, and refuses a call whose handler throws.
 - **The records** (`records.rs`, `facts.rs`): `sessions/--<directory>--/<id>.jsonl`, named by us. The lines are a tree, and what is last in the file is where it goes on. At the end of each turn the extension writes a line of its own, for a node that did not hear the stream. A fork and a resume take the lines as they are, under a first line with
   the new id and directory.

@@ -177,6 +177,17 @@ impl Session {
         self.hub.ask(ask, |c, r| async move { c.sessions().kill(r).await }).await.map(|_| ())
     }
 
+    /// Its tasks in the background, each with how it goes on: when it last wrote, and what. A hub before 0.32 has them
+    /// without that.
+    pub async fn tasks(&self) -> Result<Vec<Task>, Failure> {
+        let ask = TasksRequest { session: self.id.clone() };
+        match self.hub.ask(ask, |c, r| async move { c.sessions().tasks(r).await }).await {
+            Ok(got) => Ok(got.tasks),
+            Err(Failure::Outdated { .. }) => Ok(self.get().await?.tasks),
+            Err(e) => Err(e),
+        }
+    }
+
     /// What it did and does, as the facts that saarthi has of it.
     pub fn events(&self) -> Read<Event> {
         Read::new(self.hub.clone(), &self.id, |e| vec![e])

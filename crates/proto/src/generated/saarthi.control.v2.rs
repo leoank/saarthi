@@ -4137,6 +4137,21 @@ pub struct Task {
     /// 0 while it runs, or when nobody said
     #[prost(int64, tag = "7")]
     pub ended_ms: i64,
+    /// Absent: nobody said one. One that a signal ended has the code that its harness makes of that.
+    #[prost(int32, optional, tag = "8")]
+    pub exit_code: ::core::option::Option<i32>,
+    /// From here on in `Sessions.Tasks` alone: they are read as it is asked.
+    ///
+    /// when it last wrote; 0 of one that is over, of which nobody says
+    #[prost(int64, tag = "9")]
+    pub wrote_ms: i64,
+    /// that has something in it, as a terminal shows it, at most 200 letters
+    #[prost(string, tag = "10")]
+    pub last_line: ::prost::alloc::string::String,
+    /// Of one that failed: the first line that begins as programs begin one with an error. Empty where there is none, which
+    /// says nothing, and where it wrote more than a MiB.
+    #[prost(string, tag = "11")]
+    pub first_error: ::prost::alloc::string::String,
 }
 /// Where a client is in a session's events. It hands back what the last answer or event gave, and
 /// reads nothing out of it: the hub goes by `seq` and `reading`, a node that answers for itself by
@@ -4442,14 +4457,34 @@ pub struct TaskOutputRequest {
     pub session: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub task: ::prost::alloc::string::String,
+    /// `TaskOutputResponse.next` of the last: what came since. Empty: the end of what there is
+    #[prost(string, tag = "3")]
+    pub from: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TaskOutputResponse {
-    /// the end of it
+    /// the end of it, or what came since `from`
     #[prost(string, tag = "1")]
     pub output: ::prost::alloc::string::String,
+    /// more came before it, and since `from` more than this
     #[prost(bool, tag = "2")]
     pub truncated: bool,
+    /// to go on from; empty where that cannot be, as on a machine before 0.32
+    #[prost(string, tag = "3")]
+    pub next: ::prost::alloc::string::String,
+    /// `from` is a place in it no more, as it was begun anew: this is the end of what there is now
+    #[prost(bool, tag = "4")]
+    pub anew: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TasksRequest {
+    #[prost(string, tag = "1")]
+    pub session: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TasksResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub tasks: ::prost::alloc::vec::Vec<Task>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StopTaskRequest {
@@ -5315,6 +5350,28 @@ pub mod sessions_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "TaskOutput"));
             self.inner.unary(req, path, codec).await
         }
+        /// The session's tasks in the background, each with how it goes on. A hub before 0.32 has no such call.
+        pub async fn tasks(
+            &mut self,
+            request: impl tonic::IntoRequest<super::TasksRequest>,
+        ) -> std::result::Result<tonic::Response<super::TasksResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Sessions/Tasks",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "Tasks"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn stop_task(
             &mut self,
             request: impl tonic::IntoRequest<super::StopTaskRequest>,
@@ -5637,6 +5694,11 @@ pub mod sessions_server {
             tonic::Response<super::TaskOutputResponse>,
             tonic::Status,
         >;
+        /// The session's tasks in the background, each with how it goes on. A hub before 0.32 has no such call.
+        async fn tasks(
+            &self,
+            request: tonic::Request<super::TasksRequest>,
+        ) -> std::result::Result<tonic::Response<super::TasksResponse>, tonic::Status>;
         async fn stop_task(
             &self,
             request: tonic::Request<super::StopTaskRequest>,
@@ -6203,6 +6265,49 @@ pub mod sessions_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = TaskOutputSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Sessions/Tasks" => {
+                    #[allow(non_camel_case_types)]
+                    struct TasksSvc<T: Sessions>(pub Arc<T>);
+                    impl<T: Sessions> tonic::server::UnaryService<super::TasksRequest>
+                    for TasksSvc<T> {
+                        type Response = super::TasksResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::TasksRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Sessions>::tasks(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = TasksSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

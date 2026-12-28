@@ -88,6 +88,11 @@ function reads(cwd, tool, input) {
   return READS[tool].every((key) => (key === "path" ? there(input.path ?? ".") : stays(input[key])));
 }
 
+/** The mode, which the node alone changes, and the word that it says beside each answer: it is in no file, no argument and no variable. */
+let mode = GIVEN.mode;
+let key;
+const MODES = ["manual", "acceptEdits", "bypassPermissions"];
+
 function edits(cwd, tool, input) {
   if (!WRITES.includes(tool)) return false;
   const to = place(cwd, input.path);
@@ -119,17 +124,23 @@ export default function (pi) {
     });
   }
   const own = GIVEN.ask && `mcp__${GIVEN.ask.server}__${GIVEN.ask.tool}`;
+  /** Whether nobody has to be asked, in the mode that it is now. */
+  const free = (cwd, tool, input) =>
+    tool === own || mode === "bypassPermissions" || GIVEN.allowed.includes(tool) || reads(cwd, tool, input) || (mode === "acceptEdits" && edits(cwd, tool, input));
+  const held = new Map();
   pi.on("tool_call", async (event, ctx) => {
     const { toolName: tool, input } = event;
     if (GIVEN.forbidden.includes(tool)) return { block: true, reason: `This session may not use ${tool}.` };
-    if (tool === own || GIVEN.mode === "bypassPermissions" || GIVEN.allowed.includes(tool)) return;
-    if (reads(ctx.cwd, tool, input)) return;
-    if (GIVEN.mode === "acceptEdits" && edits(ctx.cwd, tool, input)) return;
+    if (free(ctx.cwd, tool, input)) return;
     const call = JSON.stringify({ id: event.toolCallId, tool, input });
+    const go = new AbortController();
+    held.set(event.toolCallId, { free: () => free(ctx.cwd, tool, input), go });
     // With the turn's signal it is over when the turn is: without, an interrupt waits for the answer.
-    const said = await ctx.ui.input("saarthi:gate", call, { signal: ctx.signal });
-    if (said === `${GIVEN.word}:allow`) return;
-    const deny = `${GIVEN.word}:deny:`;
+    const signal = AbortSignal.any([ctx.signal, go.signal].filter(Boolean));
+    const said = await ctx.ui.input("saarthi:gate", call, { signal }).finally(() => held.delete(event.toolCallId));
+    if (go.signal.aborted && !ctx.signal?.aborted) return;
+    if (key && said === `${key}:allow`) return;
+    const deny = `${key}:deny:`;
     const why = said?.startsWith(deny) ? said.slice(deny.length) : "";
     return { block: true, reason: why || "Nobody decided it, so it was not run." };
   });
@@ -146,5 +157,35 @@ export default function (pi) {
   });
   pi.on("agent_settled", (event) => pi.appendEntry("saarthi:turn", { aborted: event.aborted === true, error }));
   // The last word, once all of the above holds.
-  pi.on("session_start", (_, ctx) => ctx.ui.setStatus("saarthi:gate", GIVEN.word));
+  pi.on("session_start", (_, ctx) => void hears(ctx));
+
+  /**
+   * A question that stays open for whoever holds Pi's stdin (EXP-20261228-2d5kb5). Its first answer is the word, before any turn; each
+   * one after it is the word and a mode, from the next call on. A prompt is no answer, and what is not understood changes nothing.
+   */
+  async function hears(ctx) {
+    ctx.ui.setStatus("saarthi:gate", GIVEN.word);
+    ctx.ui.setStatus("saarthi:mode", mode);
+    for (;;) {
+      const said = await ctx.ui.input("saarthi:mode", mode);
+      if (said === undefined) return;
+      if (key === undefined) {
+        key = said;
+        continue;
+      }
+      const to = said.startsWith(`${key}:`) ? said.slice(key.length + 1) : "";
+      if (MODES.includes(to)) mode = to;
+      ctx.ui.setStatus("saarthi:mode", mode);
+      // A call that is held goes on being held, unless this mode would have asked nobody.
+      for (const [id, call] of held) {
+        let let_go = false;
+        try {
+          let_go = call.free();
+        } catch {}
+        if (!let_go) continue;
+        ctx.ui.setStatus("saarthi:over", id);
+        call.go.abort();
+      }
+    }
+  }
 }

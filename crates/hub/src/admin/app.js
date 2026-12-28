@@ -923,7 +923,7 @@ const CALLS = {
   SetDraft: "draft saved", SetGrant: "rights changed", SetKeepAwake: "machine set", SetLabelRule: "rule changed", SetLabels: "labels set",
   SetMode: "mode changed", SetModel: "model changed", SetPermissionMode: "mode changed", SetPolicy: "policy saved", SetRule: "rule changed",
   Share: "account shared", Shells: "shells seen", Spawn: "new session", Start: "new session", Stats: "numbers seen", StopTask: "shell stopped",
-  StreamSession: "session read", Subscribe: "notices heard", SwitchAccount: "account set", TaskOutput: "shell read", Terminal: "shell opened",
+  StreamSession: "session read", Subscribe: "notices heard", SwitchAccount: "account set", TaskOutput: "shell read", Tasks: "shells looked at", Terminal: "shell opened",
   TrustFolder: "trust changed", TryPolicy: "policy tried", Unqueue: "prompt undone", Values: "projects seen", Wait: "turn awaited",
   Watch: "list watched", Withdraw: "invite undone",
 };

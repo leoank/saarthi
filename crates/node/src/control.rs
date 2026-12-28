@@ -19,6 +19,7 @@ use crate::disk::Disk;
 use crate::refusal::Refusal;
 use crate::sessions::{PromptTarget, Sessions};
 use crate::spawner::Spawner;
+use crate::tasks::Written;
 use crate::wrapper::{AT_DIALOG, ToWrapper, Turn, Wrappers};
 
 /// A note for the person, empty for none, or why it was refused.
@@ -72,7 +73,8 @@ pub trait SessionControl: Send + Sync {
     }
 
     /// The end of a background shell's output, and whether more came before it.
-    async fn task_output(&self, id: &str) -> Result<(String, bool), Refusal>;
+    /// What a background task wrote, since `from` or its end.
+    async fn task_output(&self, id: &str, from: &str) -> Result<Written, Refusal>;
 
     fn harness(&self) -> &Arc<dyn Harness>;
 
@@ -106,9 +108,9 @@ impl Controls {
     }
 
     /// A background shell's output from the file its session's records name.
-    async fn output_from_file(&self, id: &str, task: &str) -> Result<(String, bool), Refusal> {
+    async fn output_from_file(&self, id: &str, task: &str, from: &str) -> Result<Written, Refusal> {
         match self.sessions.task_output_file(id, task).await {
-            Some(path) => crate::tasks::read_tail(&path).map_err(Refusal::from),
+            Some(path) => crate::tasks::read_from(&path, from).map_err(Refusal::from),
             None => Err(Refusal::missing("no output of that background shell is known")),
         }
     }
@@ -143,11 +145,13 @@ impl SessionControl for Spawned {
     async fn switch_account(&self, name: &str) -> Outcome {
         self.c.spawner.switch_account(&self.id, name).await.map(|()| String::new())
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
-        match self.c.spawner.task_output(&self.id, task).await {
-            Ok(output) => Ok(output),
-            Err(e) => self.c.output_from_file(&self.id, task).await.map_err(|_| e),
+    async fn task_output(&self, task: &str, from: &str) -> Result<Written, Refusal> {
+        // The harness gives the whole each time, and its file can be gone on from.
+        if let Ok(written) = self.c.output_from_file(&self.id, task, from).await {
+            return Ok(written);
         }
+        let (text, cut) = self.c.spawner.task_output(&self.id, task).await?;
+        Ok(Written { text, cut, ..Default::default() })
     }
     async fn stop_task(&self, task: &str) -> Outcome {
         self.c.spawner.stop_task(&self.id, task).await.map(|()| String::new())
@@ -242,8 +246,8 @@ impl SessionControl for Wrapped {
         }
         Ok(keys.note.to_string())
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
-        self.c.output_from_file(&self.id, task).await
+    async fn task_output(&self, task: &str, from: &str) -> Result<Written, Refusal> {
+        self.c.output_from_file(&self.id, task, from).await
     }
 }
 
@@ -417,8 +421,8 @@ impl SessionControl for Bare {
         }
         Ok(format!("sent SIGTERM to pid {pid}; the session ends when Claude Code exits"))
     }
-    async fn task_output(&self, task: &str) -> Result<(String, bool), Refusal> {
-        self.c.output_from_file(&self.id, task).await
+    async fn task_output(&self, task: &str, from: &str) -> Result<Written, Refusal> {
+        self.c.output_from_file(&self.id, task, from).await
     }
 }
 

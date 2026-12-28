@@ -622,6 +622,7 @@ mod tests {
             command: String::new(),
             started_ms: 0,
             ended_ms: 0,
+            ..Default::default()
         };
         s.background_tasks = vec![shell("completed")];
         assert!(!session_working(&s));

@@ -9,7 +9,7 @@ use saarthi_proto::event::v1::Session;
 use serde_json::json;
 use tonic::Status;
 
-use crate::authz::Res;
+use crate::authz::{Res, spawn_context};
 use crate::db::Held;
 use crate::node_service::Hub;
 use crate::who::Who;
@@ -73,7 +73,13 @@ impl Hub {
 
     /// Whether a client may have what is kept in a mode go on in another on a node. Out of it the tools that run
     /// without asking are not all that do, so that is as much as allowing others.
+    /// Into one that asks less than the usual, of a harness whose modes are ours, is what a start in it there would be.
     pub(crate) fn may_change_mode(&self, client: &Who, node: &str, s: &Session, mode: &str) -> Result<(), Status> {
+        let ours = saarthi_harness::named(&s.harness).filter(|h| !h.usual_mode().is_empty());
+        if let Some(harness) = ours.filter(|h| h.start_of(mode) != h.start_of(h.usual_mode())) {
+            let start = spawn_context(node, &s.profile, &s.account, "", harness.start_of(mode));
+            self.authz.check(client, "Spawn", Res::Node(node), start)?;
+        }
         if leaves(s, mode) { self.authz.check(client, "AllowTools", Res::Node(node), json!({})) } else { Ok(()) }
     }
 }
@@ -101,4 +107,15 @@ pub(crate) fn kept_mode(harness: &str, mode: &str) -> String {
     let switched_to = harness.caps(saarthi_harness::Origin::Spawned).modes;
     let kept = harness.starts_in().contains(&mode) && !switched_to.iter().any(|m| m == mode);
     if kept { mode.into() } else { String::new() }
+}
+
+/// The mode that a session is gone on with in, by whoever says none: the one that it was in, of a harness whose modes are ours, as
+/// its person has no other; else what [`kept_mode`] has.
+pub(crate) fn goes_on_in(harness: &str, mode: &str) -> String {
+    match saarthi_harness::named(harness) {
+        Some(h) if !h.usual_mode().is_empty() => {
+            h.start_of(if mode.is_empty() { h.usual_mode() } else { mode }).to_string()
+        }
+        _ => kept_mode(harness, mode),
+    }
 }

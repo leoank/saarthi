@@ -123,6 +123,9 @@ pub struct BackgroundTask {
     /// 0 while it runs, or when its end was not reported
     #[prost(int64, tag = "7")]
     pub ended_ms: i64,
+    /// as Claude Code says it of one that ended; none of one that was stopped
+    #[prost(int32, optional, tag = "8")]
+    pub exit_code: ::core::option::Option<i32>,
 }
 /// A way a node can start a session (`--profiles`, ADR-0038), as the app offers it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

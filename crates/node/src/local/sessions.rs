@@ -36,6 +36,8 @@ fn task(t: BackgroundTask) -> Task {
         command: t.command,
         started_ms: t.started_ms,
         ended_ms: t.ended_ms,
+        exit_code: t.exit_code,
+        ..Default::default()
     }
 }
 
@@ -278,7 +280,7 @@ impl sessions_server::Sessions for Local {
             profile: s.profile,
             last_line_id: String::new(),
             harness_session: s.harness_session,
-            permission_mode: self.kept_mode(&s.harness, &s.permission_mode),
+            permission_mode: self.goes_on_in(&s.harness, &s.permission_mode),
             harness: s.harness,
             bounds: Some(kept.and_then(|k| k.how.bounds).unwrap_or_default()),
             extras: r.extras,
@@ -381,9 +383,22 @@ impl sessions_server::Sessions for Local {
     async fn task_output(&self, r: Request<TaskOutputRequest>) -> Answer<TaskOutputResponse> {
         let r = r.into_inner();
         self.known(&r.session).await?;
-        let read = Action::TaskOutput(node::TaskOutput { task_id: r.task });
-        let CommandResult { output, truncated, .. } = self.do_once(&r.session, read).await?;
-        Ok(Response::new(TaskOutputResponse { output, truncated }))
+        let read = Action::TaskOutput(node::TaskOutput { task_id: r.task, from: r.from });
+        let CommandResult { output, truncated, next, anew, .. } = self.do_once(&r.session, read).await?;
+        Ok(Response::new(TaskOutputResponse { output, truncated, next, anew }))
+    }
+
+    async fn tasks(&self, r: Request<TasksRequest>) -> Answer<TasksResponse> {
+        let s = self.known(&r.into_inner().session).await?;
+        let looked = self.parts.sessions.look_at_tasks(&s.harness_session).await;
+        let with = |t: Task| match looked.iter().find(|l| l.id == t.id) {
+            Some(l) => {
+                let (last_line, first_error) = (l.last_line.clone(), l.first_error.clone());
+                Task { exit_code: t.exit_code.or(l.exit_code), wrote_ms: l.wrote_ms, last_line, first_error, ..t }
+            }
+            None => t,
+        };
+        Ok(Response::new(TasksResponse { tasks: s.background_tasks.into_iter().map(|t| with(task(t))).collect() }))
     }
 
     async fn stop_task(&self, r: Request<StopTaskRequest>) -> Answer<StopTaskResponse> {
@@ -458,7 +473,17 @@ impl sessions_server::Sessions for Local {
 }
 
 impl Local {
-    /// The mode that a session goes on in, as the hub has it (`kept_mode` there): one it was started in that nothing
+    /// The mode that a session is gone on with in, as the hub has it (`goes_on_in` there).
+    fn goes_on_in(&self, harness: &str, mode: &str) -> String {
+        match self.parts.sessions.harness_called(harness) {
+            Ok(h) if !h.usual_mode().is_empty() => {
+                h.start_of(if mode.is_empty() { h.usual_mode() } else { mode }).to_string()
+            }
+            _ => self.kept_mode(harness, mode),
+        }
+    }
+
+    /// The mode that a session is kept in, as the hub has it (`kept_mode` there): one it was started in that nothing
     /// switches to.
     fn kept_mode(&self, harness: &str, mode: &str) -> String {
         let Ok(harness) = self.parts.sessions.harness_called(harness) else { return String::new() };
