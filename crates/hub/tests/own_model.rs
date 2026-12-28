@@ -63,14 +63,19 @@ async fn answers(State(seen): State<Server>, req: Request) -> Response {
         out.push(piece(json!({"tool_calls": [call]}), None));
         out.push(piece(json!({}), Some("tool_calls")));
     } else {
-        let said = if said.starts_with("show-key") { KEY.to_string() } else { said };
+        let said = if said.starts_with("show-key") { KEY.to_string() } else { said.clone() };
         for word in ["did: ".to_string()].into_iter().chain(said.split_inclusive(' ').map(String::from)) {
             out.push(piece(json!({"content": word}), None));
         }
         out.push(piece(json!({}), Some("stop")));
     }
-    out.push(json!({"id": "c", "model": MODEL, "choices": [], "usage": {"prompt_tokens": 130, "completion_tokens": 7,
-        "prompt_tokens_details": {"cached_tokens": 30}}}));
+    // As vLLM does: its use is said to whoever asks for it.
+    if body["stream_options"]["include_usage"] == true && !said.ends_with("silent") {
+        out.push(
+            json!({"id": "c", "model": MODEL, "choices": [], "usage": {"prompt_tokens": 130, "completion_tokens": 7,
+            "prompt_tokens_details": {"cached_tokens": 30}}}),
+        );
+    }
     let text = out.iter().map(|v| format!("data: {v}\n\n")).collect::<String>() + "data: [DONE]\n\n";
     ([("content-type", "text/event-stream"), ("x-of-the-server", "its own")], text).into_response()
 }
@@ -433,4 +438,171 @@ async fn so_does_one_in_a_sandbox() {
     app(&laptop.addr).allow(&r.id).await.unwrap();
     assert!(soon(s.wait()).await.unwrap().reply.contains("CLOSED"));
     laptop.stop().await;
+}
+
+/// What a node's request is answered with: the status and the body.
+async fn asks(addr: &str, account: &str, path: &str, body: Value) -> (u32, String) {
+    use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, node_service_client::NodeServiceClient};
+    let mut node = NodeServiceClient::connect(format!("http://{addr}")).await.unwrap();
+    let (account, method) = (account.into(), "POST".into());
+    let head = ClaudeApiHead { account, method, path: path.into(), ..Default::default() };
+    let all = [ClaudeApiRequest { head: Some(head), body: body.to_string().into_bytes() }];
+    let mut r = tonic::Request::new(tokio_stream::iter(all));
+    r.metadata_mut().insert("authorization", "Bearer t-node".parse().unwrap());
+    let mut down = match node.claude_api(r).await {
+        Ok(down) => down.into_inner(),
+        Err(e) => return (0, e.message().into()),
+    };
+    let (mut status, mut all) = (0, Vec::new());
+    while let Some(m) = down.message().await.unwrap() {
+        status = m.head.map_or(status, |h| h.status);
+        all.extend(m.body);
+    }
+    (status, String::from_utf8(all).unwrap())
+}
+
+fn a_day(account: &str, most: f64) -> v2::SetQuotaRequest {
+    v2::SetQuotaRequest {
+        quota: Some(v2::Quota {
+            account: account.into(),
+            whom: Some(v2::quota::Whom::Person("owner".into())),
+            period: v2::quota::Period::Day.into(),
+            most,
+            zone: "UTC".into(),
+            ..Default::default()
+        }),
+    }
+}
+
+/// Whatever a request leaves out, and whenever whoever asked hangs up.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_request_goes_past_a_quota_uncounted() {
+    let laptop = Laptop::start(tempfile::tempdir().unwrap()).await;
+    let hub = app(&laptop.addr);
+    hub.ask(a_day("mine", 1_000_000.0), |c, r| async move { c.quotas().set(r).await }).await.unwrap();
+    let used = async || {
+        let all = hub.ask(v2::ListQuotasRequest {}, |c, r| async move { c.quotas().list(r).await }).await.unwrap();
+        all.quotas[0].used
+    };
+    let more = async |was: f64, least: f64| {
+        soon(async {
+            while used().await < was + least {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+        used().await
+    };
+    let long = "word ".repeat(6_000);
+    let body = |last: &str, more: Value| {
+        let messages = json!([{"role": "system", "content": long}, {"role": "user", "content": last}]);
+        let mut body = json!({"model": MODEL, "stream": true, "max_tokens": 10, "messages": messages});
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        body
+    };
+    const CALL: &str = "/v1/chat/completions";
+    // It is asked for its use, whether the request asked for that or not.
+    let mut was = used().await;
+    for options in [json!({}), json!({"n": 64}), json!({"stream_options": {"include_usage": false}})] {
+        assert_eq!(asks(&laptop.addr, "mine", CALL, body("hi", options)).await.0, 200);
+        let now = more(was, 107.0).await;
+        assert_eq!(now, was + 107.0);
+        was = now;
+    }
+    // Of one that does not say it all the same, what it was sent counts: 30,000 letters.
+    assert_eq!(asks(&laptop.addr, "mine", CALL, body("silent", json!({}))).await.0, 200);
+    was = more(was, 10_000.0).await;
+    // Hung up on before a word came.
+    let gone = asks(&laptop.addr, "mine", CALL, body("slow", json!({})));
+    assert!(tokio::time::timeout(Duration::from_secs(1), gone).await.is_err());
+    more(was, 10_000.0).await;
+    // The server fetches nothing for a session.
+    let (_, before) = laptop.asked();
+    let picture = json!([{"type": "image_url", "image_url": {"url": "http://169.254.169.254/latest"}}]);
+    let shows = json!({"model": MODEL, "messages": [{"role": "user", "content": picture}]});
+    let (status, words) = asks(&laptop.addr, "mine", CALL, shows).await;
+    assert!(status == 402 && words.contains("pictures"), "{status} {words}");
+    assert_eq!(laptop.asked().1, before);
+    laptop.stop().await;
+}
+
+/// An account may be revoked while a request waits for its turn, and another provider's be added under its name: what one was
+/// asked never goes out with the secret of the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_goes_nowhere_but_to_its_own_provider() {
+    let tmp = tempfile::tempdir().unwrap();
+    type Heard = Arc<Mutex<Vec<String>>>;
+    /// Anthropic and a server of one's own: slow, so that the next one waits.
+    async fn hears(State(heard): State<Heard>, req: Request) -> Response {
+        let key = req.headers()["authorization"].to_str().unwrap().to_string();
+        heard.lock().unwrap().push(key);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let said = r#"{"model": "m", "usage": {"input_tokens": 5, "output_tokens": 1}}"#;
+        ([("content-type", "application/json")], said).into_response()
+    }
+    let starts = async || {
+        let heard = Heard::default();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let routes = axum::Router::new().fallback(hears).with_state(heard.clone());
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        (heard, at)
+    };
+    let ((anthropic, up), (own, at)) = (starts().await, starts().await);
+    let db = saarthi_hub::db::Db::open(&tmp.path().join("hub.db")).await.unwrap();
+    db.register_node("test-node", "0.32.0", 1).await.unwrap();
+    db.close().await;
+    let tokens = |text| saarthi_hub::tokens::Tokens::parse(text).unwrap();
+    let file = format!("[qwen]\naddress = \"http://{at}/v1\"\n[qwen.models.{MODEL}]\ncontext = 1000\noutput = 10\n");
+    let cfg = saarthi_hub::config::Config {
+        servers: saarthi_hub::servers::Servers::parse(&file).unwrap(),
+        secrets_key: Some(saarthi_hub::people::SecretsKey::parse(&"7".repeat(64)).unwrap()),
+        upstream: format!("http://{up}"),
+        quiet: Some(Default::default()),
+        ..saarthi_hub::config::Config::new(
+            tmp.path().join("hub.db"),
+            tokens("test-node t-node\n"),
+            tokens("test-client t-client\n"),
+        )
+    };
+    let (process, addr) = HubProc::start_as(cfg, "127.0.0.1:0", None);
+    let hub = app(&addr);
+    for (name, first, then) in [("x", "", "qwen"), ("y", "qwen", "")] {
+        let adds = async |provider: &str| {
+            let secret = if provider.is_empty() { "of-anthropic" } else { "of-the-server" };
+            let (secret, name) = (format!("{secret}-{name}"), format!("{name}-account"));
+            let r = v2::AddAccountRequest { name, person: "owner".into(), provider: provider.into(), secret };
+            hub.ask(r, |c, r| async move { c.admin().add_account(r).await }).await.unwrap()
+        };
+        let name = &format!("{name}-account");
+        adds(first).await;
+        hub.ask(a_day(name, 150.0), |c, r| async move { c.quotas().set(r).await }).await.unwrap();
+        let path = if first.is_empty() { "/v1/messages" } else { "/v1/chat/completions" };
+        let ask = || {
+            let (addr, name) = (addr.clone(), name.clone());
+            let body = json!({"model": MODEL, "max_tokens": 80, "messages": []});
+            tokio::spawn(async move { asks(&addr, &name, path, body).await })
+        };
+        let one = ask();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let two = ask();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        hub.ask(
+            v2::RevokeAccountRequest { name: name.clone() },
+            |c, r| async move { c.admin().revoke_account(r).await },
+        )
+        .await
+        .unwrap();
+        adds(then).await;
+        assert_eq!(one.await.unwrap().0, 200);
+        let (status, words) = two.await.unwrap();
+        assert!(status == 402 && words.contains("another provider"), "{status} {words}");
+    }
+    // Nor does one go to Anthropic under a quota that does not say in numbers how much it may take.
+    let (status, words) = asks(&addr, "y-account", "/v1/messages", json!({"model": "m", "max_tokens": "9"})).await;
+    assert!(status == 402 && words.contains("cannot be read"), "{status} {words}");
+    let (anthropic, own) = (anthropic.lock().unwrap().clone(), own.lock().unwrap().clone());
+    assert_eq!((anthropic.len(), own.len()), (1, 1), "the first of each alone: {anthropic:?} {own:?}");
+    assert!(anthropic[0].contains("of-anthropic") && own[0].contains("of-the-server"));
+    process.stop();
 }

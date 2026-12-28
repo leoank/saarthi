@@ -485,7 +485,8 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
 file of the hub's names with its address and its models (`--model-servers`, `servers.rs`); no page and no call can say where a
 key is sent. Of such a server the relay lets one call through, `POST /v1/chat/completions` for a model of the file's, with nothing
 of the session's headers but how the body is written; it answers in the hub's words where the server's are about the key, and
-covers the key elsewhere. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
+covers the key elsewhere. It writes the body anew from what it read: its use asked for, no address for the server to fetch.
+An account's secret is read with where it goes, as one (`accounts::Credential`), after any wait at a quota. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
 server's. The node hears the server's name and models with the start and Pi from our extension, which sends each request of a
 model over the session's socket whatever Pi's own `models.json` says ([[EXP-20261228-058fy4]]). A secret is sealed beside its
 provider's name, so a hub from before this, which would send it to Anthropic, cannot open it. The usual account of a machine

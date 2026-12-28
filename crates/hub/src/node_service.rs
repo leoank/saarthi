@@ -120,7 +120,7 @@ impl NodeService for Hub {
         // Which accounts this node may run under (phase item 9). Another is not there for it.
         let node_id = self.registered(&node).await?;
         let none = || Status::not_found(format!("the hub has no account named {name}"));
-        self.accounts.get(&name).ok_or_else(none)?;
+        self.accounts.has(&name).then_some(()).ok_or_else(none)?;
         let may =
             self.authz.check_node(&node_id, "GetAccount", crate::authz::Res::Account(&name), serde_json::json!({}));
         // To a machine whose person knows of it that is a refusal, which says what to change.
@@ -242,7 +242,7 @@ impl Hub {
     /// session would be counted, and its windows told, as another person's.
     fn of_its_own(&self, node_id: &str, account: String) -> String {
         let used = crate::authz::Res::Account(&account);
-        if self.accounts.get(&account).is_none() || self.authz.node_may(node_id, "UseAccount", used) {
+        if !self.accounts.has(&account) || self.authz.node_may(node_id, "UseAccount", used) {
             return account;
         }
         tracing::warn!(%node_id, %account, "a node says that a session runs under an account that it may not use");

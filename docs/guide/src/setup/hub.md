@@ -210,7 +210,8 @@ What to know:
 - **Only a model that is in the file is asked for**, and only by the one call that Pi makes. The server's word about the key is not passed on, and a key that it would show is covered.
 - **It goes through the hub**, also when the model is on the session's own machine. With the hub away its sessions wait; on the host `--own-login` with your own `~/.pi` is the way then.
 - The machine has to be of 0.32. A program that a session runs can reach the model through it, as it can Claude under a hub account, and never sees the key.
-- It has no windows and no price: statistics have its tokens, and a [quota](#quotas) on it is in tokens.
+- It has no windows and no price: statistics have its tokens, and a [quota](#quotas) on it is in tokens. Of an answer that you interrupt the server never says what it used, so the quota counts the whole request by its length, which is more than it was where the server had most of it in its cache.
+- **Pictures go in the request itself**, for a model with `images`. A request that names an address for the server to fetch is refused, as it may reach what the session does not.
 - A running session can move to another account at the same server, and to one elsewhere only by being resumed under it.
 - Keys of Anthropic's, OpenAI's and Google's are not offered: nobody has tried one with saarthi yet.
 
