@@ -775,7 +775,8 @@ every badge and button. The owner chose its list, its buttons and its settings i
 - **Narrower**: under 1160 px the list loses its Hindi and the charts of a row their lines, the numbers
   stay; under 760 px the frame is the phone's, the mark stands over the page, and a line over the lower
   border says where one is and opens the list, with who is here at its foot. A machine's load is then in
-  its opened row.
+  its opened row. **What opens under a row begins on the page's edge there**, under the badge: beside its whole height the badge's column was empty.
+  Refusals are rows of their own, what and when, then who, then on what and why. Folded, an account's dial leaves its room to the name.
 - **Badges** are kept in the browser, by the rule and in the hub's order at the first look, as the phone
   keeps its own. So the two can differ: see *What is not settled*, 5.
 
