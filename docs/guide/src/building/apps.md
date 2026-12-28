@@ -290,7 +290,8 @@ hold:
   in `:` (`app:`, `client:`, `node:` for sessions started by hand at a machine), or `me`, which is what `mine()` gives.
 - `labels`, with every one of these, and `without`, with none of these.
 - `life`: live, ended or both; `node`; `cwd`, a directory and all under it.
-- `text`, for `hub.sessions` alone: every word of it was said in the session.
+- `text`, for `hub.sessions` and `hub.count` alone: every word of it was said in the session.
+- `remote`, for the same two: the repository that it began in, as `github.com/some/app`.
 
 ```rust
 let job = Filter { labels: [("job".into(), "1234".into())].into(), ..mine() };
@@ -298,6 +299,10 @@ for s in hub.sessions(job).await? {
     println!("{} {:?} {}", s.id, s.state(), s.title);
 }
 ```
+
+To offer a choice with its numbers, ask `hub.count(filter, &["job"])`. Beside the `total` it says for each machine, launcher, person,
+repository and value of the label how many sessions there would be with that one chosen instead, as the rest of the filter stands. It gives
+`None` at a hub before 0.32: show no number then.
 
 From a shell, `saarthi start` and `saarthi ls` do the same. `saarthi ctl` speaks an older interface, which is not for apps.
 

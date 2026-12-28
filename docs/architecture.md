@@ -829,6 +829,10 @@ caller may do with it now, which the policies, the harness and the state are ask
 `Ask` puts an app's question to people on a session it launched (`control/ask.rs`): a request of the hub's own, in the
 session's events as any other, answered or turned down as an agent's is, which its asker alone withdraws; it is over
 with its time, a day or as long as was said, and with its session.
+`Sessions.Count` says how many sessions `List` has for a filter, and by each value of its parts (machine, launcher, person,
+repository, live or ended, and the label keys that are asked for) how many it would have with that value chosen instead:
+each part is left out while it is counted by (`control/v2/count.rs`). The record is read once, for what a session is counted
+by and no more, and who may not see a session has it in no number.
 `Watch` begins with all there is and goes on with what changes: each watcher keeps what it was told of a session
 last, looks at it again whenever something is said of it, and says what is new, or that it has left. A change of
 the policies has it look at everything again. A watch opened anew names the sessions its client knew (`known`), of which it says

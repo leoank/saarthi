@@ -49,10 +49,10 @@ pub use sharing::{OwnPart, PersonWeek, Sharing, WeekInfo};
 pub use streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 pub use tailnet::TailnetLogin;
 pub use types::{
-    BackgroundTask, Caps, ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelValue,
-    MetricValue, NodeInfo, NotebookInfo, PendingInfo, Photo, ProfileInfo, PromptSent, Question, Resumed, SearchHit,
-    SendWhen, SessionAbout, SessionFilter, SessionInfo, ShellInfo, StatsGroupInfo, StatsInfo, StatsSplitInfo,
-    TaskOutput,
+    BackgroundTask, Caps, ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelCounts,
+    LabelValue, MetricValue, NodeInfo, NotebookInfo, PendingInfo, Photo, ProfileInfo, PromptSent, Question, Resumed,
+    SearchHit, SendWhen, SessionAbout, SessionCounts, SessionFilter, SessionInfo, ShellInfo, StatsGroupInfo, StatsInfo,
+    StatsSplitInfo, TaskOutput,
 };
 
 uniffi::setup_scaffolding!();

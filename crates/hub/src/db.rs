@@ -832,6 +832,48 @@ impl Db {
         self.known(rows).await
     }
 
+    /// Of the sessions that [`Self::page`] has for `filter`, or with words to find [`Self::search`], what they are counted
+    /// by: no more of a session is read than that. Each with its repository.
+    pub(crate) async fn to_count(&self, filter: &Filter, text: &str) -> Result<Vec<(Session, String)>> {
+        let words = match (text.trim().is_empty(), crate::search::fts_query(text)) {
+            (true, _) => None,
+            (false, None) => return Ok(Vec::new()),
+            (false, words) => words,
+        };
+        macro_rules! sql {
+            ($which:literal) => {
+                concat!(
+                    "SELECT s.id, s.node_id, s.launched_by, s.ended_ms, s.labels, coalesce(p.remote, '') AS remote
+                     FROM sessions s LEFT JOIN session_places p ON p.session_id = s.id
+                     WHERE s.harness <> '' AND ",
+                    filter_sql!(),
+                    $which
+                )
+            };
+        }
+        let rows = match words {
+            None => sqlx::query(sql!(" AND (s.ended_ms IS NULL OR s.lines > 0)")).bind(filter.json()),
+            Some(words) => sqlx::query(sql!(
+                " AND s.n IN (SELECT rowid >> 32 FROM search_text WHERE search_text MATCH ?2
+                              UNION SELECT rowid FROM search_title WHERE search_title MATCH ?2)"
+            ))
+            .bind(filter.json())
+            .bind(words),
+        };
+        let of = |r: &SqliteRow| {
+            let s = Session {
+                id: r.get("id"),
+                node_id: r.get("node_id"),
+                launched_by: r.get("launched_by"),
+                ended_ms: r.get("ended_ms"),
+                labels: serde_json::from_str(r.get("labels")).unwrap_or_default(),
+                ..Default::default()
+            };
+            (s, r.get("remote"))
+        };
+        Ok(rows.fetch_all(&self.pool).await?.iter().map(of).collect())
+    }
+
     /// The sessions of these ids, in no order.
     pub async fn sessions_of(&self, ids: &[String]) -> Result<Vec<Known>> {
         let rows =
@@ -1004,6 +1046,7 @@ macro_rules! filter_sql {
                        WHERE json_extract(s.labels, '$.\"' || w.key || '\"') IS NOT w.value)
        AND NOT EXISTS (SELECT 1 FROM json_each(?1, '$.without') w
                        WHERE json_extract(s.labels, '$.\"' || w.value || '\"') IS NOT NULL)
+       AND (?1 ->> 'remote' = '' OR s.id IN (SELECT session_id FROM session_places WHERE remote = ?1 ->> 'remote'))
        -- a fork whose node has not answered yet is none
        AND NOT (s.harness = '' AND s.forked_at > 0)"
     };
@@ -1066,6 +1109,8 @@ pub struct Filter {
     pub session: String,
     /// Whose, which the record has not: `Hub::wants` goes by it, and nothing here.
     pub person: String,
+    /// The repository, by its whole name. [`Self::matches`] has none to go by.
+    pub remote: String,
     /// Ended ones alone, or alone those that live.
     pub ended: Option<bool>,
 }
@@ -1075,6 +1120,7 @@ impl Filter {
         serde_json::json!({
             "node": self.node, "session": self.session, "by": self.launched_by, "cwd": self.cwd.trim_end_matches('/'),
             "ended": self.ended, "labels": self.labels, "without": self.without,
+            "remote": self.remote,
         })
         .to_string()
     }

@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v2::{
-    Allow, Answers, Deny, Filter, HelloRequest, HelloResponse, ListNodesRequest, ListRequest, ListRequestsRequest,
-    Node, OpenRequest, Picks, REVISION, ResolveRequest, Session as Record, accounts_client, admin_client, hub_client,
-    labels_client, nodes_client, notifications_client, quotas_client, requests_client, resolve_request,
-    sessions_client, stats_client, watch_client,
+    Allow, Answers, CountRequest, CountResponse, Deny, Filter, HelloRequest, HelloResponse, ListNodesRequest,
+    ListRequest, ListRequestsRequest, Node, OpenRequest, Picks, REVISION, ResolveRequest, Session as Record,
+    accounts_client, admin_client, hub_client, labels_client, nodes_client, notifications_client, quotas_client,
+    requests_client, resolve_request, sessions_client, stats_client, watch_client,
 };
 use tokio::time::{Instant, sleep, timeout};
 use tonic::metadata::{Ascii, MetadataValue};
@@ -353,6 +353,18 @@ impl Hub {
             if page.is_empty() {
                 return Ok(all);
             }
+        }
+    }
+
+    /// How many sessions `filter` keeps, and how many with another choice in it, by the keys of `labels` too (by none:
+    /// `project`). None at a hub before 0.32, which does not count.
+    pub async fn count(&self, filter: Filter, labels: &[&str]) -> Result<Option<CountResponse>, Failure> {
+        let labels = labels.iter().map(|key| key.to_string()).collect();
+        let ask = CountRequest { filter: Some(filter), labels };
+        match self.ask(ask, |c, r| async move { c.sessions().count(r).await }).await {
+            Ok(counts) => Ok(Some(counts)),
+            Err(Failure::Outdated { .. }) => Ok(None),
+            Err(e) => Err(e),
         }
     }
 

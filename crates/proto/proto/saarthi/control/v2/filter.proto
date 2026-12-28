@@ -7,12 +7,12 @@ package saarthi.control.v2;
 // as words in a `Watch`, or a label at a node that answers for itself.
 message Filter {
   Life life = 1;
-  string text = 2;              // every word, the last may be the start of one; `Sessions.List` alone
+  string text = 2;              // every word, the last may be the start of one; `Sessions.List` and `Count` alone
   string node = 3;              // by id or name
   string launched_by = 4;       // `client:phone`; a kind, `node:`; the caller, `me`
   map<string, string> labels = 5;
   repeated string without = 6;  // none of these labels, by key
-  string remote = 7;            // the repository
+  string remote = 7;            // the repository, `github.com/some/app`; `Sessions.List` and `Count` alone
   string session = 8;           // this one alone
   string cwd = 9;               // this directory and all under it
   string person = 10;           // whose, by name; the caller's own, `me`

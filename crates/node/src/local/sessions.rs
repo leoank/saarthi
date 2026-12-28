@@ -435,6 +435,10 @@ impl sessions_server::Sessions for Local {
         Err(away("labels are its own"))
     }
 
+    async fn count(&self, _: Request<CountRequest>) -> Answer<CountResponse> {
+        Err(away("it counts them"))
+    }
+
     async fn delete(&self, _: Request<DeleteRequest>) -> Answer<DeleteResponse> {
         Err(away("a session is deleted from its record"))
     }
