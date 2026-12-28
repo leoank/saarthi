@@ -7,6 +7,7 @@
 
 mod actions;
 mod ask;
+mod code;
 mod loads;
 mod prompt;
 #[cfg(test)]
@@ -313,7 +314,7 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                     }
                 }
                 _ = accounts.tick() => load_accounts(&live, &loaded_tx),
-                _ = frame.tick(), if state.loading() => {}
+                _ = frame.tick(), if state.loading() || code::waits() => {}
                 _ = tick.tick() => {
                     // What was typed, kept on the hub once typing pauses (item 7).
                     while state.live.linked && let Some((key, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {

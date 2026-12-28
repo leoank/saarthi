@@ -281,6 +281,21 @@ pub fn code() -> Style {
     if few() { Style::new().add_modifier(Modifier::UNDERLINED) } else { chosen() }
 }
 
+/// The parts of code: the language's words and a command's programs, what is in quotes, and numbers, options and variables.
+/// In 16 colours they have the text's own ink: of the two that mean nothing else, blue is hardly read on a dark ground (1.5 to
+/// 3.9) and green on a light one (2.2 to 3.4), and an option is what one has to see before one allows.
+pub fn code_word() -> Style {
+    ink(|t| &t.code_word)
+}
+
+pub fn code_text() -> Style {
+    ink(|t| &t.code_text)
+}
+
+pub fn code_value() -> Style {
+    ink(|t| &t.code_value)
+}
+
 pub fn added() -> Style {
     bright().patch(lift(|t| &t.run_wash, |t| &t.run_bright, 0.13))
 }

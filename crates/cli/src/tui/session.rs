@@ -21,9 +21,12 @@ use saarthi_core::opened::OpenedSession;
 use saarthi_core::quotas::{QuotaInfo, QuotaState, quota_short, quota_state, unanswered_for, unanswered_says};
 use saarthi_core::rows::{Row, RowKind};
 use saarthi_core::vocabulary::{self, SessionState, state_sign, verb};
-use saarthi_core::{Agent, AgentState, AskedKind, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult};
+use saarthi_core::{
+    Agent, AgentState, AskedKind, AskedLine, Item, PendingInfo, Role, Sender, SessionInfo, ToolKind, ToolResult,
+};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use super::code;
 use super::prompt::{Known, Way, Window, typed, typed_most};
 use super::state::{Asked, Mode, Question, Screen, refused};
 use super::theme::{self as t, Ink};
@@ -51,49 +54,51 @@ pub fn wrap_in(
         lines.push(Line::from(l));
         *used = 0;
     };
+    // A word may have several styles, and is broken as if it had one.
+    let mut word: Vec<(char, Style)> = Vec::new();
+    let flush = |word: &mut Vec<(char, Style)>,
+                 line: &mut Vec<Span<'static>>,
+                 lines: &mut Vec<Line<'static>>,
+                 used: &mut usize| {
+        let w: usize = word.iter().map(|(c, _)| c.width().unwrap_or(0)).sum();
+        if *used + w > room && *used > 0 {
+            start(line, lines, used);
+            word.drain(..word.iter().take_while(|(c, _)| c.is_whitespace()).count());
+        }
+        let mut chunk = String::new();
+        let mut of = Style::new();
+        for (c, style) in word.drain(..) {
+            let w = c.width().unwrap_or(0);
+            let full = *used + w > room && *used > 0;
+            if (full || style != of) && !chunk.is_empty() {
+                line.push(Span::styled(std::mem::take(&mut chunk), of));
+            }
+            if full {
+                start(line, lines, used);
+            }
+            of = style;
+            chunk.push(c);
+            *used += w;
+        }
+        if !chunk.is_empty() {
+            line.push(Span::styled(chunk, of));
+        }
+    };
     for (text, style) in pieces {
-        for (k, part) in text.split('\n').enumerate() {
-            if k > 0 {
+        for c in text.chars() {
+            if c == '\n' {
+                flush(&mut word, &mut line, &mut lines, &mut used);
                 start(&mut line, &mut lines, &mut used);
+                continue;
             }
             // words with the space before them, so a line keeps its spacing
-            let mut word = String::new();
-            let flush =
-                |word: &mut String, line: &mut Vec<Span<'static>>, lines: &mut Vec<Line<'static>>, used: &mut usize| {
-                    if word.is_empty() {
-                        return;
-                    }
-                    let w: usize = word.chars().map(|c| c.width().unwrap_or(0)).sum();
-                    if *used + w > room && *used > 0 {
-                        start(line, lines, used);
-                        let trimmed = word.trim_start().to_string();
-                        *word = trimmed;
-                    }
-                    let mut chunk = String::new();
-                    let mut cw = 0;
-                    for c in word.chars() {
-                        let w = c.width().unwrap_or(0);
-                        if *used + cw + w > room && *used + cw > 0 {
-                            line.push(Span::styled(std::mem::take(&mut chunk), *style));
-                            start(line, lines, used);
-                            cw = 0;
-                        }
-                        chunk.push(c);
-                        cw += w;
-                    }
-                    *used += cw;
-                    line.push(Span::styled(chunk, *style));
-                    word.clear();
-                };
-            for c in part.chars() {
-                if c == ' ' && !word.is_empty() && !word.ends_with(' ') {
-                    flush(&mut word, &mut line, &mut lines, &mut used);
-                }
-                word.push(c);
+            if c == ' ' && word.last().is_some_and(|l| l.0 != ' ') {
+                flush(&mut word, &mut line, &mut lines, &mut used);
             }
-            flush(&mut word, &mut line, &mut lines, &mut used);
+            word.push((c, *style));
         }
     }
+    flush(&mut word, &mut line, &mut lines, &mut used);
     if !line.is_empty() || lines.is_empty() {
         start(&mut line, &mut lines, &mut used);
     }
@@ -224,17 +229,13 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
             BlockKind::Rule => out.push(Line::from(Span::styled("─".repeat(width), t::rule()))),
             BlockKind::Code => {
                 // On its own ground as wide as the text's, a cell in from its edge.
-                for l in b.text.lines() {
-                    out.extend(
-                        wrap_in(&[(l.to_string(), t::text())], width, Span::raw(" "), Span::raw(" ")).into_iter().map(
-                            |l| {
-                                let pad = width.saturating_sub(l.width());
-                                let mut l = l;
-                                l.push_span(Span::raw(" ".repeat(pad)));
-                                l.ink(t::block())
-                            },
-                        ),
-                    );
+                for l in code::lines(&b.text, &b.lang, t::text(), false) {
+                    out.extend(wrap_in(&l, width, Span::raw(" "), Span::raw(" ")).into_iter().map(|l| {
+                        let pad = width.saturating_sub(l.width());
+                        let mut l = l;
+                        l.push_span(Span::raw(" ".repeat(pad)));
+                        l.ink(t::block())
+                    }));
                 }
             }
         }
@@ -242,31 +243,51 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
     out
 }
 
-/// A diff as Claude Code computed it: `=== path` headers, `@@` hunks, `+` and `-` lines.
-fn diff(text: &str, width: usize) -> Vec<Line<'static>> {
-    text.lines()
-        .take(WHOLE_LINES)
-        .flat_map(|l| {
-            let style = if l.starts_with("===") {
-                t::strong()
-            } else if l.starts_with("@@") {
-                t::dim()
-            } else if l.starts_with('+') {
-                t::added()
-            } else if l.starts_with('-') {
-                t::removed()
-            } else {
-                t::soft()
-            };
-            let washed = l.starts_with(['+', '-']);
-            plain(l, style, width, "").into_iter().map(move |mut l| {
-                if washed {
-                    l.push_span(Span::styled(" ".repeat(width.saturating_sub(l.width())), style));
-                }
-                l
-            })
-        })
-        .collect()
+/// A line of a change behind its sign. The sign and the ground say what came and what went, and the code on it has its own
+/// colours; where there is no ground all of the line says it, but not where it is `asked` about: there the sign is enough, as
+/// not each of the colours is read well on each terminal's ground.
+fn on_ground(kind: char, sign: &str, asked: bool, code: code::Pieces, width: usize) -> Vec<Line<'static>> {
+    let ground = if kind == '+' { t::added() } else { t::removed() };
+    let ink = |s: Style| match ground.bg {
+        Some(bg) => s.bg(bg),
+        None if asked => s,
+        None => ground,
+    };
+    let pieces: code::Pieces = code.into_iter().map(|(text, s)| (text, ink(s))).collect();
+    let rest = Span::styled(" ".repeat(sign.width()), ground);
+    let mut lines = wrap_in(&pieces, width, Span::styled(sign.to_string(), ground), rest);
+    for l in &mut lines {
+        l.push_span(Span::styled(" ".repeat(width.saturating_sub(l.width())), ground));
+    }
+    lines
+}
+
+/// A diff as Claude Code computed it: `=== path` headers, `@@` hunks, `+` and `-` lines. Those before the first header are
+/// of `file`.
+fn diff(text: &str, file: &str, width: usize) -> Vec<Line<'static>> {
+    let lines: Vec<&str> = text.lines().take(WHOLE_LINES).collect();
+    let mut out = Vec::new();
+    for of in lines.chunk_by(|_, next| !next.starts_with("===")) {
+        let head = of[0].strip_prefix("===");
+        if head.is_some() {
+            out.extend(plain(of[0], t::strong(), width, ""));
+        }
+        let split = |l: &&'_ str| match l.chars().next() {
+            Some(k @ ('+' | '-' | ' ')) => (k, l[1..].to_string()),
+            Some('@') => ('@', l.to_string()),
+            _ => (' ', l.to_string()),
+        };
+        let change: Vec<(char, String)> = of[head.is_some() as usize..].iter().map(split).collect();
+        let code = code::changed(&change, head.map_or(file, str::trim));
+        for ((kind, _), code) in change.iter().zip(code) {
+            out.extend(match kind {
+                '+' | '-' => on_ground(*kind, &kind.to_string(), false, code, width),
+                '@' => wrap_in(&code, width, Span::raw(""), Span::raw("")),
+                _ => wrap_in(&code, width, Span::raw(" "), Span::raw(" ")),
+            });
+        }
+    }
+    out
 }
 
 /// Lines of a tool call's own input shown before it is opened.
@@ -280,8 +301,29 @@ fn more(n: usize) -> Line<'static> {
     Line::from(Span::styled(format!("… {n} more line{} ⏎", if n == 1 { "" } else { "s" }), t::dim()))
 }
 
-/// What a tool returned, under its call: its first lines, or an error's.
-fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
+/// Lines of `file` as they were read: Claude Code numbers them, which is no part of the code.
+fn read_of(lines: &[&str], file: &str, width: usize) -> Vec<Line<'static>> {
+    let part = |l: &&'_ str| {
+        let n = l.find(['\t', '→']).filter(|n| l[..*n].trim().parse::<u32>().is_ok());
+        n.map_or((String::new(), l.to_string()), |n| {
+            let end = n + l[n..].chars().next().map_or(0, char::len_utf8);
+            (l[..n].trim().to_string(), l[end..].to_string())
+        })
+    };
+    let parts: Vec<(String, String)> = lines.iter().map(part).collect();
+    let code = parts.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join("\n");
+    let mut code = code::lines(&code, file, t::soft(), false).into_iter();
+    let wide = parts.iter().map(|p| p.0.len()).max().unwrap_or(0);
+    let line = |(number, _): (String, String)| {
+        let number = if wide > 0 { format!("{number:>wide$} ") } else { String::new() };
+        let rest = Span::raw(" ".repeat(number.width()));
+        wrap_in(&code.next().unwrap_or_default(), width, Span::styled(number, t::dim()), rest)
+    };
+    parts.into_iter().flat_map(line).collect()
+}
+
+/// What a tool returned, under its call: its first lines, or an error's. `file` is the one that it is of, where it is one's.
+fn output(r: &ToolResult, file: &str, open: bool, width: usize) -> Vec<Line<'static>> {
     let text = r.text.trim_end();
     let style = if r.error { t::bad() } else { t::dim() };
     let lines: Vec<&str> = match text {
@@ -289,7 +331,11 @@ fn output(r: &ToolResult, open: bool, width: usize) -> Vec<Line<'static>> {
         _ => text.lines().filter(|l| open || !l.trim().is_empty()).collect(),
     };
     let shown = if open { WHOLE_LINES } else { PREVIEW_LINES };
-    let mut out: Vec<Line<'static>> = lines.iter().take(shown).flat_map(|l| plain(l, style, width, "")).collect();
+    let few = &lines[..lines.len().min(shown)];
+    let mut out: Vec<Line<'static>> = match file {
+        "" => few.iter().flat_map(|l| plain(l, style, width, "")).collect(),
+        file => read_of(few, file, width),
+    };
     if lines.len() > shown {
         out.push(more(lines.len() - shown));
     }
@@ -347,7 +393,7 @@ fn message(i: &Item, agents: &[Agent], of: Option<&str>, open: bool, width: usiz
     }
     // It did not go.
     if let Some(r) = i.result.as_ref().filter(|r| r.error) {
-        out.extend(output(r, open, width - 2).into_iter().map(|l| under(l, Span::raw("  "))));
+        out.extend(output(r, "", open, width - 2).into_iter().map(|l| under(l, Span::raw("  "))));
     }
     out
 }
@@ -458,7 +504,11 @@ fn step_lines(item: &Item, open: bool, of: Of, joined: Joined, width: usize, now
     };
     let failed = item.result.as_ref().is_some_and(|r| r.error);
     let sign = Span::styled(step_sign(item.kind), if failed { t::bad() } else { t::works() });
-    let what = [(format!("{} ", verb(item.kind, &item.tool)), t::soft()), (headline, t::text())];
+    let mut what = vec![(format!("{} ", verb(item.kind, &item.tool)), t::soft())];
+    match item.kind {
+        ToolKind::Shell => what.extend(code::whole(&headline, code::COMMAND, t::text())),
+        _ => what.push((headline, t::text())),
+    }
     let mut call = step(sign, &what, outcome(item, working, now_ms), rest.clone(), width);
     // A long call folds to its first lines until opened, as the app folds it.
     if !open && call.len() > HEADLINE_LINES {
@@ -478,7 +528,13 @@ fn step_lines(item: &Item, open: bool, of: Of, joined: Joined, width: usize, now
         (ToolKind::Agent, Some(res)) if !open => below.extend(report(res, inner)),
         (_, res) => {
             if open && let Some(d) = &item.detail {
-                below.extend(whole(d, t::soft(), inner));
+                below.extend(match item.kind {
+                    ToolKind::Shell => {
+                        let lines = code::lines(d, code::COMMAND, t::text(), false).into_iter().take(WHOLE_LINES);
+                        lines.flat_map(|l| wrap_in(&l, inner, Span::raw(""), Span::raw(""))).collect()
+                    }
+                    _ => whole(d, t::soft(), inner),
+                });
             }
             match res {
                 // An edit shows its diff at once.
@@ -487,12 +543,19 @@ fn step_lines(item: &Item, open: bool, of: Of, joined: Joined, width: usize, now
                     let one = d.lines().filter(|l| l.starts_with("===")).count() == 1;
                     let lines: Vec<&str> = d.lines().filter(|l| !(one && l.starts_with("==="))).collect();
                     let shown = if open { WHOLE_LINES } else { DIFF_LINES };
-                    below.extend(diff(&lines.iter().take(shown).copied().collect::<Vec<_>>().join("\n"), inner));
+                    below.extend(diff(
+                        &lines.iter().take(shown).copied().collect::<Vec<_>>().join("\n"),
+                        &item.text,
+                        inner,
+                    ));
                     if lines.len() > shown {
                         below.push(more(lines.len() - shown));
                     }
                 }
-                Some(r) => below.extend(output(r, open, inner)),
+                Some(r) => {
+                    let file = if item.kind == ToolKind::Read && !r.error { item.text.as_str() } else { "" };
+                    below.extend(output(r, file, open, inner));
+                }
                 None => {}
             }
         }
@@ -560,7 +623,7 @@ fn row_lines(r: &Row, open: bool, of: Of, joined: Joined, width: usize, now_ms: 
         Role::Tool => out.extend(step_lines(item, open, of, joined, width, now_ms)),
         Role::Output => {
             let r = ToolResult { text: item.text.clone(), ..Default::default() };
-            out.extend(output(&r, open, width - 2).into_iter().map(indented));
+            out.extend(output(&r, "", open, width - 2).into_iter().map(indented));
         }
         Role::Compaction => {
             out.push(Line::from(""));
@@ -709,7 +772,7 @@ const REPORT_LINES: usize = 8;
 /// A subagent's report under its call, its first lines as Markdown.
 fn report(res: &ToolResult, width: usize) -> Vec<Line<'static>> {
     if res.error {
-        return output(res, false, width);
+        return output(res, "", false, width);
     }
     let mut out = markdown(res.text.trim(), width);
     let n = out.len();
@@ -871,16 +934,50 @@ fn asked_to_allow(p: &PendingInfo, width: usize) -> Vec<Line<'static>> {
     say(String::new(), t::strong(), format!("Allow {tool}{outside}?"), t::strong());
     let lines = saarthi_core::asked::asked(p);
     let digits = lines.iter().map(|l| l.number).max().unwrap_or(0).to_string().len();
+    // Coloured is what is shown: with what does not show written out.
+    let kind = |l: &AskedLine| match l.kind {
+        AskedKind::Added => Some('+'),
+        AskedKind::Removed => Some('-'),
+        AskedKind::What => Some(' '),
+        _ => None,
+    };
+    let change: Vec<(char, String)> = lines.iter().filter_map(|l| Some((kind(l)?, l.text.clone()))).collect();
+    let lang = if p.kind == ToolKind::Shell {
+        code::COMMAND
+    } else if p.change.is_some() {
+        &p.summary
+    } else {
+        ""
+    };
+    let mut code = match change.iter().all(|l| l.0 == ' ') {
+        true => {
+            let text: Vec<&str> = change.iter().map(|l| l.1.as_str()).collect();
+            code::lines(&text.join("\n"), lang, t::text(), true)
+        }
+        false => code::changed(&change, lang),
+    }
+    .into_iter();
     for l in lines {
-        match l.kind {
+        let lead = match l.kind {
             // A line that is only wrapped has no number, and so is not taken for one of its own.
-            AskedKind::What if l.number > 0 => say(format!("{:>digits$} ", l.number), t::dim(), l.text, t::text()),
-            AskedKind::What | AskedKind::Path => say("  ".into(), t::dim(), l.text, t::text()),
-            AskedKind::Added => say("+ ".into(), t::added(), l.text, t::added()),
-            AskedKind::Removed => say("− ".into(), t::removed(), l.text, t::removed()),
-            AskedKind::Input => say(format!("  {}: ", l.name), t::soft(), l.text, t::text()),
-            AskedKind::Note => say("  ".into(), t::dim(), l.text, t::asks()),
-            AskedKind::About => say("  Claude: ".into(), t::dim(), format!("“{}”", l.text), t::dim()),
+            AskedKind::What if l.number > 0 => (format!("{:>digits$} ", l.number), t::dim()),
+            AskedKind::Input => (format!("  {}: ", l.name), t::soft()),
+            AskedKind::About => ("  Claude: ".into(), t::dim()),
+            _ => ("  ".into(), t::dim()),
+        };
+        let pieces = match l.kind {
+            AskedKind::What | AskedKind::Added | AskedKind::Removed => code.next().unwrap_or_default(),
+            AskedKind::Path | AskedKind::Input => vec![(l.text, t::text())],
+            AskedKind::Note => vec![(l.text, t::asks())],
+            AskedKind::About => vec![(format!("“{}”", l.text), t::dim())],
+        };
+        match l.kind {
+            AskedKind::Added => out.extend(on_ground('+', "+ ", true, pieces, width)),
+            AskedKind::Removed => out.extend(on_ground('-', "− ", true, pieces, width)),
+            _ => {
+                let rest = Span::raw(" ".repeat(lead.0.width()));
+                out.extend(wrap_in(&pieces, width, Span::styled(lead.0, lead.1), rest));
+            }
         }
     }
     out
@@ -1623,6 +1720,91 @@ mod tests {
         assert_eq!(text(&l), vec!["abcdefghij", "klmnop"]);
         let l = wrap_in(&[("a\nb".into(), Style::new())], 20, Span::raw("│ "), Span::raw("│ "));
         assert_eq!(text(&l), vec!["│ a", "│ b"]);
+    }
+
+    #[test]
+    fn a_line_is_broken_alike_however_many_styles_it_has() {
+        let line = r#"tar -C "target/$t/release" -czf "dist/quill-$t.tgz" quill && curl -fsS -T dist/quill.tgz"#;
+        let lead = || Span::raw("  ");
+        let one = [(line.to_string(), Style::new())];
+        code::lines(line, code::COMMAND, t::text(), true);
+        code::read_all();
+        let many = code::lines(line, code::COMMAND, t::text(), true).remove(0);
+        assert!(many.len() > 8, "{many:?}");
+        for width in 12..90 {
+            assert_eq!(text(&wrap_in(&many, width, lead(), lead())), text(&wrap_in(&one, width, lead(), lead())));
+        }
+    }
+
+    /// The ink of what stands at `word`.
+    fn ink_of(lines: &[Line], word: &str) -> Style {
+        let all = lines.iter().flat_map(|l| &l.spans);
+        all.clone().find(|s| s.content.contains(word)).unwrap_or_else(|| panic!("no {word:?}: {lines:?}")).style
+    }
+
+    #[test]
+    fn a_change_has_its_code_in_colour_on_its_two_grounds() {
+        use t::{Depth, Look};
+        let change = "=== src/a.rs\n@@ -1 +1 @@\n fn a() {\n-    let s = \"old\";\n+    let s = 7; // so\n }";
+        let drawn = |depth| {
+            t::set(Look::of(Some("dusk"), true, depth, Default::default()).unwrap());
+            diff(change, "", 60);
+            code::read_all();
+            diff(change, "", 60)
+        };
+        let lines = drawn(Depth::Full);
+        assert_eq!(text(&lines)[3].trim_end(), "-    let s = \"old\";");
+        let (new, old) = (t::added().bg.unwrap(), t::removed().bg.unwrap());
+        assert_eq!(ink_of(&lines[3..4], "old"), t::code_text().bg(old));
+        assert_eq!(ink_of(&lines[4..5], "7"), t::code_value().bg(new));
+        assert_eq!(ink_of(&lines[4..5], "//"), t::soft().bg(new), "nothing is dim on a ground");
+        assert_eq!(ink_of(&lines[4..5], "+"), t::added());
+        assert_eq!(ink_of(&lines[2..3], "()"), t::soft(), "what stands round it steps back");
+        // Without grounds the line itself says it.
+        let lines = drawn(Depth::Sixteen);
+        assert_eq!(ink_of(&lines[4..5], "7"), t::added());
+    }
+
+    #[test]
+    fn what_waits_to_be_allowed_has_nothing_dim_and_its_hidden_signs_written_out() {
+        use t::{Depth, Look};
+        let p = PendingInfo {
+            kind: ToolKind::Shell,
+            tool_name: "Bash".into(),
+            summary: "sudo rm -rf \"/srv\u{202e}/old\" # the last\ncd /srv".into(),
+            ..Default::default()
+        };
+        for depth in [Depth::Full, Depth::Many, Depth::Sixteen, Depth::None] {
+            t::set(Look::of(Some("dusk"), true, depth, Default::default()).unwrap());
+            asked_to_allow(&p, 80);
+            code::read_all();
+            let lines = asked_to_allow(&p, 80);
+            let said = text(&lines);
+            assert_eq!(said[1], "1 sudo rm -rf \"/srv\\u{202e}/old\" # the last");
+            for word in ["sudo", "rm", "cd"] {
+                assert!(ink_of(&lines[1..], word).add_modifier.contains(Modifier::BOLD), "{word}, {depth:?}");
+            }
+            for word in ["-rf", "202e", "last"] {
+                let ink = ink_of(&lines, word);
+                assert!(
+                    !ink.add_modifier.contains(Modifier::DIM) && ink.fg != Some(ratatui::style::Color::Gray),
+                    "{word}, {depth:?}"
+                );
+            }
+            assert_eq!(ink_of(&lines, "-rf"), t::code_value());
+        }
+    }
+
+    #[test]
+    fn a_file_that_was_read_has_its_numbers_beside_its_code() {
+        let r = ToolResult { text: "     9\tdef a():\n    10\t    return 7".into(), ..Default::default() };
+        output(&r, "src/a.py", true, 60);
+        code::read_all();
+        let lines = output(&r, "src/a.py", true, 60);
+        assert_eq!(text(&lines), [" 9 def a():", "10     return 7"]);
+        assert_eq!((ink_of(&lines, "return"), ink_of(&lines, "10 ")), (t::code_word(), t::dim()));
+        let r = ToolResult { text: "12 passed".into(), ..Default::default() };
+        assert_eq!(output(&r, "", true, 60)[0].spans[1].style, t::dim(), "what a program printed has none of ours");
     }
 
     /// The letters of each line, without the air at its end.
