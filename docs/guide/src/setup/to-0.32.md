@@ -3,6 +3,12 @@
 From 0.31 to 0.32 nothing has to be moved by hand. A hub and a node of the two releases work together, whichever is the newer, and so do the app and the command line of 0.31 with a hub of 0.32. The order is the same as [before](to-0.31.md#the-change): the hub,
 then the machines one by one, then the command line and the app.
 
+## Why soon
+
+- **The Android app of 0.31.0 ends whenever a session is started from it.** That is mended in 0.32.
+- **On Linux, a command that you allowed could change what its session asks about.** Up to 0.31 a program that a session left running could reach the session's own streams through `/proc`, and for one switched Claude Code to *accept edits*. In a session that a node of 0.32 starts there is nothing to open. It holds from a session's next start or resume on, so resume those that go on. What a command did before is not undone by that, nor by a stricter mode.
+- **A hub of 0.31 takes any text for an id**, which matters once somebody else has a machine at it: see below.
+
 ## What you will notice
 
 - **A label says who set it**, and a [rule](../using/statistics.md#rules) that is changed or deleted takes back what it gave. A label that you have today counts as the rule's where that still gives it, and as set by hand where not.
@@ -10,6 +16,8 @@ then the machines one by one, then the command line and the app.
 - **Members make rules** for their own sessions. If your hub has a `--policies` file of its own, copy `own-label-rules` into it from `saarthi ctl policies --full`; without it only admins make them.
 - **A session can count for two [quotas](hub.md#quotas)**: a label that a member sets no longer takes it out of one.
 - **An id is one word.** What a machine calls its sessions, requests and shells is taken as an id only when it is letters, digits, `_` and `-`, since people paste ids into a terminal. A hub of 0.31 takes any text, so until yours is on 0.32 look at an id before you paste it when the machine is somebody else's. A session that was taken under such a name is shown to nobody any more.
+- **A fork or a resume is asked about with the mode that it goes on in**, so a policy that forbids starting in `bypassPermissions` holds for those too.
+- **Sessions of Pi and Codex say their mode** from the start, and it can be changed: Pi's while it works, Codex's between two turns. A machine says which models Pi has there, and which it takes when none is named.
 - **A model of your own** can be an [account at the hub](hub.md#a-model-of-your-own), for sessions of Pi. A machine's usual account is now each agent's own: the one that you had set is Claude Code's.
 
 ## Back to 0.31
