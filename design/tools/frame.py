@@ -15,8 +15,9 @@ from browser import Browser
 from chrome import OUT
 
 VIEWS = ("overview", "projects", "projects/quill", "people", "clients", "nodes", "claude", "policies", "refusals", "settings")
+NOW = 1_798_453_440_000  # Monday 2026-12-28, 10:24 UTC: what the page invents is the same each time, and so is what is measured
 SIZES = ((1600, 700), (1280, 560), (900, 560), (412, 700), (345, 640))
-LEFT = 0.2  # of the page's height, at most, may have nothing in the first 48 px of a phone's page beside something at their right
+LEFT = 0.17  # of the page's height, at most, may have nothing in the first 48 px of a phone's page beside something at their right; the most is 16%
 
 # A row open, as it is when somebody reads it, and a word and a line that find no place to break in.
 READY = """
@@ -57,7 +58,7 @@ def strips(b, width, height, phone):
 
 def run(page=None):
     if page is None:
-        admin.run()
+        admin.run(at=NOW)
     url = f"file://{page or OUT / 'admin.html'}#/"
     wrong = 0
 
@@ -67,6 +68,7 @@ def run(page=None):
         print(f"{'FAIL' if said else 'ok  '} frame {what}", *said[:4], sep="; " if said else "")
 
     with Browser() as b:
+        b.call("Emulation.setTimezoneOverride", timezoneId="UTC")
         for width, height in SIZES:
             phone, said, most = width < 760, [], (0, "")
             for view in VIEWS:

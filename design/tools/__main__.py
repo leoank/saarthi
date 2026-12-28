@@ -15,6 +15,7 @@ STEPS = {
     "badges": "how much of its tile each object on a seal takes, the clients' held to the animals'",
     "opens": "what the hub's tables move when a row opens, asks and closes: nothing sideways, and nothing above it",
     "forms": "the forms that share an account and give a quota: every field changed, sent and closed, and no script fails",
+    "frame": "the hub's page scrolled under its borders at five sizes, and what is empty at a phone's left",
     "page": "contrast, calm and width of the web pages named, files or URLs, in each theme at 1440, 1024 and 412",
     "web": "the shapes and fonts in design/web, for the hub's page, against what is drawn (--write to change them)",
     "views": "the four states in grey and as two kinds of colour-blind eyes see them",

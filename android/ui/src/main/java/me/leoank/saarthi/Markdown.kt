@@ -1,6 +1,10 @@
 package me.leoank.saarthi
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +74,8 @@ fun Markdown(text: String, gap: Dp = 20.dp, color: Color = paint.text) {
                 before == null -> gap
                 block.kind == BlockKind.LIST_ITEM && before.kind == BlockKind.LIST_ITEM -> 20.dp
                 block.kind == BlockKind.HEADING -> 40.dp
+                // Its rows are apart by more than two lines of text are.
+                before.kind == BlockKind.TABLE -> 40.dp
                 else -> 28.dp
             },
         )
@@ -115,11 +121,16 @@ private fun TableOf(table: Table, modifier: Modifier, color: Color) = BoxWithCon
     val p = paint
     // A cell has a little more than its letters take, as they are not all of one width in every script.
     fun wide(letters: Int) = letter * letters + 1.dp
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // As wide as its columns; each row by itself takes the page's width.
+    val whole = if (columns == null) Modifier else Modifier.width(columns.fold(letter * GAP * (columns.size - 1)) { w, n -> w + wide(n.toInt()) })
+    // It begins where the words do, not where their boxes do.
+    @Composable
+    fun Rule() = Box(Modifier.fillMaxWidth().padding(start = Guide.Bearing).height(1.dp).background(p.rule))
+    Column(whole, verticalArrangement = Arrangement.spacedBy(if (columns != null) 5.dp else 8.dp)) {
         if (columns != null) {
             val rows = listOf(table.head) + table.rows.map { it.cells }
             rows.forEachIndexed { n, cells ->
-                if (n > 0) Hairline()
+                if (n > 0) Rule()
                 Row(horizontalArrangement = Arrangement.spacedBy(letter * GAP)) {
                     cells.forEachIndexed { i, cell ->
                         Words(
@@ -135,12 +146,17 @@ private fun TableOf(table: Table, modifier: Modifier, color: Color) = BoxWithCon
         } else {
             val names = table.head.map { c -> c.spans.joinToString("") { it.text } }
             val longest = minOf(names.maxOf { it.length }, room / 3)
+            // With large letters a name has no room beside what it names, and stands over it.
+            val over = names.any { n -> n.split(' ').any { it.length > longest } }
             table.rows.forEachIndexed { n, row ->
-                if (n > 0) Hairline()
+                if (n > 0) Rule()
                 Column {
                     row.cells.forEachIndexed { i, cell ->
                         // What a row does not say of itself is left out.
-                        if (cell.spans.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(letter * GAP)) {
+                        if (cell.spans.isNotEmpty() && over) {
+                            Words(names[i], Modifier.padding(top = if (i > 0) 8.dp else 0.dp), color = p.textDim, lines = MANY)
+                            Words(inline(cell.spans), color = color, lines = MANY)
+                        } else if (cell.spans.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(letter * GAP)) {
                             Words(names[i], Modifier.width(wide(longest)).alignByBaseline(), color = p.textDim, lines = MANY)
                             Words(inline(cell.spans), Modifier.weight(1f).alignByBaseline(), color = color, lines = MANY)
                         }

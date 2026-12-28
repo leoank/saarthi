@@ -1,0 +1,4 @@
+# What Android compiles before the first start, where it is told to (docs/releasing.md): without it the app's own code is
+# interpreted until the phone has watched it for a while and lies idle on its charger. Compose brings its own beside this.
+Lme/leoank/saarthi/**;
+HSPLme/leoank/saarthi/**->**(**)**

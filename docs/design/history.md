@@ -512,9 +512,12 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
   information about the session state should be visible in one glance, so maybe it should be clustered in the left. Right now i have to glance left and right. For agent screen go with B. For earlier sessions go with A, A and A."*
 - **Earlier sessions: A**, three times: they open on the list and the keyboard waits; the filters are a line each that opens, where we had picked all of them at once; the home's line says in words where it leads, where we had picked the bar itself.
 - **The agents: B**, a table over the talk, against our pick of a wider pane beside it.
-- **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It was drawn once more, C with the facts in rows under the words and D with
-  them in a block at the left. **The owner**, the same day: *"I like D. Maybe we can switch to C on narrow terminal. Built both and give option to toggle and by default keep D and on narrow swithc to C"*
+- **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It is drawn once more.
+- **The prompt, drawn again**: C, the facts in rows under the words, and D, all of them in one block at the left. **The owner**, the same day: *"I like D. Maybe we can switch to C on narrow terminal. Built both and give option to toggle and by default
+  keep D and on narrow swithc to C"*.
 - **Changed as it was built:** the block's facts keep their lines, so an empty one stays empty; the drawing had moved them up. A session's agents have no sheet any more at any width, as the table is there for both looking and picking.
+- **The motion in the hand.** **The owner**, the same day: *"The app feels good, but it sometimes stutter. Also some tearing like artifact happens when i jump to the machines tab. May something happens with the graph rendering?"* It was the seals
+  more than the graphs: the tone of an animal is some hundred dots, and each was drawn anew in every frame; so were the borders' leaves. They are pictures now, drawn once. And the machines' numbers change together, once the page has come.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## Rejected, and why

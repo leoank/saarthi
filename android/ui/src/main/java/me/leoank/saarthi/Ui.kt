@@ -54,10 +54,10 @@ fun gigabytes(bytes: Double): String = "%.1f GB".format(bytes / 1_073_741_824.0)
 
 /** Whether monospace text (code, diffs, a tool's output) wraps at the screen's edge or
  *  scrolls sideways: one app-wide choice, toggled from the session screen and the
- *  full-screen view, remembered across launches. */
+ *  full-screen view, remembered across launches. It is the app's to provide: a default that did nothing went unseen. */
 class Wrap(val on: Boolean, val toggle: () -> Unit)
 
-val LocalWrap = compositionLocalOf { Wrap(false) {} }
+val LocalWrap = compositionLocalOf<Wrap> { error("no choice of wrapping is provided here") }
 
 /** Sideways scrolling for text that does not wrap. */
 @Composable

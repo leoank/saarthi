@@ -199,7 +199,6 @@ mod tests {
         ("Requests.List", "ls"),
         ("Requests.Resolve", "allow"),
         ("Watch.Watch", "watch"),
-        ("Sessions.Count", "none: the terminal's history has it beside its filter"),
         ("Nodes.List", "ls"),
         ("Nodes.Health", "node"),
         ("Nodes.Set", "node"),

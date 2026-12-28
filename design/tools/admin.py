@@ -23,8 +23,7 @@ HOUR = 3_600_000
 DEVICES = {"phone": "phone", "desk": "terminal", "tomas-phone": "phone", "review-bot": "app"}
 
 
-def answers():
-    now = int(time.time() * 1000)
+def answers(now):
     ago = lambda **k: now - int(1000 * (k.get("m", 0) * 60 + k.get("h", 0) * 3600 + k.get("d", 0) * 86400))
     calls = {n: (who, c) for n, who, c in json.loads((Path(__file__).parent / "admin.json").read_text())["clients"]}
     quiet = [int(v > 60) for v in series("node", "calls", 40, 168)]
@@ -304,7 +303,11 @@ window.fetch = async (path, { body = "" } = {}) => {
 """
 
 
-def html():
+# Its clock stands at that moment too.
+STANDS = "{ const was = Date; Date = class extends was { constructor(...a) { a.length ? super(...a) : super(%d); } static now() { return %d; } }; }"
+
+
+def html(at=None):
     page = (ADMIN / "page.html").read_text()
     css = "".join((web.ROOT / f).read_text() for f in ("design/tokens.css", "design/web/drawn.css", "design/web/page.css"))
     css += (ADMIN / "app.css").read_text()
@@ -316,11 +319,12 @@ def html():
     page = page.replace('<link rel="icon" href="/icon.svg">', f'<link rel="icon" href="{data("icon.svg")[5:-2]}">')
     page = page.replace('<script src="/look.js"></script>', script((ADMIN / "look.js").read_text()))
     page = page.replace('<script src="/app.js" defer></script>', "")
-    return page + (web.WEB / "sprite.svg").read_text() + script(FETCH % json.dumps(answers())) + script((ADMIN / "app.js").read_text())
+    return page + (web.WEB / "sprite.svg").read_text() + (script(STANDS % (at, at)) if at else "") + script(FETCH % json.dumps(answers(at or int(time.time() * 1000)))) + script((ADMIN / "app.js").read_text())
 
 
-def run():
+def run(at=None):
+    """`at` is a moment at which its clock stands, for a check that has to find the same page each time."""
     out = OUT / "admin.html"
-    out.write_text(html())
+    out.write_text(html(at))
     print(out, f"{out.stat().st_size // 1024} KB")
     return 0

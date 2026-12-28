@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,11 +41,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,10 +123,11 @@ private val WAY = 24.dp
  *  area over the tabs*). There is one area: its border and its ground stay while the tabs change, and
  *  the words in it pass. [deeds] has one for each tab, or null where the place has its own: a session,
  *  whose prompt is there, or a shell. It steps aside while something else on the page is written in.
- *  [opened] is what it is open for, kept by the caller, as the page is built anew when the phone is folded. */
+ *  [opened] is what it is open for, kept by the caller, as the page is built anew when the phone is folded. While it is
+ *  open [notices] are over it, at the head: what a page says at its foot lies under it, that a start was refused too. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<String?>, content: @Composable () -> Unit) {
+fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<String?>, notices: SnackbarHostState, content: @Composable () -> Unit) {
     val deed = deeds[tab]
     val here = "$tab/${deed?.key}"
     val open = opened.value == here
@@ -134,6 +137,7 @@ fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<St
         // What lies behind the open sheet is behind it for a screen reader too.
         Box(Modifier.fillMaxSize().padding(bottom = if (there) RISING * grown else 0.dp).then(if (open) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
         if (there) Edge(deeds, tab, passing, open) { opened.value = if (it) here else null }
+        if (open) Notices(notices, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -153,14 +157,16 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
     val up = remember { Animatable(0f) }
     var dragged by remember { mutableStateOf(false) }
     val most = (high - closed).coerceAtLeast(0).toFloat()
-    val far = if (most == 0f) 0f else (up.value / most).coerceIn(0f, 1f)
+    // Read only where it is drawn: the sheet is not composed again in each frame of its way.
+    val far = { if (most == 0f) 0f else (up.value / most).coerceIn(0f, 1f) }
     // It follows its own height too: a longer prompt, the keyboard.
     LaunchedEffect(open, most, dragged) {
         if (dragged || open && most == 0f) return@LaunchedEffect
         up.animateTo(if (open) most else 0f, Moves.of(Tokens.Motion.Sheet))
     }
     BackHandler(enabled = open) { onOpen(false) }
-    val shows = open || dragged || up.value > 0f
+    val lifted by remember { derivedStateOf { up.value > 0f } }
+    val shows = open || dragged || lifted
     // The tab it was opened on: its content goes down with it when another is chosen meanwhile.
     val of = remember { intArrayOf(tab) }
     if (!shows) of[0] = tab
@@ -181,7 +187,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
         write = false
     }
     if (shows) Box(
-        Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * far)) }
+        Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * far())) }
             .then(if (open) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close it") { onOpen(false) } else Modifier),
     )
     // What is not up yet is under the page's foot, not over it.
@@ -201,12 +207,14 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                 .drawWithCache {
                     val n = leaves(size.width.toDp())
                     // Closed it lies close over the page's own border, and is the quieter of the two.
-                    val k = 0.4f + 0.6f * far
-                    val q = p.copy(leaves = p.leaves.map { lerp(p.ground, it, k) }, corner = lerp(p.ground, p.corner, k), ruleStrong = lerp(p.ground, p.ruleStrong, k))
+                    val q = p.copy(leaves = p.leaves.map { lerp(p.ground, it, 0.4f) }, corner = lerp(p.ground, p.corner, 0.4f), ruleStrong = lerp(p.ground, p.ruleStrong, 0.4f))
+                    val quiet = strip(s, q, RIM.toPx(), n, down = true)
+                    val upper = strip(s, p, RIM.toPx(), n, down = true)
                     onDrawBehind {
                         drawRect(p.shade)
                         drawRect(p.ground, Offset(0f, RIM.toPx()), size.copy(height = size.height + (-rise.off).coerceAtLeast(0f)))
-                        border(s, q, RIM.toPx(), n, null, down = true)
+                        with(quiet) { draw(RIM.toPx()) }
+                        with(upper) { draw(RIM.toPx(), strength = far()) }
                     }
                 }
                 .draggable(
@@ -227,7 +235,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
                         .press(if (open) "Close it" else deeds[tab]?.label, enabled = ready || open) { if (open) onOpen(false) else { onOpen(true); write = true } },
                 ) {
                     Box(Modifier.held(rise)) {
-                        Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.rotate(180f * (1 - far))) }) { Words("") } }
+                        Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.graphicsLayer { rotationZ = 180f * (1 - far()) }) }) { Words("") } }
                         for (w in listOf(passing.from, passing.to).distinct()) key(w) {
                         val d = deeds[w]
                         if (d != null) Box(Modifier.graphicsLayer { val (strong, beside) = passing.look(w); alpha = strong; translationX = beside * WAY.toPx() }) { Said(d, far) }
@@ -242,7 +250,7 @@ private fun BoxScope.Edge(deeds: List<Deed?>, tab: Int, passing: Passing, open: 
 /** A deed's words: नव सत्र, *new session*, and at the right where, which steps aside as the sheet
  *  opens and says it in full. In a place that is deeper in a tab they pass as between tabs. */
 @Composable
-private fun Said(deed: Deed, far: Float) = AnimatedContent(
+private fun Said(deed: Deed, far: () -> Float) = AnimatedContent(
     deed, contentKey = { it.key },
     transitionSpec = {
         val way = if (targetState.deep >= initialState.deep) 1 else -1
@@ -252,8 +260,9 @@ private fun Said(deed: Deed, far: Float) = AnimatedContent(
 ) { d ->
     val p = paint
     val ink = if (d.enabled) p.text else p.textDim
+    val whole by remember(far) { derivedStateOf { far() == 1f } }
     Lines(hang = true) {
-        Line(Modifier.step(47.dp), end = if (far == 1f) null else ({ Box(Modifier.graphicsLayer { alpha = 1 - far }) { d.note() } })) {
+        Line(Modifier.step(47.dp), end = if (whole) null else ({ Box(Modifier.graphicsLayer { alpha = 1 - far() }) { d.note() } })) {
             Row {
                 if (LocalHindi.current) {
                     HindiInLine(d.words.hindi, ink, Modifier.padding(start = Guide.Bearing).alignByBaseline())
