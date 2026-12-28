@@ -74,3 +74,30 @@ async fn an_agent_that_comes_or_goes_while_the_node_runs_is_offered_or_not() {
     offers(&addr, &["pi"]).await;
     drop(node);
 }
+
+/// Who names no agent means Claude Code, also while it is gone for a moment: Pi, which is there, is not started for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_other_agent_is_started_where_claude_was_meant() {
+    let (_tmp, home) = common::folder();
+    let (_hub, addr) =
+        HubProc::start_relaying(&home.join("hub.db"), "127.0.0.1:0", "work t-work\n", "http://127.0.0.1:1");
+    let node = node(&home, &addr).await;
+    let started = home.join("pi-started");
+    let pi = format!("#!/bin/sh\n[ \"$1\" = --version ] && echo 1.11.0 && exit\ntouch '{}'\n", started.display());
+    write_program(home.join("pi"), pi);
+    offers(&addr, &["claude-code", "pi"]).await;
+    let on = || On::node("test-node").dir(home.join("work").to_string_lossy());
+    std::fs::rename(home.join("claude"), home.join("away")).unwrap();
+    app(&addr).start(on()).prompt("go").await.unwrap();
+    offers(&addr, &["pi"]).await;
+    for start in [app(&addr).start(on()), app(&addr).start(on()).account("work")] {
+        let why = start.mode("bypassPermissions").prompt("go").await.map(|_| ()).unwrap_err().to_string();
+        assert!(why.contains("no sessions of claude-code") && why.contains("name another"), "{why}");
+    }
+    assert!(!started.exists() && app(&addr).sessions(Default::default()).await.unwrap().is_empty());
+    // It is there again: the next start finds it, and need not wait until it is offered.
+    std::fs::rename(home.join("away"), home.join("claude")).unwrap();
+    let s = app(&addr).start(on()).prompt("go").await.unwrap();
+    assert_eq!(s.get().await.unwrap().harness, "claude-code");
+    drop(node);
+}

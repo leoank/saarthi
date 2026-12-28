@@ -1104,6 +1104,14 @@ fn a_new_session_is_of_the_agent_that_is_picked() {
     let Some(Action::Spawn { harness, mode, token, model, .. }) = started else { panic!("{started:?}") };
     assert_eq!((&*harness, &*mode, token.as_deref(), &*model), ("pi", "acceptEdits", Some(""), ""));
 
+    // Where Pi is the only one it is named all the same: a start that names none means Claude.
+    let mut only = state();
+    let harnesses = vec![has("pi", &["default"], true)];
+    only.apply(Change::Node { node: NodeInfo { harnesses, ..self::node("a", true) } });
+    only.key(Key::Char('n'));
+    let started = only.key(Key::Enter);
+    assert!(matches!(&started, Some(Action::Spawn { harness, .. }) if harness == "pi"), "{started:?}");
+
     // The next begins with the agent of the last one there; and where there is Claude alone there is no such line.
     let of_pi = SessionInfo { harness: "pi".into(), ..session("a", "s9", 9_000) };
     s.told([of_pi]);

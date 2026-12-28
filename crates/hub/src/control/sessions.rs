@@ -138,7 +138,7 @@ impl Hub {
     pub(crate) async fn begin(&self, client: &Who, by: &Attempt, b: Begin) -> Result<Begun, Status> {
         check_labels(&b.beside.labels)?;
         let harness = match b.harness.is_empty() {
-            true => self.live.offers(&b.node).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default(),
+            true => self.live.unnamed(&b.node).await,
             false => b.harness.clone(),
         };
         let usual = self.db.default_account(&b.node, &harness).await.map_err(internal)?;
@@ -199,7 +199,7 @@ impl Hub {
         if !self.db.sessions_of(&[id.to_string()]).await.map_err(internal)?.is_empty() {
             return Ok(());
         }
-        let usual = self.live.offers(node).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default();
+        let usual = self.live.unnamed(node).await;
         let over = Session {
             id: id.into(),
             harness: if begun.harness.is_empty() { usual } else { begun.harness },

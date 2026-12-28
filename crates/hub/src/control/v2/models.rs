@@ -47,7 +47,7 @@ impl Hub {
         } else {
             let node = self.node_called(client, &r.node).await?;
             let harness = match r.harness.is_empty() {
-                true => self.live.offers(&node).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default(),
+                true => self.live.unnamed(&node).await,
                 false => r.harness,
             };
             let account = match picked(r.account) {

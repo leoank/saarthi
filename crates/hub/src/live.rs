@@ -200,6 +200,14 @@ impl Live {
         self.nodes.lock().await.get(node_id).map(|n| n.offers.clone())
     }
 
+    /// The harness that a start at a node means which names none: its first, and Claude Code where that is not there. Another agent
+    /// never stands in for it.
+    pub async fn unnamed(&self, node_id: &str) -> String {
+        let first = self.offers(node_id).await.and_then(|o| o.harnesses.into_iter().next()).unwrap_or_default();
+        let another = saarthi_harness::KNOWN.iter().any(|h| h.id() == first && first != crate::db::CLAUDE);
+        if another { crate::db::CLAUDE.into() } else { first }
+    }
+
     /// The harnesses that the node linked through `tx` offers from now on.
     pub async fn offers_now(&self, node_id: &str, tx: &ToNode, harnesses: Vec<String>) {
         let mut nodes = self.nodes.lock().await;

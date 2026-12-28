@@ -319,13 +319,10 @@ impl Sessions {
     /// have come since; one that does not say in time whether it is there goes on being asked.
     pub async fn harness_wanted(self: &Arc<Self>, name: &str) -> Result<Arc<dyn Harness>, Refusal> {
         let none = match self.harness_called(name) {
+            Ok(harness) if harness.id() == Claude.id() => return self.claude_wanted(harness, name).await,
             Ok(harness) => return Ok(harness),
             Err(none) => none,
         };
-        if name.is_empty() || name == Claude.id() {
-            let _ = tokio::time::timeout(ANSWERS_IN, self.look_for_claude()).await;
-            return self.harness_called(name).map_err(Refusal::invalid);
-        }
         let Some(at) = self.harnesses.iter().position(|r| r.harness.id() == name && r.apart.is_some()) else {
             return Err(Refusal::invalid(none));
         };
@@ -343,6 +340,25 @@ impl Sessions {
                  moment. Nothing was started"
             ))),
         }
+    }
+
+    /// Claude Code, unless there is none, for which it is asked once more. Another agent is never started in its place.
+    async fn claude_wanted(&self, claude: Arc<dyn Harness>, name: &str) -> Result<Arc<dyn Harness>, Refusal> {
+        if self.without_claude().is_none() {
+            return Ok(claude);
+        }
+        if tokio::time::timeout(ANSWERS_IN, self.look_for_claude()).await.is_err() {
+            return Err(Refusal::later(format!(
+                "{} is still being looked for: start it again in a moment. Nothing was started",
+                claude.id()
+            )));
+        }
+        let Some(why) = self.without_claude() else { return Ok(claude) };
+        let none = format!("this node runs no sessions of {}: {why}", claude.id());
+        Err(Refusal::invalid(match name {
+            "" => format!("{none}. No agent was named, which means that one: name another to start it"),
+            _ => none,
+        }))
     }
 
     /// The files with the user's own login of those harnesses that are told it.
@@ -381,12 +397,9 @@ impl Sessions {
 
     /// Those that sessions can be started of.
     pub fn harnesses(&self) -> Vec<String> {
-        self.started().map(|h| h.id().to_string()).collect()
-    }
-
-    fn started(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
         let without = self.without_claude().is_some();
-        self.all().filter(move |h| !(without && h.id() == Claude.id()))
+        let offered = self.all().filter(|h| !(without && h.id() == Claude.id()));
+        offered.map(|h| h.id().to_string()).collect()
     }
 
     /// Those whose records and logins are here. Claude Code's may be without its program.
@@ -399,15 +412,11 @@ impl Sessions {
         self.harnesses.iter().map(|r| &r.harness)
     }
 
-    /// The one called `name`; the first when it is empty.
+    /// The one called `name`, whose records are here; the node's first, which is Claude Code, when it is empty. Whether it can be
+    /// started [`Self::harness_wanted`] says.
     pub fn harness_called(&self, name: &str) -> Result<Arc<dyn Harness>, String> {
-        let known = self.started().find(|h| name.is_empty() || h.id() == name);
-        known.cloned().ok_or_else(|| match self.without_claude() {
-            Some(why) if name.is_empty() || name == Claude.id() => {
-                format!("this node runs no sessions of claude-code: {why}")
-            }
-            _ => format!("this node runs no sessions of {name}"),
-        })
+        let known = self.all().find(|h| name.is_empty() || h.id() == name);
+        known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
     }
 
     /// The harness of a session.

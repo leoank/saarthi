@@ -319,7 +319,8 @@ impl State {
                         harness: node
                             .harnesses
                             .get(f.agent)
-                            .filter(|_| f.agent > 0)
+                            // Nothing named is Claude Code, whether or not it is there.
+                            .filter(|h| h.name != "claude-code")
                             .map(|h| h.name.clone())
                             .unwrap_or_default(),
                     }),
