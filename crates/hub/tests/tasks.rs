@@ -61,3 +61,44 @@ async fn how_each_shell_goes_on_is_said_and_what_it_wrote_since_a_place() {
     assert_eq!((anew.output.as_str(), anew.anew), ("from the start", true));
     stop.stop();
 }
+
+/// A session can make a pipe of the file that its shell writes into, which nobody writes into: nothing waits for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pipe_in_the_place_of_the_output_holds_nobody_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let (stop, addr) = HubProc::start(&dir.path().join("hub.db"), "127.0.0.1:0");
+    let node = start_node(&addr, "t-node", dir.path(), Duration::from_secs(5)).await;
+    let hub = app(&addr);
+    let (pipe, file) = (dir.path().join("pipe.output"), dir.path().join("file.output"));
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    std::fs::write(&file, "fine").unwrap();
+    let hook = serde_json::json!({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": "/w",
+        "transcript_path": dir.path().join("s1.jsonl")});
+    post_hook(node.hooks, hook.to_string()).await;
+    for (id, path) in [("b1", &pipe), ("b2", &file)] {
+        let news = async |news| node.sessions.take("s1", Body::Task(news)).await;
+        news(TaskNews::Started(Task { id: id.into(), kind: "shell".into(), ..Default::default() })).await;
+        news(TaskNews::Output { id: id.into(), path: path.to_string_lossy().into_owned() }).await;
+    }
+    common::until(&hub.session("s1"), |s| s.tasks.len() == 2).await;
+    let reads = async |task: &str| {
+        let ask = TaskOutputRequest { session: "s1".into(), task: task.into(), ..Default::default() };
+        hub.ask(ask, |c, r| async move { c.sessions().task_output(r).await }).await.map(|r| r.output)
+    };
+    let all = async {
+        // More often than the node has threads.
+        for _ in 0..20 {
+            assert!(reads("b1").await.unwrap_err().to_string().contains("no file"));
+        }
+        assert_eq!(reads("b2").await.unwrap(), "fine");
+        let all = hub.session("s1").tasks().await.unwrap();
+        assert_eq!((all.len(), all[1].last_line.as_str()), (2, "fine"));
+    };
+    let done = tokio::time::timeout(Duration::from_secs(10), all).await;
+    if done.is_err() {
+        // A thread that waits for good would hold up the end of the test too.
+        eprintln!("the node waits for a pipe");
+        std::process::exit(1);
+    }
+    stop.stop();
+}

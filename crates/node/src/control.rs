@@ -110,7 +110,11 @@ impl Controls {
     /// A background shell's output from the file its session's records name.
     async fn output_from_file(&self, id: &str, task: &str, from: &str) -> Result<Written, Refusal> {
         match self.sessions.task_output_file(id, task).await {
-            Some(path) => crate::tasks::read_from(&path, from).map_err(Refusal::from),
+            Some(path) => {
+                let from = from.to_string();
+                let read = tokio::task::spawn_blocking(move || crate::tasks::read_from(&path, &from)).await;
+                read.map_err(|e| Refusal::from(e.to_string()))?.map_err(Refusal::from)
+            }
             None => Err(Refusal::missing("no output of that background shell is known")),
         }
     }

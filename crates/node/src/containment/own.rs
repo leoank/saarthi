@@ -60,7 +60,11 @@ pub fn of(path: &Path) -> Option<&Path> {
 pub fn open(path: &Path) -> std::io::Result<File> {
     match of(path) {
         Some(own) => open_in(own, path),
-        None => File::open(path),
+        None => {
+            let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+            let is = file.metadata()?.is_file();
+            is.then_some(file).ok_or_else(|| std::io::Error::other("it is no file"))
+        }
     }
 }
 
