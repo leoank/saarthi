@@ -32,6 +32,12 @@ confirm after the first turn and saves the choice as the user's default.
   `effortLevel` it found in `~/.claude/settings.json`, so a switch from saarthi changes that
   session only, not the user's default for new sessions.
 
+**Amended 2026-12-28, for agents whose models are not an account's.** The owner started Pi from the phone without naming a model, had no reply, and was shown Claude's list: "the models selection sheet is wrong". Pi had taken the first of its own, at a server where nobody listens.
+- **A list is of one start or one session**, by machine, agent and account, or by session (`Accounts.Models`), and **never another's**: where nobody can say, the answer says why, and a name can be typed.
+- **Under the machine's own login the node asks the agent** as a list is opened (`Harness::lists`): Pi by its RPC, in 0.2 s, with no session and nobody asked ([[EXP-20261228-23xen5]]). Kept for 20 s, as a person's `models.json` may change any day. The provider's address stays on the machine. Whoever may start a session there may ask.
+- **The one that is taken when none is named is said beside the choice**, as *Pi's own: lmstudio/google/gemma-4-e4b*. Whether its server is there Pi does not know, and nor does the list.
+- Claude Code under its own login has no list, and its aliases as ever. Codex is not asked yet.
+
 ## Alternatives considered
 - **Claude Code's `list_models`**: one entry per line, no older models, and only what the
   version on each machine knows; it needs a running headless session to ask.

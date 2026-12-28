@@ -158,10 +158,12 @@ impl Admin for Hub {
         let client = self.client(&request)?;
         self.may_admin(&client, "ManageTokens")?;
         let r = request.into_inner();
-        if !["", "anthropic"].contains(&r.provider.as_str()) {
-            return Err(super::unsupported("provider", "this hub takes accounts of `anthropic` alone"));
+        if let Err(why) =
+            self.servers.offers(&r.provider).or_else(|e| if r.provider.is_empty() { Ok(()) } else { Err(e) })
+        {
+            return Err(super::unsupported("provider", &why));
         }
-        crate::accounts::add(self, &r.name, &r.secret, &r.person, &client.principal().to_string()).await?;
+        crate::accounts::add(self, &r.name, &r.provider, &r.secret, &r.person, &client.principal().to_string()).await?;
         Ok(Response::new(AddAccountResponse {}))
     }
 

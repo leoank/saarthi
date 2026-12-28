@@ -144,7 +144,7 @@ servers and variables unasked ([[EXP-20261226-pd5shb]]). So at each start, resum
 each file up to 32 hashes, so that branches ask nothing. A folder that Claude Code has as trusted (`.claude.json`, read and never written) is taken in as it is at its first start, unless its settings name where the requests go or a key. `Nodes.LookAtFolder` shows what a folder would run, with the text of its programs from the read that is hashed, and
 `Nodes.TrustFolder` trusts what was `seen` there, or takes it back; both ask for `TrustFolder`, which is a person's and is in the schema for no app and no session. A harness that goes by nothing of a folder, as Pi, has no `Follows`.
 
-**Whether the model answers** (`unanswered.rs`, [[EXP-20261228-0230a4]]). Each driver says from its stream whether the model was asked, is heard, refused, or has nothing to do (`Signal::Model`); for that Claude Code is started with `--include-partial-messages`. The reader of the stream keeps the time, and after one, two or five minutes tells `State.unanswered`, once, and once that it is over. It belongs to the turn at work: the hub drops it at each beginning and end of one, so that nothing stays of a node that died, tells its age by its own clock, and leaves it out unless the session is busy and none of its requests waits at a quota.
+**Whether the model answers** (`unanswered.rs`, [[EXP-20261228-0230a4]]). Each driver says from its stream whether the model was asked, is heard, refused, or has nothing to do (`Signal::Model`); for that Claude Code is started with `--include-partial-messages`. The reader of the stream keeps the time, and after one, two or five minutes tells `State.unanswered`, once, and once that it is over. What a request waits at the hub for its turn at a quota is not the model's time: the session's proxy hears of the wait (`Proxy::waiting`), and the time begins anew when it is over. It belongs to the turn at work: the hub drops it at each beginning and end of one, so that nothing stays of a node that died, tells its age by its own clock, and leaves it out unless the session is busy and none of its requests waits at a quota.
 
 **Requests** (ADR-0013). A PermissionRequest hook blocks Claude Code until it is answered, and
 the dialog is on the terminal at the same time. The node holds the hook, reports a
@@ -474,6 +474,16 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
   default model that the hub keeps (ADR-0079, [[EXP-20261124-1pg2cq]]).
 - Revoking a node's token on the admin page cuts it off at once, running turns included.
 
+**Whose provider an account is** (ADR-0108): Anthropic's, or a server of the hub's owner's own that speaks OpenAI's completions, which a
+file of the hub's names with its address and its models (`--model-servers`, `servers.rs`); no page and no call can say where a
+key is sent. Of such a server the relay lets one call through, `POST /v1/chat/completions` for a model of the file's, with nothing
+of the session's headers but how the body is written; it answers in the hub's words where the server's are about the key, and
+covers the key elsewhere. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
+server's. The node hears the server's name and models with the start and Pi from our extension, which sends each request of a
+model over the session's socket whatever Pi's own `models.json` says ([[EXP-20261228-058fy4]]). A secret is sealed beside its
+provider's name, so a hub from before this, which would send it to Anthropic, cannot open it. The usual account of a machine
+is each harness's own: Claude Code's on the machine's row, others in `node_accounts`.
+
 **Which account.** A spawn's own choice, else the node's default, which clients set. A resume
 or fork without a choice keeps the session's last. `saarthi run` follows the node's default,
 or `--account` or `--own-login`; when the default cannot be had it says so and uses the
@@ -481,7 +491,7 @@ machine's login (ADR-0046).
 
 **What the hub knows of an account**: a fingerprint, when it was first seen, its expiry (a year,
 or set by hand) with one reminder a month before, its default model, its models from the
-Models API, kept an hour (ADR-0093), and its 5-hour and 7-day windows. The usage endpoint
+Models API, kept an hour (ADR-0093); those of an agent under a machine's own login its node asks the agent for (`spawner/models.rs`), and where nobody can say, that is said (`control/v2/models.rs`). And of its 5-hour and 7-day windows what was heard last. The usage endpoint
 refuses a setup-token ([[EXP-20261110-g5mht5]]), so the windows come from the rate-limit
 headers of the answers the hub relays, and from `rate_limit` events (ADR-0042). With
 `--usage-probe-node`, one node runs a throwaway Haiku turn for each idle account about every
@@ -676,6 +686,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `label_sources` | Who set each label of a session: a rule, a person or an app |
 | `session_places` | The directory and the repository that a session began in |
 | `node_homes` | The home directory of each node's user |
+| `node_accounts` | The usual account of each node's harnesses but Claude Code, whose is on the node's own row |
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
 | `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |

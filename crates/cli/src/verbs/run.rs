@@ -428,8 +428,21 @@ impl Verb {
             }
             Self::Models(With { args, to }) => {
                 let (hub, out) = at(to).await?;
-                let ask = v2::ModelsRequest { account: args.account };
-                for m in hub.ask(ask, |c, r| async move { c.accounts().models(r).await }).await?.models {
+                let account = if args.own_login { "local".into() } else { args.account };
+                let ask = v2::ModelsRequest {
+                    account,
+                    node: args.node.unwrap_or_default(),
+                    harness: args.harness.unwrap_or_default(),
+                    session: args.session.unwrap_or_default(),
+                };
+                let got = hub.models(ask).await?;
+                if !got.unlisted.is_empty() {
+                    out.beside(&format!("{}: name one after --model as the agent has it", got.unlisted));
+                }
+                if !got.usual.is_empty() {
+                    out.beside(&format!("without --model: {}", got.usual));
+                }
+                for m in got.models {
                     let form = forms::Model::from(m);
                     out.say(&form, || format!("{}  {}", form.id, form.name.as_deref().unwrap_or_default()));
                 }
@@ -1088,7 +1101,11 @@ async fn node(out: Out, hub: &Hub, args: args::Node, since: Option<i64>) -> Did 
         _ => None,
     };
     if change.is_some() {
-        let r = hub.ask(v2::SetNodeRequest { node, change }, |c, r| async move { c.nodes().set(r).await }).await?;
+        let r = hub
+            .ask(v2::SetNodeRequest { node, change, harness: args.agent.unwrap_or_default() }, |c, r| async move {
+                c.nodes().set(r).await
+            })
+            .await?;
         return over(out, &r.note);
     }
     if let Some(since_ms) = since {
@@ -1224,6 +1241,9 @@ fn about_text(a: &forms::About) -> String {
 
 fn account_line(a: &forms::Account) -> String {
     let mut line = a.name.clone();
+    if let Some(provider) = a.provider.as_deref().filter(|p| *p != "anthropic") {
+        line += &format!("  at {provider}");
+    }
     if let Some(person) = &a.person {
         line += &format!("  {person}'s");
     }

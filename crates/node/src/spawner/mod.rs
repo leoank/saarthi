@@ -15,6 +15,7 @@
 
 mod copies;
 mod given;
+mod models;
 mod probe;
 mod roots;
 
@@ -25,11 +26,14 @@ use std::time::Duration;
 
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
-use saarthi_harness::{Answer, Boxed, Control, Driver, Gate, Harness, Launch as How, Signal};
+use saarthi_harness::{
+    Answer, Boxed, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel,
+    Signal,
+};
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
 use saarthi_proto::event::v2::{self as said, Fact, Item, Role, fact};
-use saarthi_proto::node::v2::Account;
+use saarthi_proto::node::v2::{self as node, Account};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -78,6 +82,7 @@ pub struct Spawner {
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
+    asked_models: models::Asked,
     /// The hub, when the node links to one: through it a session under one of its tokens reaches the
     /// Claude API (ADR-0051), and from it a transcript comes that this node lacks.
     hub: Option<Arc<HubClient>>,
@@ -158,6 +163,28 @@ async fn looking<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -
     tokio::task::spawn_blocking(look).await.expect("a look does not panic")
 }
 
+/// The next that is said there; never, where nobody can say more.
+async fn changes(waiting: &mut Option<tokio::sync::watch::Receiver<usize>>) -> usize {
+    if let Some(n) = waiting
+        && n.changed().await.is_ok()
+    {
+        return *n.borrow_and_update();
+    }
+    std::future::pending().await
+}
+
+/// The models of an account at a server of somebody's own, as a harness has them.
+fn served(a: &Account) -> Vec<ServedModel> {
+    let model = |m: &node::ServedModel| ServedModel {
+        id: m.id.clone(),
+        context: m.context,
+        output: m.output,
+        images: m.images,
+        efforts: m.efforts.clone().into_iter().collect(),
+    };
+    a.models.iter().map(model).collect()
+}
+
 impl Spawner {
     /// A root that does not exist is created; one that cannot be is left out with an error in
     /// the log, so a bad root costs that root and never the node (ADR-0044).
@@ -185,6 +212,7 @@ impl Spawner {
             there: Default::default(),
             homes: Default::default(),
             accounts: Mutex::new(HashMap::new()),
+            asked_models: Default::default(),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub,
@@ -335,16 +363,25 @@ impl Spawner {
         if !mode.is_empty() && !harness.starts_in().contains(&mode) {
             return Err(Refusal::invalid(format!("{mode} is not a permission mode its harness starts in")));
         }
-        if let Some(a) = account.filter(|a| !a.name.is_empty() && !harness.takes_accounts()) {
+        let models = account.map(served).unwrap_or_default();
+        let server = account.filter(|a| !a.provider.is_empty()).map(|a| At { name: &a.provider, models: &models });
+        let takes = match server {
+            Some(_) => harness.takes(COMPLETIONS, "api-key"),
+            None => harness.takes(MESSAGES, "oauth-token"),
+        };
+        if let Some(a) = account.filter(|a| !a.name.is_empty() && !takes) {
             return Err(Refusal::unsupported(
                 "account",
                 format!(
-                    "{} runs on this machine's own login or key, as the hub has no accounts for it yet, so not under {}: \
-                     pick the machine's own login (`local`) and start it again",
+                    "{} does not run under an account of this kind, so not under {}: pick another, or the machine's own \
+                     login (`local`), and start it again",
                     harness.id(),
                     a.name
                 ),
             ));
+        }
+        if let Some(server) = &server {
+            server.model(model)?;
         }
         let hub = match account.filter(|t| !t.name.is_empty()) {
             Some(t) => Some(self.via_hub(&t.name, Whose::Session(self.sessions.clone(), id.into()))?),
@@ -418,6 +455,7 @@ impl Spawner {
             settings: hooks.as_deref(),
             ask: bearer.as_deref().and_then(|b| self.questions.tool(b)),
             proxied: hub.is_some(),
+            server,
             alone,
             suggest: self.suggests(),
             prompt: &given.bounds.system_prompt,
@@ -520,6 +558,7 @@ impl Spawner {
         self.there.lock().unwrap().insert(id.to_string());
         drop(making);
         let own = contained.map(|(_, own)| own);
+        let mut waiting = proxy.as_ref().map(|p| p.waiting());
         if let Some(account) = proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -604,6 +643,11 @@ impl Spawner {
                         tokio::select! {
                             line = out.next_line() => break line,
                             quiet = watch.due() => this.sessions.outbox().said(&sid, vec![quiet]).await,
+                            held = changes(&mut waiting) => {
+                                if let Some(over) = watch.holds(held > 0) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
                         }
                     };
                     let Ok(Some(line)) = line else { break };
@@ -718,9 +762,9 @@ impl Spawner {
         let mut rules = rules(p, &start)?;
         rules.extend(logins.into_iter().map(|path| Rule { path, may: May::Never }));
         let upstream = match hub {
-            // It has a key of its own there, or none.
-            _ if !harness.takes_accounts() => None,
             Some(hub) => Some(hub),
+            // It has a key of its own there, or none.
+            None if !harness.takes(MESSAGES, "oauth-token") => None,
             #[cfg(feature = "sandbox")]
             None => Some(Upstream::Direct { base: crate::claude_api::UPSTREAM.into(), token: p.file_token()? }),
             #[cfg(not(feature = "sandbox"))]

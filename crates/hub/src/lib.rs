@@ -29,6 +29,7 @@ pub mod quotas;
 pub mod record;
 pub mod reindex;
 pub mod search;
+pub mod servers;
 pub mod socket;
 pub mod spent;
 pub mod stats;
@@ -157,6 +158,10 @@ async fn probe_due(
     let names = hub.accounts.names();
     let fresh = every.as_millis() as i64 * 85 / 100;
     for t in hub.db.accounts(&names).await? {
+        // Only a subscription has windows.
+        if t.provider != servers::ANTHROPIC {
+            continue;
+        }
         let first = first_within.as_millis().max(1);
         let at = *next.entry(t.name.clone()).or_insert_with(|| now + (uuid::Uuid::new_v4().as_u128() % first) as i64);
         if now < at {
@@ -171,7 +176,8 @@ async fn probe_due(
         }
         next.insert(t.name.clone(), now + spread(every));
         // The name only: the node relays the probe's request through the hub (ADR-0051).
-        let action = command::Action::Probe(Probe { account: Some(Account { name: t.name.clone() }) });
+        let action =
+            command::Action::Probe(Probe { account: Some(Account { name: t.name.clone(), ..Default::default() }) });
         let result = match hub.live.command_within(&node_id, "", action, PROBE_TIMEOUT).await {
             Ok(r) => r,
             Err(e) => {

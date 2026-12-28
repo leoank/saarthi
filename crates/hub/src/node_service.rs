@@ -45,6 +45,8 @@ pub struct Hub {
     pub app_tokens: Arc<Tokens>,
     /// The accounts of the `--accounts` file and the admin page (ADR-0039).
     pub accounts: Arc<Accounts>,
+    pub servers: crate::servers::Servers,
+    pub asks_servers: reqwest::Client,
     /// Relays nodes' Claude API requests under those tokens (ADR-0051).
     pub claude_api: Arc<crate::claude_api::ClaudeApi>,
     /// What went through the accounts that have a quota, and who has room (ADR-0111).
@@ -107,7 +109,7 @@ impl NodeService for Hub {
             None => {
                 let internal = |e: anyhow::Error| Status::internal(format!("{e:#}"));
                 match self.db.node_id(&node).await.map_err(internal)? {
-                    Some(id) => self.db.default_account(&id).await.map_err(internal)?.unwrap_or_default(),
+                    Some(id) => self.db.default_account(&id, crate::db::CLAUDE).await.map_err(internal)?,
                     None => String::new(),
                 }
             }
@@ -124,9 +126,14 @@ impl NodeService for Hub {
         // To a machine whose person knows of it that is a refusal, which says what to change.
         let person = Who::Person(self.authz.owner_of(&format!("nodeid:{node_id}")));
         may.map_err(|e| if self.views_account(&person, &name) { e } else { none() })?;
+        // A terminal's is Claude Code (`saarthi run`).
+        if let Some(server) = self.server_of(&name) {
+            let why = format!("the account {name} is at {}, which Claude Code does not speak with", server.name);
+            return Err(Status::failed_precondition(why));
+        }
         let model = self.db.account_model(&name).await.map_err(|e| Status::internal(format!("{e:#}")))?;
         tracing::info!(%node, account = %name, %model, "named an account for a terminal session");
-        Ok(Response::new(AccountReply { account: Some(Account { name }), model }))
+        Ok(Response::new(AccountReply { account: Some(Account { name, ..Default::default() }), model }))
     }
 
     type ClaudeApiStream = crate::claude_api::ResponseStream;
@@ -226,6 +233,11 @@ impl NodeService for Hub {
 }
 
 impl Hub {
+    /// The server of somebody's own that an account is at, if it is not Anthropic's.
+    pub(crate) fn server_of(&self, account: &str) -> Option<&crate::servers::Server> {
+        self.servers.get(&self.accounts.provider(account)?)
+    }
+
     /// The account that a node says a session runs under, unless it is one that the node may not use: by its word alone the
     /// session would be counted, and its windows told, as another person's.
     fn of_its_own(&self, node_id: &str, account: String) -> String {

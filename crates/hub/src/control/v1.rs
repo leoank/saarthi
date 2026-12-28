@@ -660,7 +660,7 @@ impl ControlService for Hub {
     ) -> Result<Response<SetDefaultClaudeTokenResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        self.set_usual_account(&client, &r.node_id, &r.name).await?;
+        self.set_usual_account(&client, &r.node_id, "", &r.name).await?;
         Ok(Response::new(SetDefaultClaudeTokenResponse {}))
     }
 

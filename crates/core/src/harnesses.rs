@@ -3,11 +3,11 @@
 
 use saarthi_client::v2;
 
-use crate::types::{NodeInfo, ProfileInfo, SessionInfo};
+use crate::types::{ClaudeTokenInfo, LOCAL, NodeInfo, ProfileInfo, SessionInfo, unless};
 use crate::vocabulary::{MODES, PermissionMode};
 
 /// The one that a session is of when nothing says so: from before there were others.
-const CLAUDE: &str = "claude-code";
+pub(crate) const CLAUDE: &str = "claude-code";
 
 /// An agent that a machine can start.
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -19,13 +19,31 @@ pub struct HarnessInfo {
     pub own_login: bool,
     /// It is started under a sandboxed profile alone.
     pub only_boxed: bool,
+    /// The account that its sessions run under there when none is picked; empty for its own login, and where a hub before
+    /// 0.32 does not say.
+    pub account: String,
+}
+
+/// Whether an agent, by its name, runs under an account.
+#[uniffi::export]
+pub fn runs_under(account: &ClaudeTokenInfo, harness: &str) -> bool {
+    match account.harnesses.is_empty() {
+        true => matches!(harness, "" | CLAUDE),
+        false => account.harnesses.iter().any(|h| h == harness || harness.is_empty() && h == CLAUDE),
+    }
 }
 
 impl From<v2::Harness> for HarnessInfo {
     fn from(h: v2::Harness) -> Self {
         // What asks first is `manual` where one is started, and `default` in a session that runs.
         let modes = h.modes.into_iter().map(|m| if m == "manual" { "default".into() } else { m });
-        Self { modes: modes.collect(), name: h.name, own_login: h.own_login, only_boxed: h.only_boxed }
+        Self {
+            modes: modes.collect(),
+            name: h.name,
+            own_login: h.own_login,
+            only_boxed: h.only_boxed,
+            account: unless(LOCAL, h.account),
+        }
     }
 }
 

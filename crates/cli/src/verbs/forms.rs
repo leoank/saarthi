@@ -114,7 +114,7 @@ forms! {
         windows: Vec<Window>, windows_ms: Option<i64>, shared_with: Vec<String>,
     }
     Window { name: String, used_percent: Option<f64>, resets_ms: Option<i64>, }
-    Model { id: String, name: Said, line: Said, efforts: Vec<String>, created_ms: Option<i64>, }
+    Model { id: String, name: Said, line: Said, efforts: Vec<String>, context: Option<u64>, created_ms: Option<i64>, }
     Quota {
         id: String, account: String, label: Said, value: Said, client: Said, person: Said, period: Said, most: f64, used: f64, yours: f64,
         zone: Said, only_warns: bool, until_ms: Option<i64>, set_by: Said, set_ms: Option<i64>, words: Said,
@@ -463,7 +463,14 @@ impl From<v2::Account> for Account {
 
 impl From<v2::Model> for Model {
     fn from(m: v2::Model) -> Self {
-        Self { id: m.id, name: some(&m.name), line: some(&m.line), efforts: m.efforts, created_ms: when(m.created_ms) }
+        Self {
+            id: m.id,
+            name: some(&m.name),
+            line: some(&m.line),
+            efforts: m.efforts,
+            context: Some(m.context).filter(|n| *n > 0),
+            created_ms: when(m.created_ms),
+        }
     }
 }
 

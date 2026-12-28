@@ -3,8 +3,40 @@
 //
 // The node writes this file anew at each start, with what the session is given above it (`GIVEN`), and Pi loads no extension but
 // this one and its own support for MCP. A handler that throws refuses the call, by Pi; so does everything here that is not sure.
+import { request } from "node:http";
 import { lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
+
+// Under an account of the hub's each request of a model goes over the node's socket, whatever address Pi has for it: by a mark that is
+// set for the account's provider alone. The key is the hub's, and what Pi has in its place is no secret (EXP-20261228-058fy4).
+const SOCKET = process.env.SAARTHI_PI_API;
+delete process.env.SAARTHI_PI_API;
+const DUMMY = "saarthi-proxied";
+const MARK = "saarthi-account";
+const REFUSED = "saarthi-refused";
+
+function throughTheNode(before) {
+  return async (input, init) => {
+    const asked = new Request(input, init);
+    if (asked.headers.has(REFUSED)) throw new Error(asked.headers.get(REFUSED));
+    if (!asked.headers.has(MARK)) return before(input, init);
+    const headers = { "content-type": "application/json", accept: asked.headers.get("accept") ?? "*/*", authorization: `Bearer ${DUMMY}` };
+    const body = Buffer.from(await asked.arrayBuffer());
+    // The person's own Pi may have another address for a provider of this name: what is asked for is the end of its path.
+    const { pathname } = new URL(asked.url);
+    const path = pathname.includes("/v1/") ? pathname.slice(pathname.lastIndexOf("/v1/")) : `/v1/${pathname.split("/").slice(-2).join("/")}`;
+    const options = { socketPath: SOCKET, path, method: asked.method, signal: asked.signal };
+    return await new Promise((done, failed) => {
+      const r = request({ ...options, headers: { ...headers, host: "saarthi", "content-length": String(body.length) } }, (res) => {
+        const given = new Headers();
+        for (const [name, value] of Object.entries(res.headers)) if (value !== undefined) given.set(name, String(value));
+        done(new Response(Readable.toWeb(res), { status: res.statusCode, headers: given }));
+      });
+      r.on("error", failed).end(body);
+    });
+  };
+}
 
 const READS = { read: ["path"], ls: ["path"], grep: ["path", "glob"], find: ["path", "pattern"] };
 const WRITES = ["edit", "write"];
@@ -75,6 +107,17 @@ function edits(cwd, tool, input) {
 }
 
 export default function (pi) {
+  if (GIVEN.account) {
+    const { provider, models } = GIVEN.account;
+    globalThis.fetch = throughTheNode(globalThis.fetch);
+    pi.registerProvider(provider, { name: provider, api: "openai-completions", baseUrl: "http://saarthi.invalid/v1", apiKey: DUMMY, models });
+    pi.on("before_provider_headers", (event, ctx) => {
+      const other = ctx.model?.provider;
+      // A handler that throws stops nothing: `fetch` does.
+      if (other === provider) event.headers[MARK] = "1";
+      else event.headers[REFUSED] = `This session is on an account of ${provider}'s, and ${other} is another provider: go on under an account of theirs.`;
+    });
+  }
   const own = GIVEN.ask && `mcp__${GIVEN.ask.server}__${GIVEN.ask.tool}`;
   pi.on("tool_call", async (event, ctx) => {
     const { toolName: tool, input } = event;

@@ -485,9 +485,21 @@ pub struct Stats {
 
 #[derive(Args)]
 pub struct Models {
-    /// The first that you may see when none is named.
-    #[arg(default_value = "")]
+    /// Those of this account; of the first that you may see when neither it nor a machine is named.
+    #[arg(default_value = "", conflicts_with = "session")]
     pub account: String,
+    /// What a session that is started on this machine can have: under the account, or what is usual there.
+    #[arg(long, value_parser = id)]
+    pub node: Option<String>,
+    /// Of which agent there, `pi`; the machine's first when it is not said.
+    #[arg(long, value_name = "AGENT", requires = "node")]
+    pub harness: Option<String>,
+    /// There, under the machine's own login.
+    #[arg(long, requires = "node", conflicts_with = "account")]
+    pub own_login: bool,
+    /// What this session can go on with.
+    #[arg(long, value_parser = id, conflicts_with = "node")]
+    pub session: Option<String>,
 }
 
 #[derive(Args)]
@@ -541,6 +553,9 @@ pub struct Node {
     pub shells: bool,
     #[arg(long, value_parser = ["on", "off"])]
     pub keep_awake: Option<String>,
+    /// With `--account` or `--own-login`: of which agent the sessions are, `pi`; Claude Code's when it is not said.
+    #[arg(long, value_name = "AGENT")]
+    pub agent: Option<String>,
     /// Its sessions run under this account of the hub's when none is picked.
     #[arg(long, value_parser = id)]
     pub account: Option<String>,

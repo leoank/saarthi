@@ -1,12 +1,16 @@
 //! The accounts, as clients see and set them.
 
 use saarthi_proto::control::v1::Model;
+use saarthi_proto::control::v2::Unsupported;
+use saarthi_proto::control::v2::failure::Why;
+use saarthi_proto::failure::fail;
 use serde_json::json;
 use tonic::Status;
 
 use super::internal;
 use crate::accounts::Account;
 use crate::authz::{Res, account_context};
+use crate::db::CLAUDE;
 use crate::node_service::{Hub, now_ms};
 use crate::who::Who;
 
@@ -78,7 +82,10 @@ impl Hub {
         }
         if let Some(model) = model {
             self.authz.check(client, "SetAccountModel", Res::Account(name), json!({}))?;
-            if !valid_model(model) {
+            if let Some(server) = self.server_of(name).filter(|s| !model.is_empty() && !s.has(model)) {
+                return Err(Status::invalid_argument(server.has_not(model)));
+            }
+            if self.server_of(name).is_none() && !valid_model(model) {
                 return Err(Status::invalid_argument(format!("not a model Claude Code takes: {model:?}")));
             }
         }
@@ -105,6 +112,9 @@ impl Hub {
             name
         };
         self.has_account(&name)?;
+        if let Some(server) = self.server_of(&name) {
+            return Ok((name.clone(), server.models()));
+        }
         let token = self.accounts.get(&name).unwrap_or_default();
         let models = self.claude_api.models(&name, &token).await.map_err(|e| {
             tracing::warn!(account = %name, error = %format!("{e:#}"), "could not list an account's models");
@@ -113,16 +123,76 @@ impl Hub {
         Ok((name, models))
     }
 
+    /// Whether a harness runs under an account, by what its provider speaks.
+    pub(crate) fn goes_under(&self, harness: &str, account: &str) -> bool {
+        let provider = self.accounts.provider(account).unwrap_or_default();
+        let (speaks, kind) = self.servers.speaks(&provider);
+        saarthi_harness::named(harness).is_some_and(|h| h.takes(speaks, kind))
+    }
+
+    /// Whether sessions of `harness` on a node can run under an account, or why not (ADR-0108).
+    /// Asked once it is known that the client may use it, as the answer says whose it is and what it has.
+    pub(crate) async fn goes_with(&self, node: &str, harness: &str, account: &str, model: &str) -> Result<(), Status> {
+        let refused = |why: String| fail(why, Why::Unsupported(Unsupported { what: "account".into() }));
+        let Some(provider) = self.accounts.provider(account) else { return Ok(()) };
+        // One that this hub does not know is its node's to refuse.
+        if saarthi_harness::named(harness).is_none() {
+            return Ok(());
+        }
+        if !self.goes_under(harness, account) {
+            return Err(refused(format!(
+                "{harness} does not run under {account}, which is an account of {provider}: pick another, or pick the machine's own login (`local`)"
+            )));
+        }
+        if let Some(server) = self.server_of(account) {
+            if !model.is_empty() && !server.has(model) {
+                return Err(Status::failed_precondition(server.has_not(model)));
+            }
+            let row = self.db.node(node).await.map_err(internal)?;
+            if row.is_none_or(|n| !knows_servers(&n.version)) {
+                return Err(refused(format!(
+                    "{account} is at a server of one's own, which a machine knows from saarthi 0.32 on: update this one"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// The account a node's sessions run under when none is picked; empty for its own login.
-    pub(crate) async fn set_usual_account(&self, client: &Who, node: &str, name: &str) -> Result<(), Status> {
+    pub(crate) async fn set_usual_account(
+        &self,
+        client: &Who,
+        node: &str,
+        harness: &str,
+        name: &str,
+    ) -> Result<(), Status> {
         self.authz.check(client, "SetDefaultAccount", Res::Node(node), account_context(name))?;
+        let harness = if harness.is_empty() { CLAUDE } else { harness };
         if !name.is_empty() {
             self.has_account(name)?;
+            self.goes_with(node, harness, name, "").await?;
         }
-        if !self.db.set_default_account(node, name).await.map_err(internal)? {
+        if !self.db.set_default_account(node, harness, name).await.map_err(internal)? {
             return Err(Status::not_found("no such node"));
         }
-        tracing::info!(%client, %node, account = %name, "default account set");
+        tracing::info!(%client, %node, %harness, account = %name, "default account set");
         self.show_node(node).await.map_err(internal)
+    }
+}
+
+/// Whether a node of this version can tell its harness of a server that it does not know.
+pub(crate) fn knows_servers(version: &str) -> bool {
+    let mut parts = version.split(['.', '-']).map(|p| p.parse::<u32>().unwrap_or_default());
+    let mut next = || parts.next().unwrap_or_default();
+    (next(), next()) >= (0, 32)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_node_knows_servers_from_0_32_on() {
+        let knows = ["0.32.0-dev", "0.32.1", "0.40.0", "1.0.0"].map(super::knows_servers);
+        let not = ["0.31.0", "0.31.9", "0", "", "0.3.2"].map(super::knows_servers);
+        assert_eq!((knows, not), ([true; 4], [false; 5]));
     }
 }

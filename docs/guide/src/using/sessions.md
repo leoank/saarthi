@@ -64,7 +64,7 @@ once when a prompt you sent is waiting on it.
 ## Starting a session
 
 *new session*, over the tabs, starts Claude Code on a node, headless; on a machine that has another agent too, as [Pi](../setup/node.md#pi), the line *agent* says which, and begins with that of your last session there. What does not fit an agent is not
-offered with it: Pi runs on the machine's own login, in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
+offered with it: Pi runs on the machine's own login or on [a model of your own](../setup/hub.md#a-model-of-your-own), in the modes that it has. In the lists its sessions say *pi* where others have their account, and Claude's say nothing.
 [Codex](../setup/node.md#codex) runs in a sandbox alone: where the machine has one sandboxed profile *runs as* has it already, of several you pick one, and where it has none the sheet says so and starts nothing.
 It can be used when a connected node allows it: the node must run
 with at least one `--spawn-root` (see [A node](../setup/node.md#starting-sessions-from-the-app)).
@@ -83,7 +83,8 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
 - the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
   model it names now beside it), or any model the session's account can use, newest first,
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
-  it is released, with no update to saarthi. It stands under the prompt, at the right;
+  it is released, with no update to saarthi. It stands under the prompt, at the right.
+  For Pi on the machine's own login they are Pi's own, as `pi` has them there, and the first line says which it takes when you pick none: look at that before you start, as Pi may take one whose server is not running. `saarthi models --node laptop --harness pi` prints the same;
 - **runs as**, when the node has launch profiles: *the machine's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
   under a profile shows its name beside it. A profile whose sandbox has less than the whole network says
@@ -369,7 +370,7 @@ landed.
 
 ## When the model does not answer
 
-A session whose model says nothing says so beside *working*: **no answer from the model for 3 min**, and where the last try failed, what it came to: *it is asked again: 429: rate limit*. The line goes by itself when words come. It is no request to you, and nobody is notified.
+A session whose model says nothing says so beside *working*: **no answer from the model for 3 min**, and where the last try failed, what it came to: *it is asked again: 429: rate limit*. The line goes by itself when words come. A wait for a turn at a [quota](../setup/hub.md#quotas) is said as that, and is not counted here. It is no request to you, and nobody is notified.
 
 - **It is said** two minutes after a request of which nothing came, one minute after one that failed and is tried again, and after five minutes without a word in the middle of an answer. <!-- crates/node/src/unanswered.rs -->
 - **It is no error yet.** A model that runs on a machine of your own may read a long prompt for some minutes before its first word. When you know better, interrupt, and prompt again.

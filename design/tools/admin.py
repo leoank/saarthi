@@ -90,7 +90,7 @@ unless { principal in Saarthi::Person::"maya" };"""
                 dict(name="personal", person="maya", created_ms=0, revoked_ms=None, bootstrap=True),
                 dict(name="trial", person="tomas", created_ms=ago(d=70), revoked_ms=ago(d=31), revoked_by="", bootstrap=False),
             ],
-            secrets_key=True, may=may,
+            secrets_key=True, servers=["workshop"], may=may,
         ),
         "/api/activity": dict(
             now_ms=now, first_hour_ms=now - now % HOUR - 167 * HOUR, clients=clients, nodes=nodes, known=[n["name"] for n in nodes],

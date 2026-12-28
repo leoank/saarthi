@@ -21,7 +21,7 @@ let
       nativeBuildInputs = common.nativeBuildInputs ++ [ pkgs.jq ];
       buildPhaseCargoCommand = ''
         cargo test --locked --no-run --message-format json-render-diagnostics -p saarthi-node -p saarthi-core -p saarthi-hub \
-          --test boxes --test boxes_net --test boxes_egress --test boxes_linux --test boxes_sweep --test boxes_pi --test boxed --test codex > made.json
+          --test boxes --test boxes_net --test boxes_egress --test boxes_linux --test boxes_sweep --test boxes_pi --test boxed --test codex --test own_model > made.json
       '';
       installPhase = ''
         mkdir -p $out/bin
@@ -157,7 +157,7 @@ pkgs.testers.runNixOSTest {
     one.wait_for_unit("rebinds.service")
     one.wait_for_open_port(80)
     one.wait_for_unit("default.target", "tester")
-    for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxes_pi", "boxed", "codex"]:
+    for name in ["boxes", "boxes_net", "boxes_egress", "boxes_linux", "boxes_sweep", "boxes_pi", "boxed", "codex", "own_model"]:
         with subtest(name):
             test(name)
     with subtest("another user at the hook port"):

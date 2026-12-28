@@ -40,7 +40,7 @@ pub use folders::{
     FolderInfo, FolderLine, FolderLineKind, FolderProgram, FolderRuns, FolderTrust, Loud, RunsKind, Trusted,
     Unfollowed, Unread,
 };
-pub use harnesses::HarnessInfo;
+pub use harnesses::{HarnessInfo, runs_under};
 pub use hub::Hub;
 pub use join::{InviteInfo, JoinError, JoinKind, JoinLink, JoinedHub};
 pub use live::{Change, HubState, Live, StateListener};

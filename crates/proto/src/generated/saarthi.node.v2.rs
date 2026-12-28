@@ -102,7 +102,7 @@ pub struct AccountRequest {
     #[prost(string, optional, tag = "1")]
     pub name: ::core::option::Option<::prost::alloc::string::String>,
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AccountReply {
     /// unset: the node's own login
     #[prost(message, optional, tag = "1")]
@@ -425,7 +425,7 @@ pub struct Command {
     pub for_session: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27"
     )]
     pub action: ::core::option::Option<command::Action>,
 }
@@ -475,6 +475,8 @@ pub mod command {
         LookAtFolder(super::LookAtFolder),
         #[prost(message, tag = "25")]
         TrustFolder(super::TrustFolder),
+        #[prost(message, tag = "27")]
+        ListModels(super::ListModels),
     }
 }
 /// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
@@ -484,6 +486,14 @@ pub struct LookAtFolder {
     pub cwd: ::prost::alloc::string::String,
     /// empty: the node's first
     #[prost(string, tag = "2")]
+    pub harness: ::prost::alloc::string::String,
+}
+/// Which models a harness has under the machine's own login: in `CommandResult.models`. Node-level. A node before 0.32 has no such
+/// command, and is not asked.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListModels {
+    /// empty: the node's first
+    #[prost(string, tag = "1")]
     pub harness: ::prost::alloc::string::String,
 }
 /// Trusts what was `seen` there, or with nothing seen takes trust back. `Command.by` is who does. The answer is as for
@@ -728,10 +738,36 @@ pub struct Spawn {
     pub extras: ::core::option::Option<super::super::control::v2::Extras>,
 }
 /// One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Account {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// Of a server of the hub's owner's own (ADR-0108): what it is called, and its models, which the harness has to be told. Of
+    /// Anthropic's neither is said. A node before 0.32 reads neither, and is not asked.
+    #[prost(string, tag = "2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "3")]
+    pub models: ::prost::alloc::vec::Vec<ServedModel>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ServedModel {
+    /// what the server calls it
+    #[prost(string, tag = "1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub context: u64,
+    /// its longest answer
+    #[prost(uint64, tag = "3")]
+    pub output: u64,
+    /// it takes pictures
+    #[prost(bool, tag = "4")]
+    pub images: bool,
+    /// the harness's levels, each as the server says it; none: it has no levels
+    #[prost(map = "string, string", tag = "5")]
+    pub efforts: ::std::collections::HashMap<
+        ::prost::alloc::string::String,
+        ::prost::alloc::string::String,
+    >,
 }
 /// Continues the finished session named by the command's session_id headless, in place
 /// (ADR-0036, EXP-20261106-62st4b): same id, same transcript, its directory under a spawn
@@ -778,7 +814,7 @@ pub struct Resume {
 /// listed as a session, everything removed afterwards. The command's session_id is empty;
 /// the result carries them in `windows`. Refused by a node that does
 /// not run headless sessions (no spawn roots).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Probe {
     #[prost(message, optional, tag = "1")]
     pub account: ::core::option::Option<Account>,
@@ -854,6 +890,9 @@ pub struct CommandResult {
     /// LookAtFolder and TrustFolder only
     #[prost(message, optional, tag = "20")]
     pub folder: ::core::option::Option<super::super::control::v2::Folder>,
+    /// ListModels only
+    #[prost(message, optional, tag = "21")]
+    pub models: ::core::option::Option<super::super::control::v2::ModelsResponse>,
 }
 /// Generated client implementations.
 pub mod node_service_client {

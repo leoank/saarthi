@@ -8,10 +8,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::{Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Terminal, fact};
+use crate::{
+    COMPLETIONS, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, ServedModel, Server,
+    Terminal, fact,
+};
 
 mod facts;
 mod lacks;
+mod lists;
 mod records;
 mod stream;
 
@@ -29,6 +33,19 @@ pub const EFFORTS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhig
 pub const SINCE: (u32, u32) = (1, 11);
 
 const CONFIG: &str = "PI_CODING_AGENT_DIR";
+/// Where the extension sends the requests of a session under an account of the hub's.
+const API: &str = "SAARTHI_PI_API";
+
+/// A server's model as Pi is told one. Nobody has a price for it.
+fn served(m: &ServedModel) -> Value {
+    let levels = EFFORTS.map(|e| (e.to_string(), json!(m.efforts.get(e))));
+    json!({
+        "id": m.id, "name": m.id, "reasoning": !m.efforts.is_empty(), "thinkingLevelMap": serde_json::Map::from_iter(levels),
+        "input": if m.images { vec!["text", "image"] } else { vec!["text"] },
+        "contextWindow": m.context, "maxTokens": m.output,
+        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+    })
+}
 
 impl Harness for Pi {
     fn id(&self) -> &'static str {
@@ -61,9 +78,9 @@ impl Harness for Pi {
         &MODES
     }
 
-    /// Those of its providers come to the hub with ADR-0108. Until then it runs on the machine's own login or key.
-    fn takes_accounts(&self) -> bool {
-        false
+    /// Those at a server of one's own. The keys of Anthropic, OpenAI and Google wait for one to try them with (ADR-0108).
+    fn takes(&self, speaks: &str, kind: &str) -> bool {
+        speaks == COMPLETIONS && kind == "api-key"
     }
 
     fn shown(&self, tool: &str, input: &Value) -> fact::Tool {
@@ -111,8 +128,11 @@ impl Harness for Pi {
         add(&["--no-extensions", "--extension", &text(&gate), "--extension", "builtin:mcp", "--no-approve"]);
         // Off by themselves, and the ones that need no leave.
         add(&["--tools", "+grep,+find,+ls"]);
-        if !l.model.is_empty() {
-            add(&["--model", l.model]);
+        match &l.server {
+            // One that it has not was refused before this.
+            Some(s) => add(&["--model", &format!("{}/{}", s.name, s.model(l.model).unwrap_or(l.model))]),
+            None if !l.model.is_empty() => add(&["--model", l.model]),
+            None => {}
         }
         let added = self.added(l);
         if !added.is_empty() {
@@ -130,6 +150,7 @@ impl Harness for Pi {
             "ask": l.ask.as_ref().map(|a| json!({
                 "server": a.server, "tool": a.tool, "url": a.url, "bearer": a.bearer, "timeout": a.hold.as_secs(),
             })),
+            "account": l.server.map(|s| json!({"provider": s.name, "models": s.models.iter().map(served).collect::<Vec<_>>()})),
             "servers": l.servers.iter().map(|(name, s)| (name.clone(), server(s))).collect::<serde_json::Map<_, _>>(),
         });
         let header = json!({"type": "session", "version": 3, "id": l.id, "timestamp": l.now, "cwd": l.cwd});
@@ -154,8 +175,8 @@ impl Harness for Pi {
         None
     }
 
-    fn api_env(&self, _: &Path) -> Vec<(String, String)> {
-        Vec::new()
+    fn api_env(&self, socket: &Path) -> Vec<(String, String)> {
+        vec![(API.into(), socket.to_string_lossy().into_owned())]
     }
 
     /// What a `claude` that it runs would take for its own.
@@ -186,7 +207,11 @@ impl Harness for Pi {
     }
 
     fn driver(&self, launch: &Launch) -> Box<dyn Driver> {
-        Box::new(stream::Rpc::new(launch.word, launch.boxed.map(Into::into)))
+        Box::new(stream::Rpc::new(launch.word, launch.server, launch.boxed.map(Into::into)))
+    }
+
+    fn lists(&self) -> Option<&dyn crate::Lists> {
+        Some(self)
     }
 
     fn records(&self) -> Option<&dyn Records> {
@@ -206,6 +231,34 @@ impl Harness for Pi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_that_it_does_not_know_is_told_to_it_with_its_models() {
+        let models = ["m", "qwen/m2"].map(|id| ServedModel {
+            id: id.into(),
+            context: 9,
+            output: 5,
+            efforts: [("high".to_string(), "max".to_string())].into(),
+            ..Default::default()
+        });
+        let server = crate::Served { name: "qwen", models: &models };
+        for (said, is) in [("", "m"), ("m", "m"), ("qwen/m", "m"), ("qwen/m2", "qwen/m2"), ("qwen/qwen/m2", "qwen/m2")]
+        {
+            let i = Pi.invocation(&Launch { model: said, server: Some(server), ..Default::default() });
+            assert!(i.args.join(" ").contains(&format!("--model qwen/{is}")), "{said}: {:?}", i.args);
+            let given = i.files[0].1.lines().next().unwrap().to_string();
+            let given: Value =
+                serde_json::from_str(given.trim_start_matches("const GIVEN = ").trim_end_matches(';')).unwrap();
+            let first = &given["account"]["models"][0];
+            assert_eq!((&given["account"]["provider"], &first["id"]), (&json!("qwen"), &json!("m")));
+            assert_eq!(
+                (&first["thinkingLevelMap"]["high"], &first["thinkingLevelMap"]["low"]),
+                (&json!("max"), &Value::Null)
+            );
+        }
+        assert!(server.model("x").unwrap_err().contains("m, qwen/m2"));
+        assert!(Pi.takes(COMPLETIONS, "api-key") && !Pi.takes(crate::MESSAGES, "oauth-token"));
+    }
 
     #[test]
     fn it_is_started_with_our_extension_alone_and_a_file_that_is_there() {

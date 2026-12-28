@@ -46,7 +46,7 @@ pub(super) fn told(said: &str, held: Option<&Held>) -> Option<String> {
     Some(format!(
         "Pi {} here. That is in the machine's own Pi, and the sandbox `{}` has {what}. Start the session without a sandbox, or \
          name what it may have in `pi_files` of the profile. A model that the machine itself serves is out of reach of every \
-         sandbox.",
+         sandbox, but as an account of the hub's: start it under that one, if there is one.",
         if keyless { "has no login for this model" } else { "does not know this model" },
         held.profile,
     ))

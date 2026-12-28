@@ -4,7 +4,7 @@ pub struct Account {
     /// never `local`, which is a machine's own
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// `anthropic`
+    /// `anthropic`, or a server of the hub's owner's own by its name (ADR-0108)
     #[prost(string, tag = "2")]
     pub provider: ::prost::alloc::string::String,
     #[prost(enumeration = "account::Kind", tag = "3")]
@@ -14,6 +14,7 @@ pub struct Account {
     pub person: ::prost::alloc::string::String,
     #[prost(int64, tag = "5")]
     pub first_seen_ms: i64,
+    /// 0: it has no end that anybody said, as a key has none
     #[prost(int64, tag = "6")]
     pub expires_ms: i64,
     /// by hand; else a year after it was first seen
@@ -36,6 +37,9 @@ pub struct Account {
     /// whether this caller may
     #[prost(bool, tag = "13")]
     pub can_share: bool,
+    /// which can run under it; none said by a hub before 0.32, whose are `claude-code`'s
+    #[prost(string, repeated, tag = "14")]
+    pub harnesses: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 /// Nested message and enum types in `Account`.
 pub mod account {
@@ -107,22 +111,39 @@ pub struct ShareAccountRequest {
     #[prost(bool, tag = "3")]
     pub ends: bool,
 }
+/// Of an account; or for a start of an agent on a machine; or of a session, as it goes on.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ModelsRequest {
-    /// empty: the first the caller may see
+    /// Empty: the first the caller may see, or for a start what is usual there; for a start also `local`.
     #[prost(string, tag = "1")]
     pub account: ::prost::alloc::string::String,
+    /// A hub of before revision 4 reads neither of these, and would give an account's list for whatever is asked.
+    #[prost(string, tag = "2")]
+    pub node: ::prost::alloc::string::String,
+    /// empty: the machine's first
+    #[prost(string, tag = "3")]
+    pub harness: ::prost::alloc::string::String,
+    /// with nothing else
+    #[prost(string, tag = "4")]
+    pub session: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ModelsResponse {
+    /// whose they are: `local` for the machine's own login
     #[prost(string, tag = "1")]
     pub account: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "2")]
     pub models: ::prost::alloc::vec::Vec<Model>,
+    /// the one that a start takes that names none; empty: the agent does not say
+    #[prost(string, tag = "3")]
+    pub usual: ::prost::alloc::string::String,
+    /// Why there is no list, in words: what can be offered then is to type a name, and never another account's list.
+    #[prost(string, tag = "4")]
+    pub unlisted: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Model {
-    /// `claude-opus-5-6`
+    /// as a start takes it: `claude-opus-5-6`, `openai/gpt-5.5` of Pi's own
     #[prost(string, tag = "1")]
     pub id: ::prost::alloc::string::String,
     /// `Claude Opus 5.6`
@@ -131,10 +152,14 @@ pub struct Model {
     /// `opus`, the alias of its newest
     #[prost(string, tag = "3")]
     pub line: ::prost::alloc::string::String,
+    /// none: it has none
     #[prost(string, repeated, tag = "4")]
     pub efforts: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(int64, tag = "5")]
     pub created_ms: i64,
+    /// tokens that it reads; 0: not said
+    #[prost(uint64, tag = "6")]
+    pub context: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Quota {
@@ -1651,6 +1676,7 @@ pub struct RevokeCredentialResponse {
 pub struct AddAccountRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
+    /// empty: `anthropic`; else a server that the hub's own configuration names
     #[prost(string, tag = "2")]
     pub provider: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
@@ -7470,12 +7496,15 @@ pub struct Harness {
     /// Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
     #[prost(string, repeated, tag = "3")]
     pub modes: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// it runs on the machine's own login or key, and under no account of the hub's
+    /// it runs on the machine's own login or key: there is no account for it that the caller sees
     #[prost(bool, tag = "4")]
     pub own_login: bool,
     /// it is started under a sandboxed profile alone
     #[prost(bool, tag = "5")]
     pub only_boxed: bool,
+    /// what its sessions run under when none is picked; `local` for its own login
+    #[prost(string, tag = "6")]
+    pub account: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListNodesRequest {}
@@ -7508,6 +7537,9 @@ pub struct Sample {
 pub struct SetNodeRequest {
     #[prost(string, tag = "1")]
     pub node: ::prost::alloc::string::String,
+    /// whose sessions run under `account`; empty: `claude-code`'s
+    #[prost(string, tag = "4")]
+    pub harness: ::prost::alloc::string::String,
     #[prost(oneof = "set_node_request::Change", tags = "2, 3")]
     pub change: ::core::option::Option<set_node_request::Change>,
 }

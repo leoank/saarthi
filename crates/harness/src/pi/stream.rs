@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::facts::said;
 use super::lacks::{Held, told};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Signal};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
@@ -26,6 +26,8 @@ enum Asked {
 }
 
 pub(super) struct Rpc {
+    /// The one whose models it has alone, of a session under an account at a server of somebody's own.
+    server: Option<(String, Vec<ServedModel>)>,
     word: String,
     /// The extension said the word, so what it holds, holds.
     gated: bool,
@@ -52,8 +54,9 @@ fn failed(why: &str) -> Vec<Signal> {
 const UNGATED: &str = "Pi started without saarthi's extension, which holds its calls until they are allowed";
 
 impl Rpc {
-    pub fn new(word: &str, held: Option<Held>) -> Self {
+    pub fn new(word: &str, server: Option<Served>, held: Option<Held>) -> Self {
         Self {
+            server: server.map(|s| (s.name.to_string(), s.models.to_vec())),
             word: word.into(),
             gated: false,
             waiting: Vec::new(),
@@ -61,7 +64,8 @@ impl Rpc {
             asked: HashMap::new(),
             gates: HashMap::new(),
             last: Default::default(),
-            held,
+            // Under an account at a server it lacks nothing: its models and its way to them are the node's.
+            held: held.filter(|_| server.is_none()),
         }
     }
 
@@ -181,9 +185,12 @@ impl Driver for Rpc {
             Control::Model { model, effort } => {
                 let mut asks = Vec::new();
                 if !model.is_empty() {
-                    let (provider, id) = model
-                        .split_once('/')
-                        .ok_or("Pi's models are named with their provider, as anthropic/claude-opus-5-6")?;
+                    let (provider, id) = match &self.server {
+                        Some((name, models)) => (name.as_str(), Served { name, models }.model(model)?),
+                        None => model
+                            .split_once('/')
+                            .ok_or("Pi's models are named with their provider, as anthropic/claude-opus-5-6")?,
+                    };
                     asks.push(json!({"type": "set_model", "provider": provider, "modelId": id}));
                 }
                 if !effort.is_empty() {
@@ -254,7 +261,7 @@ mod tests {
         "data":{"model":{"id":"m","provider":"p"},"thinkingLevel":"low"}}"#;
 
     fn open() -> Rpc {
-        let mut d = Rpc::new("w", None);
+        let mut d = Rpc::new("w", None, None);
         d.open();
         d
     }
@@ -287,7 +294,7 @@ mod tests {
     #[test]
     fn a_turn_that_has_no_key_in_a_sandbox_says_what_the_sandbox_lacks() {
         let held = crate::Boxed { profile: "box", files: &[], reach: "reaches no host at all" };
-        let mut d = Rpc::new("w", Some(held.into()));
+        let mut d = Rpc::new("w", None, Some(held.into()));
         d.open();
         d.decode(LOADED);
         d.decode(STATE);

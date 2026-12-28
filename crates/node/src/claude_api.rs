@@ -101,11 +101,14 @@ impl Whose {
 
 /// A request that the hub said waits, until its answer begins or it is given up. The session says at its terminal that
 /// it waits as long as there is one.
-struct Waits(Whose, Arc<std::sync::atomic::AtomicUsize>);
+struct Waits(Whose, Waiting);
+
+/// How many of a proxy's requests wait.
+type Waiting = Arc<tokio::sync::watch::Sender<usize>>;
 
 impl Waits {
-    fn new(of: &Whose, all: &Arc<std::sync::atomic::AtomicUsize>, words: String) -> Self {
-        all.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    fn new(of: &Whose, all: &Waiting, words: String) -> Self {
+        all.send_modify(|n| *n += 1);
         let this = Self(of.clone(), all.clone());
         this.say(words);
         this
@@ -121,7 +124,8 @@ impl Waits {
 
 impl Drop for Waits {
     fn drop(&mut self) {
-        if self.1.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+        self.1.send_modify(|n| *n -= 1);
+        if *self.1.borrow() == 0 {
             self.say(String::new());
         }
     }
@@ -137,6 +141,7 @@ pub struct Proxy {
     task: tokio::task::JoinHandle<()>,
     /// The token's name, for a proxy to the hub.
     account: Option<AccountName>,
+    waiting: Waiting,
 }
 
 #[derive(Clone)]
@@ -145,20 +150,24 @@ enum Route {
         api: Arc<HubClient>,
         name: AccountName,
         of: Whose,
-        /// How many of its requests wait.
-        waiting: Arc<std::sync::atomic::AtomicUsize>,
+        waiting: Waiting,
     },
     #[cfg(feature = "sandbox")]
-    Direct { base: String, bearer: String, client: reqwest::Client },
+    Direct {
+        base: String,
+        bearer: String,
+        client: reqwest::Client,
+    },
 }
 
 impl Proxy {
     /// Serves on a new socket at `path` (any stale file there is replaced), sending every
     /// request to `upstream`. Needs a tokio runtime.
     pub fn start(path: &Path, upstream: Upstream) -> std::io::Result<Proxy> {
+        let waiting = Waiting::default();
         let route = match upstream {
             Upstream::Hub { api, name, of } => {
-                Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)), of, waiting: Default::default() }
+                Route::Hub { api, name: Arc::new(std::sync::RwLock::new(name)), of, waiting: waiting.clone() }
             }
             #[cfg(feature = "sandbox")]
             Upstream::Direct { base, token } => Route::Direct {
@@ -181,11 +190,16 @@ impl Proxy {
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Ok(Proxy { path: path.to_path_buf(), task, account })
+        Ok(Proxy { path: path.to_path_buf(), task, account, waiting })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// How many of its requests wait at the hub.
+    pub fn waiting(&self) -> tokio::sync::watch::Receiver<usize> {
+        self.waiting.subscribe()
     }
 
     /// The name of the hub's token its requests go under; `None` for a proxy that adds a

@@ -66,8 +66,9 @@ message Harness {
   saarthi.event.v2.Caps caps = 2; // of a session started there: its modes, its efforts
   // Those it can be started in: `dontAsk`, which refuses what is not allowed beforehand, is no mode to switch to.
   repeated string modes = 3;
-  bool own_login = 4;           // it runs on the machine's own login or key, and under no account of the hub's
+  bool own_login = 4;           // it runs on the machine's own login or key: there is no account for it that the caller sees
   bool only_boxed = 5;          // it is started under a sandboxed profile alone
+  string account = 6;           // what its sessions run under when none is picked; `local` for its own login
 }
 
 message ListNodesRequest {}
@@ -96,6 +97,7 @@ message SetNodeRequest {
     bool keep_awake = 2;
     string account = 3;         // `local` for its own
   }
+  string harness = 4;           // whose sessions run under `account`; empty: `claude-code`'s
 }
 
 message SetNodeResponse {

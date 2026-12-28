@@ -21,6 +21,8 @@ pub struct Config {
     pub node_tokens: Tokens,
     pub client_tokens: Tokens,
     pub accounts: Accounts,
+    /// Servers of the owner's own, each a provider of accounts (ADR-0108).
+    pub servers: crate::servers::Servers,
     pub secrets_key: Option<SecretsKey>,
     /// The bootstrap policies in place of the built-in ones, and where they are from.
     pub policies: Option<(String, String)>,
@@ -46,6 +48,7 @@ impl Config {
             node_tokens,
             client_tokens,
             accounts: Accounts::default(),
+            servers: Default::default(),
             secrets_key: None,
             policies: None,
             owner: None,
@@ -99,7 +102,7 @@ impl Hub {
         let hear: Vec<_> = names(Kind::Client, &client_tokens).chain(names(Kind::App, &app_tokens)).collect();
         db.forget_endpoints(|client| !hear.iter().any(|h| h == client)).await?;
         crate::apps::tell(&db, &authz, "").await?;
-        accounts.load(&db, cfg.secrets_key.as_ref(), &authz).await?;
+        accounts.load(&db, cfg.secrets_key.as_ref(), &authz, &cfg.servers).await?;
         tracing::info!(names = ?accounts, "accounts");
         authz.fill(&db).await?;
         if let Some((text, source)) = &cfg.policies {
@@ -148,6 +151,8 @@ impl Hub {
             app_tokens: Arc::new(app_tokens),
             authz,
             accounts: Arc::new(accounts),
+            servers: cfg.servers,
+            asks_servers: crate::servers::client(),
             claude_api: Arc::new(crate::claude_api::ClaudeApi::new(&cfg.upstream)),
             live,
             changing: Default::default(),

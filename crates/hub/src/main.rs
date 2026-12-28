@@ -204,11 +204,15 @@ struct Serve {
     #[arg(long)]
     policies: Option<PathBuf>,
     /// The accounts sessions may run under (ADR-0039): a file of `<name> <token>` lines, the tokens from
-    /// `claude setup-token`. Read at start. No token leaves the hub: it adds it to the Claude API requests
+    /// `claude setup-token`, or `<name> <server> <key>` for one at a server of `--model-servers`. Read at start. No token leaves the hub: it adds it to the Claude API requests
     /// that nodes relay for those sessions (ADR-0051); clients and nodes see the names only. Until
     /// 0.29 this was `--claude-tokens`, which goes on working.
     #[arg(long, alias = "claude-tokens")]
     accounts: Option<PathBuf>,
+    /// Servers of your own that speak OpenAI's completions, as vLLM does, each a provider of accounts (ADR-0108): a TOML file with
+    /// the address and the models of each, and no key. Read at start. The key is an account's, and goes to this address alone.
+    #[arg(long)]
+    model_servers: Option<PathBuf>,
     /// A file holding the 32-byte key (64 hex digits, `openssl rand -hex 32`, or base64)
     /// that the tokens of accounts added on the admin page are sealed under (ADR-0082). Without it
     /// the page adds none, and those added before are left out.
@@ -314,6 +318,13 @@ async fn main() -> Result<()> {
         cfg.accounts = Accounts::read(path).unwrap_or_else(|e| {
             tracing::error!(error = %format!("{e:#}"), "the accounts of the file are left out");
             Accounts::default()
+        });
+    }
+    if let Some(path) = &cli.model_servers {
+        // As with the accounts: it costs those at a server, and not the hub.
+        cfg.servers = saarthi_hub::servers::Servers::read(path).unwrap_or_else(|e| {
+            tracing::error!(error = %format!("{e:#}"), "the servers of the file are left out, and the accounts at them");
+            Default::default()
         });
     }
     if let Some(path) = &cli.secrets_key_file {
