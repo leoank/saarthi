@@ -11,6 +11,7 @@ use tonic::Status;
 
 use crate::authz::{Res, spawn_context};
 use crate::db::Held;
+use crate::line::instead;
 use crate::node_service::Hub;
 use crate::who::Who;
 
@@ -90,6 +91,21 @@ pub(crate) fn as_a_start_names(harness: &str, mode: &str) -> String {
     let usual = saarthi_harness::named(harness)
         .is_some_and(|h| mode == h.start_of(if h.usual_mode().is_empty() { "default" } else { h.usual_mode() }));
     if usual { String::new() } else { mode.into() }
+}
+
+/// Says of a refusal in which mode a session was to go on by itself, and what goes instead.
+pub(crate) fn in_its_mode(refused: Status, client: &Who, mode: &str) -> Status {
+    let may = match client {
+        Who::Session { .. } => format!(
+            "It would go on in `{mode}`. A session goes on only with one that is in its own mode, in a mode that asks before \
+             everything, or in `plan`: the person can go on with this one, or start another"
+        ),
+        _ => format!(
+            "It would go on in `{mode}`, in which you may start none there. A fork of it can be in another: name a mode that you \
+             may start one in"
+        ),
+    };
+    instead(refused, &may)
 }
 
 /// Whether a session is kept in a mode that is not this one.

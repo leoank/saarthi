@@ -915,11 +915,11 @@ async fn the_mode_of_a_session_of_pi_is_told_and_changed_while_it_runs() {
     let policy = v2::SetPolicyRequest { id: "asks".into(), text: text.into() };
     hub.ask(policy, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();
     let e = soon(s.fork().prompt("do: say x").into_future()).await.err().expect("refused").to_string();
-    assert!(e.contains("not allowed: Spawn"), "{e}");
+    assert!(e.contains("not allowed: Spawn") && e.contains("in `bypassPermissions`"), "{e}");
     s.kill().await.unwrap();
     common::until(&s, |s| s.state() == v2::State::Ended).await;
     let e = soon(s.resume().prompt("do: say x").into_future()).await.expect_err("refused").to_string();
-    assert!(e.contains("not allowed: Spawn"), "{e}");
+    assert!(e.contains("not allowed: Spawn") && e.contains("in `bypassPermissions`"), "{e}");
     assert_eq!(s.get().await.unwrap().state(), v2::State::Ended);
     // In another it goes on, by a fork that names it, and is not switched back.
     let mut s = soon(s.fork().mode("acceptEdits").prompt("do: say on").into_future()).await.unwrap();

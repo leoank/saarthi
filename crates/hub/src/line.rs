@@ -79,7 +79,7 @@ pub(crate) fn as_bound(own: &Bounds, asked: Option<Bounds>) -> Bounds {
 
 /// A refusal, with what a session may instead: an agent that heard only that it may not asked its person for another account,
 /// and did not leave out what was too much ([[EXP-20261226-ktshq6]]). It is as the default policies have it.
-fn instead(refused: Status, may: &str) -> Status {
+pub(crate) fn instead(refused: Status, may: &str) -> Status {
     match failure::why(&refused) {
         Some(why @ Why::Refused(_)) => failure::fail(format!("{}. {may}", refused.message()), why),
         _ => refused,

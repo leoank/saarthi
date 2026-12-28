@@ -17,7 +17,9 @@ use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
 use crate::authz::{account_context, spawn_context};
-use crate::control::{Attempt, Begun, Beside, LINE_WAIT, as_a_start_names, goes_on_in, internal, made_before};
+use crate::control::{
+    Attempt, Begun, Beside, LINE_WAIT, as_a_start_names, goes_on_in, in_its_mode, internal, made_before,
+};
 use crate::db::{Db, Held};
 use crate::labels::Setter;
 use crate::live::CARRY_TIMEOUT;
@@ -457,7 +459,9 @@ impl Hub {
             false => (beside.mode.clone(), beside.mode.clone()),
         };
         let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model, &named);
-        let _place = self.may_start(client, by, &r.to_node_id, context).await?;
+        let may = self.may_start(client, by, &r.to_node_id, context).await;
+        let by_itself = beside.mode.is_empty() && !named.is_empty();
+        let _place = may.map_err(|e| if by_itself { in_its_mode(e, client, &named) } else { e })?;
         self.goes_with(&r.to_node_id, &parent.harness, &under.name, &under.model).await?;
         // `both` are its labels, and its directory's rules give it what it has none of.
         if !by.again {

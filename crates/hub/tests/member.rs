@@ -1257,6 +1257,23 @@ async fn a_session_is_held_to_itself_and_to_what_it_started() {
     h.over(&d_id).await;
     let now = h.ana.session(&d_id).get().await.unwrap();
     assert_eq!((now.launched_by, now.bounds), (format!("session:{c_id}"), Some(of_d)));
+    // Also when that does less by now than itself, and not when it asks for less.
+    for (mode, may) in [("plan", true), ("acceptEdits", false)] {
+        let its = h.ana.session(&d_id).get().await.unwrap().harness_session;
+        h.nodes[1].sessions().set_permission_mode(&its, mode).await;
+        common::until(&h.ana.session(&d_id), |s| s.mode == mode).await;
+        h.asks(&a, async |c| c.sessions().kill(KillRequest { session: s() }).await).await.unwrap();
+        common::until(&h.ana.session(&d_id), |s| s.state() == State::Ended).await;
+        let on = || ResumeRequest { session: s(), prompt: "again".into(), ..Default::default() };
+        let went = h.asks(&a, async |c| c.sessions().resume(on()).await).await.map(drop);
+        assert_eq!(went.is_ok(), may, "{mode}: {went:?}");
+        if !may {
+            let said = denied(went);
+            assert!(said.contains("in `acceptEdits`") && said.contains("the person can go on"), "{said}");
+            h.asks(&h.ana, async |c| c.sessions().resume(on()).await).await.unwrap();
+        }
+        h.over(&d_id).await;
+    }
     let from = Some(From { session: a_id.clone(), ..Default::default() });
     let f_id = start(&a, StartRequest { from, ..h.there("a fork") }).await.unwrap();
     h.over(&f_id).await;
