@@ -1904,6 +1904,14 @@ function titleOf(s) {
   return b;
 }
 
+// That its model does not answer, as the app and the terminal say it. It works still, and this goes by itself.
+function noAnswer(s) {
+  if (!s.unanswered) return null;
+  const min = Math.min(1440, Math.max(1, Math.floor((Date.now() - s.unanswered.since_ms) / 60000)));
+  const { why } = s.unanswered;
+  return el("span", { class: "dim under-it" }, `no answer from the model for ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`}${why ? `, it is asked again: ${plainly(why)}` : ""}`);
+}
+
 function sessionLine(s) {
   const tick = el("input", { type: "checkbox", "aria-label": `choose ${plainly(s.title)}`, checked: picked.has(s.id) });
   tick.onchange = () => {
@@ -1912,7 +1920,7 @@ function sessionLine(s) {
     chosen();
   };
   return line("session", s.may ? tick : el("span"), signOf(s.state), titleOf(s), el("span", { class: "wide" }, badge("person", s.person, 20), s.person), el("span", { class: "wide mid" }, s.node || ""), el("span", { class: "dim wide mid" }, filedBy(s.by)),
-    el("span", { class: "dim end" }, s.state === "ended" ? since(s.last_ms) : "now"), countsToo(s));
+    el("span", { class: "dim end" }, s.state === "ended" ? since(s.last_ms) : "now"), noAnswer(s), countsToo(s));
 }
 
 function chosen() {

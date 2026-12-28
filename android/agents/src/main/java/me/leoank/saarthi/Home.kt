@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import uniffi.saarthi_core.unansweredSays
 import uniffi.saarthi_core.Kin
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
@@ -125,6 +126,7 @@ fun HomeScreen(
                 }
                 before[0] = sections
             }
+            LaunchedEffect(conn.link, conn.sessions.size) { if (conn.link == Link.Connected) model.earlier.countAll() }
             LazyColumn(Modifier.fillMaxSize().touched { held = it }, list, PaddingValues(bottom = 15.dp)) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
@@ -168,7 +170,7 @@ fun HomeScreen(
                     if (open) items(now.theirs, key = { (s, _) -> rowKey(s) }) { (s, at) -> SessionRow(model, s, at, if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, now(s), modifier = Modifier.walks(this)) { openSession(s) } }
                 }
                 item(key = "earlier") {
-                    Act("earlier sessions", "by project", icon = "find", modifier = Modifier.walks(this), onClick = openHistory)
+                    Act("find an earlier session", model.earlier.all?.let { "$it" }.orEmpty(), icon = "find", modifier = Modifier.walks(this), onClick = openHistory)
                 }
             }
             Notices(snackbar, Modifier.align(Alignment.BottomCenter))
@@ -216,7 +218,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         down -> "not connected, see settings"
         conn.link == Link.Connecting -> "connecting to ${conn.hubName}"
         conn.reconnecting -> "reconnecting to ${conn.hubName}"
-        filtered -> "$live of ${conn.sessions.size}: " + filterSummary(model, withRepo = true).joinToString(", ")
+        filtered -> "$live of ${conn.sessions.size}: " + filterSummary(model).joinToString(", ")
         else -> (when (live) { 0 -> "no sessions, "; 1 -> "1 session, "; else -> "all $live sessions, " }) + "${machines.count { it.connected }} of ${many(machines.size, "machine")}"
     }
     Box {
@@ -228,7 +230,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         // While it chooses, the cross that shows everything again takes the arrow's place.
         if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
     }
-    if (open) FilterSheet(model, withRepo = true) { open = false }
+    if (open) FilterSheet(model) { open = false }
 }
 
 /** A section's headline with the air that belongs to it: 52 from the last baseline over it. */
@@ -298,8 +300,8 @@ private fun askLine(p: PendingInfo): String =
     p.questions.firstOrNull()?.question?.let { "asks: ${shownName(it)}" }
         ?: "allow ${pendingLine(p).removePrefix("Bash  ")}"
 
-/** How many agents work while Claude waits for them, else what it said last. */
-private fun now(s: SessionInfo): String = if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }
+/** That its model does not answer; how many agents work while Claude waits for them, else what it said last. */
+private fun now(s: SessionInfo): String = s.unanswered?.let { unansweredSays(it, System.currentTimeMillis()) } ?: if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }
 
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }

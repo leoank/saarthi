@@ -499,6 +499,8 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 
 ## After 0.31 in use
 
+Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../../notes/artifacts/ART-20261228-3np7mz-the-earlier-sessions-the-agents-table-and-the-terminal-s-pro.md). The background shells and colour in code are drawn and wait.
+
 - **The owner**, on 2026-12-27, having used 0.31: *"On the hub phone's view, In most sections there is wasted white space in the left column. In the webview of the hub, scrolling long content results in things going under the ornate border which
   looks ugly. For the saarthi tui, please redesign the prompt, it doesn't look nice. something is off. Also, the agent bar is the session page is too feels too small on a full width terminal. In the app, the earlier sessions page feels off when
   using. It should start with a search bar as that is the call to action in the homepage. Also, it should show all the recent session, not just the filters. filters should be accessible through a button. Also, when filters are applied, the
@@ -511,6 +513,7 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 - **The terminal's prompt, its agents' pane and the app's earlier sessions** were drawn, two answers each. **The owner**, on 2026-12-28: *"For the prompt: The issue is not with the hindi text. I think i just need more breathing space and important
   information about the session state should be visible in one glance, so maybe it should be clustered in the left. Right now i have to glance left and right. For agent screen go with B. For earlier sessions go with A, A and A."*
 - **Earlier sessions: A**, three times: they open on the list and the keyboard waits; the filters are a line each that opens, where we had picked all of them at once; the home's line says in words where it leads, where we had picked the bar itself.
+  Built so. What one gets without a filter is said where nothing is found.
 - **The agents: B**, a table over the talk, against our pick of a wider pane beside it.
 - **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It is drawn once more.
 - **The prompt, drawn again**: C, the facts in rows under the words, and D, all of them in one block at the left. **The owner**, the same day: *"I like D. Maybe we can switch to C on narrow terminal. Built both and give option to toggle and by default
@@ -518,6 +521,11 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 - **Changed as it was built:** the block's facts keep their lines, so an empty one stays empty; the drawing had moved them up. A session's agents have no sheet any more at any width, as the table is there for both looking and picking.
 - **The motion in the hand.** **The owner**, the same day: *"The app feels good, but it sometimes stutter. Also some tearing like artifact happens when i jump to the machines tab. May something happens with the graph rendering?"* It was the seals
   more than the graphs: the tone of an animal is some hundred dots, and each was drawn anew in every frame; so were the borders' leaves. They are pictures now, drawn once. And the machines' numbers change together, once the page has come.
+- **Tables.** **The owner**, the same day: *"i think markdown rendereing is broken in the app. especially tables are not rendered and narrow screen the ascii tables are always mangled up"*. A table was shown as code and its strokes wrapped. It has columns
+  while their words have room, else each row stands by itself, a line for each column; with large letters the column's name stands over it. One that is drawn with letters keeps its lines, whatever *wrap long lines* says.
+- **The background shells.** **The owner**, the same day: *"Also, work on the background shells sheet. Selecting a single shell, doesn't really show much, also the unwrapped button there is i think not working. redesign it properly"*. The button stood
+  outside of what it switches. The sheet is drawn anew, two answers, and waits for the owner.
+- **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone and with three quiet colours, and waits for the owner.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## Rejected, and why

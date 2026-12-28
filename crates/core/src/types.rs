@@ -411,6 +411,9 @@ pub struct SessionFilter {
     /// In this repository, `github.com/some/app`. A hub before 0.32 refuses it.
     #[uniffi(default = "")]
     pub remote: String,
+    /// Those that run, or those that ended; none for both.
+    #[uniffi(default)]
+    pub live: Option<bool>,
 }
 
 /// How many sessions there are for a filter, and how many there would be with another choice in it: each list is
@@ -638,8 +641,13 @@ impl From<v2::CountResponse> for SessionCounts {
 impl SessionFilter {
     /// The hub's filter, on one node or (empty) every one.
     pub(super) fn on(self, node: String) -> v2::Filter {
-        let Self { launched_by, labels, without, person, remote } = self;
-        v2::Filter { node, launched_by, labels, without, person, remote, ..Default::default() }
+        let Self { launched_by, labels, without, person, remote, live } = self;
+        let life = match live {
+            None => v2::Life::Both,
+            Some(true) => v2::Life::Live,
+            Some(false) => v2::Life::Ended,
+        };
+        v2::Filter { node, launched_by, labels, without, person, remote, life: life.into(), ..Default::default() }
     }
 }
 

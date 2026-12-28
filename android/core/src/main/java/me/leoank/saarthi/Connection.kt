@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.ModelList
 import uniffi.saarthi_core.Change
 import uniffi.saarthi_core.ClaudeTokenInfo
 import uniffi.saarthi_core.CoreException
@@ -420,6 +421,35 @@ class Connection(val app: Application, val scope: CoroutineScope) {
      *  aliases, and with the account's own list the model each names and the models. Never another account's: what that
      *  has this one may not. */
     fun modelChoices(account: String): List<ModelChoice> = uniffi.saarthi_core.modelChoices(models[account].orEmpty())
+
+    /** What there is to pick from for a start and for a session, by what it was asked for: there at once when it is opened
+     *  again, while it is asked anew. */
+    private val lists = mutableStateMapOf<String, ModelList>()
+
+    /** The models of an agent on a machine, under [account]; null for what is usual there, empty for the machine's own login. */
+    fun startModels(nodeId: String, harness: String, account: String?): ModelList = lists["$nodeId\n$harness\n$account"] ?: aliases(harness, account.orEmpty(), "")
+
+    suspend fun loadStartModels(nodeId: String, harness: String, account: String?) = load("$nodeId\n$harness\n$account", harness, account.orEmpty()) { it.modelsForStart(nodeId, harness, account) }
+
+    /** Those that a session can be switched to. */
+    fun sessionModels(s: SessionInfo): ModelList = lists[s.id] ?: aliases(s.harness, s.claudeToken, "")
+
+    suspend fun loadSessionModels(s: SessionInfo) = load(s.id, s.harness, s.claudeToken) { it.modelsOfSession(s.id, s.harness) }
+
+    private suspend fun load(key: String, harness: String, account: String, ask: suspend (Hub) -> ModelList) {
+        val h = hub ?: return
+        lists[key] = try {
+            ask(h)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            aliases(harness, account, describe(e))
+        }
+    }
+
+    /** What is known without asking: Claude Code's aliases, and of another agent nothing. */
+    private fun aliases(harness: String, account: String, why: String) =
+        ModelList(if (harness.isEmpty() || harness == "claude-code") modelChoices(account) else emptyList(), account, why)
 
     /** The model a session under a token starts on when none is picked (ADR-0079); empty
      *  for Claude Code's own default. */

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.runsUnder
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.ShellInfo
@@ -231,7 +232,7 @@ fun HealthScreen(
                 Line(Modifier.step(34.dp)) { Words("account", strong = true) }
                 Line(Modifier.step(20.dp)) { Words("What sessions started here run under when none is picked.", color = p.textDim, lines = 3) }
             }
-            for ((name, label) in listOf("" to "${node.name}'s own login") + conn.claudeTokens.map { it.name to it.name }) {
+            for ((name, label) in listOf("" to "${node.name}'s own login") + conn.claudeTokens.filter { runsUnder(it, "") }.map { it.name to it.name }) {
                 OneOf(label, "", name == node.defaultClaudeToken) { account = false; conn.setDefaultClaudeToken(nodeId, name) }
             }
         }

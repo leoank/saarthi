@@ -22,6 +22,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import uniffi.saarthi_core.runsUnder
+import uniffi.saarthi_core.ModelList
 import uniffi.saarthi_core.HarnessInfo
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.harnessNote
@@ -164,14 +166,18 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val profiles = if (forkOf != null) emptyList() else profilesOffered(node, agent)
     val profile = if (forkOf != null) null else profileFor(node, agent, c.profile).let { picked -> node.profiles.firstOrNull { it.name == picked } }
     val unboxed = if (forkOf != null) "" else needsSandbox(node, agent, profile?.name.orEmpty())
-    val itsOwn = agent?.ownLogin == true
-    val account = if (itsOwn) "" else c.token ?: forkOf?.claudeToken ?: node.defaultClaudeToken
+    val accounts = conn.claudeTokens.filter { runsUnder(it, agent?.name.orEmpty()) }
+    val itsOwn = agent?.ownLogin == true || accounts.isEmpty() && !agent.isClaude()
+    // What its sessions run under there when nothing is picked.
+    val usual = forkOf?.claudeToken ?: agent?.account.orEmpty().ifEmpty { if (agent.isClaude()) node.defaultClaudeToken else "" }
+    val account = if (itsOwn) "" else c.token ?: usual
     val mode = if (c.mode == "manual") "default" else c.mode.ifEmpty { if (itsOwn) "default" else if (account.isNotEmpty()) "auto" else "as set there" }
     var choosing by remember { mutableStateOf<Choosing?>(null) }
     var trusting by remember { mutableStateOf(false) }
-    // The account's models from the hub, newest first (ADR-0093).
-    LaunchedEffect(Unit) { conn.loadModels() }
-    val llms = conn.modelChoices(account)
+    // A fork goes on under its session's account, and what is picked here is asked for by it.
+    val under = if (itsOwn) "" else c.token ?: forkOf?.claudeToken
+    LaunchedEffect(node.id, agent?.name, under) { conn.loadStartModels(node.id, agent?.name.orEmpty(), under) }
+    val llms = conn.startModels(node.id, agent?.name.orEmpty(), under)
     // Its quota is by what it will belong to and by this phone; the hub decides when it is begun.
     val labels = forkOf?.labels.orEmpty() + c.labels(forkOf)
     val quota = if (account.isEmpty()) null else tightestQuota(conn.quotas, account, labels, conn.you)
@@ -190,7 +196,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (trusting) TrustSheet(model, place, profile?.name?.takeIf { profile.sandboxed }.orEmpty()) { trusting = false }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }
         if (itsOwn) Stands("account", "account", if (enlarged) "own login" else "${node.name}'s own login")
-        else if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+        else if (accounts.isNotEmpty()) Pick("account", "account", whose(conn, account), seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
         if (quota != null) QuotaOfNew(conn, quota, other) { c.token = it }
         if (profiles.isNotEmpty()) Pick("key", "runs as", profile?.name ?: if (unboxed.isEmpty()) "the machine's user" else "pick a sandbox") { choosing = Choosing.Profile }
         val note = if (forkOf == null && unboxed.isEmpty()) harnessNote(agent?.name.orEmpty(), if (mode == "default") "" else mode) else ""
@@ -206,11 +212,12 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     }
     // The shell's own swipes are the tabs' line's here.
     CompositionLocalProvider(LocalFoot provides Modifier) {
-        val llm = llms.firstOrNull { it.value == c.llm }
+        val llm = llms.choices.firstOrNull { it.value == c.llm }
         Controls(
             // A fork goes on as its session ran.
             if (forkOf == null) mode else modeOf(forkOf).ifEmpty { "as it ran" }, if (forkOf == null) ({ choosing = Choosing.Mode }) else null, c.mode.isNotEmpty(),
-            if (itsOwn) ModelInUse("${harnessWord(agent.name)}'s", "") else if (c.llm.isEmpty()) null else ModelInUse(llm?.label?.removeSuffix(LATEST) ?: c.llm, ""), { if (!itsOwn) choosing = Choosing.Model }, c.llm.isNotEmpty(),
+            // The one it takes when none is picked has its name here too.
+            (if (c.llm.isEmpty()) usualModel(llms) else llm?.label?.removeSuffix(LATEST) ?: c.llm)?.let { ModelInUse(it.substringAfterLast('/'), "") }, { choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
     }
     // Without a prompt the session waits for its first message.
@@ -229,7 +236,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         }
         Choosing.Agent -> ChoiceSheet(
             Pane.RunsWith, "which agent",
-            agentsOffered(node).map { Triple(it.name, harnessWord(it.name), if (it.ownLogin) "On ${node.name}'s own login. No account of the hub's fits it yet." else "On an account of the hub's, or ${node.name}'s own login.") },
+            agentsOffered(node).map { Triple(it.name, harnessWord(it.name), if (it.ownLogin || !it.isClaude() && conn.claudeTokens.none { t -> runsUnder(t, it.name) }) "On ${node.name}'s own login. No account of the hub's fits it yet." else "On an account of the hub's, or ${node.name}'s own login.") },
             agent?.name.orEmpty(), done,
         ) { c.pick(it) }
         Choosing.Project -> ProjectSheet(model.projects, c.projectOr(forkOf), model.projects.choices(c.nodeId, c.cwd), "What the session belongs to: history and usage are kept by it.", done) { c.project = it }
@@ -237,14 +244,14 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         Choosing.Account -> ChoiceSheet(
             Pane.Accounts, "account",
             // Of the node's default and its own login only one shows where they are the same.
-            listOf(Triple("\u0000", (forkOf?.claudeToken ?: node.defaultClaudeToken).ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
-                conn.claudeTokens.filter { it.name != (forkOf?.claudeToken ?: node.defaultClaudeToken) }.map { Triple(it.name, it.name, if (it.yours || it.person.isEmpty()) "" else "${it.person}'s") } +
-                if ((forkOf?.claudeToken ?: node.defaultClaudeToken).isEmpty()) emptyList() else listOf(Triple("", "own login", "Claude's login on ${node.name}")),
+            listOf(Triple("\u0000", usual.ifEmpty { "own login" }, if (forkOf != null) "as it ran" else "${node.name}'s default")) +
+                accounts.filter { it.name != usual }.map { Triple(it.name, it.name, if (it.yours || it.person.isEmpty()) "" else "${it.person}'s") } +
+                if (usual.isEmpty()) emptyList() else listOf(Triple("", "own login", "${harnessWord(agent?.name.orEmpty()).replaceFirstChar { it.uppercase() }}'s login on ${node.name}")),
             c.token ?: "\u0000", done,
         ) { c.token = if (it == "\u0000") null else it }
         Choosing.Profile -> ChoiceSheet(Pane.RunsWith, "runs as", (if (agent?.onlyBoxed == true) emptyList() else listOf(Triple("", "the machine's user", ""))) + profiles.map { Triple(it.name, it.name, listOf(it.description, it.reaches).filter(String::isNotEmpty).joinToString(", ")) }, profile?.name.orEmpty(), done) { c.profile = it }
         Choosing.Mode -> ModeSheet(mode, { m -> agent == null || agent.modes.isEmpty() || m in agent.modes }, dismiss = done) { c.mode = if (it == "default") "manual" else it }
-        Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label.removeSuffix(LATEST), if (it.value.isEmpty()) "what the account picks" else it.detail) }, c.llm, done) { c.llm = it }
+        Choosing.Model -> ModelSheet((llms.choices.firstOrNull { it.value == c.llm }?.label ?: c.llm).takeIf { c.llm.isNotEmpty() }?.let { ModelInUse(it, "") }, llms, null, start = true, dismiss = done) { m, _ -> done(); c.llm = m }
         null -> Unit
     }
 }
@@ -275,6 +282,12 @@ private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>
         Spacer(Modifier.height(16.dp))
     }
 }
+
+private fun HarnessInfo?.isClaude() = this == null || name.isEmpty() || name == "claude-code"
+
+/** The model that a start takes when none is picked, where the hub knows it: "Opus 5.7" of its default line, "lmstudio/google/gemma-4-e4b"
+ *  of *Pi's own: lmstudio/google/gemma-4-e4b*. */
+internal fun usualModel(l: ModelList): String? = l.choices.firstOrNull()?.detail?.substringAfter(": ")?.takeIf { it.isNotEmpty() && !it.endsWith("'s own") }
 
 /** A session's fork, in a sheet of its own. */
 @Composable

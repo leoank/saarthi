@@ -22,6 +22,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.runsUnder
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.dollars
 import uniffi.saarthi_core.harnessWord
@@ -77,7 +78,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
             // Moved to another of the hub's accounts (ADR-0086): a running session under one from its next
             // request, an ended one from its next resume.
             if (harnessWord(s.harness) != "claude") Told("agent", harnessWord(s.harness))
-            if (conn.claudeTokens.isNotEmpty() && conn.node(s.nodeId)?.harnesses?.firstOrNull { it.name == s.harness }?.ownLogin != true && (ended || s.claudeToken.isNotEmpty())) Pick("account", "account", s.claudeToken.ifEmpty { "own login" }, seal = s.claudeToken.ifEmpty { null }, kind = SealKind.Account) { account = true }
+            if (conn.claudeTokens.any { runsUnder(it, s.harness) } && conn.node(s.nodeId)?.harnesses?.firstOrNull { it.name == s.harness }?.ownLogin != true && (ended || s.claudeToken.isNotEmpty())) Pick("account", "account", s.claudeToken.ifEmpty { "own login" }, seal = s.claudeToken.ifEmpty { null }, kind = SealKind.Account) { account = true }
             else Told("account", s.claudeToken.ifEmpty { "the machine's own login" })
             model.modelOf(s)?.let { m -> Told("model", listOf(m.label.lowercase(), effortLabel(m.effort).lowercase()).filter { it.isNotEmpty() }.joinToString(", ")) }
             // An app's, a rule's for its folder, or set here (ADR-0088).
@@ -106,7 +107,7 @@ internal fun AboutSheet(model: AgentsModel, v: OpenSession, s: SessionInfo, node
         }
     }
     if (account) ChoiceSheet(
-        Pane.Accounts, if (ended) "resume it under" else "go on under", conn.claudeTokens.map { Triple(it.name, it.name, if (it.name == s.claudeToken || ended) "" else "From its next request. It writes the conversation to its cache once.") }, s.claudeToken, { account = false },
+        Pane.Accounts, if (ended) "resume it under" else "go on under", conn.claudeTokens.filter { runsUnder(it, s.harness) }.map { Triple(it.name, it.name, if (it.name == s.claudeToken || ended) "" else "From its next request. It writes the conversation to its cache once.") }, s.claudeToken, { account = false },
     ) { model.switchAccount(s, it) }
     if (labels) {
         var text by remember { mutableStateOf(TextFieldValue("")) }

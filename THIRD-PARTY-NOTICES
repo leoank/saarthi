@@ -38,6 +38,9 @@ base64 0.22.1  [MIT]  https://github.com/marshallpierce/rust-base64
 base64 0.23.1  [MIT]  https://github.com/marshallpierce/rust-base64
 base64urlsafedata 0.5.5  [MPL-2.0]  https://github.com/kanidm/webauthn-rs
 basic-toml 0.1.10  [MIT]  https://github.com/dtolnay/basic-toml
+bincode 1.3.3  [MIT]  https://github.com/servo/bincode
+bit-set 0.8.0  [MIT]  https://github.com/contain-rs/bit-set
+bit-vec 0.8.0  [MIT]  https://github.com/contain-rs/bit-vec
 bitflags 2.13.2  [MIT]  https://github.com/bitflags/bitflags
 block-buffer 0.10.4  [MIT]  https://github.com/RustCrypto/utils
 block-buffer 0.12.1  [MIT]  https://github.com/RustCrypto/utils
@@ -97,6 +100,7 @@ enum-ordinalize-derive 4.4.2  [MIT]  https://github.com/magiclen/enum-ordinalize
 equivalent 1.0.3  [MIT]  https://github.com/indexmap-rs/equivalent
 errno 0.3.14  [MIT]  https://github.com/lambda-fairy/rust-errno
 event-listener 5.4.2  [MIT]  https://github.com/smol-rs/event-listener
+fancy-regex 0.16.2  [MIT]  https://github.com/fancy-regex/fancy-regex
 fastrand 2.5.0  [MIT]  https://github.com/smol-rs/fastrand
 filedescriptor 0.8.3  [MIT]  https://github.com/wezterm/wezterm
 flatbuffers 25.12.19  [Apache-2.0]  https://github.com/google/flatbuffers
@@ -307,6 +311,7 @@ syn 3.0.9  [MIT]  https://github.com/dtolnay/syn
 sync_wrapper 1.0.2  [Apache-2.0]  https://github.com/Actyx/sync_wrapper
 synstructure 0.13.2  [MIT]  https://github.com/mystor/synstructure
 synstructure 0.14.0  [MIT]  https://github.com/mystor/synstructure
+syntect 5.3.0  [MIT]  https://github.com/trishume/syntect
 sysinfo 0.39.6  [MIT]  https://github.com/GuillaumeGomez/sysinfo
 tempfile 3.27.0  [MIT]  https://github.com/Stebalien/tempfile
 textwrap 0.16.4  [MIT]  https://github.com/mgeisler/textwrap
@@ -341,6 +346,7 @@ tracing-core 0.1.36  [MIT]  https://github.com/tokio-rs/tracing
 tracing-log 0.2.0  [MIT]  https://github.com/tokio-rs/tracing
 tracing-subscriber 0.3.23  [MIT]  https://github.com/tokio-rs/tracing
 try-lock 0.2.5  [MIT]  https://github.com/seanmonstar/try-lock
+two-face 0.5.3+bat-0.27.0  [MIT]  https://codeberg.org/CosmicHarper/two-face
 typed-arena 2.0.2  [MIT]  https://github.com/SimonSapin/rust-typed-arena
 typenum 1.20.1  [MIT]  https://github.com/paholg/typenum
 unicase 2.10.0  [MIT]  https://github.com/seanmonstar/unicase
@@ -367,6 +373,7 @@ url 2.5.8  [MIT]  https://github.com/servo/rust-url
 utf8_iter 1.0.4  [MIT]  https://github.com/hsivonen/utf8_iter
 utf8parse 0.2.2  [MIT]  https://github.com/alacritty/vte
 uuid 1.28.0  [MIT]  https://github.com/uuid-rs/uuid
+walkdir 2.5.0  [MIT]  https://github.com/BurntSushi/walkdir
 want 0.3.2  [MIT]  https://github.com/seanmonstar/want
 webauthn-attestation-ca 0.5.5  [MPL-2.0]  https://github.com/kanidm/webauthn-rs
 webauthn-rs 0.5.5  [MPL-2.0]  https://github.com/kanidm/webauthn-rs
@@ -614,7 +621,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-aho-corasick 1.1.5, jiff 0.2.38, jiff-core 0.1.1, jiff-tzdb 0.1.10, memchr 2.8.3
+aho-corasick 1.1.5, jiff 0.2.38, jiff-core 0.1.1, jiff-tzdb 0.1.10, memchr 2.8.3, walkdir 2.5.0
 
 The MIT License (MIT)
 
@@ -1357,6 +1364,60 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
   This Source Code Form is "Incompatible With Secondary Licenses", as
   defined by the Mozilla Public License, v. 2.0.
+
+----------------------------------------------------------------------------------------------------
+bincode 1.3.3
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Ty Overby
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+bit-set 0.8.0, bit-vec 0.8.0
+
+Copyright (c) 2023 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
 bitflags 2.13.2, glob 0.3.4, log 0.4.34, num-bigint 0.4.8, num-integer 0.1.47, num-traits 0.2.19, regex 1.13.1, regex-automata 0.4.18, regex-syntax 0.8.11
@@ -2418,6 +2479,31 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+fancy-regex 0.16.2
+
+The MIT License
+
+Copyright 2015 The Fancy Regex Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
 filedescriptor 0.8.3, portable-pty 0.9.0
@@ -5796,6 +5882,31 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
+syntect 5.3.0
+
+MIT License
+
+Copyright (c) 2017 Tristan Hume, Keith Hall, Google Inc and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
 sysinfo 0.39.6
 
 The MIT License (MIT)
@@ -6119,6 +6230,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+two-face 0.5.3+bat-0.27.0
+
+MIT License
+
+Copyright (c) 2023-2025 The `two-face` developers (https://codeberg.org/CosmicHarper/two-face).
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
 typed-arena 2.0.2

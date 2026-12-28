@@ -446,8 +446,8 @@ Five sessions that wait are five plain rows. They must look calm.
 
 **The area over the tabs** is on every tab and carries what the tab is for: a new session, a new project,
 a new shell, the search of the settings. In a place deeper in a tab it carries that place's: a shell on
-*this* machine, a project in *this* notebook, the search of every session in history. In a session and in a shell it is not
-there; they have a line of their own at the foot. It is 64 high across the whole width, under **a sheet's own
+*this* machine, a project in *this* notebook. In a session, in a shell and over the earlier sessions it is not
+there; they have a line of their own, at the foot or at the head. It is 64 high across the whole width, under **a sheet's own
 border** and its strip of shade. Closed, that border has 40% of its strength, so that it and the page's
 own under the tabs do not weigh the same; it comes to full as the sheet opens. In it: an arrow that points up,
 the word in both languages, and at the right where it would be done. It has no cursor. It is the closed edge of a sheet: a tap
@@ -484,10 +484,13 @@ of its head, "which project is this?", and never more loudly. The sheet that ope
 first, then the others, then a line for a new one. From 80% on the head also has a line in `attention` with how
 full the context is; under it all that is left of the head with little height is the title.
 
-**History** (इतिहास) is by project, each a line of 40 with how many live and how many in all, *without a
-project* first and in `attention`. It opens under itself, by day inside. There several are chosen by touch
-and given a project with the page's main act. After the projects, under a hairline, a line for each app with the sessions it
-began; they are in no project's count of what is open here.
+**Earlier sessions** (इतिहास) open on the sessions, the newest first and by day, and not on their projects. Over them the line to find one
+by: 56 high from edge to edge on `surface` under a rule in `text-soft`; the keyboard waits until it is touched. At its right the button to
+the filters, with how many are on. Those that are on stand under it on `rule`, 36 high, each with its cross. The filters are a line each in
+a sheet and one opens at a time, its choices under it with what one would get, the most first; what would give nothing is named in one
+dim line, and the sheet's button says what it comes to. Nothing found is no dead end: each filter that stands in the way can be taken
+off, with what one gets then. With *without a project* on, several are chosen by touch and given one with the page's main act.
+The home's last line leads here in words, with how many there are.
 
 **Machines** (यंत्र) are the person's. A node that lives in an app is none: it stands under अनुप्रयोग, *apps*, by the app's
 name, with what the node is called under it.

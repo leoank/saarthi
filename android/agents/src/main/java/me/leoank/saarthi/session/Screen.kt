@@ -46,7 +46,6 @@ import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.folderSays
-import uniffi.saarthi_core.harnessWord
 import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
@@ -234,6 +233,7 @@ fun SessionScreen(
                     detachPhoto = { model.detach(s, it) },
                     v = v,
                     waits = waitsNow(s)?.let { model.conn.whoWaits(it).orEmpty() },
+                    unanswered = s.unanswered,
                     more = {
                         // Prompts the node holds until this turn ends, oldest first.
                         for (q in model.queueOf(s)) QueuedLine(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })
@@ -351,15 +351,9 @@ fun SessionScreen(
     }
 
     if (pickModel) {
-        LaunchedEffect(Unit) { model.conn.loadModels() }
         val conn = model.conn
-        val claudes = s.harness.isEmpty() || s.harness == "claude-code"
-        val without = when {
-            !claudes -> "Which models ${harnessWord(s.harness)} has on ${conn.node(s.nodeId)?.name ?: "its machine"} the hub does not know. Write one as it names it."
-            conn.models[s.claudeToken].isNullOrEmpty() -> "The hub has no list of the models that " + (if (s.claudeToken.isEmpty()) "the machine's own login has." else "${s.claudeToken} has.")
-            else -> null
-        }
-        ModelSheet(model.modelOf(s), if (claudes) conn.modelChoices(s.claudeToken) else emptyList(), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, without, dismiss = { pickModel = false }) { m, e ->
+        LaunchedEffect(Unit) { conn.loadSessionModels(s) }
+        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
             modelChanged = true
         }

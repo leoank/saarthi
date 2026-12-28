@@ -20,7 +20,6 @@ import uniffi.saarthi_core.ContextUsage
 import uniffi.saarthi_core.CoreException
 import uniffi.saarthi_core.DraftInfo
 import uniffi.saarthi_core.FolderInfo
-import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.Hub
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.ModelTotals
@@ -32,7 +31,6 @@ import uniffi.saarthi_core.Photo
 import uniffi.saarthi_core.PromptSent
 import uniffi.saarthi_core.RefusedTurn
 import uniffi.saarthi_core.QueuedPrompt
-import uniffi.saarthi_core.SearchHit
 import uniffi.saarthi_core.SendWhen
 import uniffi.saarthi_core.SentPrompt
 import uniffi.saarthi_core.SessionAbout
@@ -47,8 +45,6 @@ import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
 import uniffi.saarthi_core.filterToJson
 import uniffi.saarthi_core.modeWord
-import uniffi.saarthi_core.SessionCounts
-import uniffi.saarthi_core.SessionFilter
 import uniffi.saarthi_core.ForkWith
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
@@ -181,24 +177,6 @@ class AgentsModel(val conn: Connection) {
     /** The filter's launcher as the hub names it: `you` is this phone's own name. */
     fun launchedBy(): String = filterLauncher(filter, conn.you)
 
-    /** How many sessions the hub has for this filter, and how many with another choice in it, over all it knows. Null until it has
-     *  said, and of a hub before 0.32, which does not count: then no number is shown. */
-    var counts by mutableStateOf<SessionCounts?>(null)
-        private set
-    private var counting = 0
-
-    /** Asks for them again, by the labels that a filter here can have. */
-    fun count() {
-        val f = filter
-        val mine = ++counting
-        val keys = (listOf(PROJECT) + f.labels.keys + (conn.sessions + history.map { it.session }).flatMap { it.labels.keys }.distinct().sorted()).distinct().take(16)
-        conn.withHubQuietly { h ->
-            val said = runCatching { h.countSessions(f.nodeId, "", null, SessionFilter(launchedBy(), f.labels), keys) }.getOrNull()
-            // What was asked for before is of another filter by now.
-            if (mine == counting) counts = said
-        }
-    }
-
     /** Whether Home shows a session (null: a request whose session this phone does not
      *  know, kept unless the filter needs the session to say). */
     fun inScope(nodeId: String, s: SessionInfo?): Boolean {
@@ -207,12 +185,6 @@ class AgentsModel(val conn: Connection) {
         if (s == null) return f.repo.isEmpty() && f.launcher.isEmpty() && f.labels.isEmpty()
         return f.matches(s, conn.you)
     }
-
-    /** The hub's side of the filter, for the history and search; null while it names this
-     *  phone and the hub has not said its name, when nothing can pass. */
-    private fun hubFilter(): uniffi.saarthi_core.SessionFilter? =
-        launchedBy().takeIf { it.isNotEmpty() || filter.launcher.isEmpty() }
-            ?.let { uniffi.saarthi_core.SessionFilter(it, filter.labels) }
 
     /** Steps stand open between what Claude says, instead of folded a stretch at a time. */
     var openTurns by mutableStateOf(prefs.getBoolean("open_turns", false))
@@ -414,42 +386,8 @@ class AgentsModel(val conn: Connection) {
     private val queues = mutableStateMapOf<String, List<QueuedPrompt>>()
     fun queueOf(s: SessionInfo): List<QueuedPrompt> = queues[key(s)].orEmpty()
 
-    /** The earlier sessions loaded so far, of any project (ADR-0036). */
-    val history = mutableStateListOf<HistoryItem>()
-
-    /** What the last search found (ADR-0063), for the query in [searched]. */
-    val searchHits = mutableStateListOf<SearchHit>()
-    var searched by mutableStateOf("")
-        private set
-    var searching by mutableStateOf(false)
-        private set
-    private var searchJob: Job? = null
-
-    /** Searches every session's titles and transcripts; a newer query replaces an older one. */
-    fun search(query: String, nodeId: String) {
-        searchJob?.cancel()
-        if (query.isBlank()) {
-            searchHits.clear()
-            searched = ""
-            return
-        }
-        searchJob = jobs.launch {
-            val h = conn.connection ?: return@launch
-            searching = true
-            try {
-                val hits = hubFilter()?.let { h.search(query, nodeId, it) }.orEmpty()
-                searchHits.clear()
-                searchHits.addAll(hits)
-                searched = query
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                conn.say(conn.describe(e))
-            } finally {
-                searching = false
-            }
-        }
-    }
+    /** The page of earlier sessions, kept while the app runs. */
+    val earlier = Earlier(this)
 
     fun pendingFor(s: SessionInfo): List<PendingInfo> = conn.pending.filter { it.sessionId == s.id && it.nodeId == s.nodeId }
 
@@ -547,8 +485,7 @@ class AgentsModel(val conn: Connection) {
     /** Deletes an ended session from the hub for good (ADR-0065); [done] once it is gone. */
     fun deleteSession(s: SessionInfo, done: () -> Unit = {}) = conn.withHub {
         it.deleteSession(s.id)
-        history.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
-        searchHits.removeAll { h -> h.session.nodeId == s.nodeId && h.session.id == s.id }
+        earlier.drop(s)
         open.remove(key(s))?.let { v -> v.core.stop(); v.linger?.cancel() }
         File(cacheDir, key(s) + ".json").delete()
         photoDir(s).deleteRecursively()
