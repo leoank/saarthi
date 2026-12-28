@@ -456,7 +456,7 @@ internal fun Controls(mode: String, pickMode: (() -> Unit)?, modeChanged: Boolea
                 if (model != null || pickModel != null) Lines(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
                     Row(Modifier.step(27.dp).padding(start = 16.dp, end = Guide.Right)) {
                         Glyph("model", c, Modifier.beside().alignByBaseline())
-                        Words(model?.label?.lowercase()?.replace(' ', '-') ?: "model", Modifier.padding(start = 8.dp).alignByBaseline(), color = c, strong = modelChanged)
+                        Words(model?.label?.substringAfterLast('/')?.lowercase()?.replace(' ', '-') ?: "model", Modifier.padding(start = 8.dp).alignByBaseline(), color = c, strong = modelChanged)
                         if (level >= 0) Effort(level, c, Modifier.padding(start = 8.dp).beside().alignByBaseline())
                     }
                 }
