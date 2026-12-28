@@ -17,13 +17,15 @@
   pointer-events: none;
 }
 .frame::after {
-  /* the page goes under the frame's foot */
+  /* what moves ends before the frame: ground from the window's edge to a little inside the leaves, on all four sides */
   content: "";
-  position: absolute;
-  inset: auto 0 -16px;
-  height: 28px;
+  position: fixed;
+  inset: 0;
   z-index: -1;
-  background: var(--theme-ground);
+  background: linear-gradient(var(--theme-ground), var(--theme-ground)) top, linear-gradient(var(--theme-ground), var(--theme-ground)) bottom,
+    linear-gradient(var(--theme-ground), var(--theme-ground)) left, linear-gradient(var(--theme-ground), var(--theme-ground)) right;
+  background-size: 100% 28px, 100% 28px, calc(var(--line) + 12px) 100%, calc(var(--line) + 12px) 100%;
+  background-repeat: no-repeat;
 }
 .frame i {
   position: absolute;

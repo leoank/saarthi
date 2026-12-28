@@ -2,7 +2,7 @@
 
 Nothing moves sideways, at three widths, on a page that ends just before it would scroll and on one that scrolls. The row and
 what is above it stay where they are; what is below goes one way, a step at a time, and there is no jump at the end. An
-opened row begins on the edge of its name, its acts on one line, and numbers that come later find their place kept. What it cannot see: whether it feels right. How evenly the
+opened row begins on the edge of its name, on a phone on the page's, its acts on one line, and numbers that come later find their place kept. What it cannot see: whether it feels right. How evenly the
 steps come depends on how busy the machine is, so that is said and fails nothing."""
 
 import admin
@@ -54,11 +54,12 @@ const gaps = [];
 watch(await trace(() => more()[at].click()), 'opening', y0, 1);
 const under = more()[at].closest('tr').nextElementSibling, name = more()[at].closest('tr').querySelector('.name') || more()[at].closest('tr').cells[0];
 const range = document.createRange(); range.selectNodeContents(name);
-const edge = range.getBoundingClientRect().left;
+// On a phone it begins on the page's edge, under the badge.
+const edge = matchMedia('(max-width: 759px)').matches ? more()[at].closest('tr').getBoundingClientRect().left : range.getBoundingClientRect().left;
 const acts = [...under.querySelectorAll('.actions > *')].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect());
 const facts = under.querySelector('dl');
-if (acts.length && Math.abs(acts[0].left - edge) > NEAR) said.push(`what can be done begins ${(acts[0].left - edge).toFixed(1)} px off the name's edge`);
-if (facts && Math.abs(facts.getBoundingClientRect().left - edge) > NEAR) said.push("the facts begin off the name's edge");
+if (acts.length && Math.abs(acts[0].left - edge) > NEAR) said.push(`what can be done begins ${(acts[0].left - edge).toFixed(1)} px off its edge`);
+if (facts && Math.abs(facts.getBoundingClientRect().left - edge) > NEAR) said.push("the facts begin off its edge");
 for (let i = 1; i < acts.length; i++) {
   const line = acts[i].top + acts[i].height / 2 - acts[i - 1].top - acts[i - 1].height / 2;
   if (Math.abs(line) > 1) said.push('what can be done is not on one line');
@@ -68,7 +69,7 @@ const end = under.querySelector('.actions > .end:enabled');
 if (end) {
   watch(await trace(() => end.click()), 'asking', tops(), 1);
   const answers = [...under.querySelectorAll('.asks > *')].map((e) => e.getBoundingClientRect());
-  if (Math.abs(answers[0].left - edge) > NEAR || Math.abs(answers[1].left - edge) > NEAR) said.push("the question or its answers begin off the name's edge");
+  if (Math.abs(answers[0].left - edge) > NEAR || Math.abs(answers[1].left - edge) > NEAR) said.push("the question or its answers begin off its edge");
   if (Math.abs(answers[2].top - answers[1].top) > 1) said.push('the answers are not on one line');
   watch(await trace(() => under.querySelector('.asks .btn').click()), 'not after all', tops(), -1);
 }

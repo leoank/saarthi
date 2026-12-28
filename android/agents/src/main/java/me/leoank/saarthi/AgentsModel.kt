@@ -47,6 +47,9 @@ import uniffi.saarthi_core.filterFromScope
 import uniffi.saarthi_core.filterLauncher
 import uniffi.saarthi_core.filterToJson
 import uniffi.saarthi_core.modeWord
+import uniffi.saarthi_core.SessionCounts
+import uniffi.saarthi_core.SessionFilter
+import uniffi.saarthi_core.ForkWith
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
 data class Sent(
@@ -177,6 +180,24 @@ class AgentsModel(val conn: Connection) {
 
     /** The filter's launcher as the hub names it: `you` is this phone's own name. */
     fun launchedBy(): String = filterLauncher(filter, conn.you)
+
+    /** How many sessions the hub has for this filter, and how many with another choice in it, over all it knows. Null until it has
+     *  said, and of a hub before 0.32, which does not count: then no number is shown. */
+    var counts by mutableStateOf<SessionCounts?>(null)
+        private set
+    private var counting = 0
+
+    /** Asks for them again, by the labels that a filter here can have. */
+    fun count() {
+        val f = filter
+        val mine = ++counting
+        val keys = (listOf(PROJECT) + f.labels.keys + (conn.sessions + history.map { it.session }).flatMap { it.labels.keys }.distinct().sorted()).distinct().take(16)
+        conn.withHubQuietly { h ->
+            val said = runCatching { h.countSessions(f.nodeId, "", null, SessionFilter(launchedBy(), f.labels), keys) }.getOrNull()
+            // What was asked for before is of another filter by now.
+            if (mine == counting) counts = said
+        }
+    }
 
     /** Whether Home shows a session (null: a request whose session this phone does not
      *  know, kept unless the filter needs the session to say). */
@@ -733,7 +754,7 @@ class AgentsModel(val conn: Connection) {
      *  memory carried; `token` null for the account it last ran under. */
     fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, labels: Map<String, String>, taken: (Boolean) -> Unit, opened: (String) -> Unit) =
         conn.withHub(taken) {
-            val r = it.fork(s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token, labels)
+            val r = it.fork(ForkWith(s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token, labels))
             conn.done(r.note, "Forked")
             opened(r.sessionId)
         }

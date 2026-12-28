@@ -23,16 +23,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -89,11 +97,12 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
                 .fillMaxSize()
                 .drawWithCache {
                     val n = leaves(size.width.toDp())
+                    val upper = strip(s, p, top.toPx(), n, down = true)
                     onDrawWithContent {
                         drawRect(p.shade)
                         drawRect(p.ground, Offset(0f, top.toPx()), Size(size.width, size.height - bottom.toPx() - top.toPx()))
                         drawContent()
-                        border(s, p, top.toPx(), n, place.at?.let { (it().coerceIn(0f, 1f) * (n - 1)).roundToInt().toFloat() }, down = true)
+                        with(upper) { draw(top.toPx(), place.at?.let { (it().coerceIn(0f, 1f) * (n - 1)).roundToInt().toFloat() }) }
                     }
                 }
                 .padding(top = top + HALF, bottom = if (typing) 0.dp else bottom + HALF),
@@ -105,12 +114,40 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
         if (!typing) Spacer(
             Modifier.fillMaxWidth().height(bottom + CORNER).align(Alignment.BottomCenter).graphicsLayer().drawWithCache {
                 val n = leaves(size.width.toDp())
-                onDrawBehind { border(s, p, size.height - bottom.toPx(), n, lit?.let { n / 4 * it() + n / 8 }, down = false, garland = true,
+                val y = size.height - bottom.toPx()
+                val lower = strip(s, p, y, n, down = false, garland = true,
                     // Over the tabs a pane's sides end on their rule.
-                    feet = if (foot != null) emptyList() else place.feet.values.flatMap { f -> listOf(f.left + 8.dp.toPx() to f.color, f.right - 8.dp.toPx() to f.color) }) }
+                    feet = if (foot != null) emptyList() else place.feet.values.flatMap { f -> listOf(f.left + 8.dp.toPx() to f.color, f.right - 8.dp.toPx() to f.color) })
+                onDrawBehind { with(lower) { draw(y, lit?.let { n / 4 * it() + n / 8 }) } }
             },
         )
     }
+}
+
+/** A border that is drawn once and laid down as a picture in every frame after that, until its light is on another
+ *  leaf: its leaves are some two hundred paths, and there are up to four borders on a page. */
+internal class Strip(private val picture: GraphicsLayer, private val size: IntSize, private val line: Float, private val border: DrawScope.(y: Float, lit: Float?) -> Unit) {
+    private var lit: Float? = Float.NaN
+    fun DrawScope.draw(y: Float, lit: Float? = null, strength: Float = 1f) {
+        // Between two leaves it is another in each frame.
+        if (lit != null && lit % 1f != 0f) return border(y, lit)
+        if (this@Strip.lit != lit) {
+            this@Strip.lit = lit
+            picture.record(Density(density, fontScale), layoutDirection, this@Strip.size) { border(line, lit) }
+        }
+        if (strength == 0f) return
+        picture.alpha = strength
+        translate(top = y - line) { drawLayer(picture) }
+    }
+}
+
+/** The strip of a border that stands on the line [y], or comes to stand there: the picture keeps that line's part of a pixel. */
+internal fun CacheDrawScope.strip(s: Shapes, p: Palette, y: Float, n: Int, down: Boolean, garland: Boolean = false, feet: List<Pair<Float, Color>> = emptyList()): Strip {
+    val (short, long) = ceil(8.dp.toPx()) to ceil(CORNER.toPx())
+    return Strip(
+        obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen },
+        IntSize(ceil(size.width).toInt(), (short + long).toInt() + 1), (if (down) short else long) + y - floor(y),
+    ) { at, lit -> border(s, p, at, n, lit, down, garland, feet) }
 }
 
 /** One border on the line [y]: leaves head to tail with a dot at each joint, in the theme's

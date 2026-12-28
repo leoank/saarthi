@@ -42,6 +42,7 @@ body {
   padding: 0 var(--edge);
   font-size: 0.875rem;
   line-height: 1.25rem;
+  overflow-wrap: break-word; /* a name is anybody's, and may have no place to break in */
 }
 :focus-visible {
   outline: 1px solid var(--theme-text-soft);
@@ -470,6 +471,7 @@ header.top {
 }
 .head :is(h1, h2) {
   flex: 1;
+  min-width: 0;
   margin: 0;
   font: 600 0.875rem/1.25rem var(--mono);
 }
@@ -1810,7 +1812,8 @@ summary {
 
 dialog {
   width: min(480px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 72px); /* it ends before the frame's leaves, and scrolls in itself */
+  overscroll-behavior: contain;
   border: 1px solid var(--theme-rule-strong);
   padding: 27px 24px 24px;
   background: var(--theme-ground);
@@ -2371,8 +2374,42 @@ dialog .hint {
   .opens :is(th, td).of-more {
     padding-right: 0;
   }
-  .opens:has(.of-badge) .under {
-    padding-left: 52px;
+  /* a badge stands beside the row's two lines; what opens under it has the page's whole width */
+  .opens:has(.of-badge) .under,
+  .opens.machines .under {
+    padding-left: 0;
+  }
+  .choices button {
+    padding-inline: 0;
+  }
+  .opens th.of-badge + th {
+    position: relative;
+    left: -52px;
+  }
+  .opens.machines th.of-badge + th {
+    left: -68px;
+  }
+  /* four columns are too many here: what and when, under it who, then on what and why */
+  .refusals thead {
+    display: none;
+  }
+  .refusals tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 16px;
+    border-bottom: 1px solid var(--theme-rule);
+    padding: 13px 0 14px;
+  }
+  .refusals td {
+    grid-column: 1 / -1;
+    border: 0;
+    padding: 0;
+  }
+  .refusals td:first-child {
+    grid-area: 1 / 2;
+  }
+  .refusals td:nth-child(3) {
+    grid-area: 1 / 1;
   }
   .wide {
     display: none;
@@ -2396,7 +2433,7 @@ dialog .hint {
     text-align: left;
   }
   .clients th:nth-child(3) {
-    width: 122px;
+    width: 108px;
   }
   .clients th:nth-child(6) {
     width: 46px;
@@ -2406,9 +2443,6 @@ dialog .hint {
   }
   .opens.machines :is(th, td).of-badge {
     width: 68px;
-  }
-  .opens.machines .under {
-    padding-left: 68px;
   }
   .view {
     min-height: 0;
@@ -2486,5 +2520,15 @@ dialog .hint {
   }
   #toasts {
     bottom: 84px;
+  }
+}
+
+/* a phone that is folded: the name of an account needs the room that its dial has */
+@media (max-width: 380px) {
+  .accounts th:nth-child(3) {
+    width: 128px;
+  }
+  .accounts .of-window > svg {
+    display: none;
   }
 }

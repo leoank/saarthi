@@ -66,7 +66,7 @@ seconds, so the accounts stay in sight.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
-and label (the heading's right end says what is shown); `m` shows one machine, then the
+and label (the heading's right end says what is shown), and says beside each choice how many sessions it would give, where the hub counts them (from 0.32 on); `m` shows one machine, then the
 next, then all again. The list stays while the hub answers, and keys work meanwhile; `/` searches what was
   typed and replied in every session, and its titles and folders (Esc goes back to the
   list). Enter reads a session in full; `R` resumes an ended one under the account it last
@@ -91,7 +91,8 @@ next, then all again. The list stays while the hub answers, and keys work meanwh
 
 ## A session's conversation
 
-Enter on a session opens it full screen: your prompts behind `❯`, Claude's replies with their Markdown, and
+Enter on a session opens it full screen: your prompts behind `❯`, Claude's replies with their Markdown, tables
+as columns or, in a narrow window, a line for each column of a row, and
 its tool calls as a timeline of steps. A step is a line with its sign, what it did, and at the right end how it
 came out: what an edit added and took away, *failed*, or the wheel while it runs. Under it are the first lines of its
 output, or an edit's diff; Enter on it shows the rest.

@@ -6,7 +6,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.saarthi_core.HealthPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.ShellInfo
 import uniffi.saarthi_core.TerminalHandle
@@ -96,18 +100,31 @@ class MachinesModel(val conn: Connection) {
     /** Keep-awake as switched from this phone, by node, until the node's samples say so. */
     val keepAwakeSet = mutableStateMapOf<String, Boolean>()
 
+    /** They are shown together once the page has come: the numbers and lines of eight machines, each changing in a frame
+     *  of its own while the page still moved, looked torn. */
     fun loadLatest() {
         val h = conn.connection ?: return
         val now = System.currentTimeMillis()
-        for (n in conn.nodes.filter { it.connected }) {
-            conn.scope.launch {
-                runCatching { h.health(n.id, now - 60 * 60_000) }.onSuccess { points ->
-                    busy[n.id] = points.mapNotNull { p -> p.metrics.firstOrNull { it.name == "cpu.util_pct" }?.let { p.timeMs to it.value } }
-                    val m = buildMap { for (p in points) if (p.timeMs >= now - 15 * 60_000) for (v in p.metrics) put(v.name, v.value) }
-                    latest[n.id] = m
-                    val reported = m["node.keep_awake_enabled"]?.let { it == 1.0 }
-                    if (reported != null && keepAwakeSet[n.id] == reported) keepAwakeSet.remove(n.id)
+        conn.scope.launch {
+            // An hour of samples is some thousand values, taken over from the core where they are asked for: not on the
+            // thread that draws.
+            val asked = conn.nodes.filter { it.connected }.map { n ->
+                n.id to async(Dispatchers.Default) {
+                    runCatching {
+                        val points = h.health(n.id, now - 60 * 60_000)
+                        points.mapNotNull { p -> p.metrics.firstOrNull { it.name == "cpu.util_pct" }?.let { p.timeMs to it.value } } to
+                            buildMap { for (p in points) if (p.timeMs >= now - 15 * 60_000) for (v in p.metrics) put(v.name, v.value) }
+                    }.getOrNull()
                 }
+            }
+            delay(Tokens.Motion.Page + 40L)
+            // One that is slow does not hold up the others.
+            for ((id, found) in asked.sortedBy { !it.second.isCompleted }) {
+                val (line, m) = found.await() ?: continue
+                busy[id] = line
+                latest[id] = m
+                val reported = m["node.keep_awake_enabled"]?.let { it == 1.0 }
+                if (reported != null && keepAwakeSet[id] == reported) keepAwakeSet.remove(id)
             }
         }
     }
@@ -123,7 +140,7 @@ class MachinesModel(val conn: Connection) {
     fun loadHealth(nodeId: String, sinceMs: Long) = conn.withHub {
         healthLoading = true
         try {
-            health.replaceAll(it.health(nodeId, sinceMs))
+            health.replaceAll(withContext(Dispatchers.Default) { it.health(nodeId, sinceMs) })
         } finally {
             healthLoading = false
         }

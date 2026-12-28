@@ -218,11 +218,11 @@ fun Modifier.rim(asks: Boolean): Modifier {
     val s = shapes()
     val q = if (asks) p.copy(leaves = p.leaves.map { lerp(it, p.attention, 0.62f) }, corner = p.attention, ruleStrong = edgeOf(p)) else p
     return drawWithCache {
-        val n = leaves(size.width.toDp())
+        val upper = strip(s, q, RIM.toPx(), leaves(size.width.toDp()), down = true)
         onDrawBehind {
             drawRect(p.shade, size = Size(size.width, RIM.toPx()))
             drawRect(p.ground, Offset(0f, RIM.toPx()), Size(size.width, size.height - RIM.toPx()))
-            border(s, q, RIM.toPx(), n, null, down = true)
+            with(upper) { draw(RIM.toPx()) }
         }
     }.padding(top = RIM)
 }

@@ -43,7 +43,7 @@ such a session asks for something it comes up under *needs you* like any other.
 ### Filtering
 
 The line under the name says what the list shows and of how many machines, *all 6 sessions, 3 of 4
-machines* until you narrow it. Tap it for the filter, where each choice shows how many sessions it keeps and applies at once:
+machines* until you narrow it. Tap it for the filter, where each choice shows how many sessions you would get with it, the other choices kept, and applies at once. One that would give none is dim:
 
 - **Launched by**: anyone; this phone; *by hand at a machine* (in a terminal, or under
   `saarthi run`); any client or app; *another session*; or one client or app by name. Each keeps what its sessions started too.
@@ -269,6 +269,10 @@ drag along it to see the nearest prompt, and let go to jump there.
 
 ### Wrapping long lines
 
+A table in a reply has its columns where they fit the screen. On a narrow one each of its rows stands by itself, a line for
+each column with its name before it. A table or a diagram that is drawn with letters keeps its lines, and scrolls sideways
+whatever is chosen for other code.
+
 Code, diffs and command output scroll sideways by default. *wrap long lines* in the session's
 sheet (also in the full-screen viewer) wraps them to the screen instead. It is one setting
 for the whole app and is remembered.
@@ -309,7 +313,7 @@ of yours the same way. What happens when you send depends on the session:
 
 Under the prompt's line stand, as in Claude Code's terminal, the
 permission mode in force at the left, and at the right the model the session replies with, its reasoning
-effort as five steps. Each half opens its sheet, where a tap switches it; what you switched is bright
+effort as five steps. Each half opens its sheet, where a tap switches it, and the effort stays in view under however many models; what you switched is bright
 until the next reply has taken it. *Stop* shows only while Claude is working, beside what it does.
 
 The model and effort come from the session's latest reply (or a `/model` or `/effort` it
@@ -405,7 +409,8 @@ session the hub knows, live and ended, by the [project](#projects) it belongs to
 session first. Beside each is how many are live and how many there are in all. Touch one and its
 sessions stand under it, newest first and by day, 50 at a time; *older* loads the next.
 It keeps to the home screen's [filter](#filtering) (its machine, launcher and labels), and so does the
-search; the numbers beside the projects do not. Each row shows the session's title or the first thing
+search. The numbers are the hub's, of all its sessions with the filter that is on, and the projects that have none of them are named in one line
+under the others. A hub before 0.32 does not count for a filter: then no number stands there. Each row shows the session's title or the first thing
 typed in it, and *live* or how long it ran; under that its node, repository and branch, and estimated
 cost. A session resumed
 or forked from another (`claude --resume`, `--fork-session`, or continued after its

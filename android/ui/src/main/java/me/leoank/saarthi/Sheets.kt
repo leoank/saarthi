@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,13 +82,15 @@ internal class Raised(locals: CompositionLocalContext, dismiss: () -> Unit, cont
 
 /** What is over the app's pages: the sheets that anything in [content] raises. */
 @Composable
-fun SheetHost(content: @Composable () -> Unit) {
+fun SheetHost(notices: SnackbarHostState, content: @Composable () -> Unit) {
     val sheets = remember { Sheets() }
     CompositionLocalProvider(LocalSheets provides sheets, LocalBrim provides remember { Brim() }) {
         Box(Modifier.fillMaxSize()) {
             // What lies under one is not there for a screen reader.
             Box(Modifier.fillMaxSize().then(if (sheets.up.any { !it.goes }) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             sheets.up.forEachIndexed { i, r -> key(r) { Standing(r, under = sheets.up.getOrNull(i - 1)) { sheets.up.remove(r) } } }
+            // What the page under them says at its foot or its head lies under them: that a fork was refused, for one.
+            if (sheets.up.any { !it.goes }) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
         }
     }
 }
@@ -184,6 +189,8 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                         val n = leaves(size.width.toDp())
                         val head = 20.dp.toPx()
                         val bottom = size.height - foot.toPx()
+                        val upper = strip(s, p, head, n, down = true)
+                        val lower = strip(s, p, bottom, n, down = false)
                         onDrawWithContent {
                             val stands = at.value.y + head
                             val base = (under?.takeIf { !it.goes }?.line ?: brim.top).let { if (it.isNaN()) at.value.y + bottom else it }
@@ -197,8 +204,8 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                             drawRect(p.ground, Offset(0f, top), Size(size.width, pane - top))
                             drawRect(p.ground.copy(alpha = (r.there / 0.35f).coerceAtMost(1f)), Offset(0f, pane), Size(size.width, bottom - pane))
                             clipRect(top = top) { this@onDrawWithContent.drawContent() }
-                            border(s, p, top, n, null, down = true)
-                            border(s, p, bottom, n, null, down = false)
+                            with(upper) { draw(top) }
+                            with(lower) { draw(bottom) }
                         }
                     }
                     .padding(top = 26.dp, bottom = foot + 6.dp)

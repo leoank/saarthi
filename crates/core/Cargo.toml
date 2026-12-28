@@ -13,6 +13,8 @@ saarthi-client = { path = "../client" }
 saarthi-proto = { path = "../proto" }
 saarthi-tailnet = { path = "../tailnet" }
 regex = "1.13.1"
+pulldown-cmark = { version = "0.13.4", default-features = false }
+unicode-width = "0.2.2"
 getrandom = "0.4.3"
 jiff = { version = "0.2.38", default-features = false, features = ["std"] }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -258,9 +258,12 @@ internal fun folderOf(s: SessionInfo, to: NodeInfo): String? =
 private fun FolderSheet(c: NewSessionChoice, node: NodeInfo, known: List<String>, dismiss: () -> Unit) = Sheet(dismiss) {
     val p = paint
     var written by remember { mutableStateOf(TextFieldValue(c.cwd, TextRange(c.cwd.length))) }
-    Column(Modifier.imePadding().verticalScroll(rememberScrollState())) {
+    Column(Modifier.imePadding()) {
         Lines(foot = 11.dp) { Line(Modifier.step(34.dp), sign = { GlyphSign("folder", p.text) }) { Words("in which folder", strong = true) } }
-        for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), shortPath(d), d == c.cwd) { dismiss(); c.cwd = d }
+        // The line to write another one on stays in view under a long list.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            for (d in known) OneOf(d.trimEnd('/').substringAfterLast('/'), shortPath(d), d == c.cwd) { dismiss(); c.cwd = d }
+        }
         Hairline(Modifier.padding(top = 12.dp))
         Lines(foot = 11.dp, hang = true) {
             ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {

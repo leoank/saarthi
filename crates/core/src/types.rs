@@ -350,6 +350,51 @@ pub struct TaskOutput {
     pub truncated: bool,
 }
 
+/// What a session is started with. One record, as a call into the core takes eight arguments at most: JNA's libffi keeps too
+/// little room on arm64 for more, and one of them lies over another (`android/build-core.sh` holds it).
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct StartWith {
+    pub node_id: String,
+    pub cwd: String,
+    /// Empty starts it idle.
+    #[uniffi(default = "")]
+    pub prompt: String,
+    #[uniffi(default = "")]
+    pub model: String,
+    #[uniffi(default = false)]
+    pub create: bool,
+    #[uniffi(default = "")]
+    pub permission_mode: String,
+    #[uniffi(default = "")]
+    pub profile: String,
+    #[uniffi(default = None)]
+    pub claude_token: Option<String>,
+    #[uniffi(default)]
+    pub labels: HashMap<String, String>,
+    #[uniffi(default = "")]
+    pub harness: String,
+    #[uniffi(default = "")]
+    pub request_id: String,
+}
+
+/// What a session is forked with, in one record as [`StartWith`].
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct ForkWith {
+    pub session_id: String,
+    pub to_node_id: String,
+    pub cwd: String,
+    #[uniffi(default = false)]
+    pub create: bool,
+    #[uniffi(default = "")]
+    pub prompt: String,
+    #[uniffi(default = "")]
+    pub model: String,
+    #[uniffi(default = None)]
+    pub claude_token: Option<String>,
+    #[uniffi(default)]
+    pub labels: HashMap<String, String>,
+}
+
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
 /// `launched_by` names exactly, or, ending in `:`, every launcher of that kind (`node:`,
 /// `client:`); empty for any. And those with every one of `labels`.

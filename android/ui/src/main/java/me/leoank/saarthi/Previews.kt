@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +101,7 @@ fun RowsPreview() = Themes {
 @Composable
 fun NewSessionPreview() = On {
     val deeds = listOf(Pane.NewSession, Pane.NewProject, Pane.NewShell, Pane.Search).map { Deed(it.name, it, "", note = { On("heron") }) {} }
-    for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab), remember { mutableStateOf(null) }) {} }
+    for (tab in deeds.indices) Box(Modifier.height(96.dp)) { Area(deeds, tab, Passing(tab), remember { mutableStateOf(null) }, remember { SnackbarHostState() }) {} }
 }
 
 @Preview

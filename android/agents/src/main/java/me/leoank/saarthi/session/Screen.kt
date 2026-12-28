@@ -46,6 +46,7 @@ import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.folderSays
+import uniffi.saarthi_core.harnessWord
 import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
@@ -159,7 +160,7 @@ fun SessionScreen(
     BackHandler(enabled = agent != null || beside && team) { if (agent != null) agent = null else team = false }
     val turn = reading.turn
 
-    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
+    CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
         val over = agent != null && !beside
         Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
@@ -351,7 +352,14 @@ fun SessionScreen(
 
     if (pickModel) {
         LaunchedEffect(Unit) { model.conn.loadModels() }
-        ModelSheet(model.modelOf(s), model.conn.modelChoices(s.claudeToken), model.conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, dismiss = { pickModel = false }) { m, e ->
+        val conn = model.conn
+        val claudes = s.harness.isEmpty() || s.harness == "claude-code"
+        val without = when {
+            !claudes -> "Which models ${harnessWord(s.harness)} has on ${conn.node(s.nodeId)?.name ?: "its machine"} the hub does not know. Write one as it names it."
+            conn.models[s.claudeToken].isNullOrEmpty() -> "The hub has no list of the models that " + (if (s.claudeToken.isEmpty()) "the machine's own login has." else "${s.claudeToken} has.")
+            else -> null
+        }
+        ModelSheet(model.modelOf(s), if (claudes) conn.modelChoices(s.claudeToken) else emptyList(), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, without, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
             modelChanged = true
         }

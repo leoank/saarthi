@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,7 +72,7 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
 fun Wheel(size: Dp, color: Color = paint.text, modifier: Modifier = Modifier, turning: Boolean = false) {
     val shape = shapes().wheel.getValue(if (size < 24.dp) 16 else 48)
     val turn = if (turning) turn() else null
-    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn?.value ?: 0f }) {
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn?.value ?: 0f; if (turning) compositingStrategy = CompositingStrategy.Offscreen }) {
         units(center, this.size.width / 100f) { shape(shape, color) }
     }
 }

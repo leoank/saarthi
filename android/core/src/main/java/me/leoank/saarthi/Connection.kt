@@ -35,6 +35,7 @@ import uniffi.saarthi_core.WeekInfo
 import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
 import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.StartWith
 
 /** How long a dropped link goes unmentioned while nothing waits on it. */
 const val QUIET_RECONNECT_MS = 4_000L
@@ -400,7 +401,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), harness: String = "", taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
         withHub(taken) { h ->
             val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels, harness).joinToString("\n")
-            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id) })
+            opened(once(what) { id -> h.spawn(StartWith(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id)) })
         }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */
@@ -416,11 +417,9 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     }
 
     /** A picker's lines for sessions under [account] (ADR-0093): Claude Code's default, the
-     *  aliases with the model each names, then the account's models, else any account's. */
-    fun modelChoices(account: String): List<ModelChoice> =
-        uniffi.saarthi_core.modelChoices(
-            (models[account]?.takeIf { it.isNotEmpty() } ?: models.values.firstOrNull { it.isNotEmpty() }).orEmpty()
-        )
+     *  aliases, and with the account's own list the model each names and the models. Never another account's: what that
+     *  has this one may not. */
+    fun modelChoices(account: String): List<ModelChoice> = uniffi.saarthi_core.modelChoices(models[account].orEmpty())
 
     /** The model a session under a token starts on when none is picked (ADR-0079); empty
      *  for Claude Code's own default. */
