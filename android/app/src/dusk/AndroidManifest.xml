@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- What it takes to draw is measured on the owner's own phone: `perfetto` may look into this build, and into no other. -->
+    <application>
+        <profileable android:shell="true" />
+        <provider android:name="me.leoank.saarthi.Traced" android:authorities="${applicationId}.traced" android:exported="false" />
+    </application>
+</manifest>

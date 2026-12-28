@@ -297,7 +297,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
         }
         nodes.clear(); sessions.clear(); pending.clear()
         val s = HubState.follow(h, object : StateListener {
-            override fun onChange(change: Change) = onMain { if (hub === h) apply(change) }
+            override fun onChange(change: Change) = onMain { if (hub === h) traced("news") { apply(change) } }
         })
         state = s
         s.ready()
