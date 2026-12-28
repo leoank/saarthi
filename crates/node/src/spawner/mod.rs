@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
-use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
+use saarthi_harness::{Answer, Boxed, Control, Driver, Gate, Harness, Launch as How, Signal};
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
 use saarthi_proto::event::v2::{self as said, Fact, Item, Role, fact};
@@ -427,6 +427,11 @@ impl Spawner {
             now: &jiff::Timestamp::now().to_string(),
             login: &login.map(read).unwrap_or_default(),
             project: &project.unwrap_or_default(),
+            boxed: contained.as_ref().map(|(p, _)| Boxed {
+                profile: &p.name,
+                files: p.files(&*harness),
+                reach: p.reach(),
+            }),
         };
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
@@ -489,7 +494,9 @@ impl Spawner {
             if let Err(why) = tokio::time::timeout(START_WAIT, greeted).await.unwrap_or_else(|_| late()) {
                 child.kill(pid);
                 child.wait().await;
-                return Err(format!("{name} did not start: {why}{}", words.all().await).into());
+                let words = words.all().await;
+                let told = harness.failed_to_start(words.trim(), &launch);
+                return Err(format!("{name} did not start: {}", told.unwrap_or(why + &words)).into());
             }
         }
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::facts::said;
+use super::lacks::{Held, told};
 use crate::fact::{Body, Mark, Reason, Status};
 use crate::{Answer, Control, Decision, Driver, Gate, Sent, Signal};
 
@@ -35,6 +36,7 @@ pub(super) struct Rpc {
     gates: HashMap<String, String>,
     /// The last message of the model's: its text, and its error if that is what it came to.
     last: (String, Option<String>),
+    held: Option<Held>,
 }
 
 fn fact(body: Body) -> Signal {
@@ -50,7 +52,7 @@ fn failed(why: &str) -> Vec<Signal> {
 const UNGATED: &str = "Pi started without saarthi's extension, which holds its calls until they are allowed";
 
 impl Rpc {
-    pub fn new(word: &str) -> Self {
+    pub fn new(word: &str, held: Option<Held>) -> Self {
         Self {
             word: word.into(),
             gated: false,
@@ -59,6 +61,7 @@ impl Rpc {
             asked: HashMap::new(),
             gates: HashMap::new(),
             last: Default::default(),
+            held,
         }
     }
 
@@ -95,7 +98,7 @@ impl Rpc {
                 out
             }
             // Taken, or why not: with no key for the model, say. Then there is no turn that would say it.
-            Asked::Prompt => error.map(|e| failed(&e)).unwrap_or_default(),
+            Asked::Prompt => error.map(|e| failed(&told(&e, self.held.as_ref()).unwrap_or(e))).unwrap_or_default(),
             Asked::Switch { to, last } => match error {
                 Some(e) => vec![Signal::Reply { to, result: Err(e) }],
                 None if last => vec![Signal::Reply { to, result: Ok(Answer::Done) }],
@@ -142,7 +145,7 @@ impl Rpc {
         let (text, error) = std::mem::take(&mut self.last);
         let (reason, reply) = match error {
             _ if v["aborted"] == true => (Reason::Interrupted, None),
-            Some(e) => (Reason::Error, Some(e)),
+            Some(e) => (Reason::Error, Some(told(&e, self.held.as_ref()).unwrap_or(e))),
             None => (Reason::Done, Some(text)),
         };
         let stats = self.command(json!({"type": "get_session_stats"}), Some(Asked::Stats)).1;
@@ -241,7 +244,7 @@ mod tests {
         "data":{"model":{"id":"m","provider":"p"},"thinkingLevel":"low"}}"#;
 
     fn open() -> Rpc {
-        let mut d = Rpc::new("w");
+        let mut d = Rpc::new("w", None);
         d.open();
         d
     }
@@ -269,6 +272,23 @@ mod tests {
 
     fn errs(said: &[Signal]) -> bool {
         matches!(&marks(said)[..], [Mark::Asked { .. }, Mark::End { reason: Reason::Error, .. }])
+    }
+
+    #[test]
+    fn a_turn_that_has_no_key_in_a_sandbox_says_what_the_sandbox_lacks() {
+        let held = crate::Boxed { profile: "box", files: &[], reach: "reaches no host at all" };
+        let mut d = Rpc::new("w", Some(held.into()));
+        d.open();
+        d.decode(LOADED);
+        d.decode(STATE);
+        d.encode(Control::Prompt("go")).unwrap();
+        let said = d.decode(
+            r#"{"id":"saarthi-2","type":"response","success":false,"error":"No API key found for p.\n\nUse /login"}"#,
+        );
+        let [_, Mark::End { reason: Reason::Error, reply: Some(why), .. }] = &marks(&said)[..] else {
+            panic!("{said:?}")
+        };
+        assert!(why.contains("the sandbox `box` has nothing of it"), "{why}");
     }
 
     #[test]

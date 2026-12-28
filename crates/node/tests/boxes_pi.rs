@@ -69,7 +69,9 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
         socket.to_string_lossy(),
         home.join("bin/shim.js").display()
     );
-    let node = world.node(&world.profile("box", &env), "");
+    // One with nothing of it, as a profile is that was made for Claude.
+    let profiles = world.profile("box", &env) + &world.profile("bare", "network = \"none\"");
+    let node = world.node(&profiles, "");
     until("Pi is there", || (node.sessions().harnesses() == ["claude-code", "pi"]).then_some(()));
     let sessions: &Sessions = node.sessions();
     let work = home.join("work/app");
@@ -105,6 +107,16 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
     let account = Some(&work_account);
     let e = node.spawner().spawn("pi", &id, &cwd, &ask, name, false, "bypassPermissions", "box", account, &given);
     assert!(world.rt.block_on(e).unwrap_err().to_string().contains("`local`"));
+    // Where it is not known in the sandbox whose model that is, the start says so, and one without a key at the first turn.
+    let bare = uuid::Uuid::new_v4().to_string();
+    let e = node.spawner().spawn("pi", &bare, &cwd, "do: say x", "own/mine", false, "manual", "bare", None, &given);
+    let e = world.rt.block_on(e).unwrap_err().to_string();
+    assert!(e.starts_with("pi did not start: Pi does not know this model here."), "{e}");
+    assert!(e.contains("the sandbox `bare` has nothing of it") && !e.contains("/login"), "{e}");
+    let started = node.spawner().spawn("pi", &bare, &cwd, "do: say x", name, false, "manual", "bare", None, &given);
+    world.rt.block_on(started).unwrap();
+    until("the turn that has no key ends", || (world.rt.block_on(sessions.idle(&bare)) == Some(true)).then_some(()));
+    world.rt.block_on(node.spawner().kill(&bare)).unwrap();
     let started = node.spawner().spawn("pi", &id, &cwd, &ask, name, false, "bypassPermissions", "box", None, &given);
     world.rt.block_on(started).unwrap();
     let said = turn();

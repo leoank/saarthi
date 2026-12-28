@@ -332,6 +332,15 @@ impl Profile {
         if self.network == Network::Allowlist && self.audit { Network::Open } else { self.network }
     }
 
+    /// How far its sessions reach, for a person.
+    pub fn reach(&self) -> &'static str {
+        match self.by_itself() {
+            Network::Open => "reaches the hosts of the network",
+            Network::None => "reaches no host at all",
+            Network::Allowlist => "reaches the hosts of its list alone",
+        }
+    }
+
     /// Whether its sessions reach the Nix daemon.
     pub fn nix(&self) -> bool {
         self.nix.unwrap_or(self.by_itself() == Network::Open)

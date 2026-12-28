@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::{Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Terminal, fact};
 
 mod facts;
+mod lacks;
 mod records;
 mod stream;
 
@@ -145,6 +146,10 @@ impl Harness for Pi {
         }
     }
 
+    fn failed_to_start(&self, said: &str, l: &Launch) -> Option<String> {
+        lacks::told(said, l.boxed.map(Into::into).as_ref())
+    }
+
     fn stop_task_prompt(&self, _: &str) -> Option<String> {
         None
     }
@@ -181,7 +186,7 @@ impl Harness for Pi {
     }
 
     fn driver(&self, launch: &Launch) -> Box<dyn Driver> {
-        Box::new(stream::Rpc::new(launch.word))
+        Box::new(stream::Rpc::new(launch.word, launch.boxed.map(Into::into)))
     }
 
     fn records(&self) -> Option<&dyn Records> {
