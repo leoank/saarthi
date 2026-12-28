@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalContext
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,13 +82,15 @@ internal class Raised(locals: CompositionLocalContext, dismiss: () -> Unit, cont
 
 /** What is over the app's pages: the sheets that anything in [content] raises. */
 @Composable
-fun SheetHost(content: @Composable () -> Unit) {
+fun SheetHost(notices: SnackbarHostState, content: @Composable () -> Unit) {
     val sheets = remember { Sheets() }
     CompositionLocalProvider(LocalSheets provides sheets, LocalBrim provides remember { Brim() }) {
         Box(Modifier.fillMaxSize()) {
             // What lies under one is not there for a screen reader.
             Box(Modifier.fillMaxSize().then(if (sheets.up.any { !it.goes }) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             sheets.up.forEachIndexed { i, r -> key(r) { Standing(r, under = sheets.up.getOrNull(i - 1)) { sheets.up.remove(r) } } }
+            // What the page under them says at its foot or its head lies under them: that a fork was refused, for one.
+            if (sheets.up.any { !it.goes }) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
         }
     }
 }

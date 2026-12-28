@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -121,10 +123,11 @@ private val WAY = 24.dp
  *  area over the tabs*). There is one area: its border and its ground stay while the tabs change, and
  *  the words in it pass. [deeds] has one for each tab, or null where the place has its own: a session,
  *  whose prompt is there, or a shell. It steps aside while something else on the page is written in.
- *  [opened] is what it is open for, kept by the caller, as the page is built anew when the phone is folded. */
+ *  [opened] is what it is open for, kept by the caller, as the page is built anew when the phone is folded. While it is
+ *  open [notices] are over it, at the head: what a page says at its foot lies under it, that a start was refused too. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<String?>, content: @Composable () -> Unit) {
+fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<String?>, notices: SnackbarHostState, content: @Composable () -> Unit) {
     val deed = deeds[tab]
     val here = "$tab/${deed?.key}"
     val open = opened.value == here
@@ -134,6 +137,7 @@ fun Area(deeds: List<Deed?>, tab: Int, passing: Passing, opened: MutableState<St
         // What lies behind the open sheet is behind it for a screen reader too.
         Box(Modifier.fillMaxSize().padding(bottom = if (there) RISING * grown else 0.dp).then(if (open) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
         if (there) Edge(deeds, tab, passing, open) { opened.value = if (it) here else null }
+        if (open) Notices(notices, Modifier.align(Alignment.TopCenter))
     }
 }
 

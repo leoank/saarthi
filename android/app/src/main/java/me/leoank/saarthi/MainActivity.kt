@@ -56,7 +56,8 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             SaarthiTheme {
-                SheetHost { App(requested.value, consumed = { requested.value = null }, paired.value, pairedSeen = { paired.value = null }) }
+                val notices = remember { SnackbarHostState() }
+                SheetHost(notices) { App(notices, requested.value, consumed = { requested.value = null }, paired.value, pairedSeen = { paired.value = null }) }
             }
         }
     }
@@ -184,6 +185,7 @@ private fun PaneHeader(w: Workspace, focused: Boolean, swap: (() -> Unit)?, asid
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun App(
+    snackbar: SnackbarHostState,
     requested: Pair<String, String>?,
     consumed: () -> Unit,
     paired: String? = null,
@@ -288,7 +290,6 @@ fun App(
         places.removeAll { it.screen.key() == s.key() }
         places.add(0, Place(tab, s))
     }
-    val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { conn.messages.collect { snackbar.showSnackbar(it) } }
     LifecycleResumeEffect(Unit) {
         conn.resumed()
@@ -431,7 +432,7 @@ fun App(
     }
     @Composable
     fun Over(i: Int, width: Dp, chosen: Screen? = null, content: @Composable () -> Unit) =
-        Page(width) { Area(Workspace.entries.map { deed(it, if (settings) Screen.More else screenOf(it, i).let { s -> if (s == chosen && s is Screen.Session) s.list() ?: s else s }) }, front(i).ordinal, slots[i].passing, slots[i].opened, content) }
+        Page(width) { Area(Workspace.entries.map { deed(it, if (settings) Screen.More else screenOf(it, i).let { s -> if (s == chosen && s is Screen.Session) s.list() ?: s else s }) }, front(i).ordinal, slots[i].passing, slots[i].opened, snackbar, content) }
 
     /** A screen in pane [i], the workspace's own back stack moving as it is used. [here] is what was chosen
      *  from it and stands at its right, [beside] says that its own list stands at its left. */
