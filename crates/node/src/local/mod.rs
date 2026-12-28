@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use saarthi_harness::{Origin, wire};
+use saarthi_harness::{MESSAGES, Origin, wire};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{self, PendingKind, PendingRequest, resolution};
@@ -148,9 +148,9 @@ impl Local {
         let harness = |name: String| {
             let harness = self.parts.sessions.harness_called(&name).ok()?;
             let modes = harness.starts_in().iter().map(|m| m.to_string()).collect();
-            let own_login = !harness.takes_accounts();
+            let own_login = !harness.takes(MESSAGES, "oauth-token");
             let caps = Some(wire::caps(&harness.caps(Origin::Spawned)));
-            Some(Harness { name, caps, modes, own_login, only_boxed: harness.only_boxed() })
+            Some(Harness { name, caps, modes, own_login, only_boxed: harness.only_boxed(), ..Default::default() })
         };
         let profile = |p: v1::LaunchProfile| Profile {
             name: p.name,

@@ -482,6 +482,18 @@ message Spawn {
 // One of the hub's accounts, by its name: its token never leaves the hub (ADR-0051).
 message Account {
   string name = 1;
+  // Of a server of the hub's owner's own (ADR-0108): what it is called, and its models, which the harness has to be told. Of
+  // Anthropic's neither is said. A node before 0.32 reads neither, and is not asked.
+  string provider = 2;
+  repeated ServedModel models = 3;
+}
+
+message ServedModel {
+  string id = 1;                // what the server calls it
+  uint64 context = 2;
+  uint64 output = 3;            // its longest answer
+  bool images = 4;              // it takes pictures
+  map<string, string> efforts = 5; // the harness's levels, each as the server says it; none: it has no levels
 }
 
 // Continues the finished session named by the command's session_id headless, in place

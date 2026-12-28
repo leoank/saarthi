@@ -101,7 +101,7 @@ fn pi_works_in_a_sandbox_and_what_holds_its_calls_is_out_of_its_reach() {
     let ask = format!("do: {} ;; echo", calls.join(" && "));
     let (given, name) = (Default::default(), "anthropic/claude-sonnet-5-6");
     // Under an account that it has no use for it is not started here either.
-    let work_account = saarthi_proto::node::v2::Account { name: "work".into() };
+    let work_account = saarthi_proto::node::v2::Account { name: "work".into(), ..Default::default() };
     let account = Some(&work_account);
     let e = node.spawner().spawn("pi", &id, &cwd, &ask, name, false, "bypassPermissions", "box", account, &given);
     assert!(world.rt.block_on(e).unwrap_err().to_string().contains("`local`"));

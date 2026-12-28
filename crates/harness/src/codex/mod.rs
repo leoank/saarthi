@@ -69,7 +69,7 @@ impl Harness for Codex {
     }
 
     /// Until the hub has accounts of its provider (ADR-0108).
-    fn takes_accounts(&self) -> bool {
+    fn takes(&self, _: &str, _: &str) -> bool {
         false
     }
 

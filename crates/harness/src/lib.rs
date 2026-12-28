@@ -22,6 +22,10 @@ pub mod wire;
 
 use fact::{Fact, Status};
 
+/// What a provider of a model speaks: Anthropic's API, and OpenAI's completions, as servers of one's own do.
+pub const MESSAGES: &str = "messages";
+pub const COMPLETIONS: &str = "completions";
+
 pub trait Harness: Send + Sync + 'static {
     /// `Session.harness`.
     fn id(&self) -> &'static str;
@@ -34,9 +38,10 @@ pub trait Harness: Send + Sync + 'static {
     fn config(&self, home: &Path) -> PathBuf {
         home.join(format!(".{}", self.folder()))
     }
-    /// Whether the hub's accounts are any use to it.
-    fn takes_accounts(&self) -> bool {
-        true
+    /// Whether it runs under an account of the hub's whose provider `speaks` this ([`MESSAGES`], [`COMPLETIONS`]) and that is
+    /// of this `kind`, `oauth-token` or `api-key` (ADR-0108).
+    fn takes(&self, speaks: &str, _kind: &str) -> bool {
+        speaks == MESSAGES
     }
     /// Whether it is run in a sandbox alone, and never on the host.
     fn only_boxed(&self) -> bool {
@@ -264,6 +269,8 @@ pub struct Launch<'a> {
     pub ask: Option<AskTool<'a>>,
     /// Its API requests go through the node, so it cannot read its account's settings.
     pub proxied: bool,
+    /// The server whose account it is under, of one that the harness does not know.
+    pub server: Option<Served<'a>>,
     /// Nobody trusted the folder it is started in: it goes by its person's own settings and by none of that's (ADR-0114).
     pub alone: bool,
     /// What it is told beside the harness's own prompt and the node's.
@@ -285,6 +292,38 @@ pub struct Launch<'a> {
     /// The text of [`Harness::login`]'s file and of [`Harness::project_file`]'s; empty for none.
     pub login: &'a str,
     pub project: &'a str,
+}
+
+/// A server of somebody's own that speaks [`COMPLETIONS`], and its models.
+#[derive(Debug, Clone, Copy)]
+pub struct Served<'a> {
+    pub name: &'a str,
+    pub models: &'a [ServedModel],
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServedModel {
+    pub id: String,
+    pub context: u64,
+    pub output: u64,
+    pub images: bool,
+    /// The harness's levels, each as the server says it.
+    pub efforts: BTreeMap<String, String>,
+}
+
+impl<'a> Served<'a> {
+    /// The model that somebody means who writes it with the server's name before it, or without; the first, who names none.
+    pub fn model(self, said: &str) -> Result<&'a str, String> {
+        let ids = || self.models.iter().map(|m| m.id.as_str());
+        if said.is_empty() {
+            return ids().next().ok_or_else(|| format!("{} has no model", self.name));
+        }
+        let bare = said.strip_prefix(self.name).and_then(|s| s.strip_prefix('/'));
+        let is = |name: &str| ids().find(|id| *id == name);
+        is(said)
+            .or_else(|| bare.and_then(is))
+            .ok_or_else(|| format!("{} has no model {said}, but {}", self.name, ids().collect::<Vec<_>>().join(", ")))
+    }
 }
 
 /// An MCP server that a session is lent.
