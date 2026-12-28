@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import uniffi.saarthi_core.runsUnder
 import uniffi.saarthi_core.NotebookInfo
 import uniffi.saarthi_core.shortPath
 
@@ -58,13 +59,13 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         val node = conn.node(lab.nodeId)
         val account = token ?: node?.defaultClaudeToken.orEmpty()
         var choosing by remember { mutableStateOf<Choosing?>(null) }
-        // The account's models from the hub, newest first (ADR-0093).
-        LaunchedEffect(Unit) { conn.loadModels() }
-        val llms = conn.modelChoices(account)
+        LaunchedEffect(lab.nodeId, token) { conn.loadStartModels(lab.nodeId, "", token) }
+        val llms = conn.startModels(lab.nodeId, "", token).choices
+        val accounts = conn.claudeTokens.filter { runsUnder(it, "") }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Pick("machine", "notebook", lab.namespace, seal = node?.name) { choosing = Choosing.Book }
             Pick("folder", "kind", projectKinds.first { it.first == kind }.second) { choosing = Choosing.Kind }
-            if (conn.claudeTokens.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
+            if (accounts.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
             Pick("model", "model", (llms.firstOrNull { it.value == llm }?.label ?: llm).lowercase().ifEmpty { "the account's" }) { choosing = Choosing.Model }
             Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
             Lines(foot = 11.dp, hang = true) {
@@ -90,7 +91,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
             Choosing.Kind -> ChoiceSheet(Pane.NewProject, "what kind", projectKinds, kind, done) { kind = it }
             Choosing.Account -> ChoiceSheet(
                 Pane.Accounts, "account",
-                listOf(Triple("\u0000", node?.defaultClaudeToken.orEmpty().ifEmpty { "own login" }, "${node?.name}'s default")) + conn.claudeTokens.filter { it.name != node?.defaultClaudeToken }.map { Triple(it.name, it.name, "") },
+                listOf(Triple("\u0000", node?.defaultClaudeToken.orEmpty().ifEmpty { "own login" }, "${node?.name}'s default")) + accounts.filter { it.name != node?.defaultClaudeToken }.map { Triple(it.name, it.name, "") },
                 token ?: "\u0000", done,
             ) { token = if (it == "\u0000") null else it }
             Choosing.Model -> ChoiceSheet(Pane.Model, "model", llms.map { Triple(it.value, it.label, it.detail) }, llm, done) { llm = it }

@@ -71,8 +71,8 @@ import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.saarthi_core.ModelList
 import uniffi.saarthi_core.ClaudeTokenInfo
-import uniffi.saarthi_core.ModelChoice
 import uniffi.saarthi_core.ModelInUse
 import uniffi.saarthi_core.QueuedPrompt
 import uniffi.saarthi_core.SessionInfo
@@ -502,44 +502,49 @@ internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, dismiss
 /** How the core marks an alias, which always names a line's newest. */
 internal const val LATEST = " (latest)"
 
-/** Picks a model and an effort for the session: a tap switches it, from the next reply on. The
- *  models are the aliases and the session's account's list ([choices], ADR-0093), then Claude
- *  Code's default; the efforts those the model takes. Under them what is left to think with. The efforts and that stand still.
- *  Where there is no list one writes the model, and [without] says why there is none. */
+/** Picks a model, for a start or for a session, and for the session an effort: a tap switches it, from the next reply on. The
+ *  lines are what the hub has for this machine, agent and account ([ModelList]), then the default; the efforts those the
+ *  model takes. Where there is no list one writes the model, under why there is none. The efforts, and what is left to think
+ *  with, stand still at the foot. */
 @Composable
-internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: ClaudeTokenInfo?, without: String?, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
+internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenInfo?, start: Boolean = false, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
     val p = paint
-    val rows = if (choices.isEmpty()) emptyList() else choices.drop(1) + ModelChoice("default", "Default", "what the account picks", EFFORTS)
+    val usual = list.choices.firstOrNull()
+    val rows = list.choices.drop(1) + listOfNotNull(usual?.copy(value = if (start) "" else "default"))
     // What runs now: its model's line ("Opus 5.6"), else its alias.
     val nowLabel = now?.label.orEmpty()
-    val nowValue = rows.firstOrNull { it.label == nowLabel }?.value
-        ?: nowLabel.substringBefore(' ').lowercase().takeIf { a -> rows.any { it.value == a } }.orEmpty()
-    val efforts = rows.firstOrNull { it.value == nowValue }?.efforts ?: EFFORTS
+    val nowValue = rows.firstOrNull { nowLabel.isNotEmpty() && (it.label == nowLabel || it.value == nowLabel) }?.value
+        ?: nowLabel.substringBefore(' ').lowercase().takeIf { a -> rows.any { it.value == a } } ?: if (start && nowLabel.isEmpty()) "" else null
+    // Another agent names its models by who has them: a name so long has a line of its own.
+    val long = rows.any { it.detail.length > 24 && '/' in it.detail }
     // The models scroll, and the effort stands at the foot, so that a long list hides neither that there is one nor which.
-    val list = rememberScrollState()
-    val row = with(LocalDensity.current) { 48.dp.toPx() * grown }
-    LaunchedEffect(Unit) { list.scrollTo(((rows.indexOfFirst { it.value == nowValue } - 1) * row).roundToInt().coerceAtLeast(0)) }
+    val scroll = rememberScrollState()
+    val row = with(LocalDensity.current) { (if (long) 56 else 48).dp.toPx() * grown }
+    LaunchedEffect(Unit) { scroll.scrollTo(((rows.indexOfFirst { it.value == nowValue } - 1) * row).roundToInt().coerceAtLeast(0)) }
     Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
-    Column(Modifier.weight(1f, fill = false).verticalScroll(list)) {
+    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
         for (c in rows) {
             val on = c.value == nowValue
-            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = 19.dp, hang = true) {
-                Line(Modifier.step(29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { Words(listOf(if (c.label.endsWith(LATEST)) "latest" else "", if (enlarged) "" else c.detail).filter { it.isNotEmpty() }.joinToString(", "), Modifier.widthIn(max = LocalPage.current * 0.38f), color = p.textDim) }) {
+            val detail = listOf(if (c.label.endsWith(LATEST)) "latest" else "", if (enlarged && !long) "" else c.detail).filter { it.isNotEmpty() }.joinToString(", ")
+            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = if (long) 13.dp else 19.dp, hang = true) {
+                Line(Modifier.step(if (long) 23.dp else 29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { if (!long) Words(detail, Modifier.widthIn(max = LocalPage.current * 0.38f), color = p.textDim) }) {
                     Words(c.label.removeSuffix(LATEST), color = if (on) p.text else p.textSoft, strong = on)
                 }
+                if (long) Line(Modifier.step(20.dp)) { Words(detail, color = p.textDim, lines = 2) }
             }
         }
     }
-    if (without != null) {
+    if (list.unlisted.isNotEmpty()) {
         var written by remember { mutableStateOf(TextFieldValue()) }
         Lines(Modifier.imePadding(), foot = 11.dp, hang = true) {
+            Line(Modifier.step(28.dp)) { Words(list.unlisted, color = p.textSoft, lines = 4) }
             ButtonLine(Modifier.step(33.dp), sign = { GlyphSign("prompt", p.text) }, buttons = {
-                GlyphButton("enter", "Switch to it", p.text, enabled = written.text.isNotBlank()) { pick(written.text.trim(), "") }
-            }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "another model", waits = false) }
-            Line(Modifier.step(24.dp)) { Words(without, color = p.textDim, lines = 3) }
+                GlyphButton("enter", "Take this one", p.text, enabled = written.text.isNotBlank()) { pick(written.text.trim(), "") }
+            }) { Writing(written, { written = it.copy(text = it.text.replace("\n", "")) }, "the model, as it is called there", waits = false) }
         }
     }
-    if (choices.isNotEmpty()) {
+    val efforts = rows.firstOrNull { it.value == nowValue }?.efforts ?: usual?.efforts.orEmpty()
+    if (!start && usual != null) {
         val chosen = efforts.indexOf(now?.effort.orEmpty())
         Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty().takeIf { chosen >= 0 }.orEmpty())
         // As high without an effort as with one: nothing moves as another model is picked.
@@ -548,9 +553,9 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
             efforts.forEachIndexed { i, e ->
                 Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = if (enlarged) 1.dp else 0.dp).height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
+                        Box(Modifier.fillMaxWidth().padding(horizontal = if (enlarged) 1.dp else 0.dp).height((8 + 7 * i.coerceAtMost(5)).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
                     }
-                    Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
+                    Words(when (e) { "medium" -> "med"; "minimal" -> "min"; else -> e }, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
                 }
             }
         }

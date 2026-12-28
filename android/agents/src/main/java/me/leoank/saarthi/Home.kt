@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import uniffi.saarthi_core.unansweredSays
 import uniffi.saarthi_core.Kin
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.PendingInfo
@@ -298,8 +299,8 @@ private fun askLine(p: PendingInfo): String =
     p.questions.firstOrNull()?.question?.let { "asks: ${shownName(it)}" }
         ?: "allow ${pendingLine(p).removePrefix("Bash  ")}"
 
-/** How many agents work while Claude waits for them, else what it said last. */
-private fun now(s: SessionInfo): String = if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }
+/** That its model does not answer; how many agents work while Claude waits for them, else what it said last. */
+private fun now(s: SessionInfo): String = s.unanswered?.let { unansweredSays(it, System.currentTimeMillis()) } ?: if (s.busy) lastLine(s) else agentsSaid(s.agents).ifEmpty { lastLine(s) }
 
 /** The opening of the last reply, without its Markdown. */
 private fun lastLine(s: SessionInfo): String = plainText(s.lastReply).replace(Regex("(^| )[#>]+ "), " ").trim().ifEmpty { "no reply yet" }

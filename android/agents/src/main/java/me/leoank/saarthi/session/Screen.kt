@@ -41,12 +41,12 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import uniffi.saarthi_core.unansweredSays
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.QuotaInfo
 import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.folderSays
-import uniffi.saarthi_core.harnessWord
 import uniffi.saarthi_core.quotaOfSession
 import uniffi.saarthi_core.sessionWorking
 import uniffi.saarthi_core.typedAnswer
@@ -179,6 +179,8 @@ fun SessionScreen(
                 quota = quota, lost = model.conn.lost(s), page = pageOf(nodeId, sessionId),
                 // What changes how one goes on is said without being asked for.
                 lines = listOfNotNull(
+                    // It works still, and this goes by itself: nobody is called.
+                    s.unanswered?.let { HeadLine("no answer", "model", unansweredSays(it, System.currentTimeMillis()), "", go = null) },
                     model.conn.whoBegan(s).ifEmpty { null }?.let { by -> val from = model.conn.starterOf(s); HeadLine("by another", "next".takeIf { from != null }, by, "Open the session that started it", go = from?.let { { openKin(it) } }) },
                     if (started.isEmpty()) null else started.count { model.pendingFor(it).isNotEmpty() }.let { ask ->
                         HeadLine(if (ask == 0) "${started.size} started" else "$ask of ${started.size} asks", "next", "started ${started.size} other" + if (started.size == 1) "" else "s", "Show those it started", hot = ask > 0, hotWords = false, end = if (ask == 0) "live" else if (ask == 1) "1 needs you" else "$ask need you") { showStarted = true }
@@ -351,15 +353,9 @@ fun SessionScreen(
     }
 
     if (pickModel) {
-        LaunchedEffect(Unit) { model.conn.loadModels() }
         val conn = model.conn
-        val claudes = s.harness.isEmpty() || s.harness == "claude-code"
-        val without = when {
-            !claudes -> "Which models ${harnessWord(s.harness)} has on ${conn.node(s.nodeId)?.name ?: "its machine"} the hub does not know. Write one as it names it."
-            conn.models[s.claudeToken].isNullOrEmpty() -> "The hub has no list of the models that " + (if (s.claudeToken.isEmpty()) "the machine's own login has." else "${s.claudeToken} has.")
-            else -> null
-        }
-        ModelSheet(model.modelOf(s), if (claudes) conn.modelChoices(s.claudeToken) else emptyList(), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, without, dismiss = { pickModel = false }) { m, e ->
+        LaunchedEffect(Unit) { conn.loadSessionModels(s) }
+        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
             modelChanged = true
         }
