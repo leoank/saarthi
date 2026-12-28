@@ -115,7 +115,7 @@ def fork(to):
 
 
 def end_and_resume():
-    form(), begin("Count the words")
+    form(), pick("project", "none"), begin("Count the words")
     menu("end the session")
     tap("end it")
     # It is at the head of the earlier ones, the way to which is under the list.
