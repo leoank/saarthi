@@ -19,6 +19,10 @@ pub struct Codex;
 /// `manual` asks before every command and every change. There is none between the two: a change may go by a link to where the
 /// person's own git runs what it finds, and only the disk says where a path leads.
 pub const MODES: [&str; 2] = ["manual", "bypassPermissions"];
+/// The same as a session that runs calls them.
+const RUNS_IN: [&str; 2] = ["default", MODES[1]];
+/// By which rules Codex asks in each.
+const POLICIES: [&str; 2] = ["untrusted", "never"];
 pub const EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultra"];
 
 /// The version that all of this was tried with, and the first that is started. Of another one it is not known.
@@ -57,6 +61,7 @@ impl Harness for Codex {
             steer: true,
             gate: true,
             models: true,
+            modes: RUNS_IN.map(String::from).into(),
             efforts: EFFORTS.map(String::from).into(),
             resume: true,
             fork: true,
@@ -66,6 +71,14 @@ impl Harness for Codex {
 
     fn starts_in(&self) -> &'static [&'static str] {
         &MODES
+    }
+
+    fn start_of<'a>(&self, mode: &'a str) -> &'a str {
+        if mode == RUNS_IN[0] { MODES[0] } else { mode }
+    }
+
+    fn usual_mode(&self) -> &'static str {
+        RUNS_IN[0]
     }
 
     /// Until the hub has accounts of its provider (ADR-0108).

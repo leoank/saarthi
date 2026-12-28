@@ -79,6 +79,11 @@ pub trait Harness: Send + Sync + 'static {
     fn start_of<'a>(&self, mode: &'a str) -> &'a str {
         mode
     }
+    /// The mode, as a running session calls it, that a start without one has, of a harness whose modes are ours: its person has no
+    /// setting for it, so that a session goes on in the one that it was in. Empty for one whose person has.
+    fn usual_mode(&self) -> &'static str {
+        ""
+    }
     /// Whether a session in this mode changes nothing: it reads and plans.
     fn only_plans(&self, _mode: &str) -> bool {
         false
@@ -298,6 +303,8 @@ pub struct Launch<'a> {
     pub records: &'a str,
     /// A word that nobody else knows and no other start has, and the time, as RFC 3339 has it.
     pub word: &'a str,
+    /// Another, for the driver alone: it is in no file, no argument and no variable that a session could read.
+    pub secret: &'a str,
     pub now: &'a str,
     /// The text of [`Harness::login`]'s file and of [`Harness::project_file`]'s; empty for none.
     pub login: &'a str,
@@ -453,6 +460,8 @@ pub enum Signal {
         session: Option<String>,
         caps: Option<Caps>,
     },
+    /// A call that was held is let go, by its [`Gate::id`]: the mode that the session is in now asks nobody.
+    Free(String),
     /// Something about the session for its person to read, that no record of the harness's has.
     Note(String),
     /// It came up as it must not be used, and why: nothing was asked of it.

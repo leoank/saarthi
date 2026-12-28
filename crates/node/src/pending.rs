@@ -46,6 +46,8 @@ pub struct Pending {
 struct Held {
     request: PendingRequest,
     questions: Vec<Question>,
+    /// Which call of its session's it is about, by the harness's word for it.
+    call: String,
     release: oneshot::Sender<(Decision, PendingClosed)>,
 }
 
@@ -107,7 +109,7 @@ impl Pending {
         };
         let id = request.id.clone();
         let (release, released) = oneshot::channel();
-        let held = Held { request: request.clone(), questions: gate.questions.clone(), release };
+        let held = Held { request: request.clone(), questions: gate.questions.clone(), call: gate.id.clone(), release };
         self.held.lock().await.insert(id.clone(), held);
         self.outbox.pending(request.clone()).await;
 
@@ -193,6 +195,17 @@ impl Pending {
         self.ended(&closed);
         let _ = h.release.send((decision, closed));
         Ok(())
+    }
+
+    /// Lets a call go that nobody has to decide any more, as its session is in another mode now.
+    pub async fn frees(&self, session_id: &str, call: &str) {
+        let mut held = self.held.lock().await;
+        let of = |h: &Held| h.request.session_id == session_id && h.call == call;
+        let Some(id) = held.iter().find(|(_, h)| of(h)).map(|(id, _)| id.clone()) else { return };
+        let h = held.remove(&id).expect("just found");
+        let closed = PendingClosed { decision: "allow".into(), ..closed(&id, ReleaseReason::Resolved) };
+        self.ended(&closed);
+        let _ = h.release.send((Decision::Allow, closed));
     }
 
     /// Releases every request held for a session, leaving the decision to its terminal.
