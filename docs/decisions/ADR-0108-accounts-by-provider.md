@@ -1,6 +1,6 @@
 # ADR-0108: An account is a provider's, one table says what each provider needs, and a harness says which accounts it takes
 
-Status: proposed; amended by ADR-0116
+Status: proposed; amended by ADR-0116, and below on 2026-12-28
 Date: 2026-12-25
 Amends: ADR-0039, ADR-0051, ADR-0079, ADR-0092, ADR-0093, ADR-0100
 
@@ -84,16 +84,52 @@ tells them: the `Usage` fact gains a cost, empty when it is not told, and the hu
 - **A cost is kept only of a model that Pi has in its list** (10): of another it makes one up from its neighbour's price.
 - The call between node and hub keeps its name `ClaudeApi` on the wire (3), as nodes of 0.30 and 0.31 speak it. The provider is the account's, so the hub knows it, and no message changes.
 
+**Amended 2026-12-28: a server of one's own is a provider too**, and the first that is built. The owner has a model of their own (`qwen4-35b-a3b` by vLLM, behind a door on loopback that wants a key), which goes well with Pi on the host and
+not at all in a sandbox ([[EXP-20261227-ta95ky]]): there Pi's `models.json` is not, and the address is this machine's, which no sandbox may reach. They were told that it becomes an account on the hub, so that Pi has it in a sandbox and on every machine, with
+the key on the hub alone; that its address stands in the hub's configuration file and never on the page; and that ghost001, where the hub is, needs a way to the model, a small change in rebelfleet that is theirs. "go with your plan for the Pi account". What Pi needs for it was tried in [[EXP-20261228-058fy4]].
+
+- **What the file says** (2). `--model-servers <file>`, TOML, read at start by whoever runs the hub, `services.saarthi-hub.modelServers` in Nix. No secret is in it:
+
+  ```toml
+  [qwen]                                 # the provider's name: letters, digits, `-` and `_`; none of the three above, nor `local`
+  address = "http://127.0.0.1:8767/v1"   # as the hub's machine reaches it; where /chat/completions is
+  [qwen.models.qwen4-35b-a3b]            # what the server calls it
+  context = 1048576
+  output = 32768
+  efforts = { off = "none", low = "low", high = "high", xhigh = "xhigh" }  # Pi's levels, as the server says them; none: it has no levels
+  # images = true                        # it takes pictures
+  ```
+
+  The page and a call can name such a provider for an account, and give the key. They cannot say or change where it is sent. That was the reason against a base address as an account's setting, and it stands: whoever writes this file can read the key anyway.
+- **The address.** `https`, or `http` where nobody else is on the way: loopback, or the tailnet (an address of `100.64.0.0/10` or `fd7a:115c:a1e0::/48`, or a name under `.ts.net`). Any other `http` is refused at the start with the reason, as the key would go in the clear. No user, query or
+  fragment in it. A redirect is not followed, and no proxy of the hub's environment is used.
+- **What goes through** (3): `POST /v1/chat/completions`, which the relay asks of `<address>/chat/completions`, and nothing else. Of a session's headers only `content-type` and `accept` go on: the person's own Pi may add others for a provider of that name. The body's `model` has to be one of the file's, as Pi sends any name that it is given;
+  another is a 403 that lists them. A 401, a 403 and a redirect are answered in the hub's words, the key is covered in every other answer, and of the head only the named headers go back, as for all since 2026-12-26.
+- **Models come from the file, not from the server** (9). Its list has names alone, and Pi needs the context, the longest answer and the levels. A model that is added to the server is added to the file, and the hub started again. `Accounts.Models` gives them with their efforts.
+- **Pi is told by our extension** (7), which registers the provider with these models and a dummy, so Pi's `models.json` is not needed and not changed. Requests of a model go over the node's socket by a mark that the extension sets for this provider, not by their host: so a `models.json` of the person's with the same name and another address and key changes nothing.
+  Another provider's model is refused by the extension. The node hears what to register with the start: `Account` in `node.v2` gains the provider and its models, which a node before 0.32 does not read, so **a hub asks for a machine of 0.32** for it and says so.
+- **Which harness takes it** (4): one that speaks OpenAI's completions. `Harness::takes` has what a provider speaks and the account's kind, and no provider's name: `messages` for Anthropic, `completions` for a server of one's own. Pi takes `completions` with an `api-key`; Claude Code `messages` with both kinds.
+- **What it used** (10). Tokens, from the last piece of an answer, with the cached ones taken out of the input. A quota on such an account is in tokens alone; in per cent of a window it is refused. No price and no worth: nobody has a price for it. Of an answer that is cut only the letters are known.
+- **A default** (6) by harness: the machine's account for `claude-code` stays where it is, others stand in a table of their own (`node_accounts`, in 0009, which is on no record yet). Of a harness that has no default a start goes by the machine's own login, as now.
+- **What is offered.** Accounts of `anthropic` by `oauth-token`, as ever, and of the servers in the file. The rows of an Anthropic, OpenAI or Google `api-key` wait for a real key to try them with: the page does not offer them, and a line of three words in `--accounts` with one of those names is refused at the start, saying that.
+- **Room for a login that is one person's** (ADR-0116). Two facts of a row and of nobody's code beside it: whether an account of it may be shared (`shares`), and whether a session may be moved to or from it because a limit was reached (`moves_at_limit`). Both are yes for every row there is. The table of accounts needs no column for such a login: its provider and
+  kind say which row it is, and what is sealed is text, so it can hold two tokens as well as one key; that the hub renews it and seals it anew is code to come. **Nothing of it is built.** saarthi moves no session by itself at a limit today, so `moves_at_limit` is only written down here, and comes with the code that would ask it.
+
 ## Alternatives considered
 - **An account with a secret for each provider**, as Pi's `auth.json` is: one name to pick, and Pi could change provider freely. But usage, windows, defaults, policies and what a person may use are all by account, and each would have to become by account and provider.
 - **The key given to the node, in Pi's environment**: the plan's way out had no route worked. One does. It would undo ADR-0051 for the kind of secret that costs money.
 - **A gateway that others make** (LiteLLM and such) behind the hub: many providers at once, and one more service that holds every key. The table is three rows.
 - **Loopback for every harness**: one kind of route. It is out of reach in seatbelt, and any process of the machine may knock on it.
-- **Any base address as an account's setting**: a local model or a proxy with no release of ours. It lets whoever may edit an account send its secret anywhere. A local model needs no secret, so it needs no account either: that is `local`.
+- **Any base address as an account's setting**: a local model or a proxy with no release of ours. It lets whoever may edit an account send its secret anywhere. A local model needs no secret, so it needs no account either: that is `local`. *That was wrong, seen 2026-12-28*: a sandbox and a second machine have neither the address nor the person's configuration, and the owner's server does want a key. The reason against an address that an account's editor may set stands, so it is in the hub's own file.
 - **A provider's OAuth login at the hub** (a ChatGPT plan in Pi or Codex): it refreshes, and a second copy revokes the first (ADR-0018, ADR-0039). Such a login stays the machine's own, `local`. *Open again since 2026-12-27*, as the owner has no other of OpenAI's: what has to be asked is in ADR-0116.
 - **A subscription's token in Pi**, which has a way for it: against the terms as I read them.
 
+- **The server's address opened to a sandbox** (ADR-0105), with the key in it: the wall is there for the machine's own addresses, and the key would be the session's to read. It would work on that one machine.
+- **The address in the hub's option for each account** (`--accounts`): the file is for secrets, and an account added on the page could have none.
+- **The models asked of the server**, with the rest guessed: vLLM says a context in a field of its own, the owner's door leaves it out, and a wrong one has Pi cut a conversation too late.
+
 ## Consequences
+- A server of one's own is as far away as the hub: with the hub away a session on it waits, as on every account of the hub's, though the model may be on the same machine. `--own-login` is the way then, on the host.
 - Policies on `UseAccount` hold as they are, for every provider.
 - An API key has no quota that stops it: a session left running spends money. The provider's own limit on the key is the guard, and the guide has to say so. saarthi counts and does not stop.
 - The owner needs keys of his own at each provider for a session of Pi's through the hub. With `local` it needs what his `~/.pi` has.
