@@ -145,13 +145,13 @@ def work(now, ago):
         id=id, person=person, cwd="" if at.startswith("github") else at, remote=at if at.startswith("github") else "", node=node, project=name, others=others, sessions=sessions, may=True, set_by="",
     )  # fmt: skip
     ids = iter(range(100, 200))
-    session = lambda title, state, person, node, by, last=now, held=None: dict(
-        id=f"s_{next(ids)}", node_id=node, node=node, state=state, title=title, person=person, last_ms=last, by=by, held=held, may=True,
+    session = lambda title, state, person, node, by, last=now, held=None, unanswered=None: dict(
+        id=f"s_{next(ids)}", node_id=node, node=node, state=state, title=title, person=person, last_ms=last, by=by, held=held, unanswered=unanswered, may=True,
     )  # fmt: skip
     by_rule, by = dict(rule="parcel"), lambda who: dict(person=who)
     parcel = [
         session("Split the address form in two", "needs", "tomas", "heron", by_rule),
-        session("A refund is sent twice when the bank asks again", "works", "maya", "heron", by_rule),
+        session("A refund is sent twice when the bank asks again", "works", "maya", "heron", by_rule, unanswered=dict(since_ms=ago(m=3), why="429: rate limit")),
         session("Postcodes with a space in them", "ready", "maya", "kestrel", by_rule),
         session("Courier prices from the new sheet", "ready", "maya", "laptop", by("maya")),
         session("Print twelve labels on a page", "ended", "tomas", "heron", by("tomas"), ago(h=26)),

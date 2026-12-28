@@ -224,6 +224,8 @@ impl Hub {
                 "id": s.id, "node_id": s.node_id, "node": nodes.get(&s.node_id), "state": state,
                 "title": title(&k),
                 "person": self.authz.whose(s), "last_ms": last(s).unwrap_or(now), "by": set,
+                // That its model does not answer, while it works.
+                "unanswered": k.unanswered.as_ref().filter(|_| state == "works").map(|u| json!({"since_ms": u.since_ms, "why": u.why})),
                 // Of which it is for whoever decides, where that is another (ADR-0117, 6).
                 "held": k.sources.held().get(PROJECT).map(|value| json!({"project": value})),
                 "may": self.authz.allows(who, "SetLabels", Res::Session { node: &s.node_id, id: &s.id }, json!({})),
