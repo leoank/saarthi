@@ -184,6 +184,8 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                         val n = leaves(size.width.toDp())
                         val head = 20.dp.toPx()
                         val bottom = size.height - foot.toPx()
+                        val upper = strip(s, p, head, n, down = true)
+                        val lower = strip(s, p, bottom, n, down = false)
                         onDrawWithContent {
                             val stands = at.value.y + head
                             val base = (under?.takeIf { !it.goes }?.line ?: brim.top).let { if (it.isNaN()) at.value.y + bottom else it }
@@ -197,8 +199,8 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                             drawRect(p.ground, Offset(0f, top), Size(size.width, pane - top))
                             drawRect(p.ground.copy(alpha = (r.there / 0.35f).coerceAtMost(1f)), Offset(0f, pane), Size(size.width, bottom - pane))
                             clipRect(top = top) { this@onDrawWithContent.drawContent() }
-                            border(s, p, top, n, null, down = true)
-                            border(s, p, bottom, n, null, down = false)
+                            with(upper) { draw(top) }
+                            with(lower) { draw(bottom) }
                         }
                     }
                     .padding(top = 26.dp, bottom = foot + 6.dp)

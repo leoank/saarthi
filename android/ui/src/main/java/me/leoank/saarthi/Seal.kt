@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
@@ -100,7 +102,8 @@ fun Seal(name: String, size: Dp, modifier: Modifier = Modifier, off: Boolean = f
     val fill = if (off) p.leaves[0] else stone.figure
     val edge = if (off) p.textDim else stone.edge
     val big = size >= 28.dp
-    Canvas(modifier.size(size)) {
+    // Laid down as a picture while a page moves: an animal's tone is some hundred dots.
+    Canvas(modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         units(Offset.Zero, this.size.width / 64f) {
             // The tile.
             val round = CornerRadius(if (big) 2.5f else 4f)
@@ -144,7 +147,7 @@ private fun DrawScope.figure(figure: Figure, size: Dp, off: Boolean, ground: Col
             for (j in -6 until 40) for (i in 0 until 44) {
                 val at = Offset(i * pitch + if (j % 2 != 0) pitch / 2 else 0f, j * pitch * 0.87f)
                 val t = at.x * a + at.y * c + e
-                if (t > 0.08f) drawCircle(shade, pitch * 0.5f * sqrt(min(t, 0.92f)), at)
+                if (t > 0.08f && b.inflate(pitch).contains(at)) drawCircle(shade, pitch * 0.5f * sqrt(min(t, 0.92f)), at)
             }
             drawContext.canvas.restore()
         }
