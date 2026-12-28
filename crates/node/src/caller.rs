@@ -1,7 +1,7 @@
 //! Who is at the other end of a connection to the hook port (ADR-0115): only this user's programs may post there, and no web
 //! page in their browser. The system says whose program has the other end ([[EXP-20261226-sazn08]]), so no hook has a word in it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -423,6 +423,8 @@ mod system {
 
 #[cfg(target_os = "macos")]
 mod system {
+    use std::collections::HashMap;
+
     use super::*;
 
     /// The list that `netstat` reads, of every socket with its user, which stays when its program is gone. No public header has
