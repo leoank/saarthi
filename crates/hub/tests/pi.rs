@@ -899,12 +899,28 @@ async fn the_mode_of_a_session_of_pi_is_told_and_changed_while_it_runs() {
     soon(fork.wait()).await.unwrap();
     assert_eq!(mode(&fork).await, "acceptEdits");
 
-    // Who may not start one there that asks for nothing may not make one of it.
+    // Who may not start one there that asks for nothing may not make one of it, nor go on with one that came to be so before.
+    sets(&s, "bypassPermissions").await.unwrap();
     let text = r#"forbid (principal, action == Saarthi::Action::"Spawn", resource) when { context.mode == "bypassPermissions" };"#;
     let policy = v2::SetPolicyRequest { id: "asks".into(), text: text.into() };
     hub.ask(policy, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();
+    let e = soon(s.fork().prompt("do: say x").into_future()).await.err().expect("refused").to_string();
+    assert!(e.contains("not allowed: Spawn"), "{e}");
+    s.kill().await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    let e = soon(s.resume().prompt("do: say x").into_future()).await.expect_err("refused").to_string();
+    assert!(e.contains("not allowed: Spawn"), "{e}");
+    assert_eq!(s.get().await.unwrap().state(), v2::State::Ended);
+    // In another it goes on, by a fork that names it, and is not switched back.
+    let mut s = soon(s.fork().mode("acceptEdits").prompt("do: say on").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "on");
     assert!(sets(&s, "bypassPermissions").await.is_err());
     assert_eq!(mode(&s).await, "acceptEdits");
     sets(&s, "default").await.unwrap();
+    // One in the usual mode is gone on with by whoever may start one that names none.
+    s.kill().await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    soon(s.resume().prompt("do: say still").into_future()).await.unwrap();
+    assert_eq!((soon(s.wait()).await.unwrap().reply.as_str(), mode(&s).await.as_str()), ("still", "default"));
     laptop.stop().await;
 }

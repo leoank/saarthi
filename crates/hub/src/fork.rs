@@ -17,7 +17,7 @@ use sqlx::{Row, SqliteConnection};
 use tonic::Status;
 
 use crate::authz::{account_context, spawn_context};
-use crate::control::{Attempt, Begun, Beside, LINE_WAIT, goes_on_in, internal, made_before};
+use crate::control::{Attempt, Begun, Beside, LINE_WAIT, as_a_start_names, goes_on_in, internal, made_before};
 use crate::db::{Db, Held};
 use crate::labels::Setter;
 use crate::live::CARRY_TIMEOUT;
@@ -448,7 +448,15 @@ impl Hub {
         // its project's memory along), and starting one on the target as a spawn there would.
         self.may_session(client, "Resume", &r.node_id, &r.session_id, account_context(&under.name)).await?;
         let account = self.account(&under)?;
-        let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model, &beside.mode);
+        let (mode, named) = match beside.mode.is_empty() {
+            true => {
+                let mode = goes_on_in(&parent.harness, &parent.permission_mode);
+                let named = as_a_start_names(&parent.harness, &mode);
+                (mode, named)
+            }
+            false => (beside.mode.clone(), beside.mode.clone()),
+        };
+        let context = spawn_context(&r.to_node_id, &profile, &under.name, &under.model, &named);
         let _place = self.may_start(client, by, &r.to_node_id, context).await?;
         self.goes_with(&r.to_node_id, &parent.harness, &under.name, &under.model).await?;
         // `both` are its labels, and its directory's rules give it what it has none of.
@@ -458,13 +466,9 @@ impl Hub {
         let was = self.held(&parent.id).await?;
         let (held, without) = beside.held(&was);
         self.may_hold(client, &r.to_node_id, &held.bounds, &was.bounds, &beside.extras)?;
-        let mode = match beside.mode.is_empty() {
-            true => goes_on_in(&parent.harness, &parent.permission_mode),
-            false => {
-                self.may_change_mode(client, &r.to_node_id, &parent, &beside.mode)?;
-                beside.mode
-            }
-        };
+        if !beside.mode.is_empty() {
+            self.may_change_mode(client, &r.to_node_id, &parent, &mode)?;
+        }
         let Some(harness) = saarthi_harness::named(&parent.harness) else {
             return Err(Status::failed_precondition(format!("the hub reads no records of {}", parent.harness)));
         };

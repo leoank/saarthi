@@ -332,7 +332,7 @@ Every call a client makes is checked by the hub against
 [Cedar](https://www.cedarpolicy.com) policies (ADR-0081): who is asking, what they ask
 (`Prompt`, `Kill`, `Spawn`, `ViewSession`, …), on what (a session, a node, a Claude
 account) and how (a spawn's launch profile and account). A call that does two things is asked for both: words that come with
-an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. A list or the live updates show
+an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
 only what the asker may read.
 
 The hub starts knowing one person, you, as its admin, called `owner` unless you start it with `--owner`: every client in the

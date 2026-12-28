@@ -84,6 +84,14 @@ impl Hub {
     }
 }
 
+/// What the policies are asked with of a session that goes on in a mode by itself: as of a start that names it, or that names none
+/// where it is what such a start has.
+pub(crate) fn as_a_start_names(harness: &str, mode: &str) -> String {
+    let usual = saarthi_harness::named(harness)
+        .is_some_and(|h| mode == h.start_of(if h.usual_mode().is_empty() { "default" } else { h.usual_mode() }));
+    if usual { String::new() } else { mode.into() }
+}
+
 /// Whether a session is kept in a mode that is not this one.
 pub(crate) fn leaves(s: &Session, mode: &str) -> bool {
     let kept = kept_mode(&s.harness, &s.permission_mode);

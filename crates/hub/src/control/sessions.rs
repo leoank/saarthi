@@ -15,8 +15,8 @@ use saarthi_proto::node::v2::{
 use serde_json::json;
 use tonic::Status;
 
-use super::{Attempt, Beside, check_labels, goes_on_in, internal, runs_in};
-use crate::authz::{account_context, spawn_context};
+use super::{Attempt, Beside, as_a_start_names, check_labels, goes_on_in, internal, runs_in};
+use crate::authz::{Res, account_context, spawn_context};
 use crate::db::Held;
 use crate::labels::Setter;
 use crate::live::{CARRY_TIMEOUT, COMMAND_TIMEOUT, News};
@@ -252,6 +252,12 @@ impl Hub {
             Who::Session { .. } => runs_in(&session).to_string(),
             _ => goes_on_in(&session.harness, &session.permission_mode),
         };
+        // It may have come to that one when more was allowed: to go on in it is what a start in it would be.
+        let named = as_a_start_names(&session.harness, &mode);
+        if !named.is_empty() {
+            let start = spawn_context(node, &session.profile, &under.name, &under.model, &named);
+            self.authz.check(client, "Spawn", Res::Node(node), start)?;
+        }
         let own = if matches!(client, Who::Session { .. }) { mode.clone() } else { String::new() };
         let beside = Beside { extras, mode: own, ..Default::default() };
         let (held, without) = beside.held(&was);
