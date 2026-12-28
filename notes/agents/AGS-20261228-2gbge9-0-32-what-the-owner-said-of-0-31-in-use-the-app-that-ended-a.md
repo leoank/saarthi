@@ -104,3 +104,4 @@ something looked torn as the machines came.
 - **Broken and mended on the way**: a page's words that lay over others took their touches; and in the new session the prompt went out of sight under the keyboard, as a line above it came later than before. It now holds its place.
 - **What is left**: a change of tab makes the tabs' words and the edge over them anew. A session's first opening is 9 to 12 ms on the emulator, not less than before.
 - **Not known yet**: how it runs on the owner's phone.
+- **The trial**: all fifteen steps with the APK that is handed over, folding too, and `counts.py` on that same one; no crash. Looked at besides: the filter, the machines, the models, letters at 1.5 with the keyboard, and a change of tab without motion.
