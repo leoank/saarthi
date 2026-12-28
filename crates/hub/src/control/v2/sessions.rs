@@ -72,7 +72,17 @@ fn task(t: BackgroundTask) -> Task {
         command: t.command,
         started_ms: t.started_ms,
         ended_ms: t.ended_ms,
+        exit_code: t.exit_code,
+        ..Default::default()
     }
+}
+
+/// A task with what its machine saw of it in its file.
+fn with(t: Task, looked: &[Task]) -> Task {
+    let Some(l) = looked.iter().find(|l| l.id == t.id) else { return t };
+    let line = |s: &str| s.chars().filter(|c| !c.is_control()).take(200).collect();
+    let (last_line, first_error) = (line(&l.last_line), line(&l.first_error));
+    Task { exit_code: t.exit_code.or(l.exit_code), wrote_ms: l.wrote_ms, last_line, first_error, ..t }
 }
 
 impl Hub {
@@ -579,8 +589,18 @@ impl sessions_server::Sessions for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let node = self.found(&client, &r.session).await?.session.node_id;
-        let CommandResult { output, truncated, .. } = done(self.read_task(&client, &node, &r.session, r.task).await)?;
-        Ok(Response::new(TaskOutputResponse { output, truncated }))
+        let read = done(self.read_task(&client, &node, &r.session, r.task, r.from).await)?;
+        let CommandResult { output, truncated, next, anew, .. } = read;
+        Ok(Response::new(TaskOutputResponse { output, truncated, next, anew }))
+    }
+
+    async fn tasks(&self, request: Request<TasksRequest>) -> Result<Response<TasksResponse>, Status> {
+        let client = self.client(&request)?;
+        let s = self.found(&client, &request.into_inner().session).await?.session;
+        let looked = done(self.look_at_tasks(&client, &s.node_id, &s.id).await)?.tasks;
+        Ok(Response::new(TasksResponse {
+            tasks: s.background_tasks.into_iter().map(|t| with(task(t), &looked)).collect(),
+        }))
     }
 
     async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<StopTaskResponse>, Status> {

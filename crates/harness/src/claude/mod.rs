@@ -22,6 +22,8 @@ mod tasks;
 
 pub use records::project_name;
 
+pub use tasks::at_its_end;
+
 pub struct Claude;
 
 /// What `CLAUDE_CODE_OAUTH_TOKEN` holds in a session whose requests the node sends on: never a credential.

@@ -185,6 +185,7 @@ mod tests {
         ("Sessions.SetMode", "set"),
         ("Sessions.SetAccount", "set"),
         ("Sessions.TaskOutput", "tasks"),
+        ("Sessions.Tasks", "tasks"),
         ("Sessions.StopTask", "tasks"),
         ("Sessions.Get", "about"),
         ("Sessions.List", "ls"),

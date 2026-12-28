@@ -65,6 +65,7 @@ const CARRIED: &[(&str, &[&str])] = &[
             "SetMode",
             "SetAccount",
             "TaskOutput",
+            "Tasks",
             "StopTask",
             "Get",
             "Count",

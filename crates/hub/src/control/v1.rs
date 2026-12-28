@@ -415,7 +415,7 @@ impl ControlService for Hub {
     async fn task_output(&self, request: Request<TaskOutputRequest>) -> Result<Response<TaskOutputResponse>, Status> {
         let client = self.client(&request)?;
         let r = request.into_inner();
-        let result = read(self.read_task(&client, &r.node_id, &r.session_id, r.task_id).await?)?;
+        let result = read(self.read_task(&client, &r.node_id, &r.session_id, r.task_id, String::new()).await?)?;
         Ok(Response::new(TaskOutputResponse { output: result.output, truncated: result.truncated }))
     }
 

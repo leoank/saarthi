@@ -73,7 +73,7 @@ forms! {
     Waits { quota: String, account: String, since_ms: Option<i64>, }
     Task {
         id: String, kind: Said, state: Said, description: Said, command: Said, started_ms: Option<i64>,
-        ended_ms: Option<i64>,
+        ended_ms: Option<i64>, exit_code: Option<i32>, wrote_ms: Option<i64>, last_line: Said, first_error: Said,
     }
     Agent { id: String, name: Said, kind: Said, model: Said, parent: Said, state: Said, error: Said, started_ms: Option<i64>, }
     About { session: Session, pid: Option<u32>, transcript: Said, held: Option<Held>, forked_from: Option<Parent>, }
@@ -279,6 +279,10 @@ impl From<v2::Task> for Task {
             command: some(&t.command),
             started_ms: when(t.started_ms),
             ended_ms: when(t.ended_ms),
+            exit_code: t.exit_code,
+            wrote_ms: when(t.wrote_ms),
+            last_line: some(&t.last_line),
+            first_error: some(&t.first_error),
         }
     }
 }

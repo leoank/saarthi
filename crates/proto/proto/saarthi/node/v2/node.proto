@@ -308,6 +308,7 @@ message Command {
     LookAtFolder look_at_folder = 24;
     TrustFolder trust_folder = 25;
     ListModels list_models = 27;
+    LookAtTasks look_at_tasks = 28;
   }
 }
 
@@ -343,7 +344,11 @@ message AnswerQuestion {
 // names; the last TASK_OUTPUT_MAX bytes, in the result's `output`.
 message TaskOutput {
   string task_id = 1;
+  string from = 2;              // `CommandResult.next` of the last; a node before 0.32 does not read it, and says no next
 }
+
+// How each task in the background of the session goes on: in `CommandResult.tasks`. A node before 0.32 has no such command.
+message LookAtTasks {}
 
 // Stops a background shell of the session: a spawned session's by the SDK's `stop_task`;
 // another's by a prompt asking Claude to stop it, as there is no request for it at a terminal.
@@ -580,4 +585,7 @@ message CommandResult {
   string session_id = 19;
   saarthi.control.v2.Folder folder = 20; // LookAtFolder and TrustFolder only
   saarthi.control.v2.ModelsResponse models = 21; // ListModels only
+  repeated saarthi.control.v2.Task tasks = 22; // LookAtTasks only: each by its id, with what was looked for
+  string next = 23;             // TaskOutput only, and whether it is the end of a file that began anew
+  bool anew = 24;
 }

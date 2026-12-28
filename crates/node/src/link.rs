@@ -651,11 +651,12 @@ pub(crate) async fn act(
     let mut shells = Vec::new();
     let mut queued = String::new();
     let mut fork_in = String::new();
-    let mut output = (String::new(), false);
+    let mut output = crate::tasks::Written::default();
     let mut wanted = None;
     let mut carried = Carried::default();
     let mut folder = None;
     let mut models = None;
+    let mut tasks = Vec::new();
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
@@ -725,10 +726,16 @@ pub(crate) async fn act(
         Some(command::Action::StopTask(t)) if !crate::tasks::valid_id(&t.task_id) => {
             Err(Refusal::invalid(format!("not a background shell's id: {:?}", t.task_id)))
         }
-        Some(command::Action::TaskOutput(t)) => controls.of(id, by).await.task_output(&t.task_id).await.map(|o| {
-            output = o;
-            String::new()
-        }),
+        Some(command::Action::TaskOutput(t)) => {
+            controls.of(id, by).await.task_output(&t.task_id, &t.from).await.map(|o| {
+                output = o;
+                String::new()
+            })
+        }
+        Some(command::Action::LookAtTasks(_)) => {
+            tasks = sessions.look_at_tasks(id).await;
+            Ok(String::new())
+        }
         Some(command::Action::StopTask(t)) => controls.of(id, by).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(q) if u.send => {
@@ -862,8 +869,10 @@ pub(crate) async fn act(
         queued,
         fork_in,
         shells,
-        output: output.0,
-        truncated: output.1,
+        output: output.text,
+        truncated: output.cut,
+        next: output.next,
+        anew: output.anew,
         memory: wanted.memory,
         last_line_id: wanted.last_line,
         standing: Some(wanted.standing),
@@ -871,6 +880,7 @@ pub(crate) async fn act(
         memory_kept: carried.kept,
         folder,
         models,
+        tasks,
         ..Default::default()
     };
     match refusal {

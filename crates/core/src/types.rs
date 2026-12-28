@@ -334,6 +334,13 @@ pub struct BackgroundTask {
     pub started_ms: i64,
     /// 0 while it runs, or when its end was not reported.
     pub ended_ms: i64,
+    /// As its agent says it; none where nobody said one, and of one that was stopped.
+    pub exit_code: Option<i32>,
+    /// When it last wrote, its last line, and of one that failed the first line that begins as an error: from
+    /// [`Hub::tasks`](crate::Hub::tasks) alone, and 0 or empty where that is not known.
+    pub wrote_ms: i64,
+    pub last_line: String,
+    pub first_error: String,
 }
 
 impl BackgroundTask {
@@ -346,8 +353,12 @@ impl BackgroundTask {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct TaskOutput {
     pub output: String,
-    /// More came before it.
+    /// More came before it, or since the place that was asked from.
     pub truncated: bool,
+    /// The place to ask from next; empty where a machine before 0.32 gives the whole end each time.
+    pub next: String,
+    /// It was begun anew, so that this is all that there is now, and what came before is no more.
+    pub anew: bool,
 }
 
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
@@ -677,7 +688,7 @@ fn busy(s: &v2::Session) -> bool {
     }
 }
 
-fn task(t: v2::Task) -> BackgroundTask {
+pub(super) fn task(t: v2::Task) -> BackgroundTask {
     let status = match t.state() {
         v2::TaskState::Running => "running",
         v2::TaskState::Completed => "completed",
@@ -693,6 +704,10 @@ fn task(t: v2::Task) -> BackgroundTask {
         command: t.command,
         started_ms: t.started_ms,
         ended_ms: t.ended_ms,
+        exit_code: t.exit_code,
+        wrote_ms: t.wrote_ms,
+        last_line: t.last_line,
+        first_error: t.first_error,
     }
 }
 

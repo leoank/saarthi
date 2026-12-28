@@ -36,6 +36,8 @@ fn task(t: BackgroundTask) -> Task {
         command: t.command,
         started_ms: t.started_ms,
         ended_ms: t.ended_ms,
+        exit_code: t.exit_code,
+        ..Default::default()
     }
 }
 
@@ -381,9 +383,22 @@ impl sessions_server::Sessions for Local {
     async fn task_output(&self, r: Request<TaskOutputRequest>) -> Answer<TaskOutputResponse> {
         let r = r.into_inner();
         self.known(&r.session).await?;
-        let read = Action::TaskOutput(node::TaskOutput { task_id: r.task });
-        let CommandResult { output, truncated, .. } = self.do_once(&r.session, read).await?;
-        Ok(Response::new(TaskOutputResponse { output, truncated }))
+        let read = Action::TaskOutput(node::TaskOutput { task_id: r.task, from: r.from });
+        let CommandResult { output, truncated, next, anew, .. } = self.do_once(&r.session, read).await?;
+        Ok(Response::new(TaskOutputResponse { output, truncated, next, anew }))
+    }
+
+    async fn tasks(&self, r: Request<TasksRequest>) -> Answer<TasksResponse> {
+        let s = self.known(&r.into_inner().session).await?;
+        let looked = self.parts.sessions.look_at_tasks(&s.harness_session).await;
+        let with = |t: Task| match looked.iter().find(|l| l.id == t.id) {
+            Some(l) => {
+                let (last_line, first_error) = (l.last_line.clone(), l.first_error.clone());
+                Task { exit_code: t.exit_code.or(l.exit_code), wrote_ms: l.wrote_ms, last_line, first_error, ..t }
+            }
+            None => t,
+        };
+        Ok(Response::new(TasksResponse { tasks: s.background_tasks.into_iter().map(|t| with(task(t))).collect() }))
     }
 
     async fn stop_task(&self, r: Request<StopTaskRequest>) -> Answer<StopTaskResponse> {

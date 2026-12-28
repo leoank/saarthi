@@ -871,11 +871,16 @@ async fn tasks(out: Out, hub: &Hub, args: args::Tasks) -> Did {
     let session = args.session;
     match args.id {
         None => {
-            for t in hub.session(session).get().await?.tasks {
+            for t in hub.session(session).tasks().await? {
                 let form = forms::Task::from(t);
                 let what = form.command.as_ref().or(form.description.as_ref()).cloned().unwrap_or_default();
                 let word = |w: &Option<String>| w.clone().unwrap_or("-".into());
-                out.say(&form, || format!("{}  {}  {}  {what}", form.id, word(&form.kind), word(&form.state)));
+                let code = form.exit_code.map(|c| format!(" {c}")).unwrap_or_default();
+                let says = form.first_error.as_ref().or(form.last_line.as_ref());
+                let says = says.map(|l| format!("\n    {l}")).unwrap_or_default();
+                out.say(&form, || {
+                    format!("{}  {}  {}{code}  {what}{says}", form.id, word(&form.kind), word(&form.state))
+                });
             }
             Ok(code::DONE)
         }
@@ -885,7 +890,7 @@ async fn tasks(out: Out, hub: &Hub, args: args::Tasks) -> Did {
             over(out, &r.note)
         }
         Some(task) => {
-            let ask = v2::TaskOutputRequest { session, task: task.clone() };
+            let ask = v2::TaskOutputRequest { session, task: task.clone(), ..Default::default() };
             let r = hub.ask(ask, |c, r| async move { c.sessions().task_output(r).await }).await?;
             if r.truncated {
                 out.beside(&format!("(its last {} bytes)", r.output.len()));

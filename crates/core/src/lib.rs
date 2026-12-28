@@ -27,6 +27,7 @@ mod streams;
 pub mod tailnet;
 mod types;
 pub mod vocabulary;
+pub mod written;
 
 pub use agents::{Agent, AgentState};
 pub use asked::{AskedKind, AskedLine, CallInput};

@@ -276,6 +276,7 @@ pub enum TaskNews {
         id: String,
         status: String,
         at_ms: Option<i64>,
+        code: Option<i32>,
     },
     /// Where it writes.
     Output {
