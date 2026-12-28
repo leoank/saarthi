@@ -3,8 +3,8 @@
 let
   # The last released tag. Moved to a new tag by the commit after it; release.yml refuses a tag while this names
   # another than the one before it.
-  released = "v0.31.0";
-  hash = "sha256-BrMiGcBt8rhXbnGGGHLb8Ykdm/oBSuZINybn72JHmqw=";
+  released = "v0.32.0";
+  hash = "sha256-8w0P/wTaspuRV0LhVKh6OhFqpK4cQB/gggr+5a5ZPIM=";
   # What the next release breaks on purpose, by directory; emptied when `released` moves.
   broken = [ ];
   before = pkgs.fetchgit {
