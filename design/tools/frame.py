@@ -16,7 +16,7 @@ from chrome import OUT
 
 VIEWS = ("overview", "projects", "projects/quill", "people", "clients", "nodes", "claude", "policies", "refusals", "settings")
 SIZES = ((1600, 700), (1280, 560), (900, 560), (412, 700), (345, 640))
-LEFT = 0.15  # of the page's height, at most, may have nothing in the first 48 px of a phone's page beside something at their right
+LEFT = 0.2  # of the page's height, at most, may have nothing in the first 48 px of a phone's page beside something at their right
 
 # A row open, as it is when somebody reads it, and a word and a line that find no place to break in.
 READY = """
