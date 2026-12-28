@@ -43,11 +43,30 @@ has not run on GitHub yet: the first tag is its trial, and it can make nothing b
 1. `cargo xtask bump <version>`, commit, `nix flake check`, push `main` and wait for its check.
 2. `git tag v<version> && git push origin v<version>`. The workflow refuses a tag that is not the workspace's version or not on `main`.
 3. Approve the job *sign* when GitHub asks. The draft is on the releases page once all jobs are done.
-4. Read its notes, which are the commits' subjects, and shorten them. Try a file or two (`nix/portable/smoke.sh <folder>`), and the app on a phone.
+4. Read its notes, which are the commits' subjects, and shorten them. Try a file or two (`nix/portable/smoke.sh <folder>`), and the app as it is
+   said below: that very file, and not another build of the same commit.
 5. Publish it there. The first time, take the note *Not released yet* out of `docs/guide/src/install.md` and the lines in
    `setup/app.md`, `quickstart.md` and `README.md` that say so.
 6. In `nix/protos.nix` name the new tag in `released`, empty `broken`, set `hash = ""`, run `nix build .#checks.<system>.protos` and put in
    the hash it says. From here on the protos of this release are held.
+
+## The app, before anybody gets it
+
+0.31.0 went out with an app that ended at every start of a session: it had been looked at, and no session had been begun with it. So each
+build that is handed to somebody, a trial of the design too, first does what a day asks of it, on an emulator and against a hub that may
+be written to, of the version that the person has:
+
+1. A hub and two nodes of your own, with a stand-in for claude that asks to run a command at one prompt and asks a question at another.
+   On one node a launch profile, at the hub an account and a session with the label `project=<name>`.
+2. The APK itself on an arm64 emulator, joined to that hub by an invite. If the last release's crashed, that one first: it has to be seen to.
+3. `ADB="adb -s <emulator>" python3 android/trial.py <package> --machine <name> --other <name> --account <name> --project <name> --profile <name>
+   --asks <prompt> --question <prompt> --answer <choice> --agent pi`. It starts sessions to wait and with a prompt, in another mode and
+   model, in a folder that is made, on an account, in a project, in a profile and with another agent; sends a message; forks here and to the
+   other machine; ends and resumes; allows and answers. It stops at the first step that ends the app or does not come to its end.
+4. The filters, the page of models and the machines by hand. What the emulator could not try, a real claude for one, is said with the build.
+
+An app that was put on with `adb install` runs uncompiled until the phone has had a night on its charger, and stutters more than it will. To
+judge it, open it once, close it, and then `adb shell cmd package compile -m speed-profile -f <package>`.
 
 ## When a check of it fails
 
