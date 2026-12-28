@@ -1804,8 +1804,14 @@ const toProject = (name) => `#/projects/${encodeURIComponent(name)}`;
 
 // A name or a title is anybody's. What cannot be seen in it is said by its number, so that no two look alike by it and nothing
 // turns the words round it; one that would look like nothing has marks round it. `whole` for a place that takes text alone.
+// What joins two letters of a script that has such joins, or two signs into one, is a part of what is seen, and stays.
+const JOINS = "\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Arabic}";
+const UNSEEN = new RegExp([
+  `(?<=[${JOINS}])[\\u200c\\u200d](?=[${JOINS}])`, "(?<=\\p{Extended_Pictographic})\\ufe0f", "(?<=\\p{Extended_Pictographic}\\ufe0f?)\\u200d(?=\\p{Extended_Pictographic})",
+  "(?<gone>[\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]|[^\\S ])",
+].join("|"), "gu");
 const plainly = (text) => {
-  const seen = text.replace(/[\p{C}\p{Zl}\p{Zp}]|[^\S ]/gu, (c) => `‹${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
+  const seen = text.replace(UNSEEN, (c, ...more) => (more.at(-1).gone === undefined ? c : `‹${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`));
   return !seen.trim() || seen !== seen.trim() ? `"${seen}"` : seen;
 };
 const name_ = (text, attrs = {}) => el("bdi", { title: plainly(text), ...attrs }, plainly(text));
@@ -1886,7 +1892,8 @@ function titleOf(s) {
   const text = s.title || "without a title", shown = plainly(text);
   if (onPhone && s.state !== "ended") return el("a", { href: `saarthi://session?${new URLSearchParams({ node: s.node_id, session: s.id })}`, title: shown }, el("bdi", {}, shown));
   const b = el("button", { type: "button", class: "title", title: shown }, el("bdi", {}, shown));
-  b.onclick = () => navigator.clipboard.writeText(`saarthi show ${s.id}`).then(() => toast(`Copied, for a terminal: saarthi show ${s.id}`), () => toast(`In a terminal: saarthi show ${s.id}`));
+  // A line for a terminal is made of nothing but an id, whoever said it.
+  if (/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(s.id)) b.onclick = () => navigator.clipboard.writeText(`saarthi show ${s.id}`).then(() => toast(`Copied, for a terminal: saarthi show ${s.id}`), () => toast(`In a terminal: saarthi show ${s.id}`));
   return b;
 }
 
@@ -1955,13 +1962,19 @@ let asking = 0;
 async function countSessions(more = false) {
   const { of } = where();
   if (!of || !me) return;
-  const mine = ++asking, q = new URLSearchParams({ words: $("sessions-filter").value, ended: $("sessions-ended").checked, from: more ? part.sessions.length : 0 });
+  // As many as are there already: what one has asked for more of stays.
+  const same = part && part.of.none === of.none && part.of.name === of.name, most = more || !same ? 0 : part.sessions.length;
+  const mine = ++asking, whole = !$("sessions-filter").value.trim() && $("sessions-ended").checked;
+  const q = new URLSearchParams({ words: $("sessions-filter").value, ended: $("sessions-ended").checked, from: more ? part.sessions.length : 0, most });
   if (!of.none) q.set("project", of.name);
   const r = await call("GET", `/api/work/sessions?${q}`);
   if (mine !== asking) return;
   const there = more ? part.sessions : [], ids = new Set(there.map((s) => s.id));
   part = { of, total: r.of, elsewhere: more ? part.elsewhere : r.elsewhere, sessions: [...there, ...r.sessions.filter((s) => !ids.has(s.id))] };
-  for (const id of picked) if (!part.sessions.some((s) => s.id === id)) picked.delete(id);
+  // The chosen ones stay so while a filter hides them. Those that are gone from the project are said to be.
+  const gone = whole && part.sessions.length >= part.total ? [...picked].filter((id) => !part.sessions.some((s) => s.id === id)) : [];
+  gone.forEach((id) => picked.delete(id));
+  if (gone.length) toast(`${plural(gone.length, "session")} that you chose ${gone.length === 1 ? "is" : "are"} not in this project any more.`);
   project();
 }
 

@@ -96,6 +96,7 @@ impl Hub {
         let cmd = Command { id, session_id, action, again: by.again, for_session, ..Default::default() };
         let asked = self.live.carry(node, cmd, within).await;
         if let Ok(result) = &asked
+            && !result.session_id.is_empty()
             && !self.db.may_name(node, &result.session_id).await.map_err(internal)?
         {
             tracing::warn!(%node, session = %result.session_id, "a node answers with another node's session");

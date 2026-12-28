@@ -53,3 +53,9 @@ C8 for 0.32: an ADR first, then the hub (migration 0009, protos by adding, tests
   that never answer took every place; and honest names in Devanagari were refused.
 - Surprise: a test of the command line read a line of a log that was half written, on a machine under load. It waits for the line's
   end now.
+- The reviewer's last look found six more. A fork's child was given the agent's mark `mcp` that the fork had taken off: a test of
+  `control_v2` said so, and nobody had run it, as only `--lib` and `--test admin` were run before that commit. The worst: what a
+  node calls its session was any text, and the page, the app, `ls` and the TUI give an id to paste in a terminal. An id is one word
+  now, at the hub and in what people are shown; the node starts and resumes by UUIDs alone, before this too. The released 0.31.0 was tried and is open to it.
+- Surprise: with an id held to one word, an answer of a node that names no session was refused, and every start with it. The whole
+  of the hub's suites said so, before the commit this time.

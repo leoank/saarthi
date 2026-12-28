@@ -20,6 +20,7 @@ use saarthi_proto::control::v2::Refused;
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::Session;
 use saarthi_proto::failure::fail;
+use saarthi_proto::ids::is_id;
 use serde_json::{Value, json};
 use tonic::Status;
 
@@ -426,6 +427,12 @@ impl Authz {
 
     /// [`Self::check`] as a yes or no, for what is listed or offered: a refusal there is not logged.
     pub fn allows(&self, who: &Who, action: &str, res: Res, context: Value) -> bool {
+        // Whatever a hub before 0.32 took from a node as an id is shown to nobody who may paste it.
+        if let Res::Session { id, .. } | Res::Shell { id, .. } = res
+            && !is_id(id)
+        {
+            return false;
+        }
         who.chain().all(|one| self.decide(one, action, res, context.clone()).unwrap_or(false))
     }
 

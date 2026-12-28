@@ -2,6 +2,7 @@
 
 use saarthi_proto::control::v1::{Node, Update, update};
 use saarthi_proto::event::v1::HealthSample;
+use saarthi_proto::ids::is_id;
 use saarthi_proto::node::v2::{
     CommandResult, KillShell, ListShells, LookAtFolder, SetKeepAwake, TrustFolder, command::Action,
 };
@@ -94,7 +95,9 @@ impl Hub {
 
     pub(crate) async fn shells(&self, client: &Who, node: &str) -> Result<CommandResult, Status> {
         self.authz.check(client, "ListShells", Res::Node(node), json!({}))?;
-        self.ask(node, "", Action::ListShells(ListShells {})).await
+        let mut listed = self.ask(node, "", Action::ListShells(ListShells {})).await?;
+        listed.shells.retain(|s| is_id(&s.id));
+        Ok(listed)
     }
 
     pub(crate) async fn end_shell(&self, client: &Who, node: &str, shell: String) -> Result<CommandResult, Status> {

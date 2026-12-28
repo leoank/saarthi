@@ -357,9 +357,36 @@ pub struct SessionFilter {
     /// Whose, by name; one's own, `me`.
     #[uniffi(default = "")]
     pub person: String,
+    /// In this repository, `github.com/some/app`. A hub before 0.32 refuses it.
+    #[uniffi(default = "")]
+    pub remote: String,
 }
 
-/// What a label is set to, on how many sessions.
+/// How many sessions there are for a filter, and how many there would be with another choice in it: each list is
+/// counted without its own part of the filter and with all the others. The most first; what is not there has none.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct SessionCounts {
+    pub total: u32,
+    /// By id.
+    pub nodes: Vec<LabelValue>,
+    /// As a session has it; [`counted_by`](crate::counted_by) says it of a kind.
+    pub launchers: Vec<LabelValue>,
+    pub persons: Vec<LabelValue>,
+    pub remotes: Vec<LabelValue>,
+    pub live: u32,
+    pub ended: u32,
+    pub labels: Vec<LabelCounts>,
+}
+
+/// The values of one label, and how many sessions have none.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct LabelCounts {
+    pub key: String,
+    pub values: Vec<LabelValue>,
+    pub without: u32,
+}
+
+/// What a label, or another part of a filter, is set to, on how many sessions.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct LabelValue {
     pub value: String,
@@ -538,11 +565,30 @@ fn unless(own: &str, name: String) -> String {
     if name == own { String::new() } else { name }
 }
 
+impl From<v2::CountResponse> for SessionCounts {
+    fn from(c: v2::CountResponse) -> Self {
+        let list = |all: Vec<v2::Count>| {
+            all.into_iter().map(|c| LabelValue { value: c.value, sessions: c.sessions }).collect::<Vec<_>>()
+        };
+        let label = |l: v2::LabelCount| LabelCounts { key: l.key, values: list(l.values), without: l.without };
+        Self {
+            total: c.total,
+            nodes: list(c.nodes),
+            launchers: list(c.launchers),
+            persons: list(c.persons),
+            remotes: list(c.remotes),
+            live: c.live,
+            ended: c.ended,
+            labels: c.labels.into_iter().map(label).collect(),
+        }
+    }
+}
+
 impl SessionFilter {
     /// The hub's filter, on one node or (empty) every one.
     pub(super) fn on(self, node: String) -> v2::Filter {
-        let Self { launched_by, labels, without, person } = self;
-        v2::Filter { node, launched_by, labels, without, person, ..Default::default() }
+        let Self { launched_by, labels, without, person, remote } = self;
+        v2::Filter { node, launched_by, labels, without, person, remote, ..Default::default() }
     }
 }
 

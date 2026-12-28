@@ -3375,7 +3375,7 @@ pub mod admin_server {
 pub struct Filter {
     #[prost(enumeration = "Life", tag = "1")]
     pub life: i32,
-    /// every word, the last may be the start of one; `Sessions.List` alone
+    /// every word, the last may be the start of one; `Sessions.List` and `Count` alone
     #[prost(string, tag = "2")]
     pub text: ::prost::alloc::string::String,
     /// by id or name
@@ -3392,7 +3392,7 @@ pub struct Filter {
     /// none of these labels, by key
     #[prost(string, repeated, tag = "6")]
     pub without: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// the repository
+    /// the repository, `github.com/some/app`; `Sessions.List` and `Count` alone
     #[prost(string, tag = "7")]
     pub remote: ::prost::alloc::string::String,
     /// this one alone
@@ -4499,6 +4499,61 @@ pub struct ListResponse {
     pub next: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CountRequest {
+    /// as `List` takes it, words and repository too
+    #[prost(message, optional, tag = "1")]
+    pub filter: ::core::option::Option<Filter>,
+    /// the keys to count by, at most 16; none: `project`
+    #[prost(string, repeated, tag = "2")]
+    pub labels: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Of the sessions that the caller may see. Each list is counted with its own part of the filter left out and all the
+/// others on, so a count is what `List` would have with that value chosen in place of the one that is, if any. No part of
+/// a filter takes two values: labels of several keys are all to be there, and each key is a part of its own. The most
+/// first; a value that is not there has none.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CountResponse {
+    /// with the whole filter
+    #[prost(uint32, tag = "1")]
+    pub total: u32,
+    /// by id
+    #[prost(message, repeated, tag = "2")]
+    pub nodes: ::prost::alloc::vec::Vec<Count>,
+    /// As a session has it, `client:phone`. A kind, `client:`, has the sum of those that begin with it.
+    #[prost(message, repeated, tag = "3")]
+    pub launchers: ::prost::alloc::vec::Vec<Count>,
+    #[prost(message, repeated, tag = "4")]
+    pub persons: ::prost::alloc::vec::Vec<Count>,
+    /// a session whose repository nobody knows is in none
+    #[prost(message, repeated, tag = "5")]
+    pub remotes: ::prost::alloc::vec::Vec<Count>,
+    #[prost(uint32, tag = "6")]
+    pub live: u32,
+    /// with `live`, what both have
+    #[prost(uint32, tag = "7")]
+    pub ended: u32,
+    /// as they were asked for
+    #[prost(message, repeated, tag = "8")]
+    pub labels: ::prost::alloc::vec::Vec<LabelCount>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Count {
+    #[prost(string, tag = "1")]
+    pub value: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub sessions: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LabelCount {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub values: ::prost::alloc::vec::Vec<Count>,
+    /// with no such label, as `Filter.without` has it
+    #[prost(uint32, tag = "3")]
+    pub without: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Found {
     #[prost(message, optional, tag = "1")]
     pub session: ::core::option::Option<Session>,
@@ -5371,6 +5426,29 @@ pub mod sessions_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "SetLabels"));
             self.inner.unary(req, path, codec).await
         }
+        /// How many sessions `List` has for a filter, and how many it would have with another choice in it. A hub before
+        /// 0.32 has no such call.
+        pub async fn count(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CountRequest>,
+        ) -> std::result::Result<tonic::Response<super::CountResponse>, tonic::Status> {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Sessions/Count",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "Count"));
+            self.inner.unary(req, path, codec).await
+        }
         /// Deletes one that has ended from the record, for good (ADR-0065).
         pub async fn delete(
             &mut self,
@@ -5572,6 +5650,12 @@ pub mod sessions_server {
             tonic::Response<super::SetLabelsResponse>,
             tonic::Status,
         >;
+        /// How many sessions `List` has for a filter, and how many it would have with another choice in it. A hub before
+        /// 0.32 has no such call.
+        async fn count(
+            &self,
+            request: tonic::Request<super::CountRequest>,
+        ) -> std::result::Result<tonic::Response<super::CountResponse>, tonic::Status>;
         /// Deletes one that has ended from the record, for good (ADR-0065).
         async fn delete(
             &self,
@@ -6352,6 +6436,49 @@ pub mod sessions_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = SetLabelsSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Sessions/Count" => {
+                    #[allow(non_camel_case_types)]
+                    struct CountSvc<T: Sessions>(pub Arc<T>);
+                    impl<T: Sessions> tonic::server::UnaryService<super::CountRequest>
+                    for CountSvc<T> {
+                        type Response = super::CountResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CountRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Sessions>::count(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CountSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

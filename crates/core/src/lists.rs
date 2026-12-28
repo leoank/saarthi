@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use crate::{AskedKind, HistoryItem, PendingInfo, Question, SessionInfo};
+use crate::{AskedKind, HistoryItem, LabelValue, PendingInfo, Question, SessionInfo};
 
 /// The `launcher` that means the client itself, whose own launcher name the hub says later.
 pub const YOU: &str = "you";
@@ -134,6 +134,12 @@ pub fn filter_phrases(filter: &SessionsFilter, node_name: String, you: String, w
 #[uniffi::export]
 pub fn launched_by(launcher: &str, by: &str) -> bool {
     !by.is_empty() && if by.ends_with(':') { launcher.starts_with(by) } else { launcher == by }
+}
+
+/// How many sessions of `launchers` are of one that `by` names: exactly, or every launcher of a kind.
+#[uniffi::export]
+pub fn counted_by(launchers: &[LabelValue], by: &str) -> u32 {
+    launchers.iter().filter(|l| launched_by(&l.value, by)).map(|l| l.sessions).sum()
 }
 
 /// A launcher in a few characters, for a row and the filter: `you`, `ctl`, `at machine`.

@@ -517,17 +517,19 @@ impl Db {
     /// Gives a fork its parent's labels, all as `by` whom it was made, over the same as are there, and then its own.
     pub(crate) async fn inherit_labels(
         c: &mut SqliteConnection,
-        child: &str,
+        child: &crate::fork::Child<'_>,
         parent: &str,
-        own: &HashMap<String, String>,
         by: &Setter,
-        decides: bool,
     ) -> Result<()> {
         // As they are read, and not the rows alone: a label from before there were any has none.
         let mut all = layers(&mut *c, parent).await?;
         all.decided.values_mut().chain(all.own.values_mut()).for_each(|s| s.set = by.clone());
-        own.iter().for_each(|(k, v)| all.sets(k, v, by, decides));
-        write(c, child, &all).await
+        if let Some(key) = child.without {
+            all.decided.remove(key);
+            all.own.remove(key);
+        }
+        child.labels.iter().for_each(|(k, v)| all.sets(k, v, by, child.decides));
+        write(c, child.id, &all).await
     }
 
     /// Adds labels that `by` gave a session which is there.
@@ -590,6 +592,15 @@ impl Db {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    /// The sessions that began in a repository.
+    pub(crate) async fn sessions_in(&self, remote: &str) -> Result<HashSet<String>> {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT session_id FROM session_places WHERE remote = ?1")
+            .bind(remote)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ids.into_iter().collect())
     }
 
     /// Of each session on which its own person changed a label, what those who decide have in its place.
@@ -1145,7 +1156,7 @@ mod tests {
         let held = async |id: &str| db.held_labels().await.unwrap().remove(id).unwrap_or_default().remove("project");
         let old = async |id: &str| {
             comes(&db, &node, id, "/w").await;
-            let was = r#"UPDATE sessions SET labels = '{"project":"a"}' WHERE id = ?1"#;
+            let was = r#"UPDATE sessions SET labels = '{"mcp":"x","project":"a"}' WHERE id = ?1"#;
             sqlx::query(was).bind(id).execute(&db.pool).await.unwrap();
         };
         old("s").await;
@@ -1161,6 +1172,7 @@ mod tests {
                 by: "client:ana-phone",
                 upto: 0,
                 labels,
+                without: Some("mcp"),
                 decides: false,
                 held: &none,
                 begun: &begun,
@@ -1181,14 +1193,24 @@ mod tests {
         old("t").await;
         let told = db.begun_there(&node, "t", ("client:mac", false), &b, &none, &begun).await.unwrap();
         assert_eq!((told, held("t").await), (crate::db::Told::After, Some(a)));
-        assert_eq!(of(&db, "t").await, ["project=b client:mac"]);
+        assert_eq!(of(&db, "t").await, ["mcp=x ", "project=b client:mac"]);
+
+        // Of one that is deleted it says nothing any more, and what it used is counted as it was.
+        sqlx::query("UPDATE sessions SET ended_ms = 5 WHERE id = 't'").execute(&db.pool).await.unwrap();
+        assert!(matches!(db.delete_session(&node, "t", 9).await.unwrap(), crate::keep::Deleted::Done));
+        let was = db.held_labels().await.unwrap().remove("t");
+        let z = map(&[("project", "z")]);
+        let again = db.begun_there(&node, "t", ("client:mac", false), &z, &none, &begun).await.unwrap();
+        assert_eq!((again, db.held_labels().await.unwrap().remove("t")), (crate::db::Told::Not, was));
+        old("t2").await;
+        db.begun_there(&node, "t2", ("client:mac", false), &b, &none, &begun).await.unwrap();
 
         // What a hub of 0.31 set since is what stands, and nothing is held beside it.
-        sqlx::query(r#"UPDATE sessions SET labels = '{"project":"z"}' WHERE id = 't'"#)
+        sqlx::query(r#"UPDATE sessions SET labels = '{"project":"z"}' WHERE id = 't2'"#)
             .execute(&db.pool)
             .await
             .unwrap();
-        assert_eq!(held("t").await, None);
+        assert_eq!(held("t2").await, None);
     }
 
     /// A rule is put over the sessions there are while others come and some are labelled by hand: each has what both say,

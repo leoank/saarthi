@@ -1271,14 +1271,16 @@ mod tests {
             sessions.apply_hook(&started("a")).await;
             sessions.apply_hook(&started("b")).await;
         };
-        tokio::time::timeout(Duration::from_secs(5), both).await.expect("neither waits for the folder");
+        // Long, for a machine that has other things to do: without the mend they would never come back.
+        let long = Duration::from_secs(120);
+        tokio::time::timeout(long, both).await.expect("neither waits for the folder");
         let ids: HashSet<String> = drain_sessions(&mut rx).into_iter().map(|s| s.id).collect();
         assert_eq!(ids.len(), 2);
         // Once it answers, the hub is told of it.
         drop(nothing);
         let mut tops = 0;
         while tops < 2 {
-            let said = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("told").unwrap();
+            let said = tokio::time::timeout(long, rx.recv()).await.expect("told").unwrap();
             tops += usize::from(format!("{said:?}").contains("checkout: Some"));
         }
     }

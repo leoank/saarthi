@@ -119,6 +119,7 @@ impl Db {
         // Each session's best line, by the event's row: bm25 is negative, lower is better.
         let mut best: HashMap<i64, (f64, Option<i64>)> = HashMap::new();
         let mut most = LINES;
+        let mut n;
         loop {
             let lines: Vec<(i64, f64)> = sqlx::query_as(
                 "SELECT rowid, bm25(search_text) AS score FROM search_text WHERE search_text MATCH ?1
@@ -130,7 +131,7 @@ impl Db {
             .await?;
             self.keep(&mut sessions, lines.iter().map(|(at, _)| at >> 32), &keeps).await?;
             let kept = lines.iter().filter(|(at, _)| sessions[&(at >> 32)].is_some()).take(LINES as usize);
-            let mut n = 0;
+            n = 0;
             for (at, rank) in kept {
                 best.entry(at >> 32).or_insert((*rank, Some(*at)));
                 n += 1;
@@ -150,13 +151,31 @@ impl Db {
             let e = best.entry(n).or_insert((0.0, None));
             e.0 = e.0.min(rank * TITLE_WEIGHT);
         }
-        let mut ranked = Vec::new();
-        for (n, (rank, at)) in best {
-            let Some(session) = sessions.remove(&n).flatten() else { continue };
-            let last = session.ended_ms.unwrap_or(now_ms);
-            ranked.push((rank * freshness(last, now_ms), session, at));
+        // Whoever pages beyond those of the best lines gets to the others after them, and to each session once.
+        let mut rest: HashMap<i64, (f64, Option<i64>)> = HashMap::new();
+        if n == LINES && best.len() < limit {
+            let lines: Vec<(i64, f64)> = sqlx::query_as(
+                "SELECT rowid, bm25(search_text) AS score FROM search_text WHERE search_text MATCH ?1 ORDER BY score",
+            )
+            .bind(&q)
+            .fetch_all(&self.pool)
+            .await?;
+            self.keep(&mut sessions, lines.iter().map(|(at, _)| at >> 32), &keeps).await?;
+            for (at, rank) in lines.iter().filter(|(at, _)| !best.contains_key(&(at >> 32))) {
+                rest.entry(at >> 32).or_insert((*rank, Some(*at)));
+            }
         }
-        ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut ranked = Vec::new();
+        for some in [best, rest] {
+            let mut those = Vec::new();
+            for (n, (rank, at)) in some {
+                let Some(session) = sessions.remove(&n).flatten() else { continue };
+                let last = session.ended_ms.unwrap_or(now_ms);
+                those.push((rank * freshness(last, now_ms), session, at));
+            }
+            those.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.id.cmp(&b.1.id)));
+            ranked.append(&mut those);
+        }
         let mut hits = Vec::new();
         for (_, session, at) in ranked.into_iter().take(limit) {
             let body: Option<Vec<u8>> =

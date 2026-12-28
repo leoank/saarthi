@@ -19,8 +19,9 @@ use crate::who::Who;
 const PROJECT: &str = "project";
 /// Sessions of no project are asked about for as long after they were last at work.
 const RECENT_MS: i64 = 30 * 86_400_000;
-/// The sessions of a project that the page has at once.
+/// The sessions of a project that the page has at first, and how many it may ask for, or move.
 const AT_ONCE: usize = 50;
+const MOST_AT_ONCE: usize = 1000;
 
 /// A project's sessions, or without one those of none, that hold these words; from so many on.
 #[derive(serde::Deserialize)]
@@ -32,6 +33,9 @@ pub(crate) struct Asked {
     ended: bool,
     #[serde(default)]
     from: usize,
+    /// So many of them, as it has them already.
+    #[serde(default)]
+    most: usize,
 }
 
 /// A rule as the page sends it: whose sessions of which place are of a project.
@@ -199,7 +203,12 @@ impl Hub {
         }
         found.sort_by(|a, b| (a.0, a.1, &a.2.id).cmp(&(b.0, b.1, &b.2.id)));
         let of = found.len();
-        let ids: Vec<String> = found.iter().skip(asked.from).take(AT_ONCE).map(|(.., s)| s.id.clone()).collect();
+        let ids: Vec<String> = found
+            .iter()
+            .skip(asked.from)
+            .take(asked.most.clamp(AT_ONCE, MOST_AT_ONCE))
+            .map(|(.., s)| s.id.clone())
+            .collect();
         let known = self.db.sessions_of(&ids).await.map_err(internal)?;
         let mut known: HashMap<String, Known> = known.into_iter().map(|k| (k.session.id.clone(), k)).collect();
         let row = |k: Known| {
@@ -303,6 +312,9 @@ impl Hub {
         let project = project.map(|p| p.trim().to_string());
         if project.as_deref() == Some("") {
             return Err(Status::invalid_argument("name a project"));
+        }
+        if ids.len() > MOST_AT_ONCE {
+            return Err(Status::invalid_argument(format!("at most {MOST_AT_ONCE} sessions at once")));
         }
         let known = self.db.sessions_of(ids).await.map_err(internal)?;
         let theirs = known.iter().map(|k| &k.session).filter(|s| self.sees(who, s));
