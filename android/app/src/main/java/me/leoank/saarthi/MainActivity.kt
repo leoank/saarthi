@@ -416,13 +416,11 @@ fun App(
         model, go = { part, goal -> openSettings(part); settingsGoal = goal },
         openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens }, openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
     )
-    val find = search(agents) { s, words -> agents.open(s); screen = Screen.Session(s.nodeId, s.id, screen, words) }
     fun deed(w: Workspace, s: Screen): Deed? = when (s) {
-        // They have a line of their own at the foot.
-        is Screen.Session, is Screen.Changes, is Screen.Terminal -> null
+        // They have a line of their own at the foot, or at the head.
+        is Screen.Session, is Screen.Changes, is Screen.Terminal, Screen.History -> null
         is Screen.Notebook -> project.deed(s.nodeId to s.url)
         is Screen.Health -> shell.deed(s.nodeId)
-        Screen.History -> find
         else -> when (w) {
             Workspace.Agents -> session
             Workspace.Yajna -> project.deed()
@@ -475,9 +473,9 @@ fun App(
                     agents, snackbar,
                     back = { set(root(w)) },
                     here = (here as? Screen.Session)?.let { agents.opened(it.nodeId, it.sessionId)?.session },
-                    openSession = {
-                        agents.open(it)
-                        set(Screen.Session(it.nodeId, it.id, Screen.History))
+                    openSession = { found, words ->
+                        agents.open(found)
+                        set(Screen.Session(found.nodeId, found.id, Screen.History, words))
                     },
                 )
                 is Screen.Session -> if (agents.opened(s.nodeId, s.sessionId) == null) {

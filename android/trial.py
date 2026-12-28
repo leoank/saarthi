@@ -115,15 +115,13 @@ def fork(to):
 
 
 def end_and_resume():
-    form(), pick("project", "none"), begin("Count the words")
+    form(), begin("Count the words")
     menu("end the session")
     tap("end it")
     # It is at the head of the earlier ones, the way to which is under the list.
-    while not any(s[0] == "earlier sessions" for s in screen()):
+    while not any(s[0] == "find an earlier session" for s in screen()):
         adb("shell", "input swipe 500 1500 500 500 200")
-    tap("earlier sessions")
-    if any(s[0] == "without a project" for s in screen()):
-        tap("without a project")
+    tap("find an earlier session")
     find("today")
     # Of those there the first that says how long it ran, and not that it is live.
     rows = screen()

@@ -511,6 +511,7 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 - **The terminal's prompt, its agents' pane and the app's earlier sessions** were drawn, two answers each. **The owner**, on 2026-12-28: *"For the prompt: The issue is not with the hindi text. I think i just need more breathing space and important
   information about the session state should be visible in one glance, so maybe it should be clustered in the left. Right now i have to glance left and right. For agent screen go with B. For earlier sessions go with A, A and A."*
 - **Earlier sessions: A**, three times: they open on the list and the keyboard waits; the filters are a line each that opens, where we had picked all of them at once; the home's line says in words where it leads, where we had picked the bar itself.
+  Built so. What one gets without a filter is said where nothing is found.
 - **The agents: B**, a table over the talk, against our pick of a wider pane beside it.
 - **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It is drawn once more.
 - **The prompt, drawn again**: C, the facts in rows under the words, and D, all of them in one block at the left. **The owner**, the same day: *"I like D. Maybe we can switch to C on narrow terminal. Built both and give option to toggle and by default

@@ -33,11 +33,11 @@ was started and by whom is on *About this session*. A machine keeps the seal it 
 phone first saw it.
 
 The wheel at the top is a dial: how much of the five-hour window is used, of the account that has
-used the most. Tap it for all of them. At the end of the list, *earlier sessions* opens
-[History](#history).
+used the most. Tap it for all of them. At the end of the list, *find an earlier session* opens
+[all of them](#earlier-sessions).
 
 What an **app** began, such as [yajna](notebooks.md) teaching a lesson, or runs on a node of its own, is not among them: it is
-folded under *begun by yajna* at the end of the list, and in History under the same words after your projects. When
+folded under *begun by yajna* at the end of the list, and among the earlier sessions you find it by who began it. When
 such a session asks for something it comes up under *needs you* like any other.
 
 ### Filtering
@@ -53,8 +53,8 @@ machines* until you narrow it. Tap it for the filter, where each choice shows ho
 - **Machine** and **repository**, when there is more than one.
 
 The line then says how many live sessions pass and what is set, `2 of 6: ghost001, by you`, and
-the cross clears it. The filter's sheet also says which hub this is and how the phone reaches it. The filter is remembered, and History uses it too,
-without the repository.
+the cross clears it. The filter's sheet also says which hub this is and how the phone reaches it. The filter is remembered. The [earlier sessions](#earlier-sessions)
+have filters of their own.
 
 Pull down to reload. The app keeps one stream open to the hub and
 reconnects on its own with backoff when it breaks. A phone's link often drops for a
@@ -149,7 +149,7 @@ Tap a session to open it. The conversation reads loosely like the terminal:
 - notices from Claude Code and from saarthi (a slash command, a compaction) as quiet lines;
 - a compaction as the line *Conversation compacted* and, folded under it, the summary
   Claude Code wrote for itself to carry on with, tapped to read. It is not one of your prompts: it does not
-  start a turn, count as your last prompt, title a session in History or turn up in search.
+  start a turn, count as your last prompt, title a session among the earlier ones or turn up in search.
 
 From four fifths of a quota on, the head says how much of the account the session's project has used and may use. While others are
 answered before it near the end of a quota, *waits for its turn* stands over the prompt: it goes on by itself.
@@ -402,36 +402,39 @@ A session whose machine went away while it ran (a reboot, a live disk restarted,
 ends when that machine's node connects again and no longer has it, without a push; it
 can then be resumed, from the hub's copy of its transcript if the machine lost it.
 
-## History
+## Earlier sessions
 
-*earlier sessions*, at the end of the home screen's list and under *more*, opens **History**: every
-session the hub knows, live and ended, by the [project](#projects) it belongs to, those with a live
-session first. Beside each is how many are live and how many there are in all. Touch one and its
-sessions stand under it, newest first and by day, 50 at a time; *older* loads the next.
-It keeps to the home screen's [filter](#filtering) (its machine, launcher and labels), and so does the
-search. The numbers are the hub's, of all its sessions with the filter that is on, and the projects that have none of them are named in one line
-under the others. A hub before 0.32 does not count for a filter: then no number stands there. Each row shows the session's title or the first thing
-typed in it, and *live* or how long it ran; under that its node, repository and branch, and estimated
-cost. A session resumed
+*find an earlier session*, at the end of the home screen's list with how many there are, and *history* under *more*, open the
+page of **earlier sessions**: every session the hub knows, live and ended, the newest first and by day; the next ones come as you
+scroll. Each row shows the session's title or the first thing typed in it, and *live* or how long it ran; under that its machine,
+repository and branch, and estimated cost. Tap a row to read the whole conversation. A session resumed
 or forked from another (`claude --resume`, `--fork-session`, or continued after its
 context filled) is listed under the one it came from, behind a fork, not as a row
 of its own; a search that matches lines it copied finds the session that wrote them.
 The agents Claude starts are part of their session and never rows.
 
-*without a project* stands first while there are any.
-*give them a project* lets you touch several that belong together and give them one at once.
-
-Long-press an ended session in History, or use *delete the session* in its sheet, to delete it
-from the hub for good: its conversation goes, and its machine cannot send it back. Claude
-Code's own transcript on that machine stays, so `claude --resume` still works there. A
-running session has to be ended first. Tap a row to read the whole conversation.
-
-*search every session*, over the tabs here, searches them all: what you typed, what Claude replied, and
+**By words.** The line at the top searches them all: what you typed, what Claude replied, and
 session titles and folders (not tool output). Every word must match; the last may be the
-start of one, so results come as you type. Sessions come best match first, a match in a
+start of one, so results come as you type. Sessions come best match first, 30 of them, a match in a
 title counting most and older sessions lower, each with the words around its match. Tap
 one to open it already searching for the same words. A line is searchable a second or
 two after it arrives (ADR-0063).
+
+**By what they are.** The button beside that line opens the filters, a line each: the [project](#projects), the machine, who began
+them, whether they are live or ended, the person where there are several, and each other label. Touch one and its choices stand
+under it, each with how many sessions you would get with it, the other filters and the words kept; those that would give none are
+named in one line. The button counts how many are on, and each stands under the line at the top, where a touch takes it off. They
+are this page's own, not the home screen's, and are kept until you close the app. A hub before 0.32 does not count: then the
+numbers are not there.
+
+When nothing is found, the page says what stands in the way and what you would get without it.
+
+With the project *without one* on, *give them a project* lets you touch several that belong together and give them one at once.
+
+Long-press an ended session here, or use *delete the session* in its sheet, to delete it
+from the hub for good: its conversation goes, and its machine cannot send it back. Claude
+Code's own transcript on that machine stays, so `claude --resume` still works there. A
+running session has to be ended first.
 
 ## Projects
 
@@ -444,7 +447,7 @@ the label `project`, so it can be given and changed wherever [labels](statistics
 - A session **without one** says *which project is this?* under its title. It is never asked again and
   never held up by it. Touch the line, and the likely one comes first, then the others, and at the end you
   can write a new one. Later the same sheet is behind the session's title.
-- Several **earlier ones** get a project at once in [History](#history).
+- Several **earlier ones** get a project at once among the [earlier sessions](#earlier-sessions).
 
 ## Resuming a session
 
@@ -459,7 +462,7 @@ conversation goes on in the one it was last in, as a new session listed under th
 It continues in place: the same session, the same conversation, with everything Claude
 knew before, under the Claude account it last ran under. From then on it is like a session started from the app: prompts, interrupt
 and kill all work, and it ends if the node daemon stops. It runs in your default
-permission mode, whatever mode it was started in. In History it moves to the top,
+permission mode, whatever mode it was started in. Among the earlier sessions it moves to the top,
 with its start time and duration from the latest run.
 
 A session that is still running somewhere cannot be resumed; end it first.

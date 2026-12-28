@@ -459,12 +459,8 @@ impl Hub {
         filter: SessionFilter,
         labels: Vec<String>,
     ) -> Result<Option<SessionCounts>, CoreError> {
-        let life = match live {
-            None => v2::Life::Both,
-            Some(true) => v2::Life::Live,
-            Some(false) => v2::Life::Ended,
-        };
-        let filter = v2::Filter { text: query, life: life.into(), ..filter.on(node_id) };
+        let filter = SessionFilter { live: live.or(filter.live), ..filter };
+        let filter = v2::Filter { text: query, ..filter.on(node_id) };
         let keys: Vec<&str> = labels.iter().map(String::as_str).collect();
         Ok(self.hub.count(filter, &keys).await?.map(Into::into))
     }

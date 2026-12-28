@@ -3,13 +3,11 @@ package me.leoank.saarthi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,7 +18,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import uniffi.saarthi_core.HistoryItem
 import uniffi.saarthi_core.ProjectChoice
 import uniffi.saarthi_core.SessionFilter
 import uniffi.saarthi_core.SessionInfo
@@ -36,17 +33,8 @@ const val PROJECT = "project"
  *  for it. A project is a label like any other, so a rule, another client or a model may give it too, and
  *  any of them can change it. */
 class Projects(private val conn: Connection) {
-    /** What is open in history, by the project's name, empty for those without one, and where one is in
-     *  it: kept, so that back from a session it is as it was. */
-    val open = mutableStateMapOf<String, ProjectPast>()
-    var filter: Any? = null
-    val list = LazyListState()
-
     /** Every project with how many sessions it has over all time, the largest first, kept for the next start. */
     var known by mutableStateOf(runCatching { JSONObject(conn.prefs.getString("projects", "{}")!!) }.getOrDefault(JSONObject()).let { o -> o.keys().asSequence().associateWith { o.getInt(it) } })
-        private set
-    /** How many sessions have none; null while the hub has not said. */
-    var without by mutableStateOf<Int?>(null)
         private set
     /** Given here and not yet back from the hub with the session, by `node/session`. */
     private val given = mutableStateMapOf<String, Given>()
@@ -55,8 +43,6 @@ class Projects(private val conn: Connection) {
 
     fun load() = conn.withHubQuietly { h ->
         known = h.labelValues(PROJECT).sortedByDescending { it.sessions }.associate { it.value to it.sessions.toInt() }
-        // Of those that were answered: the hub counts no others that have none.
-        without = h.stats(0L, "label:$PROJECT", emptyMap()).groups.firstOrNull { it.key.isEmpty() }?.sessions?.toInt() ?: 0
         conn.prefs.edit().putString("projects", JSONObject(known).toString()).apply()
         if (past.isEmpty()) saw(h.history("", "", historyPage(), SessionFilter("", emptyMap())).items.map { it.session })
     }
@@ -102,46 +88,6 @@ class Projects(private val conn: Connection) {
         load()
         done(emptyList())
     }
-}
-
-/** A project's earlier sessions, a page at a time as the hub gives them by its label, so that a
- *  project is whole whatever else is loaded. With an empty [name], those without one. What an app
- *  began is in none of them: with [app] it is that, by the app's name. */
-class ProjectPast(private val model: AgentsModel, val name: String, private val app: Boolean = false) {
-    private val loaded = mutableStateListOf<HistoryItem>()
-    var loading by mutableStateOf(false)
-        private set
-    var more by mutableStateOf(true)
-        private set
-    private var next = ""
-    var error by mutableStateOf<String?>(null)
-        private set
-    /** How many sessions were looked at. */
-    val seen: Int get() = loaded.size
-    val items: List<HistoryItem> get() = loaded.filter { model.conn.appOf(it.session).let { of -> if (app) of == name else of.isEmpty() && model.projects.of(it.session) == name } }
-
-    fun load(older: Boolean = false) = model.conn.withHub { h ->
-        if (loading || older && !more) return@withHub
-        loading = true
-        try {
-            val f = model.filter
-            val labels = f.labels + if (name.isEmpty() || app) emptyMap() else mapOf(PROJECT to name)
-            val page = h.history(f.nodeId, if (older) next else "", historyPage(), SessionFilter(if (app) "client:$name" else model.launchedBy(), labels, if (name.isEmpty() && !app) listOf(PROJECT) else emptyList()))
-            if (!older) loaded.clear()
-            loaded.addAll(page.items)
-            model.history.addAll(page.items.filter { h -> model.history.none { it.session.nodeId == h.session.nodeId && it.session.id == h.session.id } })
-            next = page.next
-            more = next.isNotEmpty()
-            error = null
-            model.projects.saw(page.items.map { it.session })
-        } catch (e: Exception) {
-            error = model.conn.describe(e)
-        } finally {
-            loading = false
-        }
-    }
-
-    fun drop(s: SessionInfo) = loaded.removeAll { it.session.nodeId == s.nodeId && it.session.id == s.id }
 }
 
 /** Asks which project: the likely one first, or a new one called as the folder, then those there are, then

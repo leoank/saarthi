@@ -928,9 +928,9 @@ apart from the screens and tested without one (`gradle test`), and what is begun
 its id in the model. A pane's screen moves with it when the phone is folded and is not built again. The core is
 loaded in `SaarthiApp`, on one thread, before the screen and the service call it. The terminal draws
 libghostty-vt's cells on a canvas ([[EXP-20261114-raqjf0]]). A photo sent with a prompt is
-saved on the node, and the session may read it without asking (ADR-0071). History is by the label `project`: the
-names and counts come from the hub (`Labels.Values`), a project's sessions from `history` with that label, and
-those of none from `history` *without* it. A start and a fork carry the project as a label of their own. What
+saved on the node, and the session may read it without asking (ADR-0071). The page of earlier sessions (`Earlier`) asks
+`history`, or `search` where there are words, and `Sessions.Count` with the same filter at the same moment, so that its rows and its
+numbers agree; a project is one of its filters, by the label `project`, and those of none are asked for *without* it. A start and a fork carry the project as a label of their own. What
 is done once keeps its request id while nobody has said what came of it, so the same asked again is answered as the
 first and not done twice: a prompt for as long as it stands on its line (`Draft.goes`), a start or a resume for ten
 minutes (`Connection.once`).
