@@ -517,6 +517,11 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
   keep D and on narrow swithc to C"*.
 - **The motion in the hand.** **The owner**, the same day: *"The app feels good, but it sometimes stutter. Also some tearing like artifact happens when i jump to the machines tab. May something happens with the graph rendering?"* It was the seals
   more than the graphs: the tone of an animal is some hundred dots, and each was drawn anew in every frame; so were the borders' leaves. They are pictures now, drawn once. And the machines' numbers change together, once the page has come.
+- **Tables.** **The owner**, the same day: *"i think markdown rendereing is broken in the app. especially tables are not rendered and narrow screen the ascii tables are always mangled up"*. A table was shown as code and its strokes wrapped. It has columns
+  while their words have room, else each row stands by itself, a line for each column; with large letters the column's name stands over it. One that is drawn with letters keeps its lines, whatever *wrap long lines* says.
+- **The background shells.** **The owner**, the same day: *"Also, work on the background shells sheet. Selecting a single shell, doesn't really show much, also the unwrapped button there is i think not working. redesign it properly"*. The button stood
+  outside of what it switches. The sheet is drawn anew, two answers, and waits for the owner.
+- **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone and with three quiet colours, and waits for the owner.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## Rejected, and why
