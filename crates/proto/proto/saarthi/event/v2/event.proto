@@ -252,6 +252,18 @@ message State {
   Unfollowed unfollowed = 10;
   // Once, of the directory that it began in, when that is in one.
   Checkout checkout = 11;
+  // Its model does not answer; with `since_ms` 0 it does again, or nothing is asked of it. It is of the turn at work, and over
+  // with that whether this is said or not. Only of a session that a node drives, and of none of its agents.
+  Unanswered unanswered = 12;
+}
+
+// Nothing comes of a request to the model, or it fails and is tried again. No error: it may be reading a long prompt.
+message Unanswered {
+  // Since when nothing came. From a node it is by that machine's clock, as `Event.time_ms` is; the hub tells it by its own.
+  int64 since_ms = 1;
+  // What the last try came to, `429: rate limit`: a line of at most 120 characters, the words of a provider or of whoever is at
+  // that address, so not to be believed and to be shown as text alone. Empty: nothing was heard at all.
+  string why = 2;
 }
 
 // A checkout of a repository.

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::facts::said;
 use super::lacks::{Held, told};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Control, Decision, Driver, Gate, Sent, Signal};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Signal};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
@@ -150,7 +150,8 @@ impl Rpc {
         };
         let stats = self.command(json!({"type": "get_session_stats"}), Some(Asked::Stats)).1;
         let end = Mark::End { reason, reply, duration_ms: None };
-        vec![fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
+        let rests = Signal::Model(Answering::Rests);
+        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
     }
 }
 
@@ -222,11 +223,20 @@ impl Driver for Rpc {
             "extension_ui_request" => self.asks(&v),
             // It may begin by itself, as with what was queued.
             "agent_start" => vec![fact(Body::Status(Status::Busy))],
+            "turn_start" => vec![Signal::Model(Answering::Asked)],
+            "message_update" => vec![Signal::Model(Answering::Heard)],
+            // The server took the request and began to answer it. One that failed is told as a message too.
+            "message_start" if v["message"]["role"] == "assistant" && v["message"]["stopReason"] != "error" => {
+                vec![Signal::Model(Answering::Heard)]
+            }
+            "auto_retry_start" => vec![Signal::Model(Answering::Refused(said(&v["errorMessage"])))],
             "message_end" if v["message"]["role"] == "assistant" => {
                 let m = &v["message"];
                 let error = (m["stopReason"] == "error").then(|| said(&m["errorMessage"]));
+                // One that failed is asked for again, or the turn is over.
+                let rests = error.is_none().then_some(Signal::Model(Answering::Rests));
                 self.last = (super::facts::texts(&m["content"]), error);
-                Vec::new()
+                rests.into_iter().collect()
             }
             "agent_settled" => self.settled(&v),
             _ => Vec::new(),
@@ -337,6 +347,30 @@ mod tests {
         // What another extension asks is not left open.
         let other = d.decode(r#"{"type":"extension_ui_request","id":"u9","method":"confirm","title":"Sure?"}"#);
         assert!(matches!(&other[..], [Signal::Say(l)] if l.contains(r#""cancelled":true"#)));
+    }
+
+    #[test]
+    fn how_it_goes_with_the_model_is_told() {
+        let mut d = ready();
+        let mut is = |line: &str| {
+            let said =
+                d.decode(line).into_iter().filter_map(|s| if let Signal::Model(is) = s { Some(is) } else { None });
+            said.collect::<Vec<_>>()
+        };
+        assert_eq!(is(r#"{"type":"turn_start"}"#), [Answering::Asked]);
+        let failed = r#"{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: x"}"#;
+        assert_eq!(is(&format!(r#"{{"type":"message_start","message":{failed}}}"#)), []);
+        assert_eq!(is(&format!(r#"{{"type":"message_end","message":{failed}}}"#)), []);
+        let again = r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"429: x"}"#;
+        assert_eq!(is(again), [Answering::Refused("429: x".into())]);
+        assert_eq!(is(r#"{"type":"message_start","message":{"role":"user"}}"#), []);
+        assert_eq!(is(r#"{"type":"message_start","message":{"role":"assistant"}}"#), [Answering::Heard]);
+        assert_eq!(
+            is(r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta"}}"#),
+            [Answering::Heard]
+        );
+        assert_eq!(is(r#"{"type":"message_end","message":{"role":"assistant","content":[]}}"#), [Answering::Rests]);
+        assert_eq!(is(r#"{"type":"agent_settled"}"#), [Answering::Rests]);
     }
 
     #[test]

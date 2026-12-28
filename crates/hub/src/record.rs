@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use saarthi_harness::wire::{PROMPT_CHARS, REPLY_CHARS, opening};
+use saarthi_harness::wire::{PROMPT_CHARS, REPLY_CHARS, opening, shortly};
 use saarthi_proto::control::v2::LastTurn;
 use saarthi_proto::event::v2::{
     Agent, AgentState, AtWork, Before, CloseReason, Ended, Event, Fact, From, Item, Reason, Record, RecordKind,
@@ -32,6 +32,9 @@ const SENT_MS: i64 = 86_400_000;
 /// Within how many events all the lines of one message come: a few by itself, more when subagents write
 /// between them.
 const MESSAGE_LINES: u64 = 100;
+/// The longest that a model is told not to have answered, as a node's clock may have been set in between.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// How far a node's clock may be behind the hub's.
 const CLOCKS_MS: i64 = 60_000;
 
@@ -931,9 +934,14 @@ impl<'a> Batch<'a> {
                     if let Some(end) = &mut t.ended {
                         end.at_quota = refused_at(self.c, &s.id, &end.error).await?;
                     }
-                    self.turn(s, t, &event, &mut stored).await?
+                    let new = self.turn(s, t, &event, &mut stored).await?;
+                    // It was of the turn before, whose node may have died with it.
+                    if new && s.state.unanswered.take().is_some() {
+                        stored.shown = true;
+                    }
+                    new
                 }
-                Some(Body::State(state)) => self.state(s, state, &mut stored).await?,
+                Some(Body::State(state)) => self.state(s, state, event.time_ms, &mut stored).await?,
                 Some(Body::Request(r)) => self.request(s, r, event.time_ms).await?,
                 Some(Body::Closed(c)) => self.closed(s, c, event.time_ms).await?,
                 Some(Body::Before(_)) | None => false,
@@ -1063,7 +1071,7 @@ impl<'a> Batch<'a> {
     }
 
     /// Takes off a patch what the session has already; whether something is left.
-    async fn state(&mut self, s: &mut Open, p: &mut State, stored: &mut Stored) -> Result<bool> {
+    async fn state(&mut self, s: &mut Open, p: &mut State, time_ms: i64, stored: &mut Stored) -> Result<bool> {
         let title = p.title.as_ref().map(|t| (t.text.clone(), t.source.clone()));
         match title {
             // Its lines name none, which is not to say that it has none.
@@ -1130,6 +1138,19 @@ impl<'a> Batch<'a> {
                 (now.unfollowed, stored.shown) = (Some(u.clone()), true);
             }
             _ => p.unfollowed = None,
+        }
+        let is = now.unanswered.clone().unwrap_or_default();
+        if let Some(u) = &mut p.unanswered {
+            // Its words again, as a node could be told anything; and how long it is by the node's clock, up to now by ours.
+            let quiet = (time_ms - u.since_ms).clamp(0, DAY_MS);
+            u.since_ms = if u.since_ms > 0 { now_ms() - quiet } else { 0 };
+            u.why = shortly(&u.why);
+        }
+        match &p.unanswered {
+            Some(u) if (u.since_ms > 0) != (is.since_ms > 0) || u.why != is.why => {
+                (now.unanswered, stored.shown) = (Some(u.clone()).filter(|u| u.since_ms > 0), true);
+            }
+            _ => p.unanswered = None,
         }
         Ok(*p != State::default())
     }
@@ -1441,7 +1462,7 @@ mod tests {
     use super::testing::put;
     use super::*;
     use saarthi_proto::event::v1::Session;
-    use saarthi_proto::event::v2::{Checkout, Context, Title};
+    use saarthi_proto::event::v2::{Checkout, Context, Title, Unanswered};
     use serde_json::json;
 
     async fn hub() -> (tempfile::TempDir, Db, String) {
@@ -1469,6 +1490,48 @@ mod tests {
             event: Event { session: "s".into(), time_ms: 5, facts, ..Default::default() },
             record: None,
         }
+    }
+
+    /// That a model does not answer is of the turn at work, by the hub's clock whatever the node's says, and in words that the
+    /// hub has looked at itself.
+    #[tokio::test]
+    async fn that_a_model_does_not_answer_is_over_with_its_turn() {
+        let (_dir, db, node) = hub().await;
+        let is = async || {
+            let id = db.session(&node, "s").await.unwrap().unwrap().id;
+            db.sessions_of(&[id]).await.unwrap().remove(0).unanswered
+        };
+        // By a clock that is a year ahead, or behind: silent for three minutes as it was said.
+        let quiet = |now_ms: i64, since_ms: i64, why: &str| {
+            let u = Unanswered { since_ms, why: why.into() };
+            let fact = Fact { body: Some(Body::State(State { unanswered: Some(u), ..Default::default() })) };
+            (now_ms, vec![fact])
+        };
+        let say = async |(at, facts): (i64, Vec<Fact>)| db.said(&node, "s", at, facts).await.unwrap();
+        for year in [365 * DAY_MS, -365 * DAY_MS] {
+            say((5, vec![turn(&format!("t{year}"), None)])).await;
+            let then = now_ms() + year;
+            assert!(say(quiet(then, then - 180_000, "")).await.remove(0).shown);
+            let since = is().await.unwrap().since_ms;
+            assert!((now_ms() - since - 180_000).abs() < 5_000, "{}", now_ms() - since);
+            assert!(say(quiet(then, then - 180_000, "")).await.is_empty(), "the same is no news");
+        }
+        say(quiet(9 * DAY_MS, 1, "x")).await;
+        assert!(now_ms() - is().await.unwrap().since_ms <= DAY_MS + 5_000);
+        say(quiet(180_005, 5, &format!("sk-secret {}", "long ".repeat(99)))).await;
+        let why = is().await.unwrap().why;
+        assert!(why.starts_with("… long") && why.chars().count() <= 121, "{why}");
+        // It answers again.
+        assert!(say(quiet(6, 0, "")).await.remove(0).shown);
+        assert_eq!(is().await, None);
+        // A node that died with it says nothing more: the turn's end takes it, and the next turn does.
+        say(quiet(180_005, 5, "")).await;
+        say((7, vec![turn("t2", Some((Reason::Killed, "", false)))])).await;
+        assert_eq!(is().await, None);
+        say(quiet(180_005, 5, "")).await;
+        assert!(is().await.is_some());
+        say((8, vec![turn("t3", None)])).await;
+        assert_eq!(is().await, None);
     }
 
     /// A reply that comes after its session's end has no turn's end to be told with.

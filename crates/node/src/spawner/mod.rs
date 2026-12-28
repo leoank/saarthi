@@ -49,6 +49,7 @@ use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
 use crate::trust::{Stands, Trust};
+use crate::unanswered::{self, Watch};
 
 pub use given::Given;
 use given::Private;
@@ -147,6 +148,8 @@ pub struct Contained {
     pub state_dir: PathBuf,
     /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy.
     pub reach: Option<PathBuf>,
+    /// After how long it is said that a session's model does not answer.
+    pub quiet: unanswered::Limits,
 }
 
 /// Looks through a folder where that holds up nobody: it takes a part of a second in a big one, and of one that was made to take long
@@ -527,6 +530,10 @@ impl Spawner {
         if let Some(folder) = &folder {
             self.sessions.outbox().said(id, not_followed(folder, resume)).await;
         }
+        // A run that was killed, or whose node died, left it as it was.
+        if resume {
+            self.sessions.outbox().said(id, vec![unanswered::none()]).await;
+        }
         // The person's own word stands, and a refusal that nobody hears of would be a riddle.
         if held::are_off(&person) {
             let file = config.join("settings.json");
@@ -559,6 +566,7 @@ impl Spawner {
             let mut gates = tokio::task::JoinSet::new();
             let reader = async {
                 let mut said = early;
+                let mut watch = Watch::new(this.contained.quiet);
                 loop {
                     for signal in said {
                         match signal {
@@ -585,9 +593,20 @@ impl Spawner {
                             Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.
                             Signal::Ready { .. } | Signal::Unfit(_) => {}
+                            Signal::Model(is) => {
+                                if let Some(over) = watch.hears(is) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
                         }
                     }
-                    let Ok(Some(line)) = out.next_line().await else { break };
+                    let line = loop {
+                        tokio::select! {
+                            line = out.next_line() => break line,
+                            quiet = watch.due() => this.sessions.outbox().said(&sid, vec![quiet]).await,
+                        }
+                    };
+                    let Ok(Some(line)) = line else { break };
                     said = driver.lock().unwrap().decode(&line);
                 }
             };

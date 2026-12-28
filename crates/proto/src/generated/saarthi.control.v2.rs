@@ -4043,6 +4043,10 @@ pub struct Session {
     /// follows it.
     #[prost(message, optional, tag = "34")]
     pub unfollowed: ::core::option::Option<super::super::event::v2::Unfollowed>,
+    /// Absent unless its model does not answer now. `since_ms` is by the clock of whoever tells it, the hub or the machine's node:
+    /// take it for how long that is, and for no time of day.
+    #[prost(message, optional, tag = "35")]
+    pub unanswered: ::core::option::Option<super::super::event::v2::Unanswered>,
     #[prost(message, optional, tag = "30")]
     pub waits: ::core::option::Option<session::Turns>,
     /// Of one that a session started: what that one was called as this was told, empty where it is deleted or not this

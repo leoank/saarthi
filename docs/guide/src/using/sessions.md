@@ -363,6 +363,18 @@ A session in bypass-permissions mode holds socket messages for approval at its
 terminal. The app tells you when that has happened rather than pretending the prompt
 landed.
 
+## When the model does not answer
+
+A session whose model says nothing says so beside *working*: **no answer from the model for 3 min**, and where the last try failed, what it came to: *it is asked again: 429: rate limit*. The line goes by itself when words come. It is no request to you, and nobody is notified.
+
+- **It is said** two minutes after a request of which nothing came, one minute after one that failed and is tried again, and after five minutes without a word in the middle of an answer. <!-- crates/node/src/unanswered.rs -->
+- **It is no error yet.** A model that runs on a machine of your own may read a long prompt for some minutes before its first word. When you know better, interrupt, and prompt again.
+- **Not said**: while a tool runs, while you are asked, while a request waits for its turn at a [quota](../setup/hub.md), and of an [agent](#agents-of-a-session) within the session whose own model is silent: the session waits for that agent then.
+- The words behind it are the provider's, or of whoever is at that address, cut to a line and with what could be a key left out.
+- Of a session that you started yourself in a terminal it is not known: Claude Code says it there.
+
+`saarthi about` has the line too, and `--json` the field `unanswered`. It needs 0.32 on the machine and on the hub.
+
 ## Interrupting and killing
 
 **Interrupt** (*stop* beside what Claude does, or the session's sheet) ends the current turn, for

@@ -138,6 +138,8 @@ pub struct Tuning {
     pub wrapped_hold: Duration,
     /// Unacked events kept while the hub is unreachable.
     pub buffer_events: usize,
+    /// After how long it is said that a session's model does not answer.
+    pub quiet: crate::unanswered::Limits,
 }
 
 impl Default for Tuning {
@@ -150,6 +152,7 @@ impl Default for Tuning {
             hold: Duration::from_secs(120),
             wrapped_hold: Duration::from_secs(540),
             buffer_events: 200_000,
+            quiet: Default::default(),
         }
     }
 }
@@ -343,6 +346,7 @@ impl Node {
             harness: vec![place.user_claude.clone()],
         };
         let contained = Contained {
+            quiet: opts.tuning.quiet,
             hooks: Some(hooks::socket_settings(&hooks::curl(), HOOK_TIMEOUT_SECS)),
             user_claude: place.user_claude,
             // The shell holder starts any program, the wrappers' socket would let a sandbox pose as `saarthi run`, the

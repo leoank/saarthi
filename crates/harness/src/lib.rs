@@ -387,6 +387,22 @@ pub enum Signal {
     Note(String),
     /// It came up as it must not be used, and why: nothing was asked of it.
     Unfit(String),
+    /// How it goes with the model.
+    Model(Answering),
+}
+
+/// Whether the model answers, as far as a stream tells ([[EXP-20261228-0230a4]]). What is said of an agent's model within the
+/// session is not here: the session itself waits for a tool then.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answering {
+    /// It is the model's turn, and nothing came of it yet.
+    Asked,
+    /// Something came: a word, a thought, or that it goes on with either.
+    Heard,
+    /// The request failed, and the harness tries again; why, in the words of whoever answered.
+    Refused(String),
+    /// Nothing is asked of it: a tool runs, a person is waited for, or the turn is over.
+    Rests,
 }
 
 #[derive(Debug, Clone, PartialEq)]

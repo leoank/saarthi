@@ -58,7 +58,7 @@ forms! {
         first_prompt: Said, last_reply: Said, last_turn: Option<LastTurn>, account: Said, model: Said, effort: Said,
         mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, person: Said, parent: Said,
         labels: BTreeMap<String, String>, labels_by: BTreeMap<String, SetBy>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
-        unfollowed: Option<Unfollowed>,
+        unfollowed: Option<Unfollowed>, unanswered: Option<Unanswered>,
         can: Vec<String>,
     }
     /// Who set a label: a rule by its id, where it is one that this client may see, or a client.
@@ -67,6 +67,8 @@ forms! {
     Bounds { system_prompt: Said, allowed_tools: Vec<String>, forbidden_tools: Vec<String>, }
     /// It goes by its person's settings alone, as nobody trusts the folder.
     Unfollowed { folder: String, changed: bool, lacks: Vec<String>, }
+    /// Its model does not answer.
+    Unanswered { since_ms: Option<i64>, why: Said, }
     /// It waits for its turn at a quota.
     Waits { quota: String, account: String, since_ms: Option<i64>, }
     Task {
@@ -342,6 +344,7 @@ pub fn session(mut s: v2::Session, node: Option<&str>) -> Session {
         waits: s.waits.map(|w| Waits { quota: w.quota, account: w.account, since_ms: when(w.since_ms) }),
         suggestion: some(&s.suggestion),
         unfollowed: s.unfollowed.map(|u| Unfollowed { folder: u.folder, changed: u.changed, lacks: u.lacks }),
+        unanswered: s.unanswered.map(|u| Unanswered { since_ms: when(u.since_ms), why: some(&u.why) }),
     }
 }
 

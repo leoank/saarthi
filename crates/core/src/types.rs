@@ -8,7 +8,7 @@ use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
 use crate::folders::Unfollowed;
 use crate::harnesses::HarnessInfo;
 use crate::lists;
-use crate::quotas::{RefusedTurn, TurnWait};
+use crate::quotas::{RefusedTurn, TurnWait, Unanswered};
 use crate::vocabulary::network_word;
 use saarthi_client::v2;
 use saarthi_proto::event::v2::{self as facts, RequestKind};
@@ -291,6 +291,8 @@ pub struct SessionInfo {
     pub agents: Vec<Agent>,
     /// A request of its waits for its turn at a quota (ADR-0111). It is busy then.
     pub waits: Option<TurnWait>,
+    /// Its model does not answer now: [`crate::quotas::unanswered_says`] has the words. It is busy then.
+    pub unanswered: Option<Unanswered>,
     /// Its last turn was refused at a quota, or as its account may not be used any more.
     pub refused: Option<RefusedTurn>,
 }
@@ -679,6 +681,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         background_tasks: s.tasks.into_iter().map(task).collect(),
         agents: s.agents.into_iter().map(Agent::from).collect(),
         waits: s.waits.map(|w| TurnWait { quota: w.quota, account: w.account, since_ms: w.since_ms }),
+        unanswered: s.unanswered.map(|u| Unanswered { since_ms: u.since_ms, why: u.why }),
         refused: s.last_turn.and_then(|t| {
             let at = t.at_quota?;
             Some(RefusedTurn { quota: at.quota, account: at.account, ended_ms: t.ended_ms })

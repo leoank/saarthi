@@ -128,6 +128,7 @@ impl Local {
             agents: s.agents,
             // Gone on with at a terminal, its person was asked there.
             unfollowed: Some(shown.unfollowed).filter(|u| spawned && !u.folder.is_empty()),
+            unanswered: shown.unanswered.filter(|_| state == State::Busy),
             ..Default::default()
         }
     }
