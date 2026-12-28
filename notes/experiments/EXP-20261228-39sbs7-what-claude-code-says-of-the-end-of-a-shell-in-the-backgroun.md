@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What Claude Code says of the end of a shell in the background
 asks: What Claude Code says of the end of a shell in the background                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "the code stands at the end of the summary's words and in a last line that Claude Code itself writes into the file (draft); one killed by a signal is told as 1, one that was stopped has none"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261209-m72qv9]
 created: 2026-12-28
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [shells]
@@ -40,4 +41,18 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261228-3k34q8]]: Claude Code 2.1.354, headless and at a terminal, six shells each.
+
+| | |
+|---|---|
+| P1 | Holds: no field has the code. The summary ends in `completed (exit code 0)` or `failed with exit code 3`, after Claude's own description of it in quotes. |
+| P2 | Holds, with the same words in both kinds of session. |
+| P3 | **Fails**: Claude Code writes a last line of its own into the file, `[exited with code 3]` or `[killed]`, after an empty one where the shell had ended its last. So the file says the end too, and is last changed as the shell ends and not as it last wrote. |
+| P4 | Holds: `killed` in one message and `stopped` in the next, with no code. |
+| P5 | **Fails in the code**: one that ended by `kill -9 $$` is told as 1, not as 137. What is said is the code that is told, and no word of a signal. |
+| P6 | Holds. |
+| P7 | Holds while it runs. |
+
+**What it means.** The code is taken from the end of the summary, and else from the last line of the file of a shell that is over. When it last wrote can be said of one that runs, and of no other. The first of an entry in the `Stop` hook's list is always one that runs: of its end the hook says nothing.
+
+Found beside it: the `claude` on a machine of the owner's is a program that starts `saarthi run`, which looked for this machine's node. The confinement refused it. The script is to be given the program itself.
