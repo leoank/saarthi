@@ -35,7 +35,7 @@ const ROLES: [&str; 22] = [
 const TYPE: [&str; 8] = ["title", "body", "body-s", "caption", "mono-title", "mono-body", "mono-meta", "mono-label"];
 /// The design's themes (ADR-0102), the default first, and the roles that each of them has.
 const THEMES: [&str; 4] = ["dusk", "soot", "lac", "day"];
-const THEME_ROLES: [&str; 34] = [
+const THEME_ROLES: [&str; 37] = [
     "ground",
     "shade",
     "surface",
@@ -70,6 +70,9 @@ const THEME_ROLES: [&str; 34] = [
     "bad-wash",
     "plan",
     "plan-dot",
+    "code-word",
+    "code-text",
+    "code-value",
 ];
 const STONES: [&str; 8] = ["ash", "clay", "lilac", "moss", "plum", "sand", "sea", "slate"];
 const STONE_PARTS: [&str; 4] = ["ground", "shade", "figure", "edge"];
@@ -521,6 +524,13 @@ mod tests {
             }
             between("run-bright", "run-wash", 4.5, 21.0);
             between("bad", "bad-wash", 4.5, 21.0);
+            // Code is read on the page, in a fence and on a changed line; and none of its colours is a message.
+            for part in ["code-word", "code-text", "code-value"] {
+                for on in ["ground", "surface", "run-wash", "bad-wash"] {
+                    between(part, on, 6.0, 9.5);
+                }
+                assert!(oklch(&c(part)).1 <= 0.09, "{name}: {part} is loud");
+            }
             // The three texts are three steps.
             assert!(contrast(&c("text"), &c("text-soft")) >= 1.5, "{name}: two texts are one");
             assert!(contrast(&c("text-soft"), &c("text-dim")) >= 1.5, "{name}: two texts are one");

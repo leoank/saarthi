@@ -119,6 +119,9 @@
   --theme-bad-wash: #2e1e25;
   --theme-plan: #1b2929;
   --theme-plan-dot: #324242;
+  --theme-code-word: #b7b0dc;
+  --theme-code-text: #95bbd4;
+  --theme-code-value: #b6b98f;
   --seal-ash-ground: #1a1c1c;
   --seal-ash-shade: #3c4141;
   --seal-ash-figure: #6e7677;
@@ -187,6 +190,9 @@
   --theme-bad-wash: #2d1e25;
   --theme-plan: #1b2828;
   --theme-plan-dot: #324141;
+  --theme-code-word: #b7b0dc;
+  --theme-code-text: #95bbd4;
+  --theme-code-value: #b5b98e;
   --seal-ash-ground: #1a1c1c;
   --seal-ash-shade: #3c4141;
   --seal-ash-figure: #6e7677;
@@ -255,6 +261,9 @@
   --theme-bad-wash: #2e1e25;
   --theme-plan: #302426;
   --theme-plan-dot: #4b3c3e;
+  --theme-code-word: #b7b0dc;
+  --theme-code-text: #95bbd4;
+  --theme-code-value: #b6b98f;
   --seal-ash-ground: #1a1c1c;
   --seal-ash-shade: #3c4141;
   --seal-ash-figure: #6e7677;
@@ -323,6 +332,9 @@
   --theme-bad-wash: #f0d7df;
   --theme-plan: #bcd9ce;
   --theme-plan-dot: #a0c2b5;
+  --theme-code-word: #4f4478;
+  --theme-code-text: #1c506f;
+  --theme-code-value: #4c4e15;
   --seal-ash-ground: #e3e7e7;
   --seal-ash-shade: #899595;
   --seal-ash-figure: #a8b4b4;
