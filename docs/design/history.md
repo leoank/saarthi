@@ -499,7 +499,7 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 
 ## After 0.31 in use
 
-Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../../notes/artifacts/ART-20261228-3np7mz-the-earlier-sessions-the-agents-table-and-the-terminal-s-pro.md). The background shells and colour in code were drawn after them, and answered on 2026-12-28.
+Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../../notes/artifacts/ART-20261228-3np7mz-the-earlier-sessions-the-agents-table-and-the-terminal-s-pro.md). The background shells and colour in code were drawn after them, and answered on 2026-12-28: [ART-20261228-4em4vz](../../notes/artifacts/ART-20261228-4em4vz-background-shells-and-colour-in-code-drawn.md).
 
 - **The owner**, on 2026-12-27, having used 0.31: *"On the hub phone's view, In most sections there is wasted white space in the left column. In the webview of the hub, scrolling long content results in things going under the ornate border which
   looks ugly. For the saarthi tui, please redesign the prompt, it doesn't look nice. something is off. Also, the agent bar is the session page is too feels too small on a full width terminal. In the app, the earlier sessions page feels off when
