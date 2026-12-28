@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +40,7 @@ import uniffi.saarthi_core.quotaState
 import uniffi.saarthi_core.shortPath
 import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.tightestQuota
+import androidx.compose.runtime.derivedStateOf
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
  *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. Without a [prompt] of its own, what
@@ -98,7 +98,10 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
         project = null
     }
 
-    fun projectOr(s: SessionInfo?): String = project ?: s?.let(model.projects::of)?.ifEmpty { null } ?: model.projects.likely(nodeId, cwd).orEmpty()
+    /** Asked of the core with every session that there is: once for each state of them. */
+    private val likely by derivedStateOf { model.projects.likely(this.nodeId, this.cwd).orEmpty() }
+
+    fun projectOr(s: SessionInfo?): String = project ?: s?.let(model.projects::of)?.ifEmpty { null } ?: likely
 
     /** What the session that is started from this is given: its project. */
     fun labels(of: SessionInfo?): Map<String, String> = projectOr(of).let { if (it.isEmpty()) emptyMap() else mapOf(PROJECT to it) }
@@ -110,7 +113,7 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
 fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) -> Unit): Deed {
     val conn = model.conn
     // A node embedded in an app is the app's, and not offered (phase PHS-20261126-f3e51h item 16).
-    val spawnable = conn.nodes.filter { it.app.isEmpty() && it.connected && it.spawnRoots.isNotEmpty() }
+    val spawnable = conn.nodes.filter { it.app.isEmpty() && it.connected && it.spawnRoots.isNotEmpty() }.let { remember(it) { it } }
     // Begun with the first machine that takes one, and kept from then on, also while none does.
     var begun by remember(conn.activeId) { mutableStateOf<NewSessionChoice?>(null) }
     if (begun == null && spawnable.isNotEmpty()) begun = run {
@@ -122,7 +125,7 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
     val c = begun
     if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
     return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
-        LaunchedEffect(Unit) { model.loadDraft("", "") }
+        WhileShown { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).putString("agent_${c.nodeId}", c.harness).apply()
             val node = c.nodeId
@@ -171,9 +174,10 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val cannot = cannotStart(here?.id, name, c.cwd)
     // A fork goes on with the agent that it was made with, and under its profile.
     val agent = if (forkOf != null) node.harnesses.firstOrNull { it.name == forkOf.harness } else agentOf(c, node)
-    val profiles = if (forkOf != null) emptyList() else profilesOffered(node, agent)
-    val profile = if (forkOf != null) null else profileFor(node, agent, c.profile).let { picked -> node.profiles.firstOrNull { it.name == picked } }
-    val unboxed = if (forkOf != null) "" else needsSandbox(node, agent, profile?.name.orEmpty())
+    // The core is asked again only where it would say something else.
+    val profiles = remember(node, agent) { if (forkOf != null) emptyList() else profilesOffered(node, agent) }
+    val profile = remember(node, agent, c.profile) { if (forkOf != null) null else profileFor(node, agent, c.profile).let { picked -> node.profiles.firstOrNull { it.name == picked } } }
+    val unboxed = remember(node, agent, profile) { if (forkOf != null) "" else needsSandbox(node, agent, profile?.name.orEmpty()) }
     val accounts = conn.claudeTokens.filter { runsUnder(it, agent?.name.orEmpty()) }
     val itsOwn = agent?.ownLogin == true || accounts.isEmpty() && !agent.isClaude()
     // What its sessions run under there when nothing is picked.
@@ -184,22 +188,24 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     var trusting by remember { mutableStateOf(false) }
     // A fork goes on under its session's account, and what is picked here is asked for by it.
     val under = if (itsOwn) "" else c.token ?: forkOf?.claudeToken
-    LaunchedEffect(node.id, agent?.name, under) { conn.loadStartModels(node.id, agent?.name.orEmpty(), under) }
+    WhileShown(node.id, agent?.name, under) { conn.loadStartModels(node.id, agent?.name.orEmpty(), under) }
     val llms = conn.startModels(node.id, agent?.name.orEmpty(), under)
     // Its quota is by what it will belong to and by this phone; the hub decides when it is begun.
     val labels = forkOf?.labels.orEmpty() + c.labels(forkOf)
-    val quota = if (account.isEmpty()) null else tightestQuota(conn.quotas, account, labels, conn.you)
-    val other = otherAccount(conn.claudeTokens, conn.quotas, account, labels, conn.you)
+    val quotas = conn.quotas.toList()
+    val quota = remember(quotas, account, labels, conn.you) { if (account.isEmpty()) null else tightestQuota(quotas, account, labels, conn.you) }
+    val tokens = conn.claudeTokens.toList()
+    val other = remember(tokens, quotas, account, labels, conn.you) { otherAccount(tokens, quotas, account, labels, conn.you) }
     val spent = quota != null && quotaState(quota) == QuotaState.SPENT
-    LaunchedEffect(account) { while (true) { conn.loadQuotas(); delay(30_000) } }
+    WhileShown(account) { while (true) { conn.loadQuotas(); delay(30_000) } }
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
-        val agents = if (forkOf == null) agentsOffered(node) else emptyList()
+        val agents = remember(node) { if (forkOf == null) agentsOffered(node) else emptyList() }
         if (agents.size > 1) Pick("tool", "agent", harnessWord(agent?.name.orEmpty())) { choosing = Choosing.Agent }
         else if (agents.isNotEmpty()) Stands("tool", "agent", harnessWord(agents.first().name))
         Pick("folder", "folder", shortPath(c.cwd).let { if (it.length <= 20) it else "…/" + it.trimEnd('/').substringAfterLast('/') }) { choosing = Choosing.Folder }
         val place = FolderAt(node.id, c.cwd, agent?.name.orEmpty())
-        LaunchedEffect(place, node.connected) { delay(300); model.lookAt(place) }
+        WhileShown(place, node.connected) { delay(300); model.lookAt(place) }
         FolderStands(model, place) { trusting = true }
         if (trusting) TrustSheet(model, place, profile?.name?.takeIf { profile.sandboxed }.orEmpty()) { trusting = false }
         Pick("project", "project", c.projectOr(forkOf).ifEmpty { "none yet" }) { choosing = Choosing.Project }

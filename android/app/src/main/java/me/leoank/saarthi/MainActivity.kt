@@ -118,6 +118,8 @@ sealed interface Screen {
     data class Terminal(val shellId: Int, val from: Screen) : Screen
     data class Changes(val nodeId: String, val sessionId: String, val from: Screen) : Screen
     data object Yajna : Screen
+    /** Over whatever was there, on a narrow screen. */
+    data object Settings : Screen
     data class Notebook(val nodeId: String, val namespace: String, val url: String) : Screen
 }
 
@@ -152,6 +154,18 @@ private fun Screen.deep(): Int = when (this) {
     is Screen.Changes -> from.deep() + 1
     else -> 1
 }
+
+/** Where back leads from a screen, other than to its workspace's root. */
+private fun Screen.before(): Screen? = when (this) {
+    is Screen.Session -> from
+    is Screen.Health -> from
+    is Screen.Terminal -> from
+    is Screen.Changes -> from
+    else -> null
+}
+
+/** A screen as a workspace shows it. */
+private data class Shown(val w: Workspace, val screen: Screen) { fun key() = "$w/${screen.key()}" }
 
 /** A pane (ADR-0076): the workspace it holds and that workspace's screens in it. */
 private class Slot(w: Workspace) {
@@ -298,7 +312,8 @@ fun App(
 
     // The clock of the tabs, one to a pane.
     fun front(i: Int) = if (settings) Workspace.More else slots[i].w
-    for (i in slots.indices) LaunchedEffect(front(i)) { slots[i].passing.go(front(i).ordinal) }
+    androidx.compose.runtime.SideEffect { for (i in slots.indices) slots[i].passing.way.go(front(i).ordinal.toFloat()) }
+    for (slot in slots) slot.passing.way.Runs()
 
     // A cold start shows the boot log until the hub answers; with no hub set up, or when
     // the person leaves a failed start for Settings, the app goes on to Settings.
@@ -432,11 +447,22 @@ fun App(
     fun Over(i: Int, width: Dp, chosen: Screen? = null, content: @Composable () -> Unit) =
         Page(width) { Area(Workspace.entries.map { deed(it, if (settings) Screen.More else screenOf(it, i).let { s -> if (s == chosen && s is Screen.Session) s.list() ?: s else s }) }, front(i).ordinal, slots[i].passing, slots[i].opened, snackbar, content) }
 
-    /** A screen in pane [i], the workspace's own back stack moving as it is used. [here] is what was chosen
+    @Composable
+    fun Settings() = SettingsScreen(
+        model, snackbar,
+        back = if (noHub) null else ({ settings = false }),
+        tryDemo = { conn.startDemo(); tab = Workspace.Agents; screen = Screen.Home; settings = false },
+        start = settingsFrom,
+        openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens },
+        openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
+        wide = wide,
+        goal = settingsGoal, reached = { settingsGoal = null },
+    )
+
+    /** A screen in pane [i], the back stack of its workspace [w] moving as it is used. [here] is what was chosen
      *  from it and stands at its right, [beside] says that its own list stands at its left. */
     @Composable
-    fun Place(i: Int, s: Screen, here: Screen? = null, beside: Boolean = false, leaving: () -> Boolean = { false }) {
-        val w = slots[i].w
+    fun Place(i: Int, w: Workspace, s: Screen, here: Screen? = null, beside: Boolean = false, leaving: () -> Boolean = { false }) {
         // A page that goes leads nowhere any more.
         fun set(x: Screen) { if (leaving()) return; slots[i].screens[w] = x; if (i == focus) both = x.takesBoth() }
             when (s) {
@@ -503,6 +529,7 @@ fun App(
                     key(s.key()) { TerminalScreen(model.machines, shell, back = { set(s.from) }, close = { model.machines.closeShell(shell); set(s.from) }) }
                 } ?: LaunchedEffect(s) { set(s.from) }
                 is Screen.Changes -> key(s.key()) { ChangesScreen(agents, s.nodeId, s.sessionId, back = { set(s.from) }) }
+                Screen.Settings -> Settings()
                 Screen.Tokens -> TokensScreen(conn, snackbar, back = { set(root(w)) })
                 Screen.Stats -> StatsScreen(agents, snackbar, back = { set(root(w)) }, wide = wide && !split)
             }
@@ -510,22 +537,31 @@ fun App(
 
     // What a pane shows moves with it when the phone is folded, a list comes beside it or the panes split: what
     // was begun there, how far it was read and what stands open over it stay.
-    val place by rememberUpdatedState<@Composable (Int, Screen, Boolean, () -> Boolean) -> Unit> { i, s, beside, leaving -> Place(i, s, beside = beside, leaving = leaving) }
-    val kept = remember { slots.indices.map { i -> movableContentOf<Screen, Boolean> { s, beside ->
-        // Those that show what streams or runs begin at its end.
-        Pages(s, Screen::key, Screen::deep, stays = { it !is Screen.Session && it !is Screen.Terminal && it !is Screen.Changes }, pane = { it is Screen.Session }, title = { (it as? Screen.Session)?.let { at -> model.conn.session(at.nodeId, at.sessionId)?.title() } }) { at, leaving -> place(i, at, beside, leaving) }
+    val place by rememberUpdatedState<(Int, Shown, Boolean, () -> Boolean) -> @Composable () -> Unit> { i, at, beside, leaving -> { Place(i, at.w, at.screen, beside = beside, leaving = leaving) } }
+    // What was gone through to come to where each tab is, that first.
+    fun near(i: Int) = (listOf(slots[i].w) + Workspace.entries).distinct().flatMap { w -> generateSequence(screenOf(w, i)) { s -> if (s == root(w)) null else s.before() ?: root(w) }.map { Shown(w, it) } }
+    val kept = remember { slots.indices.map { i -> movableContentOf<Shown, Boolean> { at, beside ->
+        Pages(
+            at, Shown::key, { it.screen.deep() },
+            // Those that show what streams or runs begin at its end.
+            stays = { it.screen !is Screen.Session && it.screen !is Screen.Terminal && it.screen !is Screen.Changes && it.screen != Screen.Settings },
+            pane = { it.screen is Screen.Session },
+            title = { (it.screen as? Screen.Session)?.let { s -> model.conn.session(s.nodeId, s.sessionId)?.title()?.let { t -> pageOf(s.nodeId, s.sessionId) to t } } },
+            near = near(i), ahead = !wide, anew = listOf(beside, wide, split, noHub),
+        ) { x, leaving -> place(i, x, beside, leaving) }
     } } }
 
     @Composable
     fun Pane(i: Int) {
-        val s = screenOf(slots[i].w, i)
+        val s = if (settings && !wide) Screen.Settings else screenOf(slots[i].w, i)
+        val at = Shown(if (settings && !wide) Workspace.More else slots[i].w, s)
         val width = if (split) across / 2 else across
         val list = if (wide && !split && listBeside) s.list() else null
-        if (list == null) { Over(i, width) { kept[i](s, false) }; return }
+        if (list == null) { Over(i, width) { kept[i](at, false) }; return }
         androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { Over(i, width / 2, s) { Place(i, list, here = s) } }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { Over(i, width / 2, s) { Place(i, slots[i].w, list, here = s) } }
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(1.dp).fillMaxHeight().background(paint.rule))
-            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { Page(width / 2) { kept[i](s, true) } }
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { Page(width / 2) { kept[i](at, true) } }
         }
     }
 
@@ -550,19 +586,13 @@ fun App(
     val seals = remember { Seals(conn.prefs) }
     val names = mapOf(SealKind.Machine to conn.nodes.map { it.name }, SealKind.Account to conn.claudeTokens.sortedBy { it.firstSeenMs }.map { it.name })
     // Every page's and every sheet's, whoever shows it.
-    val wrap = Wrap(agents.wrap, agents::toggleWrap)
-    CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalWrap provides wrap, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
-        Frame(if (inSession) null else ({ slots[focus].passing.at }), foot = if (inSession) null else foot) {
-            if (settings) Over(focus, across) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.comes()) { SettingsScreen(
-                model, snackbar,
-                back = if (noHub) null else ({ settings = false }),
-                tryDemo = { conn.startDemo(); tab = Workspace.Agents; screen = Screen.Home; settings = false },
-                start = settingsFrom,
-                openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens },
-                openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
-                wide = wide,
-                goal = settingsGoal, reached = { settingsGoal = null },
-            ) } } else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+    val wrap = remember(agents.wrap) { Wrap(agents.wrap, agents::toggleWrap) }
+    // The same as long as it does the same: were it another, all that is under it would be made anew with it.
+    val steps by rememberUpdatedState(::step)
+    val swipes = remember { androidx.compose.ui.Modifier.barGestures({ switcher = true }, { steps(it) }) }
+    CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalWrap provides wrap, LocalFoot provides swipes) {
+        Frame(if (inSession) null else ({ slots[focus].passing.way.at }), foot = if (inSession) null else foot) {
+            if (settings && wide) Over(focus, across) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.comes()) { Settings() } } else if (wide && !split) androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val session = screen is Screen.Session
                 PaneHeader(
                     slots[focus].w, focused = true, swap = null,

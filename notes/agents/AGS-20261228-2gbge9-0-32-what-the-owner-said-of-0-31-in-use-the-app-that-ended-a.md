@@ -45,3 +45,27 @@ something looked torn as the machines came.
 - **Then built**, as the owner chose from the drawings: the earlier sessions, a list and a page for each background shell, three colours for the parts of code; and beside that tables, the models that belong to a machine, an agent and an account, and that a model does
   not answer. What an agent stood in for: Claude Code (a script of ours), and the server behind Pi. Pi itself was real and got no prompt.
 - **Not known yet**: how any of it runs on the owner's phone since the fourteenth build, and whether what looked torn is gone for their eye.
+
+### 2026-12-28, the motion again, for the seventeenth build
+
+- **The owner** on the sixteenth: it still stutters, most between agents and machines, and going quickly to and fro between a sheet and the prompt stutters as well. Their phone's own frames were read for it (60 a second, saving power).
+- **Measured otherwise**: an emulator does not say how long a frame takes on a phone, but how much it computes. So the processor's time on the app's thread was counted for each frame and taken three times. By that the change of tab came near the phone's own numbers.
+- **Found**: two parts of what is around the pages were another object each time (`LocalFoot`, the pages' own content), so that Compose made every page anew whenever something around it changed, as the news of the hub does too. A page behind another was thrown away. A sheet
+  drew the shade over the whole pane for its first frames, which looked like a flash.
+
+  | Worst frame of a movement, a third of the emulator's speed, ms | dusk 16 | now |
+  |---|--:|--:|
+  | agents to machines and back, the first time | 106 | 19 |
+  | the same, later | 63 | 10 to 16 |
+  | ten times to and fro, 80 ms each | 63 | 9 to 14 |
+  | a session opened: one with a dozen tables | 82 | 33 |
+  | a session opened: code and text | not measured | 18 to 21 |
+  | back from it | 67 | 12 to 24 |
+  | a sheet over a session | not measured | 14 |
+  | the new session's form | 60 | 9 to 17 |
+  | frames in a second at rest, with wheels | 60 | 20 |
+
+  The ranges are of several runs: the same build differs by some milliseconds from one to the next.
+- **Turned on the way** at 40, 65 and 90 hundredths of the way between tabs, elsewhere where the touch happened to meet it, and ten times to and fro at 80 ms: in no frame the place or the speed changed by more than the spring gives. The unit test turns at 20, 50 and 80.
+- **What is left**: one frame over 16 ms as one goes back from a session, and where one message holds a dozen tables. The sheets that are made ahead take one frame of some 30 to 45 ms each, about two seconds after a session was opened, while nothing moves but the wheels.
+- **Not known yet**: how it runs on the owner's phone.

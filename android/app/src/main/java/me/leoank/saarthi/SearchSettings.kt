@@ -33,7 +33,8 @@ fun searchSettings(model: HubModel, go: (Workspace?, String) -> Unit, openAccoun
         val context = LocalContext.current
         var link by remember { mutableStateOf(LinkService.enabled(context)) }
         fun leads(what: () -> Unit) = { r.close(); what() }
-        val all = conn.hubs.map { h -> Sought("general", h.title, "The hub at ${h.address.trim().removePrefix("http://")}: its address, token and tailnet key.", "hub server connect", act = leads { go(null, "hub ${h.id}") }) } + listOf(
+        // Made anew only where something in it is another.
+        val all = remember(conn.hubs.toList(), Look.palette, Look.hindi, link, agents.wrap, agents.openTurns) { conn.hubs.map { h -> Sought("general", h.title, "The hub at ${h.address.trim().removePrefix("http://")}: its address, token and tailnet key.", "hub server connect", act = leads { go(null, "hub ${h.id}") }) } + listOf(
             Sought("general", "add a hub", "Connects this phone to another hub.", "server pair link address token tailnet", act = leads { go(null, "add") }),
             Sought("general", "theme", "The colours of the whole app: dusk, soot, lac or day.", "look dark light night colour color mode", Look.palette.name, act = leads { go(null, "theme") }),
             Sought("general", "Hindi beside the English", "The Hindi words in the headings.", "language look devanagari words", on = Look.hindi) { Look.showHindi(conn.prefs, !Look.hindi) },
@@ -44,7 +45,7 @@ fun searchSettings(model: HubModel, go: (Workspace?, String) -> Unit, openAccoun
             Sought("agents", "show every step", "Steps stand open between two things it said.", "fold tools calls", on = agents.openTurns) { agents.toggleOpenTurns() },
             Sought("machines", "keys over the keyboard", "Which keys stand under a shell, and in what order.", "shell terminal esc tab ctrl arrows", act = leads { go(Workspace.Machines, "keys") }),
             Sought("general", "about", "Which version of the app and its core this is.", "version build", act = leads { go(null, "") }),
-        )
+        ) }
         val words = field.text.lowercase().split(' ').filter { it.isNotEmpty() }
         // One whose name has the words stands before one that only does what they say.
         val found = all.filter { s -> "${s.name} ${s.does} ${s.words} ${s.part}".lowercase().let { t -> words.all { it in t } } }.sortedByDescending { s -> words.count { it in s.name.lowercase() } }

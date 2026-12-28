@@ -208,25 +208,18 @@ fn kotlin(t: &Value) -> Result<String, String> {
     for (name, v) in group(t, "radius")? {
         writeln!(o, "        val {} = {}.dp", pascal(name), size(v)).unwrap();
     }
-    o += "    }\n\n    /** Milliseconds, and the springs as damping and stiffness. */\n    object Motion {\n";
+    o += "    }\n\n    /** Milliseconds, and how stiff the springs are by which all moves. */\n    object Motion {\n";
     for (name, v) in group(t, "motion")? {
         writeln!(o, "        const val {} = {}", pascal(name), size(v)).unwrap();
     }
     let ext = &t["$extensions"][EXT];
-    let ease: Vec<String> = ext["ease"].as_array().ok_or("no ease")?.iter().map(|n| format!("{n}f")).collect();
-    writeln!(
-        o,
-        "        /** The one curve, as the two points of a Bézier. */\n        val Ease = floatArrayOf({})",
-        ease.join(", ")
-    )
-    .unwrap();
-    for name in ["spatial", "effects"] {
-        let s = &ext["springs"][name];
+    // Only what moves has these: none swings past its end (ADR-0118), so a spring is one number.
+    for (name, s) in ext["springs"].as_object().ok_or("no springs")? {
         writeln!(
             o,
-            "        const val {0}Damping = {1}f\n        const val {0}Stiffness = {2}f",
+            "        /** {} */\n        const val {} = {}f",
+            s["says"].as_str().ok_or("a spring says nothing")?,
             pascal(name),
-            s["damping"],
             s["stiffness"]
         )
         .unwrap();

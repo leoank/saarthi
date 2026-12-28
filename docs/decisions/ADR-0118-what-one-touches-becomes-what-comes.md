@@ -15,17 +15,47 @@ from where it stands to where it stands next, and what it holds fades in. A row 
 **2. A sheet is drawn in the app's own window.** Material's opens a window of its own and comes from under the screen; it cannot begin where the pane's border is, and its caller lets it go with a cut. Ours is held by a
 host over the page (`Sheets.kt`), which keeps it while it goes. It has what Material's had: a drag down, a touch beside it and *back* let it go, and what lies under it is not there for a screen reader.
 
-**3. A page that goes takes no touch, and one that comes takes them at once.** Every movement begins from where the last one is. While a finger is on the list its rows keep their places.
+**3. A page that goes takes no touch, and one that comes takes them at once.** While a finger is on the list its rows keep their places.
 
-**4. The numbers are tokens** (`motion` in `design/tokens.json`): 260 ms for a page, 240 for a sheet, 320 for a row, one curve. With Android's *remove animations* each is there at once, as Compose does by itself.
+**4. A thing has one place and one speed, and no movement has a clock** (2026-12-28; until then each began one, from rest, over its whole time). How far a sheet is up, where a border or a title stands and where the leaf in the tabs is
+are each one value (`Way`, `Way.kt`), drawn to wherever it is to go now by a spring that does not swing past its end, from where it is and as fast as it goes. Turned on the way, it bends round; it never stops and begins again. A finger takes hold
+of a sheet that moves by touching it, and what it lets go of goes on as fast as the finger went; thrown harder than the spring pulls, it comes to rest by its own speed, at its end. What fades hangs on what moves and has no value of its own.
 
-**5. What is sent is felt at the touch**: a light tick, and two knocks for *deny*. Only a touch of the person's own is felt, never what arrives. Android's own setting for the feel of a touch holds for these too.
+**5. Nothing is made in a movement that could be there before it.** The tabs' pages are made while nothing moves, a few rows in a frame, and stay: a change of tab is a change of what is placed. So do the sheets that one goes to and fro between and
+what the area over the tabs holds. What is not seen lies out of sight, drawn, with its wheels still and its questions to the hub unasked. A session, which is made as it is opened, comes in pieces, its foot first and its talk from the end up.
+
+**6. The numbers are tokens**: `springs` in `design/tokens.json`, how stiff each is. A whole movement takes as long as it did by a clock, 260 ms for a page, 240 for a sheet, 320 for a row. With Android's *remove animations* each is there at once.
+
+**7. What is sent is felt at the touch**: a light tick, and two knocks for *deny*. Only a touch of the person's own is felt, never what arrives. Android's own setting for the feel of a touch holds for these too.
 
 ## Alternatives
 - **Compose's shared elements.** Every page would be measured twice in every frame, the conversation too, for a title that is one line of text.
 - **Material's sheet with our curve.** Its movement cannot be changed from outside in the version we have, and it would still come from below the screen.
+- **The clock kept, and begun with the speed that there is.** A curve over a time has no speed to begin with: it is the curve's own. A second one to match it bends in two places.
 - **A tick once the hub has it.** One could look away; but on a slow network a touch without an answer feels dead.
 
 ## Consequences
 - The list and the pages with lists keep how far they were read, as going back has to find the row.
-- For 110 ms two pages are there at once.
+- For a tenth of a second two pages are there at once.
+- What is kept costs memory: about 10 MB more on an emulator with eight machines and twelve sessions.
+- What a page or a sheet does as it is shown has to ask for that (`WhileShown`, `OnBack`): it is there also while it is not seen.
+- `WayTest` holds that no clock comes back, and turns a way at 20, 50 and 80 hundredths and ten times to and fro at 80 ms.
+
+## What moves, and what a turn on its way did to it
+
+| What | Before: its place, its speed | Now |
+|---|---|---|
+| The leaf in the tabs, and the words over them | kept, lost | both kept |
+| A page, and what it holds | lost: it faded in anew, lost | both kept |
+| A session's title | kept, lost | both kept |
+| A pane's border, and what it holds | kept, lost | both kept; other content fades in anew |
+| The area over the tabs drawn up, down, thrown | kept, lost, and the finger's too | both kept, the finger's goes on |
+| A sheet | kept, lost, and the finger's too; its content made anew | both kept, the finger's goes on, the content stays |
+| A row to its new section | kept, kept by a spring of Compose's own once turned | both kept |
+| A sign that shuts before another opens | lost, lost | both kept |
+| One question after another, and the area's words from page to page | Compose's own transition, lost | both kept |
+| *Go on to the rest* touched again | begun anew | goes that much further, as fast as it is |
+| What was in the pane and goes up into the talk | cannot be turned | cannot be turned |
+| A jump to a prompt or to the end of the talk | Compose's: kept, lost | the same |
+| What unfolds: steps, a call, a filter | there at once | there at once |
+| A photo or a call over the whole screen | a window of Android's | the same |

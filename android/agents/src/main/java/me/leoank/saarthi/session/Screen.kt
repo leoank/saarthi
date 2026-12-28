@@ -1,7 +1,6 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,14 +155,14 @@ fun SessionScreen(
     val openAgent = { id: String -> if (wide) model.showStepsBeside(true); agent = id }
     // Hidden, the pane takes with it what it held.
     LaunchedEffect(beside) { if (wide && !beside) { agent = null; team = false } }
-    BackHandler(enabled = agent != null || beside && (team || showShells)) { if (agent != null) agent = null else if (showShells) showShells = false else team = false }
+    OnBack(agent != null || beside && (team || showShells)) { if (agent != null) agent = null else if (showShells) showShells = false else team = false }
     val turn = reading.turn
 
     CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
         val over = agent != null && !beside
         Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
-            Box(Modifier.comesOver()) { if (find != null) FindHead(
+            Box(Modifier.comesOver()) { Later { if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
                 go = { findAt = it.mod(findCount.coerceAtLeast(1)) },
                 close = { find = null },
@@ -187,17 +186,19 @@ fun SessionScreen(
                     // Asked for quietly, and not while something waits on the person.
                     if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) HeadLine("no project", "project", "which project is this?", "Say which project it belongs to") { askProject = true } else null,
                 ),
-            )
+            ) }
             }
             Box(Modifier.weight(1f).comesOver()) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
-                Conversation(
-                    model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
-                    reading = reading, beside = if (beside) ({ place.asked = it }) else null,
-                    steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
-                    find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
-                    under = agent != null && !beside,
-                )
+                Later(2) {
+                    Conversation(
+                        model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
+                        reading = reading, beside = if (beside) ({ place.asked = it }) else null,
+                        steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
+                        find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
+                        under = agent != null && !beside,
+                    )
+                }
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
             val rise = rememberRise()
@@ -284,11 +285,11 @@ fun SessionScreen(
         }
         // Over the talk, which keeps its place under it.
         agent?.takeIf { over }?.let { of -> key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) } }
-        if (team && agent == null && !beside) Sheet({ team = false }) { AgentsList(v.agents, openAgent, if (v.agents.size > 6) Modifier.fillMaxHeight(0.92f) else Modifier) }
+        if (v.agents.isNotEmpty() && !beside) Sheet({ team = false }, team && agent == null, { team = true }) { AgentsList(v.agents, openAgent, if (v.agents.size > 6) Modifier.fillMaxHeight(0.92f) else Modifier) }
         sheet?.takeIf { agent == null }?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
     }
 
-    if (menu) Sheet({ menu = false }) {
+    Sheet({ menu = false }, menu, { menu = true }) {
         // What a session can be asked for and has no place on its page. Most of it is *About*'s,
         // once that page is drawn as the design has it.
         fun then(what: () -> Unit) = { menu = false; what() }
@@ -302,7 +303,7 @@ fun SessionScreen(
             if (model.conn.node(nodeId)?.let { it.connected && CHANGES_SERVICE in it.services } == true) Act("what it changed", leads = true, onClick = then(openChanges))
             Act("this machine", node, leads = true, onClick = then(openHealth))
             // Only where the folder brings something; what a session goes without is on its head.
-            LaunchedEffect(Unit) { model.lookAt(itsFolder) }
+            WhileShown { model.lookAt(itsFolder) }
             model.looked[itsFolder]?.folder?.takeIf { folderSays(it).isNotEmpty() }?.let {
                 Act("its folder's settings", when (it.trust) { FolderTrust.GIVEN -> "trusted"; FolderTrust.CHANGED -> "changed"; else -> "left out" }, icon = "folder", onClick = then { trusting = true })
             }
@@ -333,7 +334,7 @@ fun SessionScreen(
     // Claude Code goes into *bypass* only where it was started in it; another agent does as saarthi says.
     val claudes = s.harness.isEmpty() || s.harness == "claude-code"
     var confirmBypass by remember { mutableStateOf(false) }
-    if (pickMode) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, dismiss = { pickMode = false }) { m ->
+    if (s.caps.modes.isNotEmpty()) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, up = pickMode, dismiss = { pickMode = false }) { m ->
         if (m == "bypassPermissions") confirmBypass = true
         else {
             model.setPermissionMode(s, m) { modeChanged = it }
@@ -359,14 +360,14 @@ fun SessionScreen(
 
     if (showStarted) StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
 
-    if (showShells && !beside) {
-        ShellsSheet(model, s, dismiss = { showShells = false })
+    if (s.backgroundTasks.isNotEmpty() && !beside || showShells && !beside) {
+        ShellsSheet(model, s, showShells, { showShells = true }) { showShells = false }
     }
 
-    if (pickModel) {
+    if (s.caps.models) {
         val conn = model.conn
-        LaunchedEffect(Unit) { conn.loadSessionModels(s) }
-        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, dismiss = { pickModel = false }) { m, e ->
+        LaunchedEffect(pickModel) { if (pickModel) conn.loadSessionModels(s) }
+        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, up = pickModel, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
             modelChanged = true
         }

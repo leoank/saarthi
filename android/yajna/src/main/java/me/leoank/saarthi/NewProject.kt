@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +58,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         val node = conn.node(lab.nodeId)
         val account = token ?: node?.defaultClaudeToken.orEmpty()
         var choosing by remember { mutableStateOf<Choosing?>(null) }
-        LaunchedEffect(lab.nodeId, token) { conn.loadStartModels(lab.nodeId, "", token) }
+        WhileShown(lab.nodeId, token) { conn.loadStartModels(lab.nodeId, "", token) }
         val llms = conn.startModels(lab.nodeId, "", token).choices
         val accounts = conn.claudeTokens.filter { runsUnder(it, "") }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

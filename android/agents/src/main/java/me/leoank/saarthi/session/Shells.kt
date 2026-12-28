@@ -1,7 +1,6 @@
 package me.leoank.saarthi
 
 import android.content.Intent
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -132,9 +130,10 @@ internal fun ShellsLine(tasks: List<BackgroundTask>, open: () -> Unit) {
  *  they wrote. */
 @Composable
 private fun shellsNow(model: AgentsModel, s: SessionInfo): List<BackgroundTask> {
-    val told by produceState<Map<String, BackgroundTask>>(emptyMap(), s.id, model.conn.link) {
+    var told by remember(s.id) { mutableStateOf<Map<String, BackgroundTask>>(emptyMap()) }
+    WhileShown(s.id, model.conn.link) {
         while (true) {
-            runCatching { model.conn.connection?.tasks(s.id) }.getOrNull()?.let { all -> value = all.associateBy { it.id } }
+            runCatching { model.conn.connection?.tasks(s.id) }.getOrNull()?.let { all -> told = all.associateBy { it.id } }
             delay(3_000)
         }
     }
@@ -149,10 +148,13 @@ internal fun ShellsList(model: AgentsModel, s: SessionInfo, modifier: Modifier, 
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     val tasks = shellsNow(model, s)
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
+    WhileShown { while (true) { delay(1_000); now = System.currentTimeMillis() } }
     val at = tasks.indexOfFirst { it.id == shown }
     val p = paint
-    BackHandler(at >= 0) { shown = null }
+    OnBack(at >= 0) { shown = null }
+    // The next time it begins with the list again.
+    val seen = LocalShown.current
+    LaunchedEffect(seen.value) { if (!seen.value) { Stir.still(); shown = null } }
     Column(modifier) {
         if (at >= 0) {
             fun to(step: Int) = { shown = tasks[(at + step).mod(tasks.size)].id }
@@ -177,7 +179,7 @@ internal fun ShellsList(model: AgentsModel, s: SessionInfo, modifier: Modifier, 
 }
 
 @Composable
-internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, dismiss: () -> Unit) = Sheet(dismiss) { ShellsList(model, s, Modifier.fillMaxHeight(0.92f)) }
+internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, up: Boolean, raise: () -> Unit, dismiss: () -> Unit) = Sheet(dismiss, up, raise) { ShellsList(model, s, Modifier.fillMaxHeight(0.92f)) }
 
 /** A line of what a shell wrote, once for as many [times] as it stands there in a row. */
 internal class Wrote(val line: WrittenLine, val text: String, val times: Int)

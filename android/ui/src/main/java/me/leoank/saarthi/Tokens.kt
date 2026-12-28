@@ -92,26 +92,22 @@ object Tokens {
         val Sheet = 12.dp
     }
 
-    /** Milliseconds, and the springs as damping and stiffness. */
+    /** Milliseconds, and how stiff the springs are by which all moves. */
     object Motion {
         const val Knock = 78
         const val Frame = 100
-        const val Go = 110
         const val Fast = 120
-        const val Shut = 160
-        const val Come = 180
         const val Base = 200
-        const val Sheet = 240
-        const val Page = 260
         const val Slow = 320
-        const val Walk = 320
         const val Pulse = 900
-        /** The one curve, as the two points of a Bézier. */
-        val Ease = floatArrayOf(0.2f, 0f, 0f, 1f)
-        const val SpatialDamping = 0.9f
-        const val SpatialStiffness = 700f
-        const val EffectsDamping = 1.0f
-        const val EffectsStiffness = 1600f
+        /** What a list has more or less, and what steps back from an answer. */
+        const val Fade = 2100f
+        /** A page, the title between its row and its page's head, a pane's border to where it stands next, and the leaf in the tabs. */
+        const val Page = 800f
+        /** A pane's border up to a sheet's, and down again. */
+        const val Sheet = 950f
+        /** A row to its new section, and a sign that shuts before another opens. */
+        const val Walk = 530f
     }
 
     object Glyph {

@@ -2,17 +2,6 @@ package me.leoank.saarthi
 
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -21,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -39,7 +29,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,13 +46,40 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import androidx.compose.animation.core.Spring
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.CoroutineScope
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.ui.layout.Layout
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.key
 
 /** What moves in the app (ADR-0118): what one touches becomes what comes. Three things travel, a session's title, the border of
- *  the pane at a page's foot and a row to its new section, by one curve and the times of design/tokens.json. */
+ *  the pane at a page's foot and a row to its new section. Each is a [Way], or where Compose keeps the place itself, goes by the same
+ *  springs: none swings past its end, and none has a clock. */
 object Moves {
-    val Curve = Tokens.Motion.Ease.let { (a, b, c, d) -> CubicBezierEasing(a, b, c, d) }
-    fun <T> of(ms: Int, after: Int = 0) = tween<T>(ms, after, Curve)
+    fun <T> of(stiff: Float) = spring<T>(Spring.DampingRatioNoBouncy, stiff)
+
+    /** What fades hangs on what moves, from 0 to 1: it is there a little before that has arrived, and gone as the other comes. */
+    fun veil(there: Float) = ((there - 0.45f) / 0.5f).coerceIn(0f, 1f)
 }
+
+/** Whether what this is in is seen. The pages of the tabs, and the sheets that one goes to and fro between, stay as they are while something
+ *  else is shown, so that a change is a change of what is placed. */
+val LocalShown = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+
+/** Does [what] each time this comes to be seen, or one of [keys] is another while it is, and stops it as it goes. */
+@Composable
+fun WhileShown(vararg keys: Any?, what: suspend CoroutineScope.() -> Unit) {
+    val shown = LocalShown.current.value
+    LaunchedEffect(shown, *keys) { if (shown) what() }
+}
+
+/** *Back*, while this is seen. */
+@Composable
+fun OnBack(enabled: Boolean = true, back: () -> Unit) = BackHandler(enabled && LocalShown.current.value, back)
 
 /** Where the titles stand on the pages that are there, and the one that is on its way from one page to another. */
 class Titles internal constructor() {
@@ -76,8 +93,11 @@ class Titles internal constructor() {
     }
 }
 
-/** [title] with its [words], on its way to where it stands on the page [to]; [now] is where it was drawn last. */
-internal class Flight(val title: String, val words: String, val from: Offset, val to: Any) { var now = from }
+/** [title] with its [words], on its way to where it stands on the page [to]. */
+internal class Flight(val title: String, val words: String, from: Offset, var to: Any) {
+    val x = Way(from.x, Tokens.Motion.Page)
+    val y = Way(from.y, Tokens.Motion.Page, name = "title")
+}
 
 /** The titles of the page one is on. */
 internal class OnPage(val titles: Titles, val page: Any, val leaving: () -> Boolean, val comes: Modifier)
@@ -102,140 +122,182 @@ fun Modifier.deaf(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
 }
 
+/** One of the pages that are there: how much of it is, 0 to 1, and how far its content has been made. */
+private class Leaf<S>(val key: String, page: S, val waits: Boolean) {
+    var page by mutableStateOf(page)
+    val there = Way(0f, Tokens.Motion.Page, 0.004f)
+    val shown = mutableStateOf(false)
+    /** As high as it may be while it is made ahead; whole once it was seen. */
+    var made by mutableIntStateOf(0)
+    /** It goes as large as it was, though the tabs have come or gone under it. */
+    var room: Constraints? = null
+}
+
 /** One page after another: the one that goes fades as the next comes, and the title of what was opened, or is left, goes from where
  *  it stood to where it stands. How [deep] a page is says whether it is gone into. Between two that lie at the top, the tabs' own, nothing
- *  moves but what the tabs move. The page that goes takes no touch, the one that comes takes them at once, and a page to which one
- *  goes back is as it was left, if it [stays]. One with a pane at its foot fades in what is over that by itself ([comesOver]): the pane is
- *  there at once. */
+ *  moves but what the tabs move. The page that goes takes no touch, the one that comes takes them at once. One with a pane at its foot fades
+ *  in what is over that by itself ([comesOver]): the pane is there at once.
+ *
+ *  A page that [stays] is not made again when one comes back to it: while it is [near] it is there, drawn and out of sight. Those
+ *  at the top are made [ahead], while nothing moves, a few rows in a frame. [content] gives what a page shows once, and again only where
+ *  [anew] is another: that something around the pages is another makes none of them anew. */
 @Composable
-fun <S : Any> Pages(of: S, key: (S) -> String, deep: (S) -> Int, stays: (S) -> Boolean, pane: (S) -> Boolean, title: (S) -> String?, content: @Composable (page: S, leaving: () -> Boolean) -> Unit) {
+fun <S : Any> Pages(
+    of: S, named: (S) -> String, deep: (S) -> Int, stays: (S) -> Boolean, pane: (S) -> Boolean, title: (S) -> Pair<String, String>?,
+    near: List<S>, ahead: Boolean, anew: Any?, content: (page: S, leaving: () -> Boolean) -> @Composable () -> Unit,
+) {
     val titles = remember { Titles() }
     val kept = rememberSaveableStateHolder()
     val latest by rememberUpdatedState(of)
+    val leaves = remember { ArrayList<Leaf<S>>() }
+    var changed by remember { mutableIntStateOf(0) }
+    val here = named(of)
+    // Read so that this is done again when one was added, or taken away.
+    changed.let { if (leaves.none { it.key == here }) leaves += Leaf(here, of, waits = leaves.isNotEmpty()).also { it.shown.value = true } }
     // The page before this one, until this one was seen.
-    val was = remember { arrayOf<Any>(of) }
+    val was = remember { arrayOfNulls<Any>(1) }
     val rise = with(LocalDensity.current) { 10.dp.toPx() }
-    @Suppress("UNCHECKED_CAST")
-    val before = was[0] as S
     SideEffect {
-        if (key(before) != key(of)) {
-            val id = listOf(of, before).firstNotNullOfOrNull { a -> key(a).takeIf { title(a) != null && titles.at.containsKey(key(before) to it) } }
-            // One that is on its way already goes on from where it is.
-            val from = id?.let { titles.flight?.takeIf { f -> f.title == id }?.now ?: titles.where(key(before), id) }
-            titles.flight = if (id != null && from != null) Flight(id, (title(of) ?: title(before)).orEmpty(), from, key(of)) else null
-        }
+        @Suppress("UNCHECKED_CAST")
+        val before = was[0] as S?
         was[0] = of
+        val now = leaves.first { it.key == here }
+        now.page = of
+        if (before != null && named(before) == here) return@SideEffect
+        // Between the tabs, and at the very first, it is there at once.
+        val cut = before == null || deep(before) == 0 && deep(of) == 0
+        for (l in leaves) {
+            l.shown.value = l === now
+            val goal = if (l === now) 1f else 0f
+            if (cut) l.there.put(goal) else l.there.go(goal)
+        }
+        val id = before?.let { listOf(of, it).firstNotNullOfOrNull { a -> title(a)?.first?.takeIf { t -> titles.at.containsKey(named(it) to t) } } }
+        // One that is on its way already goes on from where it is, as fast as it is.
+        val flies = titles.flight?.takeIf { it.title == id }
+        if (flies != null) flies.to = here
+        else titles.flight = id?.let { titles.where(named(before), it)?.let { from -> Flight(it, (title(of) ?: title(before))?.second.orEmpty(), from, here) } }
     }
+    val by = near.map(named)
+    /** Those that were left and are not to stay go once they are not seen any more. */
+    fun tidy() { if (leaves.removeAll { it.key != named(latest) && !it.there.moves && !(stays(it.page) && it.key in by) }) changed++ }
+    val missing = if (ahead) near.firstOrNull { deep(it) == 0 && leaves.none { l -> l.key == named(it) } } else null
+    LaunchedEffect(missing?.let(named), changed) { if (missing != null) Stir.meanwhile { if (leaves.none { it.key == named(missing) }) { leaves += Leaf(named(missing), missing, waits = false); changed++ } } }
+    LaunchedEffect(by) { Stir.still(); tidy() }
     Box(Modifier.fillMaxSize().clipToBounds().onPlaced { titles.host = it }) {
-        var n by remember { mutableIntStateOf(0) }
-        AnimatedContent(
-            of, contentKey = key,
-            transitionSpec = {
-                val (a, b) = deep(initialState) to deep(targetState)
-                // As large at once as it is to be: a size on its way would stand beside its place.
-                ContentTransform(EnterTransition.None, if (a == 0 && b == 0) ExitTransition.None else fadeOut(Moves.of(Tokens.Motion.Go)), (++n).toFloat(), null)
-            },
-            label = "page",
-        ) { page ->
-            val here = key(page)
-            val roots = remember { deep(before) == 0 && deep(page) == 0 }
-            val further = remember { deep(page) > deep(before) }
-            val there = transition.animateFloat({ if (roots) snap() else Moves.of(Tokens.Motion.Come, 50) }, label = "comes") { if (it == EnterExitState.PreEnter) 0f else 1f }
-            val up = transition.animateFloat({ if (roots) snap() else Moves.of(Tokens.Motion.Page) }, label = "up") { if (it == EnterExitState.PreEnter && further) 1f else 0f }
-            val comes = remember { Modifier.graphicsLayer { alpha = there.value; translationY = rise * up.value } }
-            val leaving = { here != key(latest) }
-            val body = @Composable { CompositionLocalProvider(LocalOnPage provides remember(here) { OnPage(titles, here, leaving, comes) }) { content(page, leaving) } }
-            // It goes as large as it was, though the tabs have come or gone under it.
-            val room = remember { arrayOf(Constraints()) }
+        for (l in leaves) key(l.key) {
+            l.there.Runs { tidy() }
+            val leaving = remember { { l.key != named(latest) } }
+            val deeper = remember { deep(l.page) > 0 }
+            val comes = remember { Modifier.graphicsLayer { alpha = Moves.veil(l.there.at); translationY = if (deeper) rise * (1 - l.there.at) else 0f } }
+            if (!l.shown.value) Ahead(l)
             val size = Modifier.fillMaxSize().layout { m, c ->
-                if (!leaving()) room[0] = c
-                val p = m.measure(room[0])
-                layout(c.maxWidth, c.maxHeight) { p.place(0, 0) }
+                if (l.shown.value) { l.room = c; l.made = Int.MAX_VALUE }
+                val room = l.room ?: c.also { l.room = it }
+                val p = traced("page of ${l.key.substringBefore('/')}") { m.measure(if (room.maxHeight > l.made) room.copy(minHeight = 0, maxHeight = l.made) else room) }
+                layout(c.maxWidth, c.maxHeight) { if (l.shown.value) p.place(0, 0, 1f) else p.place(0, if (l.there.at > 0f) 0 else away(c.maxHeight)) }
             }
-            val whole = if (pane(page)) size else size.then(comes)
-            Box(if (leaving()) whole.deaf().clearAndSetSemantics {} else whole) {
-                if (stays(page)) kept.SaveableStateProvider(here) { body() } else body()
+            val on = remember { OnPage(titles, l.key, leaving, comes) }
+            val whole = if (pane(l.page)) size else size.then(comes)
+            Box(if (l.shown.value) whole else whole.deaf().clearAndSetSemantics {}) {
+                // One that comes for the first time is made in the frame after the touch, in which the page before it goes.
+                if (l.waits) Later { Body(l.page, anew, leaving, on, l.shown, if (stays(l.page)) kept else null, l.key, content) }
+                else Body(l.page, anew, leaving, on, l.shown, if (stays(l.page)) kept else null, l.key, content)
             }
         }
         titles.flight?.let { Flying(titles, it) }
     }
 }
 
+/** Where what is not shown lies: out of sight and of every finger's reach, but drawn, so that it has only to be laid in its place. */
+internal fun away(height: Int) = 4 * height
+
+/** What a page shows. It is not made anew because another page is shown: what it was given to do asks for itself where it is. */
+@Composable
+private fun <S : Any> Body(page: S, anew: Any?, leaving: () -> Boolean, on: OnPage, shown: State<Boolean>, kept: SaveableStateHolder?, key: String, content: (S, () -> Boolean) -> @Composable () -> Unit) {
+    val once = remember(page, anew) { content(page, leaving) }
+    CompositionLocalProvider(LocalOnPage provides on, LocalShown provides shown) {
+        if (kept != null) kept.SaveableStateProvider(key, once) else once()
+    }
+}
+
+/** A page that is made before it is asked for grows from its head by a row or two in a frame, and only while nothing moves. */
+@Composable
+private fun <S> Ahead(l: Leaf<S>) {
+    val row = with(LocalDensity.current) { 90.dp.roundToPx() }
+    val most = LocalWindowInfo.current.containerSize.height
+    LaunchedEffect(l) { while (l.made < most) Stir.meanwhile { l.made += row } }
+}
+
 @Composable
 private fun Flying(titles: Titles, f: Flight) {
-    val t = remember(f) { Animatable(0f) }
     LaunchedEffect(f) {
         // The page that comes has been laid out by then; if the title is not on it, there is nowhere to go.
-        withFrameNanos { }
-        withFrameNanos { }
-        if (titles.where(f.to, f.title) != null) t.animateTo(1f, Moves.of(Tokens.Motion.Page))
+        for (i in 1..6) { withFrameNanos { }; if (titles.where(f.to, f.title) != null) break }
+        frames { s ->
+            // Where it stands is asked again each time: the page may be scrolled meanwhile, or be another by now.
+            val to = titles.where(f.to, f.title)
+            if (to == null || s == null) return@frames false
+            for ((w, at) in listOf(f.x to to.x, f.y to to.y)) { w.go(at); w.step(s) }
+            f.x.moves || f.y.moves
+        }
         if (titles.flight === f) titles.flight = null
     }
     Words(
         f.words,
-        Modifier.widthIn(max = LocalPage.current - Guide.Text - 64.dp).graphicsLayer {
-            // Where it stands on the new page is asked again each time: that may be scrolled meanwhile.
-            titles.where(f.to, f.title)?.let { f.now = lerp(f.from, it, t.value) }
-            translationX = f.now.x
-            translationY = f.now.y
-        }.clearAndSetSemantics {},
+        Modifier.widthIn(max = LocalPage.current - Guide.Text - 64.dp).graphicsLayer { translationX = f.x.at; translationY = f.y.at }.clearAndSetSemantics {},
         strong = true, lines = if (enlarged || LocalNarrow.current) 2 else 1,
     )
 }
 
-/** Where the pane's border at a page's foot stands, in the window's pixels from its top, or the area's over the tabs: from there the
- *  next one goes on, a session's pane or a sheet. */
-class Brim { var top = Float.NaN }
+/** Where the pane's border at a page's foot stands, in the window's pixels from its top, or the area's over the tabs; and where that is
+ *  seen, and how fast it goes. From there the next one goes on, a session's pane or a sheet. */
+class Brim { var top = Float.NaN; var at = Float.NaN; var speed = 0f }
 
 val LocalBrim = staticCompositionLocalOf { Brim() }
 
 /** How a pane at a page's foot comes: its border goes from where the last one stood to its own place, and what it holds, which
- *  is [held], fades in. */
-class Rise internal constructor() {
-    internal val t = Animatable(1f)
-    /** Where it was drawn as it began to move. */
-    internal var from by mutableFloatStateOf(0f)
-    internal var moves by mutableIntStateOf(0)
-    /** Set as it is placed, before its clock has been turned back. */
-    internal var fresh by mutableStateOf(false)
+ *  is [held], fades in by how far that has come. */
+class Rise internal constructor(name: String) {
+    internal val line = Way(0f, Tokens.Motion.Page, name = name)
+    /** Where the border was as what it holds now came, or would have been by how much of that is there. */
+    private var from by mutableFloatStateOf(Float.NaN)
+    private var top by mutableFloatStateOf(Float.NaN)
+    private var of: Any? = null
+    private var with: Any? = null
     /** How far beside its place it is drawn. */
-    internal var off by mutableFloatStateOf(0f)
-    internal var fades by mutableStateOf(false)
-    internal var began = false
-    internal var of: Any? = null
-    internal var with: Any? = null
-    internal var last = Float.NaN
-    internal val far get() = if (fresh) 1f else 1 - t.value
-    internal val holds get() = if (!fades) 1f else if (fresh) 0f else ((t.value - 0.35f) / 0.6f).coerceIn(0f, 1f)
+    internal val off get() = if (top.isNaN()) 0f else line.at - top
+    internal val holds get() = Moves.veil(come)
+    private val come get() = if (from.isNaN() || from == top) 1f else (1 - abs(off) / abs(from - top)).coerceIn(0f, 1f)
 
     /** Placed with its border at [top]: how far from there it is drawn. */
     internal fun placed(top: Float, brim: Brim, of: Any?, with: Any?): Float {
-        if (!began || of != this.of || with != this.with) {
-            val at = if (began) last + off else brim.top
-            // Also where it has not moved yet: it may be placed once more in this frame, as high as it is now.
-            if (!at.isNaN()) { from = at; fades = !began || of != this.of; fresh = true; moves++ }
-            began = true
-            this.of = of
-            this.with = with
+        val first = this.top.isNaN()
+        if (first && !brim.at.isNaN()) line.put(brim.at, brim.speed)
+        if (first && brim.at.isNaN()) line.put(top)
+        else if (first || of != this.of) { from = line.at; this.top = top; line.go(top) }
+        else if (top != this.top) {
+            // By itself its place goes with the keyboard, and with what is written.
+            if (line.moves || with != this.with) {
+                val has = come
+                from = if (has < 1f) top + (line.at - top) / (1 - has) else Float.NaN
+                line.go(top)
+            } else line.put(top)
         }
-        last = top
+        this.top = top
+        this.of = of
+        this.with = with
         brim.top = top
-        // To where it stands now: what is over it may still have come to its size.
-        off = (from - top) * far
+        brim.at = line.at
+        brim.speed = line.speed
         return off
     }
 
-    @Composable
-    internal fun Clock() = LaunchedEffect(moves) {
-        if (moves == 0) return@LaunchedEffect
-        t.snapTo(0f)
-        fresh = false
-        t.animateTo(1f, Moves.of(Tokens.Motion.Page))
-    }
+    /** It is not placed any more: the next time it comes anew. */
+    internal fun leave() { top = Float.NaN }
 }
 
 @Composable
-fun rememberRise(): Rise = remember { Rise() }
+fun rememberRise(name: String = "pane"): Rise = remember { Rise(name) }
 
 /** What a pane holds, under its border. */
 fun Modifier.held(rise: Rise): Modifier = graphicsLayer { alpha = rise.holds }
@@ -247,7 +309,7 @@ fun Modifier.rises(rise: Rise, of: Any?, with: Any?): Modifier {
     val brim = LocalBrim.current
     val on = LocalOnPage.current
     val ground = paint.ground
-    rise.Clock()
+    rise.line.Runs()
     // Behind the page's foot while it comes from below, and on its own ground while it comes from above.
     return graphicsLayer { clip = true; shape = OverFoot }.layout { m, c ->
         val p = m.measure(c)
@@ -264,12 +326,77 @@ private object OverFoot : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, -100_000f, size.width, size.height))
 }
 
+/** What is long comes a piece in a frame into the room that it will have, so that a page is there with its first frame and none takes long:
+ *  from its head down, or from its [foot] up while there is more of it than there is room ([more]). */
+@Composable
+fun Modifier.grows(foot: Boolean = false, more: () -> Boolean = { true }): Modifier {
+    val piece = with(LocalDensity.current) { 130.dp.roundToPx() }
+    val most = LocalWindowInfo.current.containerSize.height
+    var made by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (made < most) { withFrameNanos { }; made += piece }
+        made = Int.MAX_VALUE
+    }
+    return layout { m, c ->
+        val now = minOf(made, c.maxHeight)
+        val p = m.measure(c.copy(minHeight = minOf(now, c.minHeight), maxHeight = now))
+        layout(p.width, maxOf(p.height, c.minHeight)) { p.place(0, if (foot && more()) maxOf(p.height, c.minHeight) - p.height else 0) }
+    }
+}
+
+/** What is not the first of a page waits for the frame after that, or for one of the [next]. */
+@Composable
+fun Later(next: Int = 1, content: @Composable () -> Unit) {
+    var now by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(next) { withFrameNanos { } }; now = true }
+    if (now) content()
+}
+
+/** How much of what stands at the place [of] is seen from [at], 0 to 1. What stands beside it is gone before it comes, so that no two are ever
+ *  read over each other, and what is only passed by is not seen: that goes by too fast. */
+internal fun seen(of: Int, at: Float, speed: Float) = (1 - 2.2f * abs(at - of)).coerceAtLeast(0f) * (1 - (abs(speed) - 11) / 7).coerceIn(0f, 1f)
+
+/** One thing in the place of another, which goes to the side as this comes from the other: from the right where it is [on] from the one
+ *  before. Turned on the way, both go back from where they are. */
+@Composable
+fun <T> Passes(of: T, named: (T) -> Any, on: (from: T, to: T) -> Boolean, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    val way = remember { Way(0f, Tokens.Motion.Page, 0.002f) }
+    // Each has its place in a row.
+    val row = remember { ArrayList<Pair<Int, T>>() }
+    var changed by remember { mutableIntStateOf(0) }
+    changed.let {
+        val had = row.indexOfFirst { named(it.second) == named(of) }
+        if (had >= 0) row[had] = row[had].first to of
+        else row += (if (row.isEmpty()) 0 else if (on(row.last().second, of)) row.maxOf { it.first } + 1 else row.minOf { it.first } - 1) to of
+    }
+    val now = row.first { named(it.second) == named(of) }
+    SideEffect { way.go(now.first.toFloat()) }
+    way.Runs { if (row.removeAll { it.first.toFloat() != way.goal }) changed++ }
+    val all = row.sortedBy { it.first }
+    Layout(
+        modifier = modifier,
+        content = {
+            for ((place, each) in all) key(named(each)) {
+                val look = Modifier.graphicsLayer { alpha = seen(place, way.at, way.speed); translationX = (place - way.at) * size.width / 7 }
+                Box(if (place == now.first) look else look.deaf().clearAndSetSemantics {}, propagateMinConstraints = true) { content(each) }
+            }
+        },
+    ) { boxes, c ->
+        val each = boxes.map { it.measure(c.copy(minHeight = 0)) }
+        // As high as what is there, and in between two in between.
+        val next = all.indexOfFirst { it.first >= way.at }.let { if (it < 0) all.lastIndex else it }
+        val last = (next - 1).coerceAtLeast(0)
+        val part = if (next == last) 1f else ((way.at - all[last].first) / (all[next].first - all[last].first)).coerceIn(0f, 1f)
+        layout(each.maxOf { it.width }, lerp(each[last].height.toFloat(), each[next].height.toFloat(), part).roundToInt().coerceIn(c.minHeight, c.maxHeight)) { each.forEach { it.place(0, 0) } }
+    }
+}
+
 /** What is there with a cut, and comes as a page does. */
 @Composable
 fun Modifier.comes(): Modifier {
-    val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { t.animateTo(1f, Moves.of(Tokens.Motion.Come)) }
-    return graphicsLayer { alpha = t.value }
+    val there = remember { Way(0f, Tokens.Motion.Page, 0.004f).also { it.go(1f) } }
+    there.Runs()
+    return graphicsLayer { alpha = Moves.veil(there.at) }
 }
 
 /** What was in the pane at the foot and comes into the talk goes up from there. */
@@ -278,13 +405,16 @@ fun Modifier.lifted(yes: Boolean): Modifier {
     val lifts = remember { yes }
     if (!lifts) return this
     val brim = LocalBrim.current
-    val t = remember { Animatable(0f) }
-    var y by remember { mutableFloatStateOf(Float.NaN) }
-    LaunchedEffect(Unit) { t.animateTo(1f, Moves.of(Tokens.Motion.Page)) }
-    return onPlaced { y = it.positionInRoot().y }.graphicsLayer {
-        val from = (brim.top - y).takeIf { !it.isNaN() }?.coerceIn(0f, 400.dp.toPx()) ?: 0f
-        translationY = from * (1 - t.value)
-        alpha = (t.value / 0.3f).coerceAtMost(1f)
+    val way = remember { Way(0f, Tokens.Motion.Page) }
+    val far = remember { floatArrayOf(Float.NaN) }
+    val most = with(LocalDensity.current) { 400.dp.toPx() }
+    way.Runs()
+    return onPlaced {
+        // Once, by where it stands: what comes after it may push it on, and that is not its own way.
+        if (far[0].isNaN()) { far[0] = (brim.top - it.positionInRoot().y).takeIf { f -> !f.isNaN() }?.coerceIn(0f, most) ?: 0f; way.put(far[0]); way.go(0f) }
+    }.graphicsLayer {
+        translationY = way.at
+        alpha = if (far[0] > 0f) ((1 - way.at / far[0]) / 0.3f).coerceIn(0f, 1f) else 1f
     }
 }
 

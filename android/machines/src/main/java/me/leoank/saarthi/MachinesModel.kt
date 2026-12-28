@@ -8,13 +8,13 @@ import androidx.compose.runtime.setValue
 import uniffi.saarthi_core.HealthPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.ShellInfo
 import uniffi.saarthi_core.TerminalHandle
 import uniffi.saarthi_core.TerminalListener
+import kotlinx.coroutines.delay
 
 /** The Machines workspace (ADR-0076, ADR-0077): the open shells, a machine's health, its
  *  keep-awake, and the terminal's key bar. */
@@ -117,9 +117,14 @@ class MachinesModel(val conn: Connection) {
                     }.getOrNull()
                 }
             }
-            delay(Tokens.Motion.Page + 40L)
+            Stir.still(100)
             // One that is slow does not hold up the others.
-            for ((id, found) in asked.sortedBy { !it.second.isCompleted }) {
+            val (there, late) = asked.partition { it.second.isCompleted }
+            // The numbers of all in one frame and the lines in the next: both in one were too much for it.
+            val lines = there.mapNotNull { (id, found) -> found.await()?.let { (line, m) -> latest[id] = m; id to line } }
+            delay(32)
+            for ((id, line) in lines) busy[id] = line
+            for ((id, found) in there + late) {
                 val (line, m) = found.await() ?: continue
                 busy[id] = line
                 latest[id] = m

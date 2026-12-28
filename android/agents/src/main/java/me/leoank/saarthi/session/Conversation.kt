@@ -95,7 +95,6 @@ internal fun Conversation(
     /** Something lies over it, whose place in its own talk the page's border shows. */
     under: Boolean = false,
 ) {
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // Every row, from the session's view in the core (ADR-0083): a finished turn folds under
     // its header unless opened (phase PHS-20261117-f22kxe item 1), the running one stays open,
@@ -104,6 +103,8 @@ internal fun Conversation(
     val version = v.version
     val rows = remember(version) { RowsWindow(v.view, v.rows) { v.version == version } }
     val sent = v.sending
+    // It begins at its end, and what is over that comes above it.
+    val list = rememberLazyListState((rows.size + sent.size - 1).coerceAtLeast(0))
     val waiting = if (v.agent.isEmpty()) model.pendingFor(s) else emptyList()
     val ended = model.conn.sessions.none { it.nodeId == s.nodeId && it.id == s.id }
     val working = !ended && waiting.isEmpty() && if (v.agent.isEmpty()) s.busy else agent != null && agentWorks(agent.state)
@@ -224,7 +225,7 @@ internal fun Conversation(
             state = list,
             // The first line on 144 of the page.
             contentPadding = PaddingValues(bottom = 12.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().grows(foot = true) { list.canScrollBackward },
         ) {
             val line: @Composable (Int, String?) -> Unit = { i, prompt ->
                 val row = rows.getOrNull(i)

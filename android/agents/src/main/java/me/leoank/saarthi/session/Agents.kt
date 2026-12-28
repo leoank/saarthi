@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -137,7 +136,7 @@ internal fun TeamLine(agents: List<Agent>, open: () -> Unit) {
 @Composable
 private fun seconds(any: Boolean): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(any) { while (any) { now = System.currentTimeMillis(); delay(1000) } }
+    WhileShown(any) { while (any) { now = System.currentTimeMillis(); delay(1000) } }
     return now
 }
 

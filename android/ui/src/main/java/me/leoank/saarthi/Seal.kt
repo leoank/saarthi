@@ -103,7 +103,7 @@ fun Seal(name: String, size: Dp, modifier: Modifier = Modifier, off: Boolean = f
     val edge = if (off) p.textDim else stone.edge
     val big = size >= 28.dp
     // Laid down as a picture while a page moves: an animal's tone is some hundred dots.
-    Canvas(modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
+    Canvas(modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) { traced("seal") {
         units(Offset.Zero, this.size.width / 64f) {
             // The tile.
             val round = CornerRadius(if (big) 2.5f else 4f)
@@ -121,7 +121,7 @@ fun Seal(name: String, size: Dp, modifier: Modifier = Modifier, off: Boolean = f
                 units(Offset(9 + i * 9.5f, 7f), 1f) { line(all.sealStrokes[n].path, edge, if (size >= 64.dp) 1.1f else 1.5f) }
             }
         }
-    }
+    } }
 }
 
 /** An animal, or what a client has, as large as the tile has room for and no more than the animals take. */

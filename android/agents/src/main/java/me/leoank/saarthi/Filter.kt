@@ -42,7 +42,7 @@ internal fun filterSummary(model: AgentsModel): List<String> {
  *  Each choice applies at once, so the list behind shows it. A number is what a choice would give in place of the one that is
  *  on, with the others kept. The earlier sessions have filters of their own. */
 @Composable
-fun FilterSheet(model: AgentsModel, dismiss: () -> Unit) = Sheet(dismiss) {
+fun FilterSheet(model: AgentsModel, up: Boolean, dismiss: () -> Unit) = Sheet(dismiss, up) {
     val p = paint
     val conn = model.conn
     val f = model.filter

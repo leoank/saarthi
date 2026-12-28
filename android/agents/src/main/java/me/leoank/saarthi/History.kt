@@ -251,10 +251,10 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     var asking by remember { mutableStateOf(false) }
     val connected = conn.link == Link.Connected
     val asked = e.asked
-    LaunchedEffect(connected) { if (connected) projects.load() }
+    WhileShown(connected) { if (connected) projects.load() }
     // A live session that comes or goes is one of them. While one writes, a moment after the last letter.
-    LaunchedEffect(asked, connected, conn.sessions.size) {
-        if (!connected) return@LaunchedEffect
+    WhileShown(asked, connected, conn.sessions.size) {
+        if (!connected) return@WhileShown
         if (e.query != e.searched) delay(250)
         e.load()
     }

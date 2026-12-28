@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -17,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
+import androidx.compose.runtime.LaunchedEffect
 
 /** The Machines workspace's root (docs/design, *The phone*; ADR-0076): the machines, those up
  *  first, each with what runs on it, what is wrong or how it is set, and its load. The rest of a
@@ -29,8 +29,10 @@ fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) 
     val (nodes, apps) = conn.nodes.sortedWith(compareByDescending<NodeInfo> { it.connected }.thenBy { it.name }).partition { it.app.isEmpty() }
     // The shells each machine keeps, listed again as the link and the machines change, and
     // as shells open and close here; the meters every minute while the screen shows.
-    LaunchedEffect(conn.link, nodes.count { it.connected }, model.shells.size) { model.loadHeld() }
-    LaunchedEffect(conn.link, nodes.count { it.connected }) {
+    WhileShown(conn.link, nodes.count { it.connected }, model.shells.size) { model.loadHeld() }
+    // Known before one looks.
+    LaunchedEffect(conn.link) { model.loadLatest() }
+    WhileShown(conn.link, nodes.count { it.connected }) {
         while (true) {
             model.loadLatest()
             delay(60_000)

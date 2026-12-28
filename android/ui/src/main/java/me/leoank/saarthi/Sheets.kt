@@ -1,12 +1,9 @@
 package me.leoank.saarthi
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -54,6 +51,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
@@ -61,24 +59,79 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.currentCompositeKeyHash
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 
-/** The sheets that are up, in the app's own window (ADR-0118). */
-class Sheets internal constructor() { internal val up = mutableStateListOf<Raised>() }
+/** The sheets that are up, in the app's own window (ADR-0118), and those that are ready to be. */
+class Sheets internal constructor() { internal val all = mutableStateListOf<Raised>() }
 
 private val LocalSheets = staticCompositionLocalOf<Sheets> { error("a sheet needs a SheetHost around it") }
 
-/** One sheet, as whoever asked for it last said it. It outlives them for as long as it takes to go. */
-internal class Raised(locals: CompositionLocalContext, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    var locals by mutableStateOf(locals)
-    var dismiss by mutableStateOf(dismiss)
-    var content by mutableStateOf(content)
-    var goes by mutableStateOf(false)
-    /** Where its border is now, in the window's pixels, and how much of it is there, 0 to 1. */
-    var line = Float.NaN
-    var there = 0f
-    /** The same two as it began to come or to go; no line is the pane's under it. */
-    var from = Float.NaN
-    var was = 0f
+/** One sheet, as whoever has it last said it. It outlives them for as long as it takes to go. [id] is the place in the app that has it. */
+internal class Raised(val id: Int) {
+    var locals by mutableStateOf<CompositionLocalContext?>(null)
+    var dismiss by mutableStateOf({})
+    var raise by mutableStateOf<(() -> Unit)?>(null)
+    var content by mutableStateOf<@Composable ColumnScope.() -> Unit>({})
+    /** It is up, or on its way there; else it is down, or on its way. */
+    val up = mutableStateOf(false)
+    /** Whoever has it is still there: it is kept as it is while it is down. */
+    var had = true
+    /** Where its border is, in the window's pixels. */
+    val line = Way(Float.NaN, Tokens.Motion.Sheet, name = "sheet")
+    /** Where that stands when it is up, and where it comes from: the border of the pane under it. */
+    var stands = Float.NaN
+    var base = Float.NaN
+    var sides = 0f..0f
+    /** How much of it was there as it took another's place, and where. */
+    private var since = Float.NaN
+    private var was = 0f
+
+    /** Seen, or about to be. */
+    val seen get() = up.value || !line.at.isNaN() && line.at != line.goal || line.held
+
+    /** How much of it is there, 0 to 1: by where its border is, and by nothing else. */
+    fun there(): Float {
+        val at = line.at
+        if (at.isNaN() || stands.isNaN() || base == stands) return if (up.value) 1f else 0f
+        val (x, k) = if (since.isNaN()) base to 0f else since to was
+        return (if (at <= x) (if (x == stands) 1f else lerp(k, 1f, (x - at) / (x - stands))) else if (x == base) 0f else lerp(k, 0f, (at - x) / (base - x))).coerceIn(0f, 1f)
+    }
+
+    /** Goes on from where [other] is, in its place. */
+    fun takes(other: Raised) {
+        val k = other.there()
+        line.put(other.line.at, other.line.speed)
+        since = line.at
+        was = k
+        other.line.put(other.base)
+    }
+
+    /** Placed: it stands at [stands] when it is up and comes from [base]. */
+    fun placed(stands: Float, base: Float, speed: Float) {
+        val moved = stands != this.stands || base != this.base
+        // It comes from where that border is now, which may be another than when it was made.
+        if (line.at.isNaN()) line.put(base, speed) else if (!line.moves && line.at == this.base) line.put(base)
+        this.stands = stands
+        this.base = base
+        val to = if (up.value) stands else base
+        if (line.held || to == line.goal && line.at == to) return
+        // Up already, it goes along with the keyboard and with its own height; down, with what it lies under.
+        if (moved && !line.moves && (!up.value || settled)) line.put(to) else line.go(to)
+    }
+
+    /** It has stood where it is to stand. */
+    var settled = false
+    fun rests() { settled = up.value; if (up.value) since = Float.NaN }
 }
 
 /** What is over the app's pages: the sheets that anything in [content] raises. */
@@ -86,91 +139,161 @@ internal class Raised(locals: CompositionLocalContext, dismiss: () -> Unit, cont
 fun SheetHost(notices: SnackbarHostState, content: @Composable () -> Unit) {
     val sheets = remember { Sheets() }
     CompositionLocalProvider(LocalSheets provides sheets, LocalBrim provides remember { Brim() }) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().then(remember { Stir.watch() }).then(remember { sheets.caught() })) {
+            val up by remember { derivedStateOf { sheets.all.any { it.up.value } } }
             // What lies under one is not there for a screen reader.
-            Box(Modifier.fillMaxSize().then(if (sheets.up.any { !it.goes }) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
+            Box(Modifier.fillMaxSize().then(if (up) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
             // By themselves, after the pages: as a phone is unfolded a page moves to another place on the screen, and what it had given a sheet to
             // hold was made anew in the middle of that, which ended the app.
             SubcomposeLayout(Modifier.fillMaxSize()) { c ->
-                val all = subcompose(Unit) { sheets.up.forEachIndexed { i, r -> key(r) { Standing(r, under = sheets.up.getOrNull(i - 1)) { sheets.up.remove(r) } } } }.map { it.measure(c) }
+                val all = subcompose(Unit) { sheets.all.forEachIndexed { i, r -> key(r) { Standing(r, under = { sheets.all.take(i).lastOrNull { it.up.value } }) { if (!r.up.value && !r.had) sheets.all.remove(r) } } } }.map { it.measure(c) }
                 layout(c.maxWidth, c.maxHeight) { for (one in all) one.place(0, 0) }
             }
             // What the page under them says at its foot or its head lies under them: that a fork was refused, for one.
-            if (sheets.up.any { !it.goes }) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
+            if (up) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
         }
+    }
+}
+
+/** A touch beside the sheet that is up lets it go, from the moment that it is asked for: it is taken here, before what is made of the sheet can
+ *  take it. One that goes down lets every touch through to what comes; but a finger that draws on it takes hold of it, and may bring it back. */
+private fun Sheets.caught(): Modifier = Modifier.pointerInput(this) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val top = all.lastOrNull { it.up.value }
+        if (top != null && !top.stands.isNaN() && (down.position.y < top.stands || down.position.x !in top.sides)) {
+            var still = true
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+                if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) still = false
+                c.consume()
+                if (!c.pressed) break
+            }
+            if (still && top.up.value) top.dismiss()
+            return@awaitEachGesture
+        }
+        val r = all.lastOrNull { it.seen && !it.up.value && it.raise != null } ?: return@awaitEachGesture
+        if (all.any { it.up.value } || down.position.y < r.line.at) return@awaitEachGesture
+        val fingers = VelocityTracker()
+        var drawn = 0f
+        while (true) {
+            val c = awaitPointerEvent(PointerEventPass.Initial).changes.first()
+            fingers.addPointerInputChange(c)
+            drawn += c.positionChange().y
+            if (!r.line.held && r.seen && !r.up.value && abs(drawn) > viewConfiguration.touchSlop) r.line.hold()
+            if (r.line.held) {
+                r.line.hold((r.line.at + c.positionChange().y).coerceIn(r.stands, r.base))
+                c.consume()
+            }
+            if (!c.pressed) break
+        }
+        if (!r.line.held) return@awaitEachGesture
+        val speed = fingers.calculateVelocity().y
+        val fast = 900 * density
+        val back = speed < -fast || speed < fast && r.there() > 0.5f
+        r.line.go(if (back) r.stands else r.base, speed)
+        if (back) r.raise?.invoke()
     }
 }
 
 /** A sheet with the page's two borders and corners; the page behind it dims to 28%. Its border comes from where the one of
- *  the pane at the page's foot stands, or of the sheet whose place it takes, and goes back there. */
+ *  the pane at the page's foot stands, or of the sheet whose place it takes, and goes back there; what it holds hangs on that border. There as
+ *  long as whoever asks for it is, or with [up] while that says so: then it is made while nothing moves, stays as it is while it is down, and
+ *  [raise] brings it back where a finger does. */
 @Composable
-fun Sheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(dismiss: () -> Unit, up: Boolean = true, raise: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    // It goes with the page that it is of.
+    val seen = LocalShown.current.value
+    if (up && !seen) LaunchedEffect(Unit) { dismiss() }
+    val now = up && seen
+    var made by remember { mutableStateOf(now) }
+    if (now) made = true
+    if (!made) {
+        if (seen) LaunchedEffect(Unit) { Stir.still(1000); Stir.meanwhile { made = true } }
+        return
+    }
     val sheets = LocalSheets.current
     val locals = currentCompositionLocalContext
     val away = LocalFocusManager.current
-    val r = remember { Raised(locals, dismiss, content) }
+    val id = currentCompositeKeyHash
+    // One that is still on its way down, and was this one, turns round.
+    val r = remember { sheets.all.firstOrNull { it.id == id && !it.had && !it.up.value } ?: Raised(id) }
     r.locals = locals
     r.dismiss = dismiss
+    r.raise = raise
     r.content = content
     DisposableEffect(r) {
-        away.clearFocus()
-        sheets.up.lastOrNull { it.goes }?.let { r.from = it.line; r.was = it.there; sheets.up.remove(it) }
-        sheets.up += r
+        r.had = true
+        if (r !in sheets.all) sheets.all.add(0, r)
         onDispose {
-            r.from = r.line
-            r.was = r.there
-            r.goes = true
+            r.had = false
+            if (r.up.value) { r.up.value = false; away.clearFocus() }
+            if (!r.seen) sheets.all.remove(r)
+        }
+    }
+    DisposableEffect(r, now) {
+        if (now) {
+            away.clearFocus()
+            // The place of one that goes is taken.
+            if (!r.seen) sheets.all.lastOrNull { it !== r && it.seen && !it.up.value }?.let { r.takes(it); if (!it.had) sheets.all.remove(it) }
+            if (sheets.all.last() !== r) { sheets.all.remove(r); sheets.all += r }
+            r.up.value = true
+        } else if (r.up.value) {
+            r.up.value = false
             away.clearFocus()
         }
+        onDispose { }
     }
 }
 
 @Composable
-private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
+private fun Standing(r: Raised, under: () -> Raised?, gone: () -> Unit) {
     val p = paint
     val s = shapes()
     val brim = LocalBrim.current
     val scope = rememberCoroutineScope()
-    val t = remember(r.goes) { Animatable(0f) }
-    // How far a finger has it down.
-    val pull = remember { Animatable(0f) }
-    LaunchedEffect(t) { t.animateTo(1f, Moves.of(Tokens.Motion.Sheet)); if (r.goes) gone() }
-    if (!r.goes) BackHandler { r.dismiss() }
+    val up = r.up.value
+    r.line.Runs { r.rests(); gone() }
+    BackHandler(up) { r.dismiss() }
     val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
     val clock = WindowInsets.statusBars.getTop(LocalDensity.current)
     val fast = 900 * LocalDensity.current.density
     var high by remember { mutableStateOf(0) }
     fun let(speed: Float) {
-        val go = pull.value > 0 && (speed > fast || speed > -fast && pull.value > high * 0.3f)
-        if (go) r.dismiss()
-        // Also if whoever holds it keeps it.
-        if (!go || !r.goes) scope.launch { pull.animateTo(0f, Moves.of(Tokens.Motion.Sheet)) }
+        val down = r.line.at - r.stands
+        val go = down > 0 && (speed > fast || speed > -fast && down > high * 0.3f)
+        // On from here as fast as the finger was.
+        r.line.go(if (go) r.base else r.stands, speed)
+        if (!go) return
+        r.dismiss()
+        // Whoever holds it may keep it.
+        scope.launch { withFrameNanos { }; withFrameNanos { }; if (r.up.value) r.line.go(r.stands) }
+    }
+    fun pulled(by: Float): Float {
+        val to = (r.line.at + by).coerceAtLeast(r.stands)
+        val took = to - r.line.at
+        r.line.hold(to)
+        return took
     }
     val inner = remember {
         object : NestedScrollConnection {
+            private val down get() = r.up.value && r.line.at > r.stands
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                if (pull.value > 0 && available.y < 0) pulled(available.y) else Offset.Zero
+                if (down && available.y < 0) Offset(0f, pulled(available.y)) else Offset.Zero
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-                if (source == NestedScrollSource.UserInput && available.y > 0) pulled(available.y) else Offset.Zero
-            override suspend fun onPreFling(available: Velocity): Velocity = if (pull.value > 0) { let(available.y); available } else Velocity.Zero
-            private fun pulled(by: Float): Offset {
-                val to = (pull.value + by).coerceAtLeast(0f)
-                val took = to - pull.value
-                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { pull.snapTo(to) }
-                return Offset(0f, took)
-            }
+                if (source == NestedScrollSource.UserInput && available.y > 0) Offset(0f, pulled(available.y)) else Offset.Zero
+            override suspend fun onPreFling(available: Velocity): Velocity = if (r.line.held) { let(available.y); available } else Velocity.Zero
         }
     }
-    fun strength() = lerp(r.was, if (r.goes) 0f else 1f, t.value).also { r.there = it }
     val layer = rememberGraphicsLayer()
     // Where it stands, its left and its top.
     val at = remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().then(if (r.goes) Modifier.clearAndSetSemantics {} else Modifier)) {
+    Box(Modifier.fillMaxSize().layout { m, c -> val all = m.measure(c); layout(all.width, all.height) { all.place(0, if (r.seen) 0 else away(all.height)) } }.then(if (up) Modifier else Modifier.clearAndSetSemantics {})) {
         Box(
-            Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * strength())) }
-                .then(if (r.goes) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close it") { r.dismiss() }),
+            Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * r.there())) }
+                .then(if (up) Modifier.semantics { onClick("Close it") { r.dismiss(); true } } else Modifier),
         )
-        Box(Modifier.matchParentSize().imePadding().drawWithContent { drawContent(); if (r.goes) translate(at.value.x, at.value.y) { drawLayer(layer) } }) {
+        Box(Modifier.matchParentSize().imePadding().drawWithContent { drawContent(); if (!r.up.value) translate(at.value.x, at.value.y) { drawLayer(layer) } }) {
             Column(
                 Modifier
                     .layout { m, c ->
@@ -178,19 +301,21 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                         high = pane.height
                         layout(c.maxWidth, c.maxHeight) {
                             val x = (c.maxWidth - pane.width) / 2
-                            val y = c.maxHeight - pane.height + pull.value.roundToInt()
+                            val y = c.maxHeight - pane.height
                             at.value = Offset(x.toFloat(), y.toFloat())
+                            r.sides = x.toFloat()..(x + pane.width).toFloat()
+                            val bottom = c.maxHeight - foot.toPx()
+                            val from = (under()?.line?.at ?: brim.top).let { if (it.isNaN()) bottom else it }
+                            r.placed(y + 20.dp.toPx(), from.coerceAtLeast(y + 20.dp.toPx()), if (under() == null) brim.speed else 0f)
                             // One that goes is only seen: it is drawn where it was, and is not there for a touch.
-                            pane.place(x, if (r.goes) 4 * c.maxHeight else y)
+                            pane.place(x, if (r.up.value) y else away(c.maxHeight))
                         }
                     }
                     .semantics { paneTitle = "Sheet" }
                     .nestedScroll(inner)
-                    .draggable(
-                        rememberDraggableState { d -> scope.launch { pull.snapTo((pull.value + d).coerceAtLeast(0f)) } },
-                        Orientation.Vertical, onDragStopped = { let(it) },
-                    )
-                    .drawWithContent { if (r.goes) layer.record { this@drawWithContent.drawContent() } else drawContent() }
+                    .catches(r.line)
+                    .draggable(rememberDraggableState { pulled(it) }, Orientation.Vertical, onDragStopped = { let(it) })
+                    .drawWithContent { if (!r.up.value) layer.record { this@drawWithContent.drawContent() } else drawContent() }
                     .drawWithCache {
                         val n = leaves(size.width.toDp())
                         val head = 20.dp.toPx()
@@ -198,26 +323,25 @@ private fun Standing(r: Raised, under: Raised?, gone: () -> Unit) {
                         val upper = strip(s, p, head, n, down = true)
                         val lower = strip(s, p, bottom, n, down = false)
                         onDrawWithContent {
-                            val stands = at.value.y + head
-                            val base = (under?.takeIf { !it.goes }?.line ?: brim.top).let { if (it.isNaN()) at.value.y + bottom else it }
-                            val start = if (r.from.isNaN()) base else r.from
-                            r.line = if (r.goes) lerp(start, base, t.value) else lerp(start, stands, t.value)
                             // Over its own edge while it begins higher.
-                            val top = r.line - at.value.y
-                            drawRect(p.shade, Offset(0f, top - head), Size(size.width, size.height - top + head))
+                            val top = (r.line.at - at.value.y).let { if (it.isNaN()) bottom else it }
+                            drawRect(p.shade, Offset(0f, top - head), Size(size.width, head))
+                            drawRect(p.shade, Offset(0f, bottom), Size(size.width, size.height - bottom))
                             // Over the pane it comes from, what that holds goes under the ground, and comes from under it.
-                            val pane = (base - at.value.y).coerceIn(top.coerceAtMost(bottom), bottom)
+                            val pane = (r.base - at.value.y).coerceIn(top.coerceAtMost(bottom), bottom)
                             drawRect(p.ground, Offset(0f, top), Size(size.width, pane - top))
-                            drawRect(p.ground.copy(alpha = (r.there / 0.35f).coerceAtMost(1f)), Offset(0f, pane), Size(size.width, bottom - pane))
-                            clipRect(top = top) { this@onDrawWithContent.drawContent() }
+                            drawRect(p.ground.copy(alpha = (r.there() / 0.35f).coerceAtMost(1f)), Offset(0f, pane), Size(size.width, bottom - pane))
+                            if (top < bottom) clipRect(top = top, bottom = if (top > head) bottom else size.height) { this@onDrawWithContent.drawContent() }
                             with(upper) { draw(top) }
                             with(lower) { draw(bottom) }
                         }
                     }
                     .padding(top = 26.dp, bottom = foot + 6.dp)
-                    .graphicsLayer { val k = strength(); alpha = k; translationY = 24.dp.toPx() * (1 - k) }
+                    // What it holds hangs on its border, and goes with it.
+                    .layout { m, c -> val held = m.measure(c); layout(held.width, held.height) { held.place(0, (r.line.at - r.stands).let { if (it.isNaN()) 0 else it.roundToInt() }) } }
+                    .graphicsLayer { alpha = Moves.veil(r.there()) }
                     .fillMaxWidth(),
-            ) { CompositionLocalProvider(r.locals) { r.content(this) } }
+            ) { r.locals?.let { CompositionLocalProvider(it) { CompositionLocalProvider(LocalShown provides r.up) { r.content(this) } } } }
         }
     }
 }

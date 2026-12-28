@@ -1,13 +1,7 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,7 +88,7 @@ fun PendingCard(
     val tight = bounded && tight()
     val act = { what: () -> Unit -> if (!taken && settling.ready()) what() }
     val view = LocalView.current
-    val gone by animateFloatAsState(if (taken) 1f else 0f, Moves.of(Tokens.Motion.Shut), label = "taken")
+    val gone by animateFloatAsState(if (taken) 1f else 0f, Moves.of(Tokens.Motion.Fade), label = "taken")
     CompositionLocalProvider(LocalShut provides { gone }, LocalTouched provides remember { Touched() }) { Column(modifier.then(if (taken) Modifier.semantics { disabled() } else Modifier)) {
         if (!tight && headline) Headline(if (question) Pane.Asks else Pane.NeedsYou, Modifier.padding(top = if (edge) 0.dp else 16.dp), note = if (taken) "taken" else if (p.questions.size > 1) where(model.reply(p.id), p.questions) else shortAge(p.createdMs), count = false, edge = edge)
         if (!where.isNullOrEmpty()) Lines { Line(Modifier.step(20.dp)) { Words("${shownName(where)}, ${if (taken) "taken" else shortAge(p.createdMs)}", color = paint.textDim) } }
@@ -266,15 +260,7 @@ private fun ColumnScope.QuestionForm(questions: List<Question>, reply: Reply, bo
     val now = { what: () -> Unit -> act { if (settling.ready()) what() } }
     val names = remember(questions) { namesOf(questions).map(::shownName) }
     Names(questions, names, reply, one = enlarged || bounded && low()) { i -> act { reply.at = i } }
-    AnimatedContent(
-        reply.at,
-        if (bounded) Modifier.weight(1f, fill = false) else Modifier,
-        transitionSpec = {
-            val way = if (targetState > initialState) 1 else -1
-            (fadeIn(Moves.of(Tokens.Motion.Page / 2, Tokens.Motion.Page / 2)) + slideInHorizontally(Moves.of(Tokens.Motion.Page)) { way * it / 7 }) togetherWith (fadeOut(Moves.of(Tokens.Motion.Page / 2)) + slideOutHorizontally(Moves.of(Tokens.Motion.Page)) { -way * it / 7 })
-        },
-        label = "question",
-    ) { at ->
+    Passes(reply.at, { it }, { a, b -> b > a }, if (bounded) Modifier.weight(1f, fill = false) else Modifier) { at ->
         Column(if (bounded) Modifier.scrolls() else Modifier) {
             val q = questions.getOrNull(at)
             if (q != null) AnswersOf(q, reply, niche, own, named = true, go = if (reply.answered(q)) ({ now { reply.goOn(questions) } }) else null) { now { reply.pick(q, it); if (!q.multiSelect) reply.goOn(questions) } }

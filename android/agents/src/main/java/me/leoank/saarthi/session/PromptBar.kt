@@ -485,7 +485,7 @@ private val MODES = listOf(
 /** Picks the permission mode: a tap switches it. Those a session [can] be switched to (`Caps.modes`; to bypass
  *  one can only be started, EXP-20261209-m72qhj), or any for one that is only begun. */
 @Composable
-internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
+internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, up: Boolean = true, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss, up) {
     val p = paint
     Headline(Pane.Mode, Modifier.padding(top = 34.dp, bottom = 16.dp))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { for ((mode, what) in MODES) {
@@ -510,7 +510,7 @@ internal const val LATEST = " (latest)"
  *  model takes. Where there is no list one writes the model, under why there is none. The efforts, and what is left to think
  *  with, stand still at the foot. */
 @Composable
-internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenInfo?, start: Boolean = false, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
+internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenInfo?, start: Boolean = false, up: Boolean = true, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss, up) {
     val p = paint
     val usual = list.choices.firstOrNull()
     val rows = list.choices.drop(1) + listOfNotNull(usual?.copy(value = if (start) "" else "default"))
@@ -523,7 +523,7 @@ internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenI
     // The models scroll, and the effort stands at the foot, so that a long list hides neither that there is one nor which.
     val scroll = rememberScrollState()
     val row = with(LocalDensity.current) { (if (long) 56 else 48).dp.toPx() * grown }
-    LaunchedEffect(Unit) { scroll.scrollTo(((rows.indexOfFirst { it.value == nowValue } - 1) * row).roundToInt().coerceAtLeast(0)) }
+    WhileShown { scroll.scrollTo(((rows.indexOfFirst { it.value == nowValue } - 1) * row).roundToInt().coerceAtLeast(0)) }
     Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
     Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
         for (c in rows) {

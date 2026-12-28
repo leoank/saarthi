@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +52,7 @@ fun StatsScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> Uni
     var days by rememberSaveable { mutableStateOf(30L) }
     var open by remember { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf(false) }
-    LaunchedEffect(by, days) { model.loadStats(by, days) }
+    WhileShown(by, days) { model.loadStats(by, days) }
     val p = paint
     val stats = model.stats
     fun name(g: StatsGroupInfo) = if (by == "directory" && g.key.isNotEmpty()) shortPath(g.key) else g.key.ifEmpty { if (by.startsWith("label:")) "without a ${by.removePrefix("label:")}" else "not known" }

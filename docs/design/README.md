@@ -391,15 +391,17 @@ one or two that answer it, the opened row the rest, and what answers nothing is 
 **Rendering.** Flat shapes. An outline is a lighter cousin of its fill and never black. Tone is made
 of dots and fine lines, which a terminal can do too; there are no gradients and no shadows.
 
-**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. In the app **what one touches becomes what comes**
-([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)), by one curve, `cubic-bezier(0.2, 0, 0, 1)`, and the times of `motion` in the tokens. Three things travel, and nothing else does:
+**Motion.** The wheel turns while an agent works, and not at all when the system asks for less motion. It turns twenty times a second, which on a phone is less than a pixel of its rim, and is not drawn anew. In the app **what one touches becomes what comes**
+([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)). Each thing has one place and one speed: a spring that
+does not swing past its end (`springs` in the tokens) draws it from where it is, as fast as it goes, to wherever it is to go now. So whatever moves can be turned at any moment, by a touch or a finger that takes hold of it, and no movement waits for
+another or begins from rest. A whole one takes as long as is said here. Three things travel, and nothing else does:
 
-- **A session's title** goes from its row to its page's head, and back, 260 ms. What the page before held is gone in 110; what the new one holds comes in 180, from 10 lower when one goes further in.
+- **A session's title** goes from its row to its page's head, and back, 260 ms. What the page before held is gone in 65 as what the new one holds begins to come, which is there at 170, from 10 lower when one goes further in.
 - **The border over a page's foot**, which is that of the area over the tabs, of a session's pane and of a sheet in turn, goes from where it stands to where it stands next: 260 ms, 240 for a sheet.
-  Below it the ground is there at once, and what it holds fades in once the border is on its way. A call or one's own words that were in the pane go up from it into the talk.
-- **A row** walks to its new section over the others, 320 ms, and its sign shuts, 160 ms, before the other one opens. While a finger is on the list every row keeps its place.
+  What a pane or a sheet holds goes with that border and fades in once it is on its way; what was there before goes under the ground. A call or one's own words that were in the pane go up from it into the talk.
+- **A row** walks to its new section over the others, 320 ms, and its sign shuts before the other one opens, in the same time. While a finger is on the list every row keeps its place.
 
-The screen's borders and the tabs stand still, and nothing moves under a finger. A page that comes takes touches at once and the one that goes takes none; what is touched halfway goes on from where it is. Going back, a list is where one left it.
+The screen's borders and the tabs stand still, and nothing moves under a finger. A page that comes takes touches at once and the one that goes takes none; what is touched halfway goes on from where it is and as fast as it is. What fades hangs on what moves. Going back, a list is where one left it.
 With Android's *remove animations* all of it is there at once.
 
 **What is felt.** A light tick at the touch for whatever is sent: *allow*, an answer, one's words, a button that does something. Two knocks, 78 ms apart, for *deny*. Never for what arrives, nor for a way about the app. Android's own setting for the feel of a touch holds.
@@ -477,9 +479,9 @@ At the foot *1 leave it out*, which never waits, and *2 trust it*, which is dim 
 
 **From tab to tab one thing changes.** The area's border, ground and arrow stay. The words in it go 24 the way
 of the tabs and are gone before the others come, so that two are never read over each other, and the
-garland's light passes along the border from leaf to leaf, which stay where they are. One clock drives
-both, 260 ms, and turns round from where it is when another tab is touched meanwhile. The page itself is
-there at once. With the system's animations off all of it is.
+garland's light passes along the border from leaf to leaf, which stay where they are. One place drives
+both, 260 ms, and turns round from where it is, as fast as it goes, when another tab is touched meanwhile. The page itself was
+made before and is there at once. With the system's animations off all of it is.
 
 **Tabs**: agents, yajna, machines, more. Words, no icons. Under the chosen one the border comes up in a
 **garland**: the crimson leaf at 15 and three leaves at each side of it at 12.4, 11.2 and 10, from

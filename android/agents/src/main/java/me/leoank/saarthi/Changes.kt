@@ -1,6 +1,5 @@
 package me.leoank.saarthi
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +31,7 @@ fun ChangesScreen(model: AgentsModel, nodeId: String, sessionId: String, back: (
             view.destroy()
         }
     }
-    BackHandler(enabled = canGoBack) { view.goBack() }
+    OnBack(canGoBack) { view.goBack() }
     Column(Modifier.fillMaxSize()) {
         PageHead("what it changed", back = back, end = { Quiet(if (loading) "loading" else "reload") { view.reload() } })
         AndroidView(factory = { view }, modifier = Modifier.weight(1f).fillMaxWidth())

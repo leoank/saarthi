@@ -1,7 +1,5 @@
 package me.leoank.saarthi
 
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +39,7 @@ internal fun AskedCall(p: PendingInfo, reply: Reply, niche: Boolean, modifier: M
     val digits = remember(lines) { lines.maxOf { it.number.toInt() }.toString().length }
     val code = codeOfAsked(lines, if (p.toolName == "Bash") COMMAND else "")
     val list = rememberLazyListState()
+    val goes = remember(list) { GoesOn(list) }
     val scope = rememberCoroutineScope()
     val end by remember(list) { derivedStateOf { list.end() } }
     if (p.sandboxOff) SandboxOff()
@@ -54,7 +53,7 @@ internal fun AskedCall(p: PendingInfo, reply: Reply, niche: Boolean, modifier: M
         // The first of all is the question; the agent's own words are no line of the call.
         val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind != AskedKind.ABOUT && it.kind != AskedKind.NOTE } } }
         Hairline(color = paint.attentionRule)
-        Lines(Modifier.press("Go on to the rest") { reply.grown = true; scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.9f, tween(260)) } }, foot = 13.dp, hang = true) {
+        Lines(Modifier.press("Go on to the rest") { reply.grown = true; scope.launch { goes.by(list.layoutInfo.viewportSize.height * 0.9f) } }, foot = 13.dp, hang = true) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("down", paint.attention) }, end = { if (!enlarged) Words("go on", color = paint.attention) }) {
                 Words(if (rest > 0) "$rest more line${if (rest == 1) "" else "s"}" else "a little more", color = paint.attention, strong = true)
             }

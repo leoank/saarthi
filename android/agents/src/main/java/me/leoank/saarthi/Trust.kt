@@ -1,8 +1,6 @@
 package me.leoank.saarthi
 
 import android.os.SystemClock
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -96,6 +94,7 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
     var asks by remember { mutableStateOf(false) }
     val lines = remember(f, all) { folderLines(f, all) }
     val list = rememberLazyListState()
+    val goes = remember(list) { GoesOn(list) }
     LaunchedEffect(f.seen) { list.scrollToItem(0) }
     val scope = rememberCoroutineScope()
     val end by remember(list) { derivedStateOf { list.end() } }
@@ -117,7 +116,7 @@ private fun Folder(model: AgentsModel, at: FolderAt, f: FolderInfo, moved: Boole
     if (end || seen) Hairline() else {
         val rest by remember(list, lines) { derivedStateOf { lines.drop(list.seen().coerceAtLeast(0)).count { it.kind == FolderLineKind.WHAT || it.kind == FolderLineKind.PROGRAM } } }
         Hairline(color = paint.attentionRule)
-        Lines(Modifier.press("Go on to the rest") { scope.launch { list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.9f, tween(260)) } }, foot = 7.dp, hang = true) {
+        Lines(Modifier.press("Go on to the rest") { scope.launch { goes.by(list.layoutInfo.viewportSize.height * 0.9f) } }, foot = 7.dp, hang = true) {
             Line(Modifier.step(25.dp), sign = { GlyphSign("down", paint.attention) }, end = { if (!enlarged) Words("go on", color = paint.attention) }) {
                 Words(if (rest > 0) "$rest more to see" else "a little more", color = paint.attention, strong = true)
             }

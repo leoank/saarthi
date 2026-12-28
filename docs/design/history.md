@@ -526,6 +526,11 @@ Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../.
 - **The background shells.** **The owner**, the same day: *"Also, work on the background shells sheet. Selecting a single shell, doesn't really show much, also the unwrapped button there is i think not working. redesign it properly"*. The button stood
   outside of what it switches. The sheet was drawn anew: A, a list and a page for each, and B, all on one page. **The owner**: *"go with your picks"*. So A, with the command folded under what it wrote, and a shell that has been quiet said so in plain words.
 - **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone, A, and with three quiet colours, B. **The owner**: *"go with your picks"*. So B, the same before one allows a call, with its programs strong, and in a diff.
+- **The motion in the hand, again.** **The owner**, on 2026-12-28 with dusk 16: *"I still stutters... maybe even worse for the transition between agents and machines screen."* The phone's own numbers said why: it draws 60 frames a second and saves power,
+  and the frame in which a tab changed made, measured and drew the whole page. We had measured a faster machine. Such a page is made before it is asked for now. And what one looked past: a line under the pages was another object each time, so that
+  Compose made every page anew with whatever changed around it.
+- **To and fro.** **The owner**, the same day: *"are all the motions interruptible? like how apple use to do it, very refined and with attention to detail? When i very quickly jump back and forth between the shell sheet and prompt or agents sheet and
+  prompt, it stutters as well"*. They went on from where they were, and from rest: each movement had its own clock. A thing has one place and one speed now ([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)). This is the bar for what moves from here on.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## The menu at a slash

@@ -149,13 +149,13 @@ fun HealthScreen(
     val keepAwake = switched ?: reported
     val scope = rememberCoroutineScope()
     fun load() = model.loadHealth(nodeId, System.currentTimeMillis() - ranges[range].second * 3_600_000)
-    LaunchedEffect(nodeId, range) {
+    WhileShown(nodeId, range) {
         while (true) {
             load()
             delay(60_000)
         }
     }
-    LaunchedEffect(conn.link, up, model.shells.size) { model.loadHeld() }
+    WhileShown(conn.link, up, model.shells.size) { model.loadHeld() }
     val points = model.health.map { q -> q.timeMs to q.metrics.associate { it.name to it.value } }
     val charts = series.mapNotNull { s ->
         val values = if (s.rate) {

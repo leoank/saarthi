@@ -1,6 +1,5 @@
 package me.leoank.saarthi
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +13,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,7 +31,7 @@ import uniffi.saarthi_core.shortPath
 fun NotebooksScreen(model: YajnaModel, snackbar: SnackbarHostState, openAccounts: () -> Unit, here: String? = null, open: (NotebookInfo) -> Unit) {
     val conn = model.conn
     val p = paint
-    LaunchedEffect(conn.link) { if (conn.link == Link.Connected) model.loadNotebooks() }
+    WhileShown(conn.link) { if (conn.link == Link.Connected) model.loadNotebooks() }
     val offering = conn.nodes.filter { NOTEBOOK_SERVICE in it.services }.sortedWith(compareByDescending<NodeInfo> { it.connected }.thenBy { it.name })
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = false, onRefresh = model::loadNotebooks, modifier = Modifier.fillMaxSize()) {
@@ -91,7 +89,7 @@ fun NotebookScreen(
     val relay = page.relay
     DisposableEffect(page) { onDispose { page.hide() } }
     val loading = page.loading
-    BackHandler(enabled = page.canGoBack) { view.goBack() }
+    OnBack(page.canGoBack) { view.goBack() }
     Column(Modifier.fillMaxSize()) {
         PageHead(namespace, back = back, end = {
             Row {

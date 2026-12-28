@@ -73,15 +73,9 @@
   --radius-sheet: 12px;
   --motion-knock: 78ms;
   --motion-frame: 100ms;
-  --motion-go: 110ms;
   --motion-fast: 120ms;
-  --motion-shut: 160ms;
-  --motion-come: 180ms;
   --motion-base: 200ms;
-  --motion-sheet: 240ms;
-  --motion-page: 260ms;
   --motion-slow: 320ms;
-  --motion-walk: 320ms;
   --motion-pulse: 900ms;
 }
 :root, [data-theme="dusk"] {

@@ -1,11 +1,5 @@
 package me.leoank.saarthi
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,9 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +27,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import android.os.SystemClock
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.FloatState
+import androidx.compose.ui.MotionDurationScale
+import kotlin.math.roundToInt
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 
 /** What a sign says (docs/design, *The parts*): each has a form of its own, so that it is told
  *  without its colour. */
@@ -67,23 +69,33 @@ fun SignMark(sign: Sign, modifier: Modifier = Modifier, back: Boolean = false) {
 }
 
 /** Konark's wheel in the drawing made for its size, never one drawing scaled; [turning] once in
- *  eight seconds, and not at all when the system asks for no motion. */
+ *  eight seconds, and not at all when the system asks for no motion. It is drawn once: only its layer turns, by a twentieth of a second at
+ *  a time, in which its rim goes less than a pixel, so that a page on which somebody works is not drawn sixty times a second. */
 @Composable
 fun Wheel(size: Dp, color: Color = paint.text, modifier: Modifier = Modifier, turning: Boolean = false) {
     val shape = shapes().wheel.getValue(if (size < 24.dp) 16 else 48)
     val turn = if (turning) turn() else null
-    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn?.value ?: 0f; if (turning) compositingStrategy = CompositingStrategy.Offscreen }) {
+    Canvas(modifier.size(size).graphicsLayer { rotationZ = turn?.floatValue ?: 0f; if (turning) compositingStrategy = CompositingStrategy.Offscreen }) {
         units(center, this.size.width / 100f) { shape(shape, color) }
     }
 }
 
 @Composable
-private fun turn() = rememberInfiniteTransition(label = "wheel").animateFloat(
-    initialValue = 0f,
-    targetValue = 360f,
-    animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing)),
-    label = "turn",
-)
+private fun turn(): FloatState {
+    val turn = remember { mutableFloatStateOf(0f) }
+    WhileShown {
+        if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return@WhileShown
+        while (true) {
+            // All that turn do so in the same frame.
+            val now = SystemClock.uptimeMillis()
+            turn.floatValue = now / STEP * STEP % 8000 * 360 / 8000f
+            delay(STEP - now % STEP)
+        }
+    }
+    return turn
+}
+
+private const val STEP = 50L
 
 /** The wheel whose rim fills clockwise from the top. It says one thing only: how much of an
  *  account's five hours is used. */
@@ -169,13 +181,14 @@ fun Effort(level: Int, color: Color = paint.textSoft, modifier: Modifier = Modif
 /** The sign of what may change it while one looks: it shuts, and the other one opens. */
 @Composable
 fun TurningSign(sign: Sign, was: Sign? = null) {
-    var shown by remember { mutableStateOf(was ?: sign) }
-    val open = remember { Animatable(1f) }
-    LaunchedEffect(sign) {
-        if (sign != shown) { open.animateTo(0f, Moves.of(Tokens.Motion.Shut)); shown = sign }
-        open.animateTo(1f, Moves.of(Tokens.Motion.Shut))
-    }
-    Box(Modifier.graphicsLayer { val k = 0.2f + 0.8f * open.value; scaleX = k; scaleY = k; alpha = open.value }) { SignMark(shown) }
+    // They stand in a row, and it goes from one to the next: halfway one is shut and the other is not open yet.
+    val row = remember { arrayListOf(was ?: sign) }
+    if (row.last() != sign) row += sign
+    val way = remember { Way(0f, Tokens.Motion.Walk, 0.004f) }
+    SideEffect { way.go(row.lastIndex.toFloat()) }
+    way.Runs { if (row.size > 1) { row.subList(0, row.lastIndex).clear(); way.put(0f) } }
+    val shown by remember { derivedStateOf { row[way.at.roundToInt().coerceIn(row.indices)] } }
+    Box(Modifier.graphicsLayer { val open = 1 - 2 * abs(way.at - way.at.roundToInt()); val k = 0.2f + 0.8f * open; scaleX = k; scaleY = k; alpha = open }) { SignMark(shown) }
 }
 
 /** The arch with its light, 56 by 36, and the leaf in it: only where Claude asks, and once. Its

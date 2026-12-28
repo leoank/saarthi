@@ -17,7 +17,7 @@ fun Chart(values: List<Pair<Long, Double>>, max: Double, modifier: Modifier, bad
     val p = paint
     val color = if (bad) p.bad else p.run
     val dot = if (bad) p.badDot else p.runDot
-    Canvas(modifier) {
+    Canvas(modifier) { traced("chart") {
         val one = 1.dp.toPx()
         val t0 = values.firstOrNull()?.first ?: 0L
         val span = ((values.lastOrNull()?.first ?: 0L) - t0).coerceAtLeast(1L).toFloat()
@@ -42,5 +42,5 @@ fun Chart(values: List<Pair<Long, Double>>, max: Double, modifier: Modifier, bad
             drawPath(line, color, style = Stroke(1.5f * one, join = StrokeJoin.Round))
         }
         drawLine(p.ruleStrong, Offset(0f, size.height - one / 2), Offset(size.width, size.height - one / 2), one)
-    }
+    } }
 }

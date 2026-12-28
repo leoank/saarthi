@@ -125,7 +125,7 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
 
     /** What the stream brought goes into the view, and the prompts it echoed are delivered. */
     internal fun applied() {
-        changed(core.apply())
+        changed(traced("talk") { core.apply() })
         agents = core.agents()
         val waiting = core.sending()
         if (waiting.size != sending.size) {

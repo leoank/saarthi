@@ -54,6 +54,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.derivedStateOf
 
 /** Everything waiting on the person first, then what works, then what is ready (docs/design,
  *  *Agents*): one page that moves between the borders. */
@@ -83,32 +84,18 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
-            // item 4).
-            val all = conn.sessions
-            val live = all.filter { model.inScope(it.nodeId, it) }
-            val waiting = conn.pending.filter { p ->
-                model.inScope(p.nodeId, conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
-            }
-            // What an app runs is the app's: out of the way of the person's own, unless it asks for something.
-            val (ours, apps) = live.partition { conn.appOf(it).isEmpty() }
-            // The core has the order, for every client: the longest waiting first, then by family.
-            fun arranged(shown: List<SessionInfo>) = arrange(all.map { s ->
-                val asks = model.pendingFor(s).minOfOrNull { it.createdMs.coerceAtLeast(1) } ?: 0
-                Kin(s.id, s.title(), s.launchedBy, shownName(s.launcherTitle), s.startedMs, sessionWorking(s), s in shown, asks)
-            })
-            fun rows(of: List<Placed>) = of.mapNotNull { at -> all.firstOrNull { it.id == at.id }?.let { it to at } }
-            val order = arranged(ours + apps.filter { model.pendingFor(it).isNotEmpty() })
-            val asking = rows(order.needs)
-            val theirs = arranged(apps).let { rows(it.working + it.ready) }
-            // Only a request whose session this phone does not know shows here in full.
-            val orphans = waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } }
+            // item 4). The core arranges it, once for each state of the sessions and not each time the page is made.
+            val found by remember(model) { derivedStateOf { arranged(model) } }
+            val ours = found.ours
+            val asking = found.asking
+            val orphans = found.orphans
             val settling = remember { Settling(SystemClock::uptimeMillis) }
             // The rows over them move them as well.
             settling.show(asking.map { (s, _) -> s.id } + orphans.map { it.id })
             // While a finger is on the list, each row keeps its place.
             var held by remember { mutableStateOf(false) }
             val listed = remember { arrayOfNulls<Listed>(1) }
-            val now = listed[0]?.takeIf { held } ?: Listed(asking, orphans, rows(order.working), rows(order.ready), theirs).also { listed[0] = it }
+            val now = listed[0]?.takeIf { held } ?: found.also { listed[0] = it }
             val list = rememberLazyListState()
             // The first in view may be the one that walks: the page does not go with it.
             val sections = now.sections()
@@ -126,7 +113,7 @@ fun HomeScreen(
                 }
                 before[0] = sections
             }
-            LaunchedEffect(conn.link, conn.sessions.size) { if (conn.link == Link.Connected) model.earlier.countAll() }
+            WhileShown(conn.link, conn.sessions.size) { if (conn.link == Link.Connected) model.earlier.countAll() }
             LazyColumn(Modifier.fillMaxSize().touched { held = it }, list, PaddingValues(bottom = 15.dp)) {
                 item(key = "top") {
                     val near = conn.claudeTokens.filter { it.fiveHourPct != null }.maxByOrNull { it.fiveHourPct!! }
@@ -154,7 +141,7 @@ fun HomeScreen(
                         SessionRow(model, s, at, if (waits != null) Sign.Waits else if (sessionWorking(s)) Sign.Works else Sign.Ready, s.startedMs, waits?.let { w -> "waits for its turn" + conn.whoWaits(w)?.let { " at $it's quota" }.orEmpty() } ?: now(s), modifier = Modifier.walks(this, rowKey(s) in walking), signs = signs) { openSession(s) }
                     }
                 }
-                if (ours.isEmpty() && waiting.isEmpty()) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
+                if (ours.isEmpty() && found.waiting == 0) item(key = "quiet") { if (conn.link == Link.Connected) Nobody(model) else Away(model) }
                 item(key = "line") { Hairline(Modifier.walks(this).padding(top = 19.dp)) }
                 if (now.theirs.isNotEmpty()) {
                     // The filter may have asked for just these.
@@ -178,8 +165,32 @@ fun HomeScreen(
     }
 }
 
-/** The list as it is arranged. */
-private class Listed(val asking: List<Pair<SessionInfo, Placed>>, val orphans: List<PendingInfo>, val working: List<Pair<SessionInfo, Placed>>, val ready: List<Pair<SessionInfo, Placed>>, val theirs: List<Pair<SessionInfo, Placed>>) {
+/** The list as the core arranges it, for every client: the longest waiting first, then by family. */
+private fun arranged(model: AgentsModel): Listed {
+    val conn = model.conn
+    val all = conn.sessions
+    val live = all.filter { model.inScope(it.nodeId, it) }
+    val waiting = conn.pending.filter { p ->
+        model.inScope(p.nodeId, conn.sessions.firstOrNull { it.id == p.sessionId && it.nodeId == p.nodeId })
+    }
+    // What an app runs is the app's: out of the way of the person's own, unless it asks for something.
+    val (ours, apps) = live.partition { conn.appOf(it).isEmpty() }
+    fun order(shown: List<SessionInfo>) = arrange(all.map { s ->
+        val asks = model.pendingFor(s).minOfOrNull { it.createdMs.coerceAtLeast(1) } ?: 0
+        Kin(s.id, s.title(), s.launchedBy, shownName(s.launcherTitle), s.startedMs, sessionWorking(s), s in shown, asks)
+    })
+    fun rows(of: List<Placed>) = of.mapNotNull { at -> all.firstOrNull { it.id == at.id }?.let { it to at } }
+    val order = order(ours + apps.filter { model.pendingFor(it).isNotEmpty() })
+    return Listed(
+        ours, waiting.size, rows(order.needs),
+        // Only a request whose session this phone does not know shows here in full.
+        waiting.filter { p -> live.none { it.id == p.sessionId && it.nodeId == p.nodeId } },
+        rows(order.working), rows(order.ready), if (apps.isEmpty()) emptyList() else order(apps).let { rows(it.working + it.ready) },
+    )
+}
+
+/** The list as it is arranged; [ours] are the person's own, and so many requests are [waiting]. */
+private class Listed(val ours: List<SessionInfo>, val waiting: Int, val asking: List<Pair<SessionInfo, Placed>>, val orphans: List<PendingInfo>, val working: List<Pair<SessionInfo, Placed>>, val ready: List<Pair<SessionInfo, Placed>>, val theirs: List<Pair<SessionInfo, Placed>>) {
     /** Which section each row is in, by its key. */
     fun sections(): Map<Any, Int> = listOf(asking, working, ready).flatMapIndexed { i, rows -> rows.map { (s, _) -> rowKey(s) to i } }.toMap()
 }
@@ -191,7 +202,7 @@ private fun rowKey(s: SessionInfo): Any = "s" + s.nodeId + s.id
 @Composable
 private fun Modifier.walks(item: LazyItemScope, over: Boolean = false): Modifier {
     val ground = paint.ground
-    return with(item) { animateItem(Moves.of(Tokens.Motion.Come), Moves.of(Tokens.Motion.Walk), Moves.of(Tokens.Motion.Go)) }
+    return with(item) { animateItem(Moves.of(Tokens.Motion.Fade), Moves.of(Tokens.Motion.Walk), Moves.of(Tokens.Motion.Fade)) }
         .zIndex(if (over) 1f else 0f).drawBehind { if (over) drawRect(ground) }
 }
 
@@ -230,7 +241,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         // While it chooses, the cross that shows everything again takes the arrow's place.
         if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
     }
-    if (open) FilterSheet(model) { open = false }
+    FilterSheet(model, open) { open = false }
 }
 
 /** A section's headline with the air that belongs to it: 52 from the last baseline over it. */
