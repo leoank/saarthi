@@ -497,6 +497,24 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 - **Not answered apart, and built by our pick:** the lines of a session's head are one line that opens them once there are three. The launcher stays black. The terminal has ⢎⡱ beside the name, as B had it.
 - **Learned.** Of two answers we picked the plainer both times, and both times the owner took the one with more of the design's own in it. A mark is not judged at the size where it is weakest.
 
+## After 0.31 in use
+
+- **The owner**, on 2026-12-27, having used 0.31: *"On the hub phone's view, In most sections there is wasted white space in the left column. In the webview of the hub, scrolling long content results in things going under the ornate border which
+  looks ugly. For the saarthi tui, please redesign the prompt, it doesn't look nice. something is off. Also, the agent bar is the session page is too feels too small on a full width terminal. In the app, the earlier sessions page feels off when
+  using. It should start with a search bar as that is the call to action in the homepage. Also, it should show all the recent session, not just the filters. filters should be accessible through a button. Also, when filters are applied, the
+  number of sesssion don't change on the other filters, which should for a good UX."* And: *"In the the app, there is also an issue with the selecting models page, when there are a lot of models, the effort section is hidden, and the user
+  might miss it."* The agent bar is the pane of a session's own agents: *"you interpreted right about the agent session."*
+- **The left column on a phone.** What opened under a row began under the row's name, and the badge's column, 52 to 68 of 412 px, stood empty beside all of it: beside up to 75% of a page's height. It begins on the page's edge now, and at most 12% is left.
+- **The border.** At the head the page went under it and came out above, at the sides a long word ran over it, a high dialog covered it. There is ground over all four sides now. We had looked at it only at rest: a check scrolls it now (`frame`).
+- **The effort** stands still at the sheet's foot, and the models scroll over it.
+- **The numbers beside filters** are the hub's, of all sessions and with the other filters kept. A choice that would give nothing says so. We had counted what the phone had loaded, and the projects not at all.
+- **The terminal's prompt, its agents' pane and the app's earlier sessions** were drawn, two answers each. **The owner**, on 2026-12-28: *"For the prompt: The issue is not with the hindi text. I think i just need more breathing space and important
+  information about the session state should be visible in one glance, so maybe it should be clustered in the left. Right now i have to glance left and right. For agent screen go with B. For earlier sessions go with A, A and A."*
+- **Earlier sessions: A**, three times: they open on the list and the keyboard waits; the filters are a line each that opens, where we had picked all of them at once; the home's line says in words where it leads, where we had picked the bar itself.
+- **The agents: B**, a table over the talk, against our pick of a wider pane beside it.
+- **The prompt: neither.** Both had taken the Hindi word from its place and moved the facts nearer, and the owner wants air and one place to look at. It is drawn once more.
+- **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
