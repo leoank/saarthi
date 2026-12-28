@@ -73,7 +73,8 @@ async fn machines_are_listed_reached_and_set() {
     assert_eq!(can, [NodeAct::Shell, NodeAct::KeepAwake, NodeAct::SetAccount]);
 
     // By its name as well as by its id; another is no machine, and one said by nothing is none either.
-    let set = |node: &str, change| req(SetNodeRequest { node: node.into(), change: Some(change) });
+    let set =
+        |node: &str, change| req(SetNodeRequest { node: node.into(), change: Some(change), ..Default::default() });
     nodes.set(set("test-node", set_node_request::Change::KeepAwake(true))).await.unwrap();
     nodes.set(set(&node.id, set_node_request::Change::Account("local".into()))).await.unwrap();
     let e = nodes.set(set("rogue", set_node_request::Change::KeepAwake(true))).await.unwrap_err();
@@ -1417,7 +1418,7 @@ async fn what_a_caller_that_hangs_up_asked_for_is_told_of_and_in_force_or_not_th
         cut!(sessions.set_draft(req(SetDraftRequest { session: kept(), text: word.clone() })));
         let account = if n % 2 == 0 { "work" } else { "local" };
         let change = Some(set_node_request::Change::Account(account.into()));
-        cut!(nodes.set(req(SetNodeRequest { node: node.clone(), change })));
+        cut!(nodes.set(req(SetNodeRequest { node: node.clone(), change, ..Default::default() })));
         let gone = format!("s_{n}");
         cut!(sessions.delete(req(DeleteRequest { session: gone.clone() })));
         let guest = credentials.iter().find(|c| c.name == format!("guest{n}")).unwrap().id.clone();
@@ -1492,7 +1493,9 @@ async fn what_a_caller_may_not_see_is_not_there_for_it() {
         said.push(nodes.health(req(HealthRequest { node: node.into(), since_ms: 0 })).await.unwrap_err());
     }
     for account in ["work", "nothing"] {
-        said.push(accounts.models(req(ModelsRequest { account: account.into() })).await.unwrap_err());
+        said.push(
+            accounts.models(req(ModelsRequest { account: account.into(), ..Default::default() })).await.unwrap_err(),
+        );
         let set = SetAccountDefaultsRequest { name: account.into(), ..Default::default() };
         said.push(accounts.set(req(set)).await.unwrap_err());
     }

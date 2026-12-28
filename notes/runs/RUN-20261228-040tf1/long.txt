@@ -1,0 +1,150 @@
+
+== pi: silent after its first words (cut off here after 900 s)
+    0.0 server the prompt 
+    0.8 agent  response 
+    0.8 agent  agent_start 
+    0.8 agent  turn_start 
+    0.8 agent  message_start 
+    0.8 agent  message_end 
+    0.8 agent  message_start 
+    0.8 agent  message_end 
+    0.8 server request POST /v1/chat/completions: begun 
+    0.9 agent  message_start 
+    1.1 agent  message_update:text_start 
+    1.1 agent  message_update:text_delta 
+    1.3 server after 3 events the server says no more 
+    1.3 agent  message_update:text_delta 
+  301.8 server the agent hung up 
+  301.8 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417084098, "responseId": "chatcmpl-1", "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)", "durationMs": 300991, "thinkingLevel": "off"}}
+  301.8 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417084098, "responseId": "chatcmpl-1", "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)", "durationMs": 300991, "thinkingLevel": "off"}, "toolResults": []}
+  301.8 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+  301.8 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)"}
+  301.8 agent  entry_appended 
+  303.8 agent  agent_start 
+  303.8 agent  turn_start 
+  303.8 server request POST /v1/chat/completions: begun 
+  303.8 agent  message_start 
+  304.0 agent  message_update:text_start 
+  304.0 agent  message_update:text_delta 
+  304.2 server after 3 events the server says no more 
+  304.2 agent  message_update:text_delta 
+  604.8 server the agent hung up 
+  604.8 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417387100, "responseId": "chatcmpl-2", "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)", "durationMs": 300982, "thinkingLevel": "off"}}
+  604.8 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417387100, "responseId": "chatcmpl-2", "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)", "durationMs": 300982, "thinkingLevel": "off"}, "toolResults": []}
+  604.8 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "one two "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417387100, "responseId": "chatcmpl-2", "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)", "durationMs": 300982, "thinkingLevel": "off"}], "willRetry": true}
+  604.8 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "terminated: Body Timeout Error (UND_ERR_BODY_TIMEOUT)"}
+  604.8 agent  entry_appended 
+  608.8 agent  agent_start 
+  608.8 agent  turn_start 
+  608.8 server request POST /v1/chat/completions: begun 
+  608.8 agent  message_start 
+  609.0 agent  message_update:text_start 
+  609.0 agent  message_update:text_delta 
+  609.2 server after 3 events the server says no more 
+  609.2 agent  message_update:text_delta 
+  900.3 server the agent hung up 
+        the longest without a line: 300.6 s, from 304.2 s
+
+== pi: silent (cut off here after 901 s)
+    0.0 server the prompt 
+    0.8 agent  response 
+    0.8 agent  agent_start 
+    0.8 agent  turn_start 
+    0.8 agent  message_start 
+    0.8 agent  message_end 
+    0.8 agent  message_start 
+    0.8 agent  message_end 
+    0.9 server request POST /v1/chat/completions: silent 
+  300.8 server the agent hung up 
+  300.9 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417084098, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300012, "thinkingLevel": "off"}}
+  300.9 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417084098, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300012, "thinkingLevel": "off"}}
+  300.9 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417084098, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300012, "thinkingLevel": "off"}, "toolResults": []}
+  300.9 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+  300.9 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "Request timed out.: This operation was aborted (20)"}
+  300.9 agent  entry_appended 
+  302.9 agent  agent_start 
+  302.9 agent  turn_start 
+  302.9 server request POST /v1/chat/completions: silent 
+  602.9 server the agent hung up 
+  602.9 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417386121, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300004, "thinkingLevel": "off"}}
+  602.9 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417386121, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300004, "thinkingLevel": "off"}}
+  602.9 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417386121, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300004, "thinkingLevel": "off"}, "toolResults": []}
+  602.9 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798417386121, "errorMessage": "Request timed out.: This operation was aborted (20)", "durationMs": 300004, "thinkingLevel": "off"}], "willRetry": true}
+  602.9 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "Request timed out.: This operation was aborted (20)"}
+  602.9 agent  entry_appended 
+  606.9 agent  agent_start 
+  606.9 agent  turn_start 
+  606.9 server request POST /v1/chat/completions: silent 
+  900.9 server the agent hung up 
+        the longest without a line: 300.0 s, from 302.9 s
+
+== claude: silent (cut off here after 901 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.banjjkjf/work", "session_id": "636641b2-95b0-4d53-9e27-68a1675259e0", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: silent 
+  304.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 551, "error_status": null, "error": "unknown", "session_id": "636641b2-95b0-4d53-9e27-68a1675259e0", "uuid": "37ada1f8-ab57-4fac-a3c8-009db74f5ba4", "written_at": "2026-12-28T00:23:07.440Z"}
+  304.7 server request POST /v1/messages: silent 
+  608.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1109, "error_status": null, "error": "unknown", "session_id": "636641b2-95b0-4d53-9e27-68a1675259e0", "uuid": "2df50685-3b6e-4d15-8848-f3b2ec91b1bc", "written_at": "2026-12-28T00:28:12.069Z"}
+  609.9 server request POST /v1/messages: silent 
+  900.9 server the agent hung up 
+        the longest without a line: 304.1 s, from 304.7 s
+
+== claude: silent after its first words (cut off here after 901 s)
+    0.0 server the prompt 
+    0.2 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.banjjkjf/work", "session_id": "d81c0f67-b9ec-43f3-8ac1-02a2352a640a", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.2 server request POST /v1/messages: begun 
+    0.4 server after 3 events the server says no more 
+  300.4 server the agent hung up 
+  300.4 server request POST /v1/messages: begun 
+  300.6 server after 3 events the server says no more 
+  600.4 server the agent hung up 
+  600.4 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 9, "retry_delay_ms": 568, "error_status": null, "error": "unknown", "session_id": "d81c0f67-b9ec-43f3-8ac1-02a2352a640a", "uuid": "91328fae-99c1-4439-adb2-b98d3fcec0f2", "written_at": "2026-12-28T00:43:04.084Z"}
+  601.0 server request POST /v1/messages: begun 
+  601.2 server after 3 events the server says no more 
+  901.0 server the agent hung up 
+  901.0 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 9, "retry_delay_ms": 1187, "error_status": null, "error": "unknown", "session_id": "d81c0f67-b9ec-43f3-8ac1-02a2352a640a", "uuid": "d9b00fcb-5ccc-4128-8682-436362063980", "written_at": "2026-12-28T00:48:04.655Z"}
+        the longest without a line: 300.0 s, from 0.4 s
+
+== codex: silent (cut off here after 900 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2ba10-ad5d-7041-a1f0-6824c214797a", "clientTurnId": null, "rootTurnId": "01a2ba10-ad5d-7041-a1f0-6824c214797a", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.1 agent  thread/status/changed 
+    0.1 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2ba10-acdb-7122-b3fa-5d76655a2836", "turn": {"id": "01a2ba10-ad5d-7041-a1f0-6824c214797a", "clientTurnId": null, "rootTurnId": "01a2ba10-ad5d-7041-a1f0-6824c214797a", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798417984, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798417984923}
+    0.1 agent  item/started 
+    0.1 agent  item/completed 
+    0.1 server request POST /v1/responses: silent 
+  900.0 server the agent hung up 
+        the longest without a line: 899.9 s, from 0.1 s
+
+== codex: silent after its first words (cut off here after 901 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6", "clientTurnId": null, "rootTurnId": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.1 agent  thread/status/changed 
+    0.1 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2ba10-acdb-76c1-88ab-791c03501b17", "turn": {"id": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6", "clientTurnId": null, "rootTurnId": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798417984, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798417984923}
+    0.1 agent  item/started 
+    0.1 agent  item/completed 
+    0.1 server request POST /v1/responses: begun 
+    0.1 server after 3 events the server says no more 
+    0.1 agent  item/started 
+  300.1 server the agent hung up 
+  300.2 agent  account/rateLimits/updated 
+  300.2 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 1/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: idle timeout waiting for SSE", "misalignment": null}, "willRetry": true, "threadId": "01a2ba10-acdb-76c1-88ab-791c03501b17", "turnId": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6"}, "emittedAtMs": 1798418285027}
+  300.4 server request POST /v1/responses: begun 
+  300.4 server after 3 events the server says no more 
+  300.4 agent  item/started 
+  600.4 server the agent hung up 
+  600.5 agent  account/rateLimits/updated 
+  600.5 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 2/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: idle timeout waiting for SSE", "misalignment": null}, "willRetry": true, "threadId": "01a2ba10-acdb-76c1-88ab-791c03501b17", "turnId": "01a2ba10-ad5d-78e2-8aab-ff1a81a84df6"}, "emittedAtMs": 1798418585307}
+  600.9 server request POST /v1/responses: begun 
+  600.9 server after 3 events the server says no more 
+  600.9 agent  item/started 
+  900.5 server the agent hung up 
+        the longest without a line: 300.0 s, from 300.4 s

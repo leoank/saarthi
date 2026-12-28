@@ -58,6 +58,7 @@ pub mod transcript;
 mod trust;
 pub mod tunnel;
 mod unacked;
+pub mod unanswered;
 pub mod uploads;
 #[cfg(feature = "daemon")]
 pub mod usage;

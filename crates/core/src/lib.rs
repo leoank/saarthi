@@ -42,11 +42,11 @@ pub use folders::{
     FolderInfo, FolderLine, FolderLineKind, FolderProgram, FolderRuns, FolderTrust, Loud, RunsKind, Trusted,
     Unfollowed, Unread,
 };
-pub use harnesses::HarnessInfo;
+pub use harnesses::{HarnessInfo, runs_under};
 pub use hub::Hub;
 pub use join::{InviteInfo, JoinError, JoinKind, JoinLink, JoinedHub};
 pub use live::{Change, HubState, Live, StateListener};
-pub use quotas::{QuotaInfo, QuotaLine, QuotaPeriod, QuotaState, RefusedTurn, TurnWait};
+pub use quotas::{QuotaInfo, QuotaLine, QuotaPeriod, QuotaState, RefusedTurn, TurnWait, Unanswered};
 pub use sharing::{OwnPart, PersonWeek, Sharing, WeekInfo};
 pub use streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 pub use tailnet::TailnetLogin;

@@ -181,6 +181,16 @@ impl State {
     /// The accounts that the form offers: of an agent that takes none of the hub's, the machine's own login alone.
     pub fn form_accounts(&self, node: &NodeInfo, f: &NewForm) -> Vec<(String, Option<String>)> {
         match self.form_agent(node, f) {
+            Some(h) if h.name != "claude-code" && !h.own_login && f.fork.is_none() => {
+                let usual = if h.account.is_empty() { "own login" } else { &h.account };
+                let theirs = self.live.accounts.iter().filter(|a| saarthi_core::runs_under(a, &h.name));
+                let mut out = vec![(format!("the machine's ({usual})"), None)];
+                out.extend(theirs.map(|a| (a.name.clone(), Some(a.name.clone()))));
+                if !h.account.is_empty() {
+                    out.push(("own login".into(), Some(String::new())));
+                }
+                out
+            }
             Some(h) if h.own_login => vec![(format!("{}'s own login", node.name), Some(String::new()))],
             _ if f.fork.is_some() => self.resume_choices(),
             _ => self.account_choices(node),
@@ -207,7 +217,8 @@ impl State {
             format!("the machine's ({})", node.default_claude_token)
         };
         let mut out = vec![(default, None)];
-        out.extend(self.live.accounts.iter().map(|t| (t.name.clone(), Some(t.name.clone()))));
+        let theirs = self.live.accounts.iter().filter(|a| saarthi_core::runs_under(a, ""));
+        out.extend(theirs.map(|t| (t.name.clone(), Some(t.name.clone()))));
         if !node.default_claude_token.is_empty() {
             out.push(("own login".into(), Some(String::new())));
         }

@@ -383,6 +383,23 @@ pub struct State {
     /// Once, of the directory that it began in, when that is in one.
     #[prost(message, optional, tag = "11")]
     pub checkout: ::core::option::Option<Checkout>,
+    /// Its model does not answer; with `since_ms` 0 it does again, or nothing is asked of it. It is of the turn at work, and over
+    /// with that whether this is said or not. Only of a session that a node drives, and of none of its agents.
+    #[prost(message, optional, tag = "12")]
+    pub unanswered: ::core::option::Option<Unanswered>,
+}
+/// Nothing comes of a request to the model, or it fails and is tried again. No error: it may be reading a long prompt.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Unanswered {
+    /// Since when nothing came. From a node it is by that machine's clock, as `Event.time_ms` is; the hub tells it by its own.
+    #[prost(int64, tag = "1")]
+    pub since_ms: i64,
+    /// What the last try came to, `429: rate limit`: a line of at most 120 characters, the words of a provider or of whoever is at
+    /// that address, so not to be believed and to be shown as text alone. Empty: nothing was heard at all.
+    #[prost(string, tag = "2")]
+    pub why: ::prost::alloc::string::String,
 }
 /// A checkout of a repository.
 #[derive(serde::Serialize, serde::Deserialize)]

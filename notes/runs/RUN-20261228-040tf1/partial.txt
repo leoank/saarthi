@@ -1,0 +1,173 @@
+
+== claude: well (it ended after 13 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "c2e8ef61-8062-4c39-a761-543661b0bad4", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: ok 
+    0.1 agent  stream_event:message_start 
+    0.1 agent  stream_event:content_block_start 
+    0.3 agent  stream_event:content_block_delta 
+   12.3 agent  assistant 
+   12.3 agent  stream_event:content_block_stop 
+   12.3 agent  stream_event:message_delta 
+   12.3 agent  stream_event:message_stop 
+   12.3 agent  rate_limit_event 
+   12.3 agent  result {"duration_api_ms": 12217, "stop_reason": "end_turn", "session_id": "c2e8ef61-8062-4c39-a761-543661b0bad4", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 0.3 s, from 2.1 s
+
+== claude: gone before a word (it ended after 18 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "a0a77c14-5f5d-4d9e-a9b4-8114527de5e6", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: gone 
+    5.1 server the server goes 
+    5.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 604, "error_status": null, "error": "unknown", "session_id": "a0a77c14-5f5d-4d9e-a9b4-8114527de5e6", "uuid": "7794a5c2-bc05-4c82-a097-ed4f1acb86de", "written_at": "2026-12-28T00:13:54.902Z"}
+    5.7 server request POST /v1/messages: ok 
+    5.7 agent  stream_event:message_start 
+    5.7 agent  stream_event:content_block_start 
+    5.9 agent  stream_event:content_block_delta 
+   17.9 agent  assistant 
+   17.9 agent  stream_event:content_block_stop 
+   17.9 agent  stream_event:message_delta 
+   17.9 agent  stream_event:message_stop 
+   17.9 agent  rate_limit_event 
+   17.9 agent  result {"duration_api_ms": 17827, "stop_reason": "end_turn", "session_id": "a0a77c14-5f5d-4d9e-a9b4-8114527de5e6", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 5.0 s, from 0.1 s
+
+== claude: gone in the middle (it ended after 15 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "38969a80-0526-4a04-8317-6d51defb63cb", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: cut 
+    0.1 agent  stream_event:message_start 
+    0.1 agent  stream_event:content_block_start 
+    0.3 agent  stream_event:content_block_delta 
+    2.1 server after 12 events the server goes 
+    2.1 agent  stream_event:content_block_delta 
+    2.1 agent  stream_event:content_block_stop 
+    2.1 agent  stream_event:message_stop 
+    2.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 593, "error_status": null, "error": "unknown", "session_id": "38969a80-0526-4a04-8317-6d51defb63cb", "uuid": "f4a7a0eb-6962-4567-b59a-5e17c5f23d7f", "written_at": "2026-12-28T00:14:10.274Z"}
+    2.7 server request POST /v1/messages: ok 
+    2.7 agent  stream_event:message_start 
+    2.7 agent  stream_event:content_block_start 
+    2.9 agent  stream_event:content_block_delta 
+   14.9 agent  assistant 
+   14.9 agent  stream_event:content_block_stop 
+   14.9 agent  stream_event:message_delta 
+   14.9 agent  stream_event:message_stop 
+   14.9 agent  rate_limit_event 
+   14.9 agent  result {"duration_api_ms": 14835, "stop_reason": "end_turn", "session_id": "38969a80-0526-4a04-8317-6d51defb63cb", "total_cost_usd": 0.0009964000000000002, "usage": {"input_tokens": 400, "cache_creation_input_tokens": 6, "cache_read_input_tokens": 14, "output_tokens": 7, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 400, "outputTokens": 18, "cacheReadInputTokens": 14, "cacheCreat
+        the longest without a line: 0.6 s, from 2.1 s
+
+== claude: silent after its first words (cut off here after 101 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "b98509a0-a9ae-4d31-b327-463c8016c345", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: begun 
+    0.1 agent  stream_event:message_start 
+    0.1 agent  stream_event:content_block_start 
+    0.3 server after 3 events the server says no more 
+    0.3 agent  stream_event:content_block_delta 
+  100.7 server the agent hung up 
+        the longest without a line: 100.4 s, from 0.3 s
+
+== claude: silent (cut off here after 101 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "d150bdd8-7f98-4db6-90e9-2ab51ccd2fa2", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: silent 
+  100.5 server the agent hung up 
+        the longest without a line: 100.4 s, from 0.1 s
+
+== claude: 529 twice (it ended after 14 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "a98e3d86-55c2-4821-890a-7e362d555c4e", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: 529 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 528, "error_status": 529, "error": "overloaded", "session_id": "a98e3d86-55c2-4821-890a-7e362d555c4e", "uuid": "30357ba9-982a-4495-a383-5db2535e12f0", "written_at": "2026-12-28T00:15:18.063Z"}
+    0.6 server request POST /v1/messages: 529 
+    0.6 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1008, "error_status": 529, "error": "overloaded", "session_id": "a98e3d86-55c2-4821-890a-7e362d555c4e", "uuid": "dea5ea99-ed97-470b-9619-4be942093423", "written_at": "2026-12-28T00:15:18.598Z"}
+    1.6 server request POST /v1/messages: ok 
+    1.6 agent  stream_event:message_start 
+    1.6 agent  stream_event:content_block_start 
+    1.8 agent  stream_event:content_block_delta 
+   13.8 agent  assistant 
+   13.8 agent  stream_event:content_block_stop 
+   13.8 agent  stream_event:message_delta 
+   13.8 agent  stream_event:message_stop 
+   13.8 agent  rate_limit_event 
+   13.8 agent  result {"duration_api_ms": 13755, "stop_reason": "end_turn", "session_id": "a98e3d86-55c2-4821-890a-7e362d555c4e", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 1.0 s, from 0.6 s
+
+== claude: 429 twice (it ended after 14 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "a54c96b7-e56a-4a95-8394-dd48332f4469", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: 429 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 577, "error_status": 429, "error": "rate_limit", "session_id": "a54c96b7-e56a-4a95-8394-dd48332f4469", "uuid": "810ffc0e-e103-46d5-83ad-09513fcd3c96", "written_at": "2026-12-28T00:15:18.063Z"}
+    0.7 server request POST /v1/messages: 429 
+    0.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1044, "error_status": 429, "error": "rate_limit", "session_id": "a54c96b7-e56a-4a95-8394-dd48332f4469", "uuid": "ca0146ce-6ba8-49af-8db9-286ab4e854d4", "written_at": "2026-12-28T00:15:18.647Z"}
+    1.7 server request POST /v1/messages: ok 
+    1.7 agent  stream_event:message_start 
+    1.7 agent  stream_event:content_block_start 
+    1.9 agent  stream_event:content_block_delta 
+   13.9 agent  assistant 
+   13.9 agent  stream_event:content_block_stop 
+   14.0 agent  stream_event:message_delta 
+   14.0 agent  stream_event:message_stop 
+   14.0 agent  rate_limit_event 
+   14.0 agent  result {"duration_api_ms": 13861, "stop_reason": "end_turn", "session_id": "a54c96b7-e56a-4a95-8394-dd48332f4469", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 1.0 s, from 0.7 s
+
+== claude: gone for good (cut off here after 151 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: gone 
+    5.1 server the server goes 
+    5.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 609, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "6e065be0-57fc-4238-9c37-330a3c7a9b49", "written_at": "2026-12-28T00:14:28.700Z"}
+    5.7 server request POST /v1/messages: shut 
+    5.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1082, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "5cd8b84f-7ee1-45e0-8ca8-4902c5287f90", "written_at": "2026-12-28T00:14:29.312Z"}
+    6.8 server request POST /v1/messages: shut 
+    6.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 3, "max_retries": 10, "retry_delay_ms": 2239, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "1ec8134f-b143-49a4-9c39-8f11d4419468", "written_at": "2026-12-28T00:14:30.398Z"}
+    9.0 server request POST /v1/messages: shut 
+    9.0 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 4, "max_retries": 10, "retry_delay_ms": 4585, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "bfea0469-12a1-4e75-b1fe-c881bcdd62ed", "written_at": "2026-12-28T00:14:32.639Z"}
+   13.6 server request POST /v1/messages: shut 
+   13.6 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 5, "max_retries": 10, "retry_delay_ms": 8962, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "ec0d8388-cd98-48e3-afe2-6473bcee42ba", "written_at": "2026-12-28T00:14:37.228Z"}
+   22.6 server request POST /v1/messages: shut 
+   22.6 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 6, "max_retries": 10, "retry_delay_ms": 17492, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "3acab331-612e-4ee1-b869-055dab99ce59", "written_at": "2026-12-28T00:14:46.193Z"}
+   40.1 server request POST /v1/messages: shut 
+   40.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 7, "max_retries": 10, "retry_delay_ms": 36433, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "11af611a-0a79-462a-9462-cf50fe85d5cf", "written_at": "2026-12-28T00:15:03.689Z"}
+   76.5 server request POST /v1/messages: shut 
+   76.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 8, "max_retries": 10, "retry_delay_ms": 37996, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "3a25a34a-84d5-46c3-b986-a2e9a7710edc", "written_at": "2026-12-28T00:15:40.127Z"}
+  114.5 server request POST /v1/messages: shut 
+  114.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 9, "max_retries": 10, "retry_delay_ms": 35975, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "62e7b7af-27d2-4ca5-a5ed-10af72d3f310", "written_at": "2026-12-28T00:16:18.129Z"}
+  150.5 server request POST /v1/messages: shut 
+  150.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 10, "max_retries": 10, "retry_delay_ms": 36400, "error_status": null, "error": "unknown", "session_id": "94231998-7ce6-47b4-97d3-0159ad89ad0f", "uuid": "9dabce48-25fc-4051-ac21-940237712809", "written_at": "2026-12-28T00:16:54.113Z"}
+        the longest without a line: 38.0 s, from 76.5 s
+
+== claude: 429 for good (cut off here after 151 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.tm93_r91/work", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 agent  system:status 
+    0.1 server request POST /v1/messages: 429 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 611, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "ee04dfb1-5523-41f0-9105-2c5cc9e91453", "written_at": "2026-12-28T00:15:32.283Z"}
+    0.7 server request POST /v1/messages: 429 
+    0.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1162, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "ffea4ad2-919c-4669-9489-de16a4b93bdc", "written_at": "2026-12-28T00:15:32.899Z"}
+    1.9 server request POST /v1/messages: 429 
+    1.9 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 3, "max_retries": 10, "retry_delay_ms": 2311, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "94fb447a-59b8-49ef-89b9-898df13ca8ef", "written_at": "2026-12-28T00:15:34.063Z"}
+    4.2 server request POST /v1/messages: 429 
+    4.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 4, "max_retries": 10, "retry_delay_ms": 4271, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "62ae35a3-33e1-49b1-b487-e1221290c7f1", "written_at": "2026-12-28T00:15:36.378Z"}
+    8.5 server request POST /v1/messages: 429 
+    8.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 5, "max_retries": 10, "retry_delay_ms": 8293, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "b9e128bc-f260-4ae5-8f92-394b993f9f3c", "written_at": "2026-12-28T00:15:40.652Z"}
+   16.8 server request POST /v1/messages: 429 
+   16.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 6, "max_retries": 10, "retry_delay_ms": 17849, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "d48b23eb-ef4d-490e-94f3-c877bd5ba240", "written_at": "2026-12-28T00:15:48.948Z"}
+   34.6 server request POST /v1/messages: 429 
+   34.6 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 7, "max_retries": 10, "retry_delay_ms": 33066, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "23ff4646-2cc9-40ef-8981-1e7fd0ef1219", "written_at": "2026-12-28T00:16:06.800Z"}
+   67.7 server request POST /v1/messages: 429 
+   67.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 8, "max_retries": 10, "retry_delay_ms": 32064, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "14c59447-3f06-41bd-984f-d667ccb10015", "written_at": "2026-12-28T00:16:39.869Z"}
+   99.7 server request POST /v1/messages: 429 
+   99.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 9, "max_retries": 10, "retry_delay_ms": 33772, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "c7fe18e4-7f69-42e4-9392-5f221e65b54c", "written_at": "2026-12-28T00:17:11.936Z"}
+  133.5 server request POST /v1/messages: 429 
+  133.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 10, "max_retries": 10, "retry_delay_ms": 39657, "error_status": 429, "error": "rate_limit", "session_id": "2cddd98f-9d4d-4ec9-9ac3-6afb913ca22c", "uuid": "c80933d5-5982-4126-bf48-0d87ab10d0ce", "written_at": "2026-12-28T00:17:45.711Z"}
+        the longest without a line: 33.8 s, from 99.7 s

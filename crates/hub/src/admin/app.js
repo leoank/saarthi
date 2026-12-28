@@ -1348,23 +1348,28 @@ function claude() {
       return [tr];
     }
     const s = of.get(c.name), file = c.bootstrap ? " It stays revoked until the token file has another token under this name." : "";
+    // A key has no windows, and one that never comes is not "not heard yet".
+    if (c.kind === "api-key") s.five = s.seven = { pct: null, line: "has no window", kind: "" };
     tr.append(td({}, el("div", { class: "of-window" }, dial(s.five), windowText(s.five))), td({ class: "wide" }, windowText(s.seven)), worthCell(usedOf("account", c.name)));
     const then = (w) => (w.then ? `${Math.round(w.then)}% at this pace` : "too early to say");
+    const key = c.kind === "api-key";
     const expires = s.expires_ms ? said(`in ${until(s.expires_ms, now)}`, s.expires_ms - now < 30 * DAY ? "attention" : "", when(s.expires_ms)) : "–";
     return opens(`account ${c.name}`, tr,
       el("dl", {},
         el("div", { class: "phone" }, el("dt", {}, "7 days"), el("dd", {}, windowText(s.seven))),
-        fact("5 h at its reset", then(s.five)),
-        fact("7 d at its reset", then(s.seven)),
-        fact("heard", s.windows ? ago(s.windows.time_ms, now) : "never"),
+        ...(key ? [fact("at", c.provider)] : [
+          fact("5 h at its reset", then(s.five)),
+          fact("7 d at its reset", then(s.seven)),
+          fact("heard", s.windows ? ago(s.windows.time_ms, now) : "never"),
+        ]),
         fact("running now", String(runs("account", c.name) || "nothing")),
         fact("usual on", (s.usual_on || []).join(", ") || "no machine"),
-        fact("starts on", s.model || "Claude's own choice"),
-        fact("token expires", expires),
+        fact("starts on", s.model || (key ? "its first model" : "Claude's own choice")),
+        fact(key ? "key expires" : "token expires", expires),
         fact("added", c.bootstrap ? said("from the file", "", "from the accounts file") : ago(c.created_ms, now))),
       ...quotasOf(c.name, s.may_set_quotas),
       ...useOf("account", c.name, s.shared ? ["model", "node"] : ["model", "person", "node"]),
-      doing(s.may_share ? button("share it", "one moment", () => askShare(c.name)) : null, s.may_set_quotas ? button("set a quota", "one moment", () => askQuota(c.name)) : null, me.may.tokens ? ending("revoke", `Revoke ${c.name}? The hub stops relaying under this Claude account now.${file}`, "revoking", "keep it", async () => {
+      doing(s.may_share ? button("share it", "one moment", () => askShare(c.name)) : null, s.may_set_quotas ? button("set a quota", "one moment", () => askQuota(c.name)) : null, me.may.tokens ? ending("revoke", `Revoke ${c.name}? The hub stops relaying under this account now.${file}`, "revoking", "keep it", async () => {
         await call("POST", `/api/accounts/${encodeURIComponent(c.name)}/revoke`, {});
         await load();
         toast(`${c.name} is revoked.`);
@@ -2170,7 +2175,16 @@ function wire() {
     showOnce(`The token for ${d.kind} ${d.name}`, "Copy it now: the hub keeps only its hash and will not show it again.", r.token,
       d.kind === "node" ? "Give it to saarthi-node serve --token-file." : "Give it to ctl (token_file in ctl.toml) or the app.");
   });
-  $("claude-open").onclick = () => forWhom(open("dlg-claude").querySelector("select"));
+  const at = $("account-at").querySelector("select");
+  const secretOf = () => $("account-secret").replaceChildren(...(at.value === "anthropic" ? ["token, from ", el("code", {}, "claude setup-token")] : [`the key that ${at.value} asks for`]));
+  at.onchange = secretOf;
+  $("claude-open").onclick = () => {
+    forWhom(open("dlg-claude").querySelector("[name=person]"));
+    const servers = all.servers || [];
+    at.replaceChildren(el("option", { value: "anthropic" }, "Claude"), ...servers.map((name) => el("option", { value: name }, name)));
+    $("account-at").hidden = !servers.length;
+    secretOf();
+  };
   dialogForm("dlg-claude", async (d) => {
     await call("POST", "/api/accounts", d);
     await load();

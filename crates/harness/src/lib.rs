@@ -22,6 +22,10 @@ pub mod wire;
 
 use fact::{Fact, Status};
 
+/// What a provider of a model speaks: Anthropic's API, and OpenAI's completions, as servers of one's own do.
+pub const MESSAGES: &str = "messages";
+pub const COMPLETIONS: &str = "completions";
+
 pub trait Harness: Send + Sync + 'static {
     /// `Session.harness`.
     fn id(&self) -> &'static str;
@@ -34,9 +38,10 @@ pub trait Harness: Send + Sync + 'static {
     fn config(&self, home: &Path) -> PathBuf {
         home.join(format!(".{}", self.folder()))
     }
-    /// Whether the hub's accounts are any use to it.
-    fn takes_accounts(&self) -> bool {
-        true
+    /// Whether it runs under an account of the hub's whose provider `speaks` this ([`MESSAGES`], [`COMPLETIONS`]) and that is
+    /// of this `kind`, `oauth-token` or `api-key` (ADR-0108).
+    fn takes(&self, speaks: &str, _kind: &str) -> bool {
+        speaks == MESSAGES
     }
     /// Whether it is run in a sandbox alone, and never on the host.
     fn only_boxed(&self) -> bool {
@@ -107,6 +112,11 @@ pub trait Harness: Send + Sync + 'static {
     /// The arguments and environment of a session the node starts.
     fn invocation(&self, launch: &Launch) -> Invocation;
 
+    /// What to tell a person of a start that failed, where the harness's own words, `said`, would send them the wrong way.
+    fn failed_to_start(&self, _said: &str, _launch: &Launch) -> Option<String> {
+        None
+    }
+
     /// What to ask the agent for, in a session with no request that stops a background task.
     fn stop_task_prompt(&self, task: &str) -> Option<String>;
 
@@ -139,6 +149,11 @@ pub trait Harness: Send + Sync + 'static {
     /// The two ends of a session the node started, over its stdin and stdout. It is told of the launch, as
     /// some take on their stream what others take as arguments.
     fn driver(&self, launch: &Launch) -> Box<dyn Driver>;
+
+    /// How it is asked which models it has under its person's own login, if it can be.
+    fn lists(&self) -> Option<&dyn Lists> {
+        None
+    }
 
     /// The records it keeps of a session on disk; `None` for one whose stream is all there is.
     fn records(&self) -> Option<&dyn Records>;
@@ -264,6 +279,8 @@ pub struct Launch<'a> {
     pub ask: Option<AskTool<'a>>,
     /// Its API requests go through the node, so it cannot read its account's settings.
     pub proxied: bool,
+    /// The server whose account it is under, of one that the harness does not know.
+    pub server: Option<Served<'a>>,
     /// Nobody trusted the folder it is started in: it goes by its person's own settings and by none of that's (ADR-0114).
     pub alone: bool,
     /// What it is told beside the harness's own prompt and the node's.
@@ -285,6 +302,75 @@ pub struct Launch<'a> {
     /// The text of [`Harness::login`]'s file and of [`Harness::project_file`]'s; empty for none.
     pub login: &'a str,
     pub project: &'a str,
+    pub boxed: Option<Boxed<'a>>,
+}
+
+/// The sandbox that a session runs in, as far as what fails there is told by it.
+#[derive(Debug, Clone, Copy)]
+pub struct Boxed<'a> {
+    pub profile: &'a str,
+    /// What of the person's own of the harness is there, by its names in the harness's directory.
+    pub files: &'a [String],
+    /// How far it reaches, for a person: `reaches no host at all`.
+    pub reach: &'static str,
+}
+
+/// A harness that says its models, by a process of its own that starts no turn.
+pub trait Lists: Send + Sync {
+    fn invocation(&self) -> Invocation;
+    /// What is said to it, a line each.
+    fn asks(&self) -> Vec<String>;
+    /// Takes a line of its answer; whether that is all.
+    fn reads(&self, line: &str, all: &mut Listed) -> bool;
+}
+
+/// What a harness has to pick from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Listed {
+    pub models: Vec<ListedModel>,
+    /// The one that a start takes that names none, as that has it.
+    pub usual: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListedModel {
+    /// As a start takes it.
+    pub id: String,
+    pub name: String,
+    pub context: u64,
+    pub efforts: Vec<String>,
+}
+
+/// A server of somebody's own that speaks [`COMPLETIONS`], and its models.
+#[derive(Debug, Clone, Copy)]
+pub struct Served<'a> {
+    pub name: &'a str,
+    pub models: &'a [ServedModel],
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ServedModel {
+    pub id: String,
+    pub context: u64,
+    pub output: u64,
+    pub images: bool,
+    /// The harness's levels, each as the server says it.
+    pub efforts: BTreeMap<String, String>,
+}
+
+impl<'a> Served<'a> {
+    /// The model that somebody means who writes it with the server's name before it, or without; the first, who names none.
+    pub fn model(self, said: &str) -> Result<&'a str, String> {
+        let ids = || self.models.iter().map(|m| m.id.as_str());
+        if said.is_empty() {
+            return ids().next().ok_or_else(|| format!("{} has no model", self.name));
+        }
+        let bare = said.strip_prefix(self.name).and_then(|s| s.strip_prefix('/'));
+        let is = |name: &str| ids().find(|id| *id == name);
+        is(said)
+            .or_else(|| bare.and_then(is))
+            .ok_or_else(|| format!("{} has no model {said}, but {}", self.name, ids().collect::<Vec<_>>().join(", ")))
+    }
 }
 
 /// An MCP server that a session is lent.
@@ -371,6 +457,22 @@ pub enum Signal {
     Note(String),
     /// It came up as it must not be used, and why: nothing was asked of it.
     Unfit(String),
+    /// How it goes with the model.
+    Model(Answering),
+}
+
+/// Whether the model answers, as far as a stream tells ([[EXP-20261228-0230a4]]). What is said of an agent's model within the
+/// session is not here: the session itself waits for a tool then.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answering {
+    /// It is the model's turn, and nothing came of it yet.
+    Asked,
+    /// Something came: a word, a thought, or that it goes on with either.
+    Heard,
+    /// The request failed, and the harness tries again; why, in the words of whoever answered.
+    Refused(String),
+    /// Nothing is asked of it: a tool runs, a person is waited for, or the turn is over.
+    Rests,
 }
 
 #[derive(Debug, Clone, PartialEq)]

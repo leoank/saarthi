@@ -390,7 +390,7 @@ async fn the_accounts_come_along() {
     let db = Db::open(&new).await.unwrap();
     let authz = saarthi_hub::authz::Authz::new(saarthi_hub::authz::DEFAULT_POLICIES, [], []).unwrap();
     let accounts = Accounts::parse("work tok-work\nstopped tok-stopped\nrenewed tok-renewed\nback tok-back\n").unwrap();
-    accounts.load(&db, Some(&key), &authz).await.unwrap();
+    accounts.load(&db, Some(&key), &authz, &Default::default()).await.unwrap();
     // Not the one that was stopped, but the one the file has back after it was revoked on the page.
     assert_eq!(accounts.names(), ["back", "renewed", "team", "work"]);
     assert!(accounts.get("team").is_some_and(|t| t == "tok-team"), "it opens under the key");
@@ -411,7 +411,7 @@ async fn the_accounts_come_along() {
         mine,
         r#"forbid (principal, action == Saarthi::Action::"UseAccount", resource == Saarthi::Account::"work");"#
     );
-    assert_eq!(db.default_account("n1").await.unwrap().as_deref(), Some("work"));
+    assert_eq!(db.default_account("n1", "claude-code").await.unwrap(), "work");
     let sessions = db.history(i64::MAX, 9, &Default::default()).await.unwrap();
     assert_eq!(sessions.iter().find(|(s, ..)| s.harness_session == "one").unwrap().0.account, "team");
 }

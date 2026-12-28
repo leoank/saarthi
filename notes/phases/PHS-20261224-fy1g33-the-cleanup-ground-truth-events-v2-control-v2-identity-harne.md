@@ -189,6 +189,9 @@ plan's.
 - [ ] E4. Providers on the accounts table, the relay and `ListModels` per provider
   Tried with the real Pi and stand-ins ([[EXP-20261226-rxf7fd]]), and ADR-0108 amended by it. Not built: whether it
   is in 0.31 is the owner's to say, who has no key for it yet.
+  - [x] A server of one's own, for Pi (0.32): [[EXP-20261228-058fy4]], ADR-0108 as amended on 2026-12-28.
+  - [ ] The same with the owner's real model, through a hub and a node of our own.
+  - [ ] Keys of Anthropic's, OpenAI's and Google's: with a real key of each.
 - [x] E5. `harness/pi`
   Pi 1.11, behind a gate of ours that fails closed, in both sandboxes and beside 0.30.0's hub;
   offered whenever it answers. The model was a stand-in: six commands for a real key are in the

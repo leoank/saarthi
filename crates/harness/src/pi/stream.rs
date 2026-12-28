@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 
 use super::facts::said;
+use super::lacks::{Held, told};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Control, Decision, Driver, Gate, Sent, Signal};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
@@ -25,6 +26,8 @@ enum Asked {
 }
 
 pub(super) struct Rpc {
+    /// The one whose models it has alone, of a session under an account at a server of somebody's own.
+    server: Option<(String, Vec<ServedModel>)>,
     word: String,
     /// The extension said the word, so what it holds, holds.
     gated: bool,
@@ -35,6 +38,7 @@ pub(super) struct Rpc {
     gates: HashMap<String, String>,
     /// The last message of the model's: its text, and its error if that is what it came to.
     last: (String, Option<String>),
+    held: Option<Held>,
 }
 
 fn fact(body: Body) -> Signal {
@@ -50,8 +54,9 @@ fn failed(why: &str) -> Vec<Signal> {
 const UNGATED: &str = "Pi started without saarthi's extension, which holds its calls until they are allowed";
 
 impl Rpc {
-    pub fn new(word: &str) -> Self {
+    pub fn new(word: &str, server: Option<Served>, held: Option<Held>) -> Self {
         Self {
+            server: server.map(|s| (s.name.to_string(), s.models.to_vec())),
             word: word.into(),
             gated: false,
             waiting: Vec::new(),
@@ -59,6 +64,8 @@ impl Rpc {
             asked: HashMap::new(),
             gates: HashMap::new(),
             last: Default::default(),
+            // Under an account at a server it lacks nothing: its models and its way to them are the node's.
+            held: held.filter(|_| server.is_none()),
         }
     }
 
@@ -95,7 +102,7 @@ impl Rpc {
                 out
             }
             // Taken, or why not: with no key for the model, say. Then there is no turn that would say it.
-            Asked::Prompt => error.map(|e| failed(&e)).unwrap_or_default(),
+            Asked::Prompt => error.map(|e| failed(&told(&e, self.held.as_ref()).unwrap_or(e))).unwrap_or_default(),
             Asked::Switch { to, last } => match error {
                 Some(e) => vec![Signal::Reply { to, result: Err(e) }],
                 None if last => vec![Signal::Reply { to, result: Ok(Answer::Done) }],
@@ -142,12 +149,13 @@ impl Rpc {
         let (text, error) = std::mem::take(&mut self.last);
         let (reason, reply) = match error {
             _ if v["aborted"] == true => (Reason::Interrupted, None),
-            Some(e) => (Reason::Error, Some(e)),
+            Some(e) => (Reason::Error, Some(told(&e, self.held.as_ref()).unwrap_or(e))),
             None => (Reason::Done, Some(text)),
         };
         let stats = self.command(json!({"type": "get_session_stats"}), Some(Asked::Stats)).1;
         let end = Mark::End { reason, reply, duration_ms: None };
-        vec![fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
+        let rests = Signal::Model(Answering::Rests);
+        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
     }
 }
 
@@ -177,9 +185,12 @@ impl Driver for Rpc {
             Control::Model { model, effort } => {
                 let mut asks = Vec::new();
                 if !model.is_empty() {
-                    let (provider, id) = model
-                        .split_once('/')
-                        .ok_or("Pi's models are named with their provider, as anthropic/claude-opus-5-6")?;
+                    let (provider, id) = match &self.server {
+                        Some((name, models)) => (name.as_str(), Served { name, models }.model(model)?),
+                        None => model
+                            .split_once('/')
+                            .ok_or("Pi's models are named with their provider, as anthropic/claude-opus-5-6")?,
+                    };
                     asks.push(json!({"type": "set_model", "provider": provider, "modelId": id}));
                 }
                 if !effort.is_empty() {
@@ -219,11 +230,20 @@ impl Driver for Rpc {
             "extension_ui_request" => self.asks(&v),
             // It may begin by itself, as with what was queued.
             "agent_start" => vec![fact(Body::Status(Status::Busy))],
+            "turn_start" => vec![Signal::Model(Answering::Asked)],
+            "message_update" => vec![Signal::Model(Answering::Heard)],
+            // The server took the request and began to answer it. One that failed is told as a message too.
+            "message_start" if v["message"]["role"] == "assistant" && v["message"]["stopReason"] != "error" => {
+                vec![Signal::Model(Answering::Heard)]
+            }
+            "auto_retry_start" => vec![Signal::Model(Answering::Refused(said(&v["errorMessage"])))],
             "message_end" if v["message"]["role"] == "assistant" => {
                 let m = &v["message"];
                 let error = (m["stopReason"] == "error").then(|| said(&m["errorMessage"]));
+                // One that failed is asked for again, or the turn is over.
+                let rests = error.is_none().then_some(Signal::Model(Answering::Rests));
                 self.last = (super::facts::texts(&m["content"]), error);
-                Vec::new()
+                rests.into_iter().collect()
             }
             "agent_settled" => self.settled(&v),
             _ => Vec::new(),
@@ -241,7 +261,7 @@ mod tests {
         "data":{"model":{"id":"m","provider":"p"},"thinkingLevel":"low"}}"#;
 
     fn open() -> Rpc {
-        let mut d = Rpc::new("w");
+        let mut d = Rpc::new("w", None, None);
         d.open();
         d
     }
@@ -269,6 +289,23 @@ mod tests {
 
     fn errs(said: &[Signal]) -> bool {
         matches!(&marks(said)[..], [Mark::Asked { .. }, Mark::End { reason: Reason::Error, .. }])
+    }
+
+    #[test]
+    fn a_turn_that_has_no_key_in_a_sandbox_says_what_the_sandbox_lacks() {
+        let held = crate::Boxed { profile: "box", files: &[], reach: "reaches no host at all" };
+        let mut d = Rpc::new("w", None, Some(held.into()));
+        d.open();
+        d.decode(LOADED);
+        d.decode(STATE);
+        d.encode(Control::Prompt("go")).unwrap();
+        let said = d.decode(
+            r#"{"id":"saarthi-2","type":"response","success":false,"error":"No API key found for p.\n\nUse /login"}"#,
+        );
+        let [_, Mark::End { reason: Reason::Error, reply: Some(why), .. }] = &marks(&said)[..] else {
+            panic!("{said:?}")
+        };
+        assert!(why.contains("the sandbox `box` has nothing of it"), "{why}");
     }
 
     #[test]
@@ -317,6 +354,30 @@ mod tests {
         // What another extension asks is not left open.
         let other = d.decode(r#"{"type":"extension_ui_request","id":"u9","method":"confirm","title":"Sure?"}"#);
         assert!(matches!(&other[..], [Signal::Say(l)] if l.contains(r#""cancelled":true"#)));
+    }
+
+    #[test]
+    fn how_it_goes_with_the_model_is_told() {
+        let mut d = ready();
+        let mut is = |line: &str| {
+            let said =
+                d.decode(line).into_iter().filter_map(|s| if let Signal::Model(is) = s { Some(is) } else { None });
+            said.collect::<Vec<_>>()
+        };
+        assert_eq!(is(r#"{"type":"turn_start"}"#), [Answering::Asked]);
+        let failed = r#"{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: x"}"#;
+        assert_eq!(is(&format!(r#"{{"type":"message_start","message":{failed}}}"#)), []);
+        assert_eq!(is(&format!(r#"{{"type":"message_end","message":{failed}}}"#)), []);
+        let again = r#"{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":2000,"errorMessage":"429: x"}"#;
+        assert_eq!(is(again), [Answering::Refused("429: x".into())]);
+        assert_eq!(is(r#"{"type":"message_start","message":{"role":"user"}}"#), []);
+        assert_eq!(is(r#"{"type":"message_start","message":{"role":"assistant"}}"#), [Answering::Heard]);
+        assert_eq!(
+            is(r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta"}}"#),
+            [Answering::Heard]
+        );
+        assert_eq!(is(r#"{"type":"message_end","message":{"role":"assistant","content":[]}}"#), [Answering::Rests]);
+        assert_eq!(is(r#"{"type":"agent_settled"}"#), [Answering::Rests]);
     }
 
     #[test]

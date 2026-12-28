@@ -58,7 +58,7 @@ forms! {
         first_prompt: Said, last_reply: Said, last_turn: Option<LastTurn>, account: Said, model: Said, effort: Said,
         mode: Said, profile: Said, bounds: Option<Bounds>, launched_by: Said, person: Said, parent: Said,
         labels: BTreeMap<String, String>, labels_by: BTreeMap<String, SetBy>, tasks: Vec<Task>, agents: Vec<Agent>, waits: Option<Waits>, suggestion: Said,
-        unfollowed: Option<Unfollowed>,
+        unfollowed: Option<Unfollowed>, unanswered: Option<Unanswered>,
         can: Vec<String>,
     }
     /// Who set a label: a rule by its id, where it is one that this client may see, or a client.
@@ -67,6 +67,8 @@ forms! {
     Bounds { system_prompt: Said, allowed_tools: Vec<String>, forbidden_tools: Vec<String>, }
     /// It goes by its person's settings alone, as nobody trusts the folder.
     Unfollowed { folder: String, changed: bool, lacks: Vec<String>, }
+    /// Its model does not answer.
+    Unanswered { since_ms: Option<i64>, why: Said, }
     /// It waits for its turn at a quota.
     Waits { quota: String, account: String, since_ms: Option<i64>, }
     Task {
@@ -112,7 +114,7 @@ forms! {
         windows: Vec<Window>, windows_ms: Option<i64>, shared_with: Vec<String>,
     }
     Window { name: String, used_percent: Option<f64>, resets_ms: Option<i64>, }
-    Model { id: String, name: Said, line: Said, efforts: Vec<String>, created_ms: Option<i64>, }
+    Model { id: String, name: Said, line: Said, efforts: Vec<String>, context: Option<u64>, created_ms: Option<i64>, }
     Quota {
         id: String, account: String, label: Said, value: Said, client: Said, person: Said, period: Said, most: f64, used: f64, yours: f64,
         zone: Said, only_warns: bool, until_ms: Option<i64>, set_by: Said, set_ms: Option<i64>, words: Said,
@@ -342,6 +344,7 @@ pub fn session(mut s: v2::Session, node: Option<&str>) -> Session {
         waits: s.waits.map(|w| Waits { quota: w.quota, account: w.account, since_ms: when(w.since_ms) }),
         suggestion: some(&s.suggestion),
         unfollowed: s.unfollowed.map(|u| Unfollowed { folder: u.folder, changed: u.changed, lacks: u.lacks }),
+        unanswered: s.unanswered.map(|u| Unanswered { since_ms: when(u.since_ms), why: some(&u.why) }),
     }
 }
 
@@ -460,7 +463,14 @@ impl From<v2::Account> for Account {
 
 impl From<v2::Model> for Model {
     fn from(m: v2::Model) -> Self {
-        Self { id: m.id, name: some(&m.name), line: some(&m.line), efforts: m.efforts, created_ms: when(m.created_ms) }
+        Self {
+            id: m.id,
+            name: some(&m.name),
+            line: some(&m.line),
+            efforts: m.efforts,
+            context: Some(m.context).filter(|n| *n > 0),
+            created_ms: when(m.created_ms),
+        }
     }
 }
 

@@ -61,6 +61,13 @@ let
   };
   hubAdmin = hub {
     policiesFile = "/etc/saarthi/policies.cedar";
+    modelServers.qwen = {
+      address = "http://127.0.0.1:8767/v1";
+      models.m = {
+        context = 1;
+        output = 1;
+      };
+    };
     secretsKeyFile = "/run/agenix/s";
     admin = {
       listen = "0.0.0.0:7701";
@@ -161,7 +168,7 @@ let
           e = exec hubAdmin;
         in
         {
-          flags = lib.hasInfix "--policies /etc/saarthi/policies.cedar" e
+          flags = lib.hasInfix "saarthi-model-servers.toml" e && lib.hasInfix "--policies /etc/saarthi/policies.cedar" e
             && lib.hasInfix "--secrets-key-file /run/agenix/s --admin-listen 0.0.0.0:7701 --admin-origin https://hub.example.ts.net:7701 --admin-cert /var/lib/saarthi-hub/admin.crt --admin-key /var/lib/saarthi-hub/admin.key" e;
           ports = hubAdmin.networking.firewall.allowedTCPPorts;
           ok = failed hubAdmin;

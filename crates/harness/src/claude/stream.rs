@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{agents, tasks};
 use crate::fact::{Body, Mark, Reason, Status, Window};
-use crate::{Answer, Control, Driver, Sent, Signal};
+use crate::{Answer, Answering, Control, Driver, Sent, Signal};
 
 /// What an answer is to be read as.
 enum Asked {
@@ -54,7 +54,8 @@ impl Stream {
         // How full the context is now, for the person (ADR-0061).
         let (_, context) =
             self.request(json!({"subtype": "get_context_usage", "detail": "summary"}), Some(Asked::Context));
-        vec![fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(context)]
+        let rests = Signal::Model(Answering::Rests);
+        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(context)]
     }
 
     fn answered(&mut self, r: &Value) -> Option<Signal> {
@@ -125,6 +126,23 @@ impl Driver for Stream {
         match msg["type"].as_str().unwrap_or_default() {
             "result" => self.result(&msg),
             "control_response" => self.answered(&msg["response"]).into_iter().collect(),
+            "stream_event" if msg["parent_tool_use_id"].is_null() => {
+                let over = msg["event"]["type"] == "message_stop";
+                vec![Signal::Model(if over { Answering::Rests } else { Answering::Heard })]
+            }
+            "system" if msg["subtype"] == "api_retry" => {
+                let status = msg["error_status"].as_u64().map(|s| format!("{s}: ")).unwrap_or_default();
+                let why = match msg["error"].as_str() {
+                    None | Some("unknown") if status.is_empty() => "it broke off".into(),
+                    why => status + &why.unwrap_or_default().replace('_', " "),
+                };
+                vec![Signal::Model(Answering::Refused(why))]
+            }
+            // It thinks, and shows none of it.
+            "system" if msg["subtype"] == "thinking_tokens" => vec![Signal::Model(Answering::Heard)],
+            "system" if msg["subtype"] == "status" && msg["status"] == "requesting" => {
+                vec![Signal::Model(Answering::Asked)]
+            }
             "system" => {
                 if let Some(news) = tasks::in_stream(&msg) {
                     let agents = agents::in_stream(&msg).map(|a| fact(Body::AtWork(a)));
@@ -193,6 +211,28 @@ mod tests {
         assert_eq!(d.decode(&refused.to_string()), [Signal::Reply { to: mode.clone(), result: Err("no".into()) }]);
         assert_eq!(d.decode(&answer(&mode, json!({}))), [], "answered already");
         assert_eq!(d.decode(&answer("x", json!({}))), []);
+    }
+
+    #[test]
+    fn how_it_goes_with_the_model_is_told() {
+        let mut s = Stream::default();
+        let mut is = |line: Value| {
+            let said = s.decode(&line.to_string()).into_iter();
+            said.filter_map(|s| if let Signal::Model(is) = s { Some(is) } else { None }).collect::<Vec<_>>()
+        };
+        let event =
+            |kind: &str, of: Value| json!({"type": "stream_event", "event": {"type": kind}, "parent_tool_use_id": of});
+        assert_eq!(is(json!({"type": "system", "subtype": "status", "status": "requesting"})), [Answering::Asked]);
+        let again = |status: Value, error: &str| json!({"type": "system", "subtype": "api_retry", "error_status": status, "error": error});
+        assert_eq!(is(again(json!(429), "rate_limit")), [Answering::Refused("429: rate limit".into())]);
+        assert_eq!(is(again(json!(null), "unknown")), [Answering::Refused("it broke off".into())]);
+        for kind in ["message_start", "ping", "content_block_delta"] {
+            assert_eq!(is(event(kind, json!(null))), [Answering::Heard]);
+        }
+        assert_eq!(is(json!({"type": "system", "subtype": "thinking_tokens"})), [Answering::Heard]);
+        assert_eq!(is(event("message_stop", json!(null))), [Answering::Rests]);
+        assert_eq!(is(event("message_start", json!("toolu_1"))), [], "an agent's, while the session waits for it");
+        assert_eq!(is(json!({"type": "result", "subtype": "success"})), [Answering::Rests]);
     }
 
     #[test]

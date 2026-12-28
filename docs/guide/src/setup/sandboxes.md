@@ -116,9 +116,11 @@ $ chmod 600 ~/.config/saarthi/claude-oauth-token
 
 ### Pi
 
-A session of [Pi](node.md#pi) can run under a profile like any other. What is different is its account: its requests go from the sandbox to its provider and not through the node, so **the key is in the sandbox**, where the session can read it.
+A session of [Pi](node.md#pi) can run under a profile like any other. **Under an account at [a server of your own](hub.md#a-model-of-your-own) it needs nothing more**: it has the server's models, by way of the hub, with any `network`, and the key is nowhere in the sandbox. On the machine's own login its requests go from the sandbox to its provider and not through the node, so **the key is in the sandbox**, where the session can read it.
 
 - Name what it is to have of your `~/.pi/agent` in `pi_files`: `pi_files = ["auth.json", "models.json"]`; or give it a key in `env`, best one that you made for this and can take back. Nothing else of that directory is in its reach.
+- **A session for which the profile names too little says so**, at its start or in its first turn: that the login or the model is the machine's own, and that this sandbox does not have it. <!-- crates/node/tests/boxes_pi.rs -->
+- **A model that the machine itself serves** (`http://127.0.0.1:…`, Ollama or the like) is out of reach of every sandbox, whatever the profile names. Start such a session without one.
 - With `network = "allowlist"` the provider goes on the list, as `api.openai.com:443`. With `"none"` it reaches no model.
 - `pi` has to be on the profile's `path`.
 - It has no tool to ask you a question, and asks in its messages, as Claude does there.

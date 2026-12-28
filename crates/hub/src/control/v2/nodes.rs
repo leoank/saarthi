@@ -1,4 +1,4 @@
-use saarthi_harness::{Origin, named, wire};
+use saarthi_harness::{MESSAGES, Origin, named, wire};
 use saarthi_proto::control::v2::nodes_server::Nodes;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::node::v2::open_tunnel::What;
@@ -10,7 +10,7 @@ use tonic::{Request, Response, Status, Streaming};
 use super::super::Stream_;
 use super::{called, done};
 use crate::authz::{Res, account_context, spawn_context};
-use crate::db::NodeRow;
+use crate::db::{CLAUDE, NodeRow};
 use crate::live::Offers;
 use crate::node_service::Hub;
 use crate::tunnel::Opened;
@@ -22,9 +22,24 @@ impl Hub {
         let offers = self.live.offers(&row.id).await;
         let connected = offers.is_some();
         let Offers { spawn_roots, profiles, harnesses, services, terminal } = offers.unwrap_or_default();
+        let usual = self.db.default_accounts(&row.id).await.unwrap_or_default();
+        // One that an admin set may be nobody's that this client knows of.
+        let seen = |name: &str| match name {
+            name if !name.is_empty() && !self.views_account(client, name) => String::new(),
+            name => called(name.into()),
+        };
+        // Whether there is an account that this client may pick for it here.
+        let has_one = |name: &str| {
+            crate::control::accounts::knows_servers(&row.version)
+                && self.accounts.names().iter().any(|a| self.goes_under(name, a) && self.views_account(client, a))
+        };
         let harness = |name: String| Harness {
+            account: seen(match name.as_str() {
+                CLAUDE => &row.default_account,
+                name => usual.get(name).map(String::as_str).unwrap_or_default(),
+            }),
             caps: named(&name).map(|h| wire::caps(&h.caps(Origin::Spawned))),
-            own_login: named(&name).is_some_and(|h| !h.takes_accounts()),
+            own_login: named(&name).is_some_and(|h| !h.takes(MESSAGES, "oauth-token")) && !has_one(&name),
             only_boxed: named(&name).is_some_and(|h| h.only_boxed()),
             modes: named(&name).into_iter().flat_map(|h| h.starts_in()).map(|m| m.to_string()).collect(),
             name,
@@ -63,14 +78,10 @@ impl Hub {
             harnesses: harnesses.into_iter().map(harness).collect(),
             services,
             can: can.into_iter().filter(|(_, may)| *may).map(|(act, _)| act.into()).collect(),
+            account: seen(&row.default_account),
             id: row.id,
             name: row.name,
             version: row.version,
-            // One that an admin set may be nobody's that this client knows of.
-            account: match row.default_account {
-                name if !name.is_empty() && !self.views_account(client, &name) => String::new(),
-                name => called(name),
-            },
             tailnet: row.tailnet,
             tailnet_peer: row.tailnet_peer,
             app: row.app,
@@ -131,7 +142,7 @@ impl Nodes for Hub {
                 let name = self
                     .account_picked(&client, name)?
                     .ok_or_else(|| Status::invalid_argument("name an account, or `local`"))?;
-                self.set_usual_account(&client, &node, &name).await?;
+                self.set_usual_account(&client, &node, &r.harness, &name).await?;
                 String::new()
             }
             None => return Err(Status::invalid_argument("nothing to set")),

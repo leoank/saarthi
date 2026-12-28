@@ -15,6 +15,7 @@
 
 mod copies;
 mod given;
+mod models;
 mod probe;
 mod roots;
 
@@ -25,11 +26,14 @@ use std::time::Duration;
 
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
-use saarthi_harness::{Answer, Control, Driver, Gate, Harness, Launch as How, Signal};
+use saarthi_harness::{
+    Answer, Boxed, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel,
+    Signal,
+};
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
 use saarthi_proto::event::v2::{self as said, Fact, Item, Role, fact};
-use saarthi_proto::node::v2::Account;
+use saarthi_proto::node::v2::{self as node, Account};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -49,6 +53,7 @@ use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
 use crate::trust::{Stands, Trust};
+use crate::unanswered::{self, Watch};
 
 pub use given::Given;
 use given::Private;
@@ -77,6 +82,7 @@ pub struct Spawner {
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
+    asked_models: models::Asked,
     /// The hub, when the node links to one: through it a session under one of its tokens reaches the
     /// Claude API (ADR-0051), and from it a transcript comes that this node lacks.
     hub: Option<Arc<HubClient>>,
@@ -147,12 +153,36 @@ pub struct Contained {
     pub state_dir: PathBuf,
     /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy.
     pub reach: Option<PathBuf>,
+    /// After how long it is said that a session's model does not answer.
+    pub quiet: unanswered::Limits,
 }
 
 /// Looks through a folder where that holds up nobody: it takes a part of a second in a big one, and of one that was made to take long
 /// all the time that it is given ([`crate::found::Budget`]).
 async fn looking<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(look).await.expect("a look does not panic")
+}
+
+/// The next that is said there; never, where nobody can say more.
+async fn changes(waiting: &mut Option<tokio::sync::watch::Receiver<usize>>) -> usize {
+    if let Some(n) = waiting
+        && n.changed().await.is_ok()
+    {
+        return *n.borrow_and_update();
+    }
+    std::future::pending().await
+}
+
+/// The models of an account at a server of somebody's own, as a harness has them.
+fn served(a: &Account) -> Vec<ServedModel> {
+    let model = |m: &node::ServedModel| ServedModel {
+        id: m.id.clone(),
+        context: m.context,
+        output: m.output,
+        images: m.images,
+        efforts: m.efforts.clone().into_iter().collect(),
+    };
+    a.models.iter().map(model).collect()
 }
 
 impl Spawner {
@@ -182,6 +212,7 @@ impl Spawner {
             there: Default::default(),
             homes: Default::default(),
             accounts: Mutex::new(HashMap::new()),
+            asked_models: Default::default(),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub,
@@ -332,16 +363,25 @@ impl Spawner {
         if !mode.is_empty() && !harness.starts_in().contains(&mode) {
             return Err(Refusal::invalid(format!("{mode} is not a permission mode its harness starts in")));
         }
-        if let Some(a) = account.filter(|a| !a.name.is_empty() && !harness.takes_accounts()) {
+        let models = account.map(served).unwrap_or_default();
+        let server = account.filter(|a| !a.provider.is_empty()).map(|a| At { name: &a.provider, models: &models });
+        let takes = match server {
+            Some(_) => harness.takes(COMPLETIONS, "api-key"),
+            None => harness.takes(MESSAGES, "oauth-token"),
+        };
+        if let Some(a) = account.filter(|a| !a.name.is_empty() && !takes) {
             return Err(Refusal::unsupported(
                 "account",
                 format!(
-                    "{} runs on this machine's own login or key, as the hub has no accounts for it yet, so not under {}: \
-                     pick the machine's own login (`local`) and start it again",
+                    "{} does not run under an account of this kind, so not under {}: pick another, or the machine's own \
+                     login (`local`), and start it again",
                     harness.id(),
                     a.name
                 ),
             ));
+        }
+        if let Some(server) = &server {
+            server.model(model)?;
         }
         let hub = match account.filter(|t| !t.name.is_empty()) {
             Some(t) => Some(self.via_hub(&t.name, Whose::Session(self.sessions.clone(), id.into()))?),
@@ -415,6 +455,7 @@ impl Spawner {
             settings: hooks.as_deref(),
             ask: bearer.as_deref().and_then(|b| self.questions.tool(b)),
             proxied: hub.is_some(),
+            server,
             alone,
             suggest: self.suggests(),
             prompt: &given.bounds.system_prompt,
@@ -427,6 +468,11 @@ impl Spawner {
             now: &jiff::Timestamp::now().to_string(),
             login: &login.map(read).unwrap_or_default(),
             project: &project.unwrap_or_default(),
+            boxed: contained.as_ref().map(|(p, _)| Boxed {
+                profile: &p.name,
+                files: p.files(&*harness),
+                reach: p.reach(),
+            }),
         };
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
@@ -489,7 +535,9 @@ impl Spawner {
             if let Err(why) = tokio::time::timeout(START_WAIT, greeted).await.unwrap_or_else(|_| late()) {
                 child.kill(pid);
                 child.wait().await;
-                return Err(format!("{name} did not start: {why}{}", words.all().await).into());
+                let words = words.all().await;
+                let told = harness.failed_to_start(words.trim(), &launch);
+                return Err(format!("{name} did not start: {}", told.unwrap_or(why + &words)).into());
             }
         }
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
@@ -510,6 +558,7 @@ impl Spawner {
         self.there.lock().unwrap().insert(id.to_string());
         drop(making);
         let own = contained.map(|(_, own)| own);
+        let mut waiting = proxy.as_ref().map(|p| p.waiting());
         if let Some(account) = proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(id.to_string(), account);
         }
@@ -519,6 +568,10 @@ impl Spawner {
 
         if let Some(folder) = &folder {
             self.sessions.outbox().said(id, not_followed(folder, resume)).await;
+        }
+        // A run that was killed, or whose node died, left it as it was.
+        if resume {
+            self.sessions.outbox().said(id, vec![unanswered::none()]).await;
         }
         // The person's own word stands, and a refusal that nobody hears of would be a riddle.
         if held::are_off(&person) {
@@ -552,6 +605,7 @@ impl Spawner {
             let mut gates = tokio::task::JoinSet::new();
             let reader = async {
                 let mut said = early;
+                let mut watch = Watch::new(this.contained.quiet);
                 loop {
                     for signal in said {
                         match signal {
@@ -578,9 +632,25 @@ impl Spawner {
                             Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.
                             Signal::Ready { .. } | Signal::Unfit(_) => {}
+                            Signal::Model(is) => {
+                                if let Some(over) = watch.hears(is) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
                         }
                     }
-                    let Ok(Some(line)) = out.next_line().await else { break };
+                    let line = loop {
+                        tokio::select! {
+                            line = out.next_line() => break line,
+                            quiet = watch.due() => this.sessions.outbox().said(&sid, vec![quiet]).await,
+                            held = changes(&mut waiting) => {
+                                if let Some(over) = watch.holds(held > 0) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
+                        }
+                    };
+                    let Ok(Some(line)) = line else { break };
                     said = driver.lock().unwrap().decode(&line);
                 }
             };
@@ -692,9 +762,9 @@ impl Spawner {
         let mut rules = rules(p, &start)?;
         rules.extend(logins.into_iter().map(|path| Rule { path, may: May::Never }));
         let upstream = match hub {
-            // It has a key of its own there, or none.
-            _ if !harness.takes_accounts() => None,
             Some(hub) => Some(hub),
+            // It has a key of its own there, or none.
+            None if !harness.takes(MESSAGES, "oauth-token") => None,
             #[cfg(feature = "sandbox")]
             None => Some(Upstream::Direct { base: crate::claude_api::UPSTREAM.into(), token: p.file_token()? }),
             #[cfg(not(feature = "sandbox"))]

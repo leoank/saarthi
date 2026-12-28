@@ -136,6 +136,8 @@ impl Hub {
         let labels = self.labels_for(client, &k.sources);
         let s = k.session;
         let waits = self.quotas.waits(&s.id);
+        // A request that the hub itself holds is not the model's to answer yet.
+        let unanswered = k.unanswered.filter(|_| state == State::Busy && waits.is_none());
         Session {
             waits: waits.map(|w| session::Turns { quota: w.quota, account: w.account, since_ms: w.since_ms }),
             state: state.into(),
@@ -177,6 +179,7 @@ impl Hub {
             suggestion: s.prompt_suggestion,
             agents: s.agents,
             // Gone on with at a terminal, its person was asked there.
+            unanswered,
             unfollowed: k.unfollowed.filter(|u| origin == saarthi_harness::Origin::Spawned && !u.folder.is_empty()),
         }
     }

@@ -1,0 +1,607 @@
+
+== pi: well (it ended after 13 s)
+    0.0 server the prompt 
+    0.5 agent  response 
+    0.5 agent  agent_start 
+    0.5 agent  turn_start 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 server request POST /v1/chat/completions: ok 
+    0.5 agent  message_start 
+    0.7 agent  message_update:text_start 
+    0.7 agent  message_update:text_delta 
+   12.8 agent  message_update:text_end 
+   12.8 agent  message_end 
+   12.8 agent  turn_end 
+   12.8 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+   12.8 agent  agent_settled 
+        the longest without a line: 0.5 s, from 0.0 s
+
+== pi: gone before a word (it ended after 20 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 server request POST /v1/chat/completions: gone 
+    5.3 server the server goes 
+    5.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416426198, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5018, "thinkingLevel": "off"}}
+    5.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416426198, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5018, "thinkingLevel": "off"}}
+    5.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416426198, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5018, "thinkingLevel": "off"}, "toolResults": []}
+    5.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    5.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)"}
+    5.3 agent  entry_appended 
+    7.3 agent  agent_start 
+    7.3 agent  turn_start 
+    7.3 server request POST /v1/chat/completions: ok 
+    7.3 agent  message_start 
+    7.5 agent  message_update:text_start 
+    7.5 agent  message_update:text_delta 
+   19.6 agent  message_update:text_end 
+   19.6 agent  message_end 
+   19.6 agent  auto_retry_end {"type": "auto_retry_end", "success": true, "attempt": 1}
+   19.6 agent  turn_end 
+   19.6 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 200, "output": 6, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 206, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "stop", "timestamp": 1798416433222, "responseId": "chatcmpl-3", "rawStopReason": "stop", "durationMs": 12246, "thinki
+   19.6 agent  agent_settled 
+        the longest without a line: 5.0 s, from 0.3 s
+
+== pi: gone in the middle (it ended after 17 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 server request POST /v1/chat/completions: cut 
+    0.3 agent  message_start 
+    0.5 agent  message_update:text_start 
+    0.5 agent  message_update:text_delta 
+    2.5 server after 12 events the server goes 
+    2.5 agent  message_update:text_delta 
+    2.5 agent  message_update:text_end 
+    2.5 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416446193, "responseId": "chatcmpl-4", "errorMessage": "Stream ended without finish_reason", "durationMs": 2262, "thinkingLevel": "off"}}
+    2.5 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416446193, "responseId": "chatcmpl-4", "errorMessage": "Stream ended without finish_reason", "durationMs": 2262, "thinkingLevel": "off"}, "toolResults": []}
+    2.5 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    2.6 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "Stream ended without finish_reason"}
+    2.6 agent  entry_appended 
+    4.6 agent  agent_start 
+    4.6 agent  turn_start 
+    4.6 server request POST /v1/chat/completions: ok 
+    4.6 agent  message_start 
+    4.8 agent  message_update:text_start 
+    4.8 agent  message_update:text_delta 
+   16.8 agent  message_update:text_end 
+   16.8 agent  message_end 
+   16.8 agent  auto_retry_end {"type": "auto_retry_end", "success": true, "attempt": 1}
+   16.8 agent  turn_end 
+   16.8 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 200, "output": 6, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 206, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "stop", "timestamp": 1798416450461, "responseId": "chatcmpl-5", "rawStopReason": "stop", "durationMs": 12224, "thinki
+   16.8 agent  agent_settled 
+        the longest without a line: 2.0 s, from 2.6 s
+
+== pi: gone for good (it ended after 20 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 server request POST /v1/chat/completions: gone 
+    5.3 server the server goes 
+    5.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416463313, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5020, "thinkingLevel": "off"}}
+    5.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416463313, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5020, "thinkingLevel": "off"}}
+    5.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416463313, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 5020, "thinkingLevel": "off"}, "toolResults": []}
+    5.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    5.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)"}
+    5.3 agent  entry_appended 
+    7.3 agent  agent_start 
+    7.3 agent  turn_start 
+    7.3 server request POST /v1/chat/completions: shut 
+    7.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416470339, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+    7.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416470339, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+    7.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416470339, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+    7.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416470339, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": true}
+    7.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)"}
+    7.3 agent  entry_appended 
+   11.3 agent  agent_start 
+   11.3 agent  turn_start 
+   11.3 server request POST /v1/chat/completions: shut 
+   11.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416474343, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+   11.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416474343, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+   11.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416474343, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+   11.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416474343, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": true}
+   11.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 3, "maxAttempts": 3, "delayMs": 8000, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)"}
+   11.3 agent  entry_appended 
+   19.3 agent  agent_start 
+   19.3 agent  turn_start 
+   19.3 server request POST /v1/chat/completions: shut 
+   19.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416482347, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+   19.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416482347, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}}
+   19.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416482347, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+   19.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416482347, "errorMessage": "Connection error.: other side closed (UND_ERR_SOCKET)", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": false}
+   19.3 agent  auto_retry_end {"type": "auto_retry_end", "success": false, "attempt": 3, "finalError": "Connection error.: other side closed (UND_ERR_SOCKET)"}
+   19.3 agent  agent_settled 
+        the longest without a line: 8.0 s, from 11.3 s
+
+== pi: 429 twice (it ended after 19 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 server request POST /v1/chat/completions: 429 
+    0.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416483345, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 14, "thinkingLevel": "off"}}
+    0.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416483345, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 14, "thinkingLevel": "off"}}
+    0.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416483345, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 14, "thinkingLevel": "off"}, "toolResults": []}
+    0.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    0.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+    0.3 agent  entry_appended 
+    2.3 agent  agent_start 
+    2.3 agent  turn_start 
+    2.3 server request POST /v1/chat/completions: 429 
+    2.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416485364, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416485364, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416485364, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+    2.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416485364, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": true}
+    2.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+    2.3 agent  entry_appended 
+    6.3 agent  agent_start 
+    6.3 agent  turn_start 
+    6.3 server request POST /v1/chat/completions: ok 
+    6.3 agent  message_start 
+    6.5 agent  message_update:text_start 
+    6.5 agent  message_update:text_delta 
+   18.5 agent  message_update:text_end 
+   18.5 agent  message_end 
+   18.5 agent  auto_retry_end {"type": "auto_retry_end", "success": true, "attempt": 2}
+   18.5 agent  turn_end 
+   18.5 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 200, "output": 6, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 206, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "stop", "timestamp": 1798416489368, "responseId": "chatcmpl-6", "rawStopReason": "stop", "durationMs": 12226, "thinki
+   18.5 agent  agent_settled 
+        the longest without a line: 4.0 s, from 2.3 s
+
+== pi: silent after its first words (cut off here after 101 s)
+    0.0 server the prompt 
+    0.5 agent  response 
+    0.5 agent  agent_start 
+    0.5 agent  turn_start 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 server request POST /v1/chat/completions: begun 
+    0.5 agent  message_start 
+    0.7 agent  message_update:text_start 
+    0.7 agent  message_update:text_delta 
+    0.9 server after 3 events the server says no more 
+    0.9 agent  message_update:text_delta 
+  100.4 server the agent hung up 
+        the longest without a line: 99.5 s, from 0.9 s
+
+== pi: silent (cut off here after 101 s)
+    0.0 server the prompt 
+    0.5 agent  response 
+    0.5 agent  agent_start 
+    0.5 agent  turn_start 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 agent  message_start 
+    0.5 agent  message_end 
+    0.5 server request POST /v1/chat/completions: silent 
+  100.9 server the agent hung up 
+        the longest without a line: 100.4 s, from 0.5 s
+
+== pi: 529 twice (it ended after 19 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 server request POST /v1/chat/completions: 529 
+    0.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416502285, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 15, "thinkingLevel": "off"}}
+    0.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416502285, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 15, "thinkingLevel": "off"}}
+    0.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416502285, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 15, "thinkingLevel": "off"}, "toolResults": []}
+    0.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    0.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}"}
+    0.3 agent  entry_appended 
+    2.3 agent  agent_start 
+    2.3 agent  turn_start 
+    2.3 server request POST /v1/chat/completions: 529 
+    2.3 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416504305, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.3 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416504305, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.3 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416504305, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+    2.3 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416504305, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": true}
+    2.3 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "529: {\"type\":\"overloaded_error\",\"message\":\"stand-in says 529\",\"code\":\"overloaded_error\"}"}
+    2.3 agent  entry_appended 
+    6.3 agent  agent_start 
+    6.3 agent  turn_start 
+    6.3 server request POST /v1/chat/completions: ok 
+    6.3 agent  message_start 
+    6.5 agent  message_update:text_start 
+    6.5 agent  message_update:text_delta 
+   18.5 agent  message_update:text_end 
+   18.5 agent  message_end 
+   18.5 agent  auto_retry_end {"type": "auto_retry_end", "success": true, "attempt": 2}
+   18.5 agent  turn_end 
+   18.5 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [{"type": "text", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 "}], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 200, "output": 6, "cacheRead": 0, "cacheWrite": 0, "reasoning": 0, "totalTokens": 206, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0, "totalFromProvider": false}}, "stopReason": "stop", "timestamp": 1798416508309, "responseId": "chatcmpl-7", "rawStopReason": "stop", "durationMs": 12203, "thinki
+   18.5 agent  agent_settled 
+        the longest without a line: 4.0 s, from 2.3 s
+
+== claude: well (it ended after 13 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "3ad2a4c3-b7d0-4bd9-9a03-45d9c86760a7", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: ok 
+   12.3 agent  assistant 
+   12.3 agent  rate_limit_event 
+   12.3 agent  result {"duration_api_ms": 12191, "stop_reason": "end_turn", "session_id": "3ad2a4c3-b7d0-4bd9-9a03-45d9c86760a7", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 12.2 s, from 0.1 s
+
+== pi: 429 for good (it ended after 15 s)
+    0.0 server the prompt 
+    0.3 agent  response 
+    0.3 agent  agent_start 
+    0.3 agent  turn_start 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.3 agent  message_start 
+    0.3 agent  message_end 
+    0.4 server request POST /v1/chat/completions: 429 
+    0.4 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416513938, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 18, "thinkingLevel": "off"}}
+    0.4 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416513938, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 18, "thinkingLevel": "off"}}
+    0.4 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416513938, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 18, "thinkingLevel": "off"}, "toolResults": []}
+    0.4 agent  agent_end {"type": "agent_end", "messages": [{"role": "system", "content": "", "sections": {"preamble": "You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.", "tools": "<tools>\n- read: Read file contents\n- bash: Execute bash commands (ls, grep, find, etc.)\n- edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>", "rules": "<rules>\n- Use bash for file operations like ls, rg, find\n- Use read to examine files instead of cat or sed.\n- You can inspect PI_* environment variables for current mode
+    0.4 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "delayMs": 2000, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+    0.4 agent  entry_appended 
+    2.4 agent  agent_start 
+    2.4 agent  turn_start 
+    2.4 server request POST /v1/chat/completions: 429 
+    2.4 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416515963, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.4 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416515963, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+    2.4 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416515963, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+    2.4 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416515963, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": true}
+    2.4 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 2, "maxAttempts": 3, "delayMs": 4000, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+    2.4 agent  entry_appended 
+    6.4 agent  agent_start 
+    6.4 agent  turn_start 
+    6.4 server request POST /v1/chat/completions: 429 
+    6.4 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416519966, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 4, "thinkingLevel": "off"}}
+    6.4 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416519966, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 4, "thinkingLevel": "off"}}
+    6.4 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416519966, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 4, "thinkingLevel": "off"}, "toolResults": []}
+    6.4 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416519966, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 4, "thinkingLevel": "off"}], "willRetry": true}
+    6.4 agent  auto_retry_start {"type": "auto_retry_start", "attempt": 3, "maxAttempts": 3, "delayMs": 8000, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+    6.4 agent  entry_appended 
+   14.4 agent  agent_start 
+   14.4 agent  turn_start 
+   14.4 server request POST /v1/chat/completions: 429 
+   14.4 agent  message_start {"type": "message_start", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416527973, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+   14.4 agent  message_end {"type": "message_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416527973, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}}
+   14.4 agent  turn_end {"type": "turn_end", "message": {"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416527973, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}, "toolResults": []}
+   14.4 agent  agent_end {"type": "agent_end", "messages": [{"role": "assistant", "content": [], "api": "openai-completions", "provider": "own", "model": "stand-in", "usage": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 0, "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}}, "stopReason": "error", "timestamp": 1798416527973, "errorMessage": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}", "durationMs": 2, "thinkingLevel": "off"}], "willRetry": false}
+   14.4 agent  auto_retry_end {"type": "auto_retry_end", "success": false, "attempt": 3, "finalError": "429: {\"type\":\"rate_limit_error\",\"message\":\"stand-in says 429\",\"code\":\"rate_limit_error\"}"}
+   14.4 agent  agent_settled 
+        the longest without a line: 8.0 s, from 6.4 s
+
+== claude: gone before a word (it ended after 18 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "7f9cc52e-bc21-4bd9-8870-ce74c6e7aaf3", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: gone 
+    5.1 server the server goes 
+    5.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 535, "error_status": null, "error": "unknown", "session_id": "7f9cc52e-bc21-4bd9-8870-ce74c6e7aaf3", "uuid": "de2bb279-8d7b-4190-a7aa-1234990ca3e5", "written_at": "2026-12-28T00:08:53.704Z"}
+    5.7 server request POST /v1/messages: ok 
+   17.8 agent  assistant 
+   17.8 agent  rate_limit_event 
+   17.9 agent  result {"duration_api_ms": 17740, "stop_reason": "end_turn", "session_id": "7f9cc52e-bc21-4bd9-8870-ce74c6e7aaf3", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 12.1 s, from 5.7 s
+
+== claude: gone in the middle (it ended after 15 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "1a9fda61-fab1-4f2e-9a73-81dea79a6228", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.2 server request POST /v1/messages: cut 
+    2.2 server after 12 events the server goes 
+    2.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 500, "error_status": null, "error": "unknown", "session_id": "1a9fda61-fab1-4f2e-9a73-81dea79a6228", "uuid": "9e63e4e2-cd50-4d44-8fb6-157687e126a8", "written_at": "2026-12-28T00:09:09.068Z"}
+    2.7 server request POST /v1/messages: ok 
+   14.9 agent  assistant 
+   14.9 agent  rate_limit_event 
+   14.9 agent  result {"duration_api_ms": 14737, "stop_reason": "end_turn", "session_id": "1a9fda61-fab1-4f2e-9a73-81dea79a6228", "total_cost_usd": 0.0009964000000000002, "usage": {"input_tokens": 400, "cache_creation_input_tokens": 6, "cache_read_input_tokens": 14, "output_tokens": 7, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 400, "outputTokens": 18, "cacheReadInputTokens": 14, "cacheCreat
+        the longest without a line: 12.2 s, from 2.7 s
+
+== claude: silent (cut off here after 101 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "3f031cde-31c8-4ebd-aa55-88b3394eb49e", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: silent 
+  100.4 server the agent hung up 
+        the longest without a line: 100.3 s, from 0.1 s
+
+== claude: silent after its first words (cut off here after 101 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "8ad734d6-5fc7-437f-b918-00840be579fb", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: begun 
+    0.3 server after 3 events the server says no more 
+  100.4 server the agent hung up 
+        the longest without a line: 100.1 s, from 0.3 s
+
+== claude: 429 twice (it ended after 15 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "f3bb03dc-943a-47e5-aa7d-a61bb54e8295", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: 429 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 618, "error_status": 429, "error": "rate_limit", "session_id": "f3bb03dc-943a-47e5-aa7d-a61bb54e8295", "uuid": "e02b84e9-39bc-4a72-aa83-1525018d0e48", "written_at": "2026-12-28T00:10:21.972Z"}
+    0.7 server request POST /v1/messages: 429 
+    0.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1178, "error_status": 429, "error": "rate_limit", "session_id": "f3bb03dc-943a-47e5-aa7d-a61bb54e8295", "uuid": "4f1419ea-8867-4e66-85e2-262fcbf9ddc9", "written_at": "2026-12-28T00:10:22.593Z"}
+    1.9 server request POST /v1/messages: ok 
+   14.1 agent  assistant 
+   14.1 agent  rate_limit_event 
+   14.1 agent  result {"duration_api_ms": 14030, "stop_reason": "end_turn", "session_id": "f3bb03dc-943a-47e5-aa7d-a61bb54e8295", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 12.2 s, from 1.9 s
+
+== claude: 529 twice (it ended after 14 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "a138169e-e813-4cf1-ba61-74707bef9529", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: 529 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 574, "error_status": 529, "error": "overloaded", "session_id": "a138169e-e813-4cf1-ba61-74707bef9529", "uuid": "c309fd2a-74a8-41ef-8513-05c35a9cc694", "written_at": "2026-12-28T00:10:27.673Z"}
+    0.7 server request POST /v1/messages: 529 
+    0.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1113, "error_status": 529, "error": "overloaded", "session_id": "a138169e-e813-4cf1-ba61-74707bef9529", "uuid": "0c843126-e593-406b-9425-644874eaf9f8", "written_at": "2026-12-28T00:10:28.251Z"}
+    1.8 server request POST /v1/messages: ok 
+   14.0 agent  assistant 
+   14.0 agent  rate_limit_event 
+   14.0 agent  result {"duration_api_ms": 13931, "stop_reason": "end_turn", "session_id": "a138169e-e813-4cf1-ba61-74707bef9529", "total_cost_usd": 0.00046820000000000005, "usage": {"input_tokens": 200, "cache_creation_input_tokens": 3, "cache_read_input_tokens": 7, "output_tokens": 6, "output_tokens_details": {"thinking_tokens": 0}, "server_tool_use": {"web_search_requests": 0, "web_fetch_requests": 0}, "service_tier": "standard", "cache_creation": {"ephemeral_1h_input_tokens": 0, "ephemeral_5m_input_tokens": 0}, "inference_geo": "", "iterations": [], "speed": "standard", "fallback_credit": null}, "modelUsage": {"claude-sonnet-5-6": {"inputTokens": 200, "outputTokens": 6, "cacheReadInputTokens": 7, "cacheCreatio
+        the longest without a line: 12.2 s, from 1.8 s
+
+== codex: well (it ended after 13 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "clientTurnId": null, "rootTurnId": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fc-308a-7132-8528-b62be81b73fe", "turn": {"id": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "clientTurnId": null, "rootTurnId": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416642, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416642343}
+    0.1 agent  item/started 
+    0.1 agent  item/completed 
+    0.1 server request POST /v1/responses: ok 
+    0.1 agent  item/started 
+    0.3 agent  item/agentMessage/delta 
+   12.3 agent  item/completed 
+   12.3 agent  thread/tokenUsage/updated 
+   12.3 agent  account/rateLimits/updated 
+   12.3 agent  thread/readState/changed 
+   12.3 agent  thread/status/changed 
+   12.3 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fc-308a-7132-8528-b62be81b73fe", "turn": {"id": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "clientTurnId": null, "rootTurnId": "01a2b9fc-30fe-76a2-903a-509b8696ddaa", "items": [{"type": "agentMessage", "moderation": null, "id": "msg_15", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 ", "phase": null, "memoryCitation": null, "delivery": null, "questions": null, "fileEnvironment": null, "startedAtMs": 1798416642385, "completedAtMs": 1798416654613}], "itemsView": "summary", "status": "completed
+        the longest without a line: 0.3 s, from 8.6 s
+
+== claude: gone for good (cut off here after 151 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.2 server request POST /v1/messages: gone 
+    5.2 server the server goes 
+    5.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 624, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "95d28c73-13ac-4030-9800-5e7cdb8a3c98", "written_at": "2026-12-28T00:09:27.286Z"}
+    5.8 server request POST /v1/messages: shut 
+    5.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1129, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "bdd22e8e-5258-4099-9d59-150d42d5b5d8", "written_at": "2026-12-28T00:09:27.914Z"}
+    6.9 server request POST /v1/messages: shut 
+    6.9 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 3, "max_retries": 10, "retry_delay_ms": 2242, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "c58f6863-3637-4968-8d7e-4b456d29ea9c", "written_at": "2026-12-28T00:09:29.048Z"}
+    9.2 server request POST /v1/messages: shut 
+    9.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 4, "max_retries": 10, "retry_delay_ms": 4579, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "97e42b54-c107-4b8e-b536-374c97161a76", "written_at": "2026-12-28T00:09:31.293Z"}
+   13.8 server request POST /v1/messages: shut 
+   13.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 5, "max_retries": 10, "retry_delay_ms": 8782, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "b3a469e7-f561-4d18-af08-ea857ef6a7f4", "written_at": "2026-12-28T00:09:35.875Z"}
+   22.5 server request POST /v1/messages: shut 
+   22.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 6, "max_retries": 10, "retry_delay_ms": 17133, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "a6b54c40-3272-438c-8101-e766620ec264", "written_at": "2026-12-28T00:09:44.661Z"}
+   39.7 server request POST /v1/messages: shut 
+   39.7 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 7, "max_retries": 10, "retry_delay_ms": 38659, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "20f8f3e1-c2f8-4614-8b8a-57112357deb2", "written_at": "2026-12-28T00:10:01.798Z"}
+   78.3 server request POST /v1/messages: shut 
+   78.3 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 8, "max_retries": 10, "retry_delay_ms": 35065, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "59a19984-139f-443a-beea-83c4259c6f5c", "written_at": "2026-12-28T00:10:40.460Z"}
+  113.4 server request POST /v1/messages: shut 
+  113.4 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 9, "max_retries": 10, "retry_delay_ms": 34683, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "e32f7eca-63cd-4d43-9720-ed6e91e9b55a", "written_at": "2026-12-28T00:11:15.533Z"}
+  148.1 server request POST /v1/messages: shut 
+  148.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 10, "max_retries": 10, "retry_delay_ms": 39448, "error_status": null, "error": "unknown", "session_id": "220c2d41-0ee9-475e-be39-7b3c3cc88257", "uuid": "0ee0f3c5-9a9a-41c1-bd6f-e37471e8a670", "written_at": "2026-12-28T00:11:50.219Z"}
+        the longest without a line: 38.6 s, from 39.7 s
+
+== codex: silent (cut off here after 101 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fc-6315-7162-a62a-fd135b1c28e2", "clientTurnId": null, "rootTurnId": "01a2b9fc-6315-7162-a62a-fd135b1c28e2", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fc-630c-7a01-9cdf-8b9143986210", "turn": {"id": "01a2b9fc-6315-7162-a62a-fd135b1c28e2", "clientTurnId": null, "rootTurnId": "01a2b9fc-6315-7162-a62a-fd135b1c28e2", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416655, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416655135}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: silent 
+  100.4 server the agent hung up 
+        the longest without a line: 100.4 s, from 0.0 s
+
+== codex: gone before a word (it ended after 18 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "clientTurnId": null, "rootTurnId": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fd-ed44-7661-8768-ae46b9e7eb13", "turn": {"id": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "clientTurnId": null, "rootTurnId": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416756, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416756053}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: gone 
+    5.0 server the server goes 
+    5.2 server request POST /v1/responses: ok 
+    5.2 agent  item/started 
+    5.4 agent  item/agentMessage/delta 
+   17.4 agent  item/completed 
+   17.4 agent  thread/tokenUsage/updated 
+   17.4 agent  account/rateLimits/updated 
+   17.4 agent  thread/readState/changed 
+   17.4 agent  thread/status/changed 
+   17.4 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fd-ed44-7661-8768-ae46b9e7eb13", "turn": {"id": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "clientTurnId": null, "rootTurnId": "01a2b9fd-ed4d-72d1-9eb5-ed916a0d3334", "items": [{"type": "agentMessage", "moderation": null, "id": "msg_17", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 ", "phase": null, "memoryCitation": null, "delivery": null, "questions": null, "fileEnvironment": null, "startedAtMs": 1798416761263, "completedAtMs": 1798416773464}], "itemsView": "summary", "status": "completed
+        the longest without a line: 5.0 s, from 0.0 s
+
+== claude: 429 for good (cut off here after 151 s)
+    0.0 server the prompt 
+    0.1 agent  system:init {"type": "system", "subtype": "init", "cwd": "/private/tmp/e35.l_tdr5nd/work", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "tools": ["Task", "Bash", "CronCreate", "CronDelete", "CronList", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "Read", "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"], "mcp_servers": [], "model": "claude-sonnet-5-6", "permissionMode": "default", "slash_commands": ["compact", "clear", "goal", "usage", "code-review", "context", "loop", "reload-skills", "deep-research", "design-sync", "dataviz", "update-config", "verify", "debug
+    0.1 server request POST /v1/messages: 429 
+    0.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 1, "max_retries": 10, "retry_delay_ms": 544, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "980c2679-204b-49c9-b7d4-70c850aa1b05", "written_at": "2026-12-28T00:10:36.606Z"}
+    0.6 server request POST /v1/messages: 429 
+    0.6 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 2, "max_retries": 10, "retry_delay_ms": 1185, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "932de446-f984-46b8-b254-f2d726f5e785", "written_at": "2026-12-28T00:10:37.154Z"}
+    1.8 server request POST /v1/messages: 429 
+    1.8 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 3, "max_retries": 10, "retry_delay_ms": 2202, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "6a5a8d31-c82c-4f64-916c-6632e94f70c8", "written_at": "2026-12-28T00:10:38.341Z"}
+    4.0 server request POST /v1/messages: 429 
+    4.0 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 4, "max_retries": 10, "retry_delay_ms": 4939, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "00a2b8da-ccb8-4025-939a-e1395ae8ff46", "written_at": "2026-12-28T00:10:40.546Z"}
+    9.0 server request POST /v1/messages: 429 
+    9.0 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 5, "max_retries": 10, "retry_delay_ms": 8093, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "68548ce3-2bfe-46d5-a286-356a7736900e", "written_at": "2026-12-28T00:10:45.487Z"}
+   17.1 server request POST /v1/messages: 429 
+   17.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 6, "max_retries": 10, "retry_delay_ms": 18164, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "0bc90115-36d3-4743-9dc8-a303d0f1fb7f", "written_at": "2026-12-28T00:10:53.583Z"}
+   35.2 server request POST /v1/messages: 429 
+   35.2 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 7, "max_retries": 10, "retry_delay_ms": 33268, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "b28a70ee-2712-4452-812f-9ade9633ec0a", "written_at": "2026-12-28T00:11:11.750Z"}
+   68.5 server request POST /v1/messages: 429 
+   68.5 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 8, "max_retries": 10, "retry_delay_ms": 39584, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "f71a5ec3-6f78-4197-8080-4c2ced41ca69", "written_at": "2026-12-28T00:11:45.021Z"}
+  108.1 server request POST /v1/messages: 429 
+  108.1 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 9, "max_retries": 10, "retry_delay_ms": 32305, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "d39e5fbf-5c6d-448c-90ee-88be3c09dbb8", "written_at": "2026-12-28T00:12:24.607Z"}
+  140.4 server request POST /v1/messages: 429 
+  140.4 agent  system:api_retry {"type": "system", "subtype": "api_retry", "attempt": 10, "max_retries": 10, "retry_delay_ms": 32060, "error_status": 429, "error": "rate_limit", "session_id": "d6ffb057-28b8-4e48-964d-150796da3f8a", "uuid": "9f7f13ad-2028-4d75-920c-5997f3174848", "written_at": "2026-12-28T00:12:56.914Z"}
+        the longest without a line: 39.6 s, from 68.5 s
+
+== codex: gone in the middle (it ended after 15 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "clientTurnId": null, "rootTurnId": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fe-335a-7123-b1d8-c7faa70e7941", "turn": {"id": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "clientTurnId": null, "rootTurnId": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416773, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416773995}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: cut 
+    0.0 agent  item/started 
+    0.2 agent  item/agentMessage/delta 
+    1.9 server after 12 events the server goes 
+    1.9 agent  item/agentMessage/delta 
+    1.9 agent  account/rateLimits/updated 
+    1.9 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 1/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: stream closed before response.completed", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-335a-7123-b1d8-c7faa70e7941", "turnId": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937"}, "emittedAtMs": 1798416775841}
+    2.0 server request POST /v1/responses: ok 
+    2.0 agent  item/started 
+    2.2 agent  item/agentMessage/delta 
+   14.3 agent  item/completed 
+   14.3 agent  thread/tokenUsage/updated 
+   14.3 agent  account/rateLimits/updated 
+   14.3 agent  thread/readState/changed 
+   14.3 agent  thread/status/changed 
+   14.3 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fe-335a-7123-b1d8-c7faa70e7941", "turn": {"id": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "clientTurnId": null, "rootTurnId": "01a2b9fe-3362-7a53-bbfd-f2b1aeaaf937", "items": [{"type": "agentMessage", "moderation": null, "id": "msg_19", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 ", "phase": null, "memoryCitation": null, "delivery": null, "questions": null, "fileEnvironment": null, "startedAtMs": 1798416776030, "completedAtMs": 1798416788257}], "itemsView": "summary", "status": "completed
+        the longest without a line: 0.3 s, from 7.5 s
+
+== codex: 429 twice (it ended after 1 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "clientTurnId": null, "rootTurnId": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fe-6d51-7830-9794-18227e76861b", "turn": {"id": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "clientTurnId": null, "rootTurnId": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416788, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416788833}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: 429 
+    0.0 agent  thread/status/changed {"method": "thread/status/changed", "params": {"threadId": "01a2b9fe-6d51-7830-9794-18227e76861b", "status": {"type": "systemError"}}, "emittedAtMs": 1798416788843}
+    0.0 agent  error {"method": "error", "params": {"error": {"message": "exceeded retry limit, last status: 429 Too Many Requests. Try again later. If this keeps happening, check your provider's rate limits.", "codexErrorInfo": {"responseTooManyFailedAttempts": {"httpStatusCode": 429}}, "additionalDetails": null, "misalignment": null}, "willRetry": false, "threadId": "01a2b9fe-6d51-7830-9794-18227e76861b", "turnId": "01a2b9fe-6d59-7b60-835c-c9d5425bb955"}, "emittedAtMs": 1798416788843}
+    0.0 agent  thread/readState/changed 
+    0.0 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fe-6d51-7830-9794-18227e76861b", "turn": {"id": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "clientTurnId": null, "rootTurnId": "01a2b9fe-6d59-7b60-835c-c9d5425bb955", "items": [], "itemsView": "notLoaded", "status": "failed", "error": {"message": "exceeded retry limit, last status: 429 Too Many Requests. Try again later. If this keeps happening, check your provider's rate limits.", "codexErrorInfo": {"responseTooManyFailedAttempts": {"httpStatusCode": 429}}, "additionalDetails": null, "misalignment": null}, "startedAt": 1798416788, "completedAt": 1798416788, "durationMs": 17}}, "emittedAtMs": 1798416788844}
+        the longest without a line: 0.5 s, from 0.0 s
+
+== codex: 529 twice (it ended after 13 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "clientTurnId": null, "rootTurnId": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fe-6fb5-7590-b8e8-c376fde9da96", "turn": {"id": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "clientTurnId": null, "rootTurnId": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416789, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416789448}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: 529 
+    0.6 server request POST /v1/responses: ok 
+    0.6 agent  item/started 
+    0.9 agent  item/agentMessage/delta 
+   12.9 agent  item/completed 
+   12.9 agent  thread/tokenUsage/updated 
+   12.9 agent  account/rateLimits/updated 
+   12.9 agent  thread/readState/changed 
+   12.9 agent  thread/status/changed 
+   12.9 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fe-6fb5-7590-b8e8-c376fde9da96", "turn": {"id": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "clientTurnId": null, "rootTurnId": "01a2b9fe-6fbd-7b92-b445-c1954706de72", "items": [{"type": "agentMessage", "moderation": null, "id": "msg_20", "text": "one two three four five six6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 ", "phase": null, "memoryCitation": null, "delivery": null, "questions": null, "fileEnvironment": null, "startedAtMs": 1798416790085, "completedAtMs": 1798416802311}], "itemsView": "summary", "status": "completed
+        the longest without a line: 0.4 s, from 0.2 s
+
+== codex: 429 for good (it ended after 1 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "clientTurnId": null, "rootTurnId": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fe-a371-73f3-86fd-9ba76954e094", "turn": {"id": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "clientTurnId": null, "rootTurnId": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416802, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416802690}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: 429 
+    0.0 agent  thread/status/changed {"method": "thread/status/changed", "params": {"threadId": "01a2b9fe-a371-73f3-86fd-9ba76954e094", "status": {"type": "systemError"}}, "emittedAtMs": 1798416802698}
+    0.0 agent  error {"method": "error", "params": {"error": {"message": "exceeded retry limit, last status: 429 Too Many Requests. Try again later. If this keeps happening, check your provider's rate limits.", "codexErrorInfo": {"responseTooManyFailedAttempts": {"httpStatusCode": 429}}, "additionalDetails": null, "misalignment": null}, "willRetry": false, "threadId": "01a2b9fe-a371-73f3-86fd-9ba76954e094", "turnId": "01a2b9fe-a379-7d61-a85d-e6527f7ae124"}, "emittedAtMs": 1798416802698}
+    0.0 agent  thread/readState/changed 
+    0.0 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fe-a371-73f3-86fd-9ba76954e094", "turn": {"id": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "clientTurnId": null, "rootTurnId": "01a2b9fe-a379-7d61-a85d-e6527f7ae124", "items": [], "itemsView": "notLoaded", "status": "failed", "error": {"message": "exceeded retry limit, last status: 429 Too Many Requests. Try again later. If this keeps happening, check your provider's rate limits.", "codexErrorInfo": {"responseTooManyFailedAttempts": {"httpStatusCode": 429}}, "additionalDetails": null, "misalignment": null}, "startedAt": 1798416802, "completedAt": 1798416802, "durationMs": 16}}, "emittedAtMs": 1798416802700}
+        the longest without a line: 0.5 s, from 0.0 s
+
+== codex: silent after its first words (cut off here after 101 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fd-44bf-7913-9e86-513ba8bc9b63", "clientTurnId": null, "rootTurnId": "01a2b9fd-44bf-7913-9e86-513ba8bc9b63", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fd-44b6-70e0-987b-c486d1b0dba1", "turn": {"id": "01a2b9fd-44bf-7913-9e86-513ba8bc9b63", "clientTurnId": null, "rootTurnId": "01a2b9fd-44bf-7913-9e86-513ba8bc9b63", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416712, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416712902}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: begun 
+    0.0 server after 3 events the server says no more 
+    0.0 agent  item/started 
+  100.4 server the agent hung up 
+        the longest without a line: 100.4 s, from 0.0 s
+
+== codex: gone for good (it ended after 29 s)
+    0.0 server the prompt 
+    0.0 agent  answer 
+    0.0 agent  remoteControl/status/changed 
+    0.0 agent  answer 
+    0.0 agent  thread/started 
+    0.0 agent  answer {"id": "s", "result": {"turn": {"id": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "clientTurnId": null, "rootTurnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": null, "completedAt": null, "durationMs": null}}}
+    0.0 agent  thread/status/changed 
+    0.0 agent  turn/started {"method": "turn/started", "params": {"threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turn": {"id": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "clientTurnId": null, "rootTurnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "items": [], "itemsView": "notLoaded", "status": "inProgress", "error": null, "startedAt": 1798416787, "completedAt": null, "durationMs": null}}, "emittedAtMs": 1798416787613}
+    0.0 agent  item/started 
+    0.0 agent  item/completed 
+    0.0 server request POST /v1/responses: gone 
+    5.0 server the server goes 
+    5.2 server request POST /v1/responses: shut 
+    7.9 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 1/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: error sending request", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416795524}
+    8.1 server request POST /v1/responses: shut 
+   10.9 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 2/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: error sending request", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416798537}
+   11.3 server request POST /v1/responses: shut 
+   14.3 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 3/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: error sending request", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416801904}
+   15.1 server request POST /v1/responses: shut 
+   18.0 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 4/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: error sending request", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416805645}
+   19.7 server request POST /v1/responses: shut 
+   22.6 agent  error {"method": "error", "params": {"error": {"message": "Reconnecting... 5/5", "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream disconnected before completion: error sending request", "misalignment": null}, "willRetry": true, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416810187}
+   25.8 server request POST /v1/responses: shut 
+   28.6 agent  thread/status/changed {"method": "thread/status/changed", "params": {"threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "status": {"type": "systemError"}}, "emittedAtMs": 1798416816213}
+   28.6 agent  error {"method": "error", "params": {"error": {"message": "stream disconnected before completion: error sending request", "codexErrorInfo": "other", "additionalDetails": null, "misalignment": null}, "willRetry": false, "threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19"}, "emittedAtMs": 1798416816213}
+   28.6 agent  thread/readState/changed 
+   28.6 agent  turn/completed {"method": "turn/completed", "params": {"threadId": "01a2b9fe-688d-7e51-b5c1-d82147c9ec2f", "turn": {"id": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "clientTurnId": null, "rootTurnId": "01a2b9fe-6896-7a22-82f4-384047b7eb19", "items": [], "itemsView": "notLoaded", "status": "failed", "error": {"message": "stream disconnected before completion: error sending request", "codexErrorInfo": "other", "additionalDetails": null, "misalignment": null}, "startedAt": 1798416787, "completedAt": 1798416816, "durationMs": 28597}}, "emittedAtMs": 1798416816215}
+        the longest without a line: 5.0 s, from 0.0 s

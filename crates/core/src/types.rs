@@ -8,7 +8,7 @@ use crate::conversation::{ModelTotals, ToolKind, by_model, key_input};
 use crate::folders::Unfollowed;
 use crate::harnesses::HarnessInfo;
 use crate::lists;
-use crate::quotas::{RefusedTurn, TurnWait};
+use crate::quotas::{RefusedTurn, TurnWait, Unanswered};
 use crate::vocabulary::network_word;
 use saarthi_client::v2;
 use saarthi_proto::event::v2::{self as facts, RequestKind};
@@ -94,7 +94,7 @@ pub struct ClaudeTokenInfo {
     /// Whose it is.
     pub person: String,
     pub first_seen_ms: i64,
-    /// Set by hand, else a year after first seen.
+    /// Set by hand, else a year after first seen; 0 for a key, which has no end that anybody said.
     pub expires_ms: i64,
     pub expiry_set: bool,
     /// When a session under it last reported the account's windows; 0 for never.
@@ -112,6 +112,10 @@ pub struct ClaudeTokenInfo {
     pub can_set: bool,
     /// The people beside its owner who may use it (ADR-0113), as the owner and an admin are told.
     pub shared_with: Vec<String>,
+    /// `anthropic`, or a server of the hub's owner's own by its name (ADR-0108).
+    pub provider: String,
+    /// The agents that run under it; none said by a hub before 0.32 ([`runs_under`](crate::runs_under)).
+    pub harnesses: Vec<String>,
 }
 
 /// One slice of a group's usage (ADR-0088): an account, a model or an effort.
@@ -291,6 +295,8 @@ pub struct SessionInfo {
     pub agents: Vec<Agent>,
     /// A request of its waits for its turn at a quota (ADR-0111). It is busy then.
     pub waits: Option<TurnWait>,
+    /// Its model does not answer now: [`crate::quotas::unanswered_says`] has the words. It is busy then.
+    pub unanswered: Option<Unanswered>,
     /// Its last turn was refused at a quota, or as its account may not be used any more.
     pub refused: Option<RefusedTurn>,
 }
@@ -599,14 +605,14 @@ pub(super) fn notebooks(node_id: &str, body: &[u8]) -> Result<Vec<NotebookInfo>,
 }
 
 /// The machine's own login or token, as an account; here that has an empty name.
-const LOCAL: &str = "local";
+pub(crate) const LOCAL: &str = "local";
 
 /// An account as the hub calls it.
 pub(super) fn named(account: String) -> String {
     if account.is_empty() { LOCAL.into() } else { account }
 }
 
-fn unless(own: &str, name: String) -> String {
+pub(crate) fn unless(own: &str, name: String) -> String {
     if name == own { String::new() } else { name }
 }
 
@@ -677,6 +683,8 @@ pub(super) fn account(a: v2::Account, me: &str) -> ClaudeTokenInfo {
         yours: a.person == me,
         can_set: a.can_set,
         shared_with: a.shared_with,
+        provider: a.provider,
+        harnesses: a.harnesses,
         person: a.person,
         first_seen_ms: a.first_seen_ms,
         expires_ms: a.expires_ms,
@@ -770,6 +778,7 @@ pub(super) fn session(s: v2::Session) -> SessionInfo {
         background_tasks: s.tasks.into_iter().map(task).collect(),
         agents: s.agents.into_iter().map(Agent::from).collect(),
         waits: s.waits.map(|w| TurnWait { quota: w.quota, account: w.account, since_ms: w.since_ms }),
+        unanswered: s.unanswered.map(|u| Unanswered { since_ms: u.since_ms, why: u.why }),
         refused: s.last_turn.and_then(|t| {
             let at = t.at_quota?;
             Some(RefusedTurn { quota: at.quota, account: at.account, ended_ms: t.ended_ms })

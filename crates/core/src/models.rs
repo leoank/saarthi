@@ -2,7 +2,9 @@
 //! its aliases, and every active model of an account as the hub lists them from the Models
 //! API, each with the efforts it takes. The TUI and the app build their pickers from these.
 
-use saarthi_client::v2::Model;
+use saarthi_client::v2::{self, Model};
+
+use crate::harnesses::CLAUDE;
 
 /// Claude Code's efforts, `low` to `max`: what a model takes when nothing says otherwise.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -21,12 +23,56 @@ pub struct ModelInfo {
     pub line: String,
     /// The effort levels it takes; none when it takes none.
     pub efforts: Vec<String>,
+    /// Tokens that it reads; 0 where nobody said.
+    pub context: u64,
 }
 
 impl From<Model> for ModelInfo {
     fn from(m: Model) -> Self {
-        Self { id: m.id, display_name: m.name, line: m.line, efforts: m.efforts }
+        Self { id: m.id, display_name: m.name, line: m.line, efforts: m.efforts, context: m.context }
     }
+}
+
+/// What there is to pick from, for a start or a session, and whose it is.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct ModelList {
+    /// The picker's lines, the default first, with the one that it is now where that is known.
+    pub choices: Vec<ModelChoice>,
+    /// The account's name; empty for the machine's own login.
+    pub account: String,
+    /// Why there is no list, in words; empty where there is one. Say it, and offer a field to type a name in.
+    pub unlisted: String,
+}
+
+/// The lines for an agent's models: Claude Code's with its aliases, another's as it names them.
+pub(crate) fn list(harness: &str, got: v2::ModelsResponse) -> ModelList {
+    let account = if got.account == "local" { String::new() } else { got.account };
+    let models: Vec<ModelInfo> = got.models.into_iter().map(Into::into).collect();
+    if matches!(harness, "" | CLAUDE) {
+        // Its aliases go everywhere, also where nobody has a list.
+        let mut choices = model_choices(models);
+        if !got.usual.is_empty() {
+            choices[0].detail = got.usual;
+        }
+        return ModelList { choices, account, unlisted: got.unlisted };
+    }
+    let mut agent = crate::harnesses::harness_word(harness);
+    agent[..1].make_ascii_uppercase();
+    let usual = models.iter().find(|m| m.id == got.usual);
+    let whose = match (account.as_str(), got.usual.as_str()) {
+        (_, "") => format!("{}'s own", agent),
+        ("", usual) => format!("{}'s own: {usual}", agent),
+        (account, usual) => format!("{account}'s: {usual}"),
+    };
+    let efforts = usual.map(|m| m.efforts.clone()).unwrap_or_default();
+    let mut choices = vec![ModelChoice { value: String::new(), label: "Default".into(), detail: whose, efforts }];
+    choices.extend(models.into_iter().map(|m| ModelChoice {
+        label: if m.display_name.is_empty() { m.id.clone() } else { m.display_name },
+        detail: m.id.clone(),
+        value: m.id,
+        efforts: m.efforts,
+    }));
+    ModelList { choices, account, unlisted: got.unlisted }
 }
 
 /// One line of a model picker.
@@ -92,6 +138,7 @@ mod tests {
             display_name: name.into(),
             line: line.into(),
             efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            context: 0,
         }
     }
 
@@ -121,6 +168,36 @@ mod tests {
             "no fable alias when the account has no fable model"
         );
         assert!(c[3].efforts.is_empty(), "an alias takes its newest model's efforts");
+    }
+
+    /// What the owner met on 2026-12-28: a start of Pi with nobody told which model that takes, beside Claude's list.
+    #[test]
+    fn an_agents_own_models_are_said_with_the_one_that_it_takes() {
+        let model = |id: &str, efforts: &[&str]| Model {
+            id: id.into(),
+            efforts: efforts.iter().map(|e| e.to_string()).collect(),
+            ..Default::default()
+        };
+        let own = v2::ModelsResponse {
+            account: "local".into(),
+            models: vec![model("lmstudio/google/gemma-4-e4b", &[]), model("qwen/qwen4-35b-a3b", &["off", "high"])],
+            usual: "lmstudio/google/gemma-4-e4b".into(),
+            ..Default::default()
+        };
+        let l = list("pi", own.clone());
+        assert_eq!((l.account.as_str(), l.unlisted.as_str(), l.choices.len()), ("", "", 3));
+        assert_eq!(
+            (l.choices[0].value.as_str(), l.choices[0].detail.as_str()),
+            ("", "Pi's own: lmstudio/google/gemma-4-e4b")
+        );
+        assert!(l.choices[0].efforts.is_empty() && l.choices[2].efforts == ["off", "high"]);
+        let l = list("pi", v2::ModelsResponse { account: "mine".into(), usual: "qwen/qwen4-35b-a3b".into(), ..own });
+        assert_eq!(l.choices[0].detail, "mine's: qwen/qwen4-35b-a3b");
+        // Where nobody can say there is none of Claude's in it, and of Claude Code its aliases.
+        let none = v2::ModelsResponse { unlisted: "it is old".into(), ..Default::default() };
+        let l = list("pi", none.clone());
+        assert_eq!((l.choices.len(), l.choices[0].detail.as_str(), l.unlisted.as_str()), (1, "Pi's own", "it is old"));
+        assert_eq!(list("claude-code", none).choices[1].value, "fable");
     }
 
     #[test]

@@ -10,6 +10,7 @@ then the machines one by one, then the command line and the app.
 - **Members make rules** for their own sessions. If your hub has a `--policies` file of its own, copy `own-label-rules` into it from `saarthi ctl policies --full`; without it only admins make them.
 - **A session can count for two [quotas](hub.md#quotas)**: a label that a member sets no longer takes it out of one.
 - **An id is one word.** What a machine calls its sessions, requests and shells is taken as an id only when it is letters, digits, `_` and `-`, since people paste ids into a terminal. A hub of 0.31 takes any text, so until yours is on 0.32 look at an id before you paste it when the machine is somebody else's. A session that was taken under such a name is shown to nobody any more.
+- **A model of your own** can be an [account at the hub](hub.md#a-model-of-your-own), for sessions of Pi. A machine's usual account is now each agent's own: the one that you had set is Claude Code's.
 
 ## Back to 0.31
 
@@ -20,6 +21,8 @@ $ sqlite3 hub.db 'DELETE FROM _sqlx_migrations WHERE version > 8'
 ```
 
 [On NixOS](to-0.31.md#back-to-030) it is the same line with `sudo -u saarthi-hub`, on the record's whole path. Without it 0.31 does not start, and says that the record *was last written by a newer hub*. Nothing is harmed: stop the service, run the line, start it.
+
+With an account at [a server of your own](hub.md#a-model-of-your-own), take its line out of the accounts file and `--model-servers` off the command: 0.31 reads neither, and would leave out all accounts of the file. One that was added on the page it leaves out by itself.
 
 Then start 0.31. It keeps every label as it stands, and the rules that it knows: those for everybody, on every machine, by a whole folder. The others do nothing there and are not listed. **A quota goes by the labels as they stand there**, so a member's label takes a session
 out of one again.

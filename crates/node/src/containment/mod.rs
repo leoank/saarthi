@@ -332,6 +332,15 @@ impl Profile {
         if self.network == Network::Allowlist && self.audit { Network::Open } else { self.network }
     }
 
+    /// How far its sessions reach, for a person.
+    pub fn reach(&self) -> &'static str {
+        match self.by_itself() {
+            Network::Open => "reaches the hosts of the network",
+            Network::None => "reaches no host at all",
+            Network::Allowlist => "reaches the hosts of its list alone",
+        }
+    }
+
     /// Whether its sessions reach the Nix daemon.
     pub fn nix(&self) -> bool {
         self.nix.unwrap_or(self.by_itself() == Network::Open)
@@ -386,8 +395,8 @@ impl Profile {
         Ok(token)
     }
 
-    /// The environment inside: the node's own variables first, then the profile's. A harness that takes the hub's accounts
-    /// gets a dummy token and sends its API requests to the proxy in its own directory.
+    /// The environment inside: the node's own variables first, then the profile's. A harness that takes accounts of the
+    /// hub's gets a dummy token and sends its API requests to the proxy in its own directory.
     pub fn env(&self, user: &str, own: &Own, harness: &dyn Harness) -> Vec<(String, String)> {
         let path: Vec<&str> = self.path.iter().map(String::as_str).chain(SYSTEM_PATH).collect();
         let s = |p: PathBuf| p.to_string_lossy().into_owned();
@@ -401,9 +410,8 @@ impl Profile {
             ("XDG_CACHE_HOME".into(), s(own.dir.join("home/.cache"))),
         ]);
         env.extend(harness.needs(&own.dir).env);
-        if harness.takes_accounts() {
-            env.extend(harness.api_env(&own.api_socket()));
-        }
+        // Where there is no proxy it is a name of nothing, and nothing goes there.
+        env.extend(harness.api_env(&own.api_socket()));
         env.extend(self.env.clone());
         if cfg!(target_os = "linux") && self.nix() {
             // Without it nix takes the empty directory above the daemon's socket for a store of its own.
