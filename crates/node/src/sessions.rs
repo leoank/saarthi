@@ -53,6 +53,8 @@ pub struct Sessions {
     stopped: AtomicBool,
     /// Those a session can be of; the first is the one of a session that names none.
     harnesses: Vec<Runs>,
+    ask_claude: Option<AskClaude>,
+    no_claude: std::sync::Mutex<Option<String>>,
     /// How often a program was asked for that starts one of them, and answered.
     answered: watch::Sender<u64>,
     begun: Ledger,
@@ -85,6 +87,9 @@ impl Runs {
         !self.is_there() && self.apart.as_ref().is_some_and(|a| a.answers.load(Ordering::SeqCst) == 0)
     }
 }
+
+/// Whether Claude Code can be started here: why not, where it cannot; nothing where that could not be found out.
+pub type AskClaude = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Result<(), String>>> + Send>> + Send + Sync>;
 
 /// Where a harness keeps its own of the user's, or why there is none; it takes as long as it takes.
 pub type Ask = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<PathBuf, String>> + Send>> + Send + Sync>;
@@ -195,6 +200,8 @@ impl Sessions {
             answered: watch::Sender::new(0),
             stopped: Default::default(),
             harnesses: vec![Runs { harness: Arc::new(Claude), apart: None }],
+            ask_claude: None,
+            no_claude: Default::default(),
             begun: Default::default(),
         }
     }
@@ -226,6 +233,27 @@ impl Sessions {
         self
     }
 
+    /// With a way to find out whether Claude Code is there. It is taken to be until that says otherwise.
+    pub fn looks_for_claude(mut self, ask: AskClaude) -> Self {
+        self.ask_claude = Some(ask);
+        self
+    }
+
+    /// Why sessions of Claude Code cannot be started, where it is known that they cannot.
+    fn without_claude(&self) -> Option<String> {
+        self.no_claude.lock().expect("not poisoned").clone()
+    }
+
+    async fn look_for_claude(&self) {
+        let Some(ask) = &self.ask_claude else { return };
+        let Some(is_there) = ask().await else { return };
+        let was = std::mem::replace(&mut *self.no_claude.lock().expect("not poisoned"), is_there.clone().err());
+        if was != is_there.clone().err() {
+            tracing::info!("sessions of claude-code: {}", is_there.err().unwrap_or("they can be started".into()));
+            self.answered.send_modify(|n| *n += 1);
+        }
+    }
+
     fn apart(&self, harness: &dyn Harness) -> Option<&Apart> {
         self.harnesses.iter().find(|r| r.harness.id() == harness.id())?.apart.as_ref()
     }
@@ -235,11 +263,15 @@ impl Sessions {
         self.answered.subscribe()
     }
 
-    /// Asks for each harness that is not there; returns once all have answered.
+    /// Asks for each harness that is not there; returns once all have answered. Claude Code is asked for each time: it is taken to
+    /// be there, and may be gone.
     pub async fn ask_all(&self) {
-        for apart in self.harnesses.iter().filter_map(|r| r.apart.as_ref()) {
-            let _ = self.ask(apart).await;
-        }
+        let others = async {
+            for apart in self.harnesses.iter().filter_map(|r| r.apart.as_ref()) {
+                let _ = self.ask(apart).await;
+            }
+        };
+        tokio::join!(self.look_for_claude(), others);
     }
 
     /// Asks once at a time: whoever comes meanwhile has the same answer.
@@ -259,7 +291,10 @@ impl Sessions {
                 Ok(())
             }
             Err(e) => {
-                tracing::info!(program = %apart.program, "no sessions of it: {e}");
+                // It is asked for again and again, and said once.
+                if *why != e {
+                    tracing::info!(program = %apart.program, "no sessions of it: {e}");
+                }
                 *why = e.clone();
                 Err(e)
             }
@@ -277,6 +312,10 @@ impl Sessions {
             Ok(harness) => return Ok(harness),
             Err(none) => none,
         };
+        if name.is_empty() || name == Claude.id() {
+            let _ = tokio::time::timeout(ANSWERS_IN, self.look_for_claude()).await;
+            return self.harness_called(name).map_err(Refusal::invalid);
+        }
         let Some(at) = self.harnesses.iter().position(|r| r.harness.id() == name && r.apart.is_some()) else {
             return Err(Refusal::invalid(none));
         };
@@ -330,11 +369,17 @@ impl Sessions {
         &self.harnesses[0].harness
     }
 
+    /// Those that sessions can be started of.
     pub fn harnesses(&self) -> Vec<String> {
-        self.all().map(|h| h.id().to_string()).collect()
+        self.started().map(|h| h.id().to_string()).collect()
     }
 
-    /// Those that are there.
+    fn started(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
+        let without = self.without_claude().is_some();
+        self.all().filter(move |h| !(without && h.id() == Claude.id()))
+    }
+
+    /// Those whose records and logins are here. Claude Code's may be without its program.
     pub fn all(&self) -> impl Iterator<Item = &Arc<dyn Harness>> {
         self.harnesses.iter().filter(|r| r.is_there()).map(|r| &r.harness)
     }
@@ -346,8 +391,13 @@ impl Sessions {
 
     /// The one called `name`; the first when it is empty.
     pub fn harness_called(&self, name: &str) -> Result<Arc<dyn Harness>, String> {
-        let known = self.all().find(|h| name.is_empty() || h.id() == name);
-        known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
+        let known = self.started().find(|h| name.is_empty() || h.id() == name);
+        known.cloned().ok_or_else(|| match self.without_claude() {
+            Some(why) if name.is_empty() || name == Claude.id() => {
+                format!("this node runs no sessions of claude-code: {why}")
+            }
+            _ => format!("this node runs no sessions of {name}"),
+        })
     }
 
     /// The harness of a session.

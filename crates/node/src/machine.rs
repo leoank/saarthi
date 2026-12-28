@@ -190,6 +190,29 @@ pub struct Usage {
     pub every: Duration,
 }
 
+/// Asks whether the user's login shell finds `program`, as a session of it is started, or a sandbox has it among its own: `boxed`
+/// are their directories.
+pub(crate) fn claude(shell: &Path, program: &str, boxed: Vec<PathBuf>) -> crate::sessions::AskClaude {
+    let (shell, program) = (shell.to_path_buf(), program.to_string());
+    Box::new(move || {
+        let mut asking = tokio::process::Command::new(&shell);
+        let ask = r#"printf '\nsaarthi:%s\n' "$(command -v "$0")""#;
+        crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", ask, &program]);
+        asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
+        let in_a_box = boxed.iter().any(|dir| dir.join(&program).exists());
+        let none = format!("there is no {program} on this machine, by its login shell");
+        Box::pin(async move {
+            if in_a_box {
+                return Some(Ok(()));
+            }
+            let said = tokio::time::timeout(VERSION_WAIT, asking.output()).await.ok()?.ok()?;
+            let said = String::from_utf8_lossy(&said.stdout).into_owned();
+            let found = said.lines().find_map(|l| l.strip_prefix("saarthi:"))?;
+            Some(if found.is_empty() { Err(none) } else { Ok(()) })
+        })
+    })
+}
+
 /// How long one may take to say its version before it is asked anew.
 const VERSION_WAIT: Duration = Duration::from_secs(5 * 60);
 

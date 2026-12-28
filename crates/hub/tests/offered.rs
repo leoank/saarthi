@@ -1,0 +1,66 @@
+//! Which agents a machine is said to have: those that its login shell finds, also when they come or go while its node runs.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use common::{HubProc, app, write_program};
+use saarthi_client::On;
+use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
+
+async fn node(home: &Path, addr: &str) -> Node {
+    let opts = Options {
+        hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
+        claude: home.join("claude").to_string_lossy().into_owned(),
+        spawn_roots: vec![PathBuf::from(home)],
+        tuning: Tuning { shell: "/bin/sh".into(), agents_every: Duration::from_millis(50), ..Default::default() },
+        machine: Some(Machine { pi: home.join("pi").to_string_lossy().into_owned(), ..Machine::of(home) }),
+        ..Options::new("test-node", home.join("state"))
+    };
+    Node::start(opts).await.unwrap()
+}
+
+/// Until the hub says these of it, whom nobody has asked to start one.
+async fn offers(addr: &str, these: &[&str]) {
+    let mut last = None;
+    let said = async {
+        loop {
+            let nodes = app(addr).nodes().await.unwrap();
+            let names = nodes.first().map(|n| n.harnesses.iter().map(|h| h.name.clone()).collect::<Vec<_>>());
+            last.clone_from(&names);
+            if names.is_some_and(|n| n == these) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), said).await.ok();
+    assert_eq!(last.unwrap_or_default(), these);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_comes_or_goes_while_the_node_runs_is_offered_or_not() {
+    let (_tmp, home) = common::folder();
+    std::fs::remove_file(home.join("claude")).unwrap();
+    let (_hub, addr) = HubProc::start(&home.join("hub.db"), "127.0.0.1:0");
+    let node = node(&home, &addr).await;
+    let there = |program: PathBuf, version: &str| {
+        write_program(home.join("new"), format!("#!/bin/sh\necho {version}\n"));
+        std::fs::rename(home.join("new"), program).unwrap();
+    };
+    // Without Claude Code a start says why, and nothing is begun that ends at once.
+    offers(&addr, &[]).await;
+    let on = || On::node("test-node").dir(home.to_string_lossy());
+    let why = app(&addr).start(on()).harness("claude-code").prompt("go").await.map(|_| ()).unwrap_err().to_string();
+    assert!(why.contains("there is no ") && why.contains("on this machine"), "{why}");
+    assert!(app(&addr).sessions(Default::default()).await.unwrap().is_empty());
+
+    there(home.join("pi"), "1.11.0");
+    offers(&addr, &["pi"]).await;
+    there(home.join("claude"), "2.1.354");
+    offers(&addr, &["claude-code", "pi"]).await;
+    std::fs::remove_file(home.join("claude")).unwrap();
+    offers(&addr, &["pi"]).await;
+    drop(node);
+}

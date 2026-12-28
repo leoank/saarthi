@@ -132,6 +132,8 @@ pub struct Tuning {
     pub user_claude: PathBuf,
     pub transcript_poll: Duration,
     pub health_every: Duration,
+    /// How long after all have answered those agents are asked for again that are not on the machine.
+    pub agents_every: Duration,
     /// How long a permission dialog waits for the hub, for a bare session and one under
     /// `saarthi run`.
     pub hold: Duration,
@@ -149,6 +151,7 @@ impl Default for Tuning {
             user_claude: std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".claude"),
             transcript_poll: Duration::from_millis(500),
             health_every: Duration::from_secs(30),
+            agents_every: Duration::from_secs(5 * 60),
             hold: Duration::from_secs(120),
             wrapped_hold: Duration::from_secs(540),
             buffer_events: 200_000,
@@ -282,7 +285,12 @@ impl Node {
         let sessions = Sessions::new(claude_dir.clone(), outbox.clone(), opts.tuning.transcript_poll, place.ignore_cwd);
         #[cfg(feature = "daemon")]
         let sessions = match &opts.machine {
-            Some(m) => m.with_others(sessions, &opts.tuning.shell, state),
+            Some(m) => {
+                let boxed: Vec<_> = opts.profiles.all().flat_map(|p| p.path.iter().map(PathBuf::from)).collect();
+                let sessions =
+                    sessions.looks_for_claude(crate::machine::claude(&opts.tuning.shell, &opts.claude, boxed));
+                m.with_others(sessions, &opts.tuning.shell, state)
+            }
             None => sessions,
         };
         let sessions = Arc::new(sessions);
@@ -469,7 +477,7 @@ impl Node {
             None => tokio::spawn(sink::stdout(rx)),
         };
 
-        tasks.push(tokio::spawn(offers(sessions.clone(), spawner.clone())));
+        tasks.push(tokio::spawn(offers(sessions.clone(), spawner.clone(), opts.tuning.agents_every)));
         spawner.take_hooks(hooks::Hooks::new(outbox.clone(), sessions.clone(), hold.clone()));
         tracing::info!(name = %opts.name, addr = %hook_addr, claude_dir = %claude_dir.display(), "node serving");
         let mut app = hooks::router(outbox.clone(), sessions.clone(), hold);
@@ -628,8 +636,9 @@ async fn lock(state: &Path) -> Result<Lock> {
 }
 
 /// Asks for the harnesses that have a program of their own, which nothing waits for: a login shell may hang, and a machine that
-/// has just started is slow. The hub is told of each that is found, then or later, and what its sessions wrote is read.
-async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>) {
+/// has just started is slow. The hub is told of each that is found, then or later, and what its sessions wrote is read. Those that
+/// are not there may be installed while the node runs, and are asked for again: what is not offered nobody would ask to start.
+async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>, every: Duration) {
     let (mut answered, asking) = (sessions.answered(), sessions.clone());
     let mut offered = sessions.harnesses();
     let answers = async {
@@ -646,7 +655,13 @@ async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>) {
             }
         }
     };
-    tokio::join!(asking.ask_all(), answers);
+    let asks = async {
+        loop {
+            asking.ask_all().await;
+            tokio::time::sleep(every).await;
+        }
+    };
+    tokio::join!(asks, answers);
 }
 
 /// Makes an embedded node's Claude config directory: the user's files it was told to link,
