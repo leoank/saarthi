@@ -473,6 +473,7 @@ fn the_effort_stands_under_any_number_of_models() {
         display_name: format!("Claude Opus {i} with a million tokens of context and more of it"),
         line: "opus".into(),
         efforts: vec!["low".into(), "high".into()],
+        context: 0,
     });
     s.live.models.insert("work".into(), models.collect());
     for (w, h) in [(80, 24), (60, 16)] {

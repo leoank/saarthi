@@ -686,6 +686,7 @@ One SQLite file in WAL mode. The tables are those of `crates/hub/migrations/`; t
 | `label_sources` | Who set each label of a session: a rule, a person or an app |
 | `session_places` | The directory and the repository that a session began in |
 | `node_homes` | The home directory of each node's user |
+| `node_accounts` | The usual account of each node's harnesses but Claude Code, whose is on the node's own row |
 | `usage_messages` | Tokens and tool calls of each API message, and the account that served it; a copy is marked |
 | `session_prompts` | Each prompt that starts a turn in the statistics; an agent's or another session's message is marked |
 | `session_accounts` | Which account a session ran under, from when |
