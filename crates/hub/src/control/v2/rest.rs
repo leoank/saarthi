@@ -1,7 +1,6 @@
 //! Accounts, statistics, labels and notifications.
 
 use saarthi_harness::KNOWN;
-use saarthi_proto::control::v1;
 use saarthi_proto::control::v2::accounts_server::Accounts;
 use saarthi_proto::control::v2::labels_server::Labels;
 use saarthi_proto::control::v2::notifications_server::Notifications;
@@ -94,19 +93,7 @@ impl Accounts for Hub {
 
     async fn models(&self, request: Request<ModelsRequest>) -> Result<Response<ModelsResponse>, Status> {
         let client = self.client(&request)?;
-        let account = request.into_inner().account;
-        if !account.is_empty() {
-            self.sees_account(&client, &account)?;
-        }
-        let (account, models) = self.models_of(&client, account).await?;
-        let model = |m: v1::Model| Model {
-            id: m.id,
-            name: m.display_name,
-            line: m.line,
-            efforts: m.efforts,
-            created_ms: m.created_ms,
-        };
-        Ok(Response::new(ModelsResponse { account, models: models.into_iter().map(model).collect() }))
+        self.models_for(&client, request.into_inner()).await.map(Response::new)
     }
 }
 

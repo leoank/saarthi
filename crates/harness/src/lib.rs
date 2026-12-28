@@ -150,6 +150,11 @@ pub trait Harness: Send + Sync + 'static {
     /// some take on their stream what others take as arguments.
     fn driver(&self, launch: &Launch) -> Box<dyn Driver>;
 
+    /// How it is asked which models it has under its person's own login, if it can be.
+    fn lists(&self) -> Option<&dyn Lists> {
+        None
+    }
+
     /// The records it keeps of a session on disk; `None` for one whose stream is all there is.
     fn records(&self) -> Option<&dyn Records>;
 
@@ -308,6 +313,32 @@ pub struct Boxed<'a> {
     pub files: &'a [String],
     /// How far it reaches, for a person: `reaches no host at all`.
     pub reach: &'static str,
+}
+
+/// A harness that says its models, by a process of its own that starts no turn.
+pub trait Lists: Send + Sync {
+    fn invocation(&self) -> Invocation;
+    /// What is said to it, a line each.
+    fn asks(&self) -> Vec<String>;
+    /// Takes a line of its answer; whether that is all.
+    fn reads(&self, line: &str, all: &mut Listed) -> bool;
+}
+
+/// What a harness has to pick from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Listed {
+    pub models: Vec<ListedModel>,
+    /// The one that a start takes that names none, as that has it.
+    pub usual: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListedModel {
+    /// As a start takes it.
+    pub id: String,
+    pub name: String,
+    pub context: u64,
+    pub efforts: Vec<String>,
 }
 
 /// A server of somebody's own that speaks [`COMPLETIONS`], and its models.

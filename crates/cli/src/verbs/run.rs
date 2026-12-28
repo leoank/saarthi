@@ -428,8 +428,21 @@ impl Verb {
             }
             Self::Models(With { args, to }) => {
                 let (hub, out) = at(to).await?;
-                let ask = v2::ModelsRequest { account: args.account };
-                for m in hub.ask(ask, |c, r| async move { c.accounts().models(r).await }).await?.models {
+                let account = if args.own_login { "local".into() } else { args.account };
+                let ask = v2::ModelsRequest {
+                    account,
+                    node: args.node.unwrap_or_default(),
+                    harness: args.harness.unwrap_or_default(),
+                    session: args.session.unwrap_or_default(),
+                };
+                let got = hub.models(ask).await?;
+                if !got.unlisted.is_empty() {
+                    out.beside(&format!("{}: name one after --model as the agent has it", got.unlisted));
+                }
+                if !got.usual.is_empty() {
+                    out.beside(&format!("without --model: {}", got.usual));
+                }
+                for m in got.models {
                     let form = forms::Model::from(m);
                     out.say(&form, || format!("{}  {}", form.id, form.name.as_deref().unwrap_or_default()));
                 }

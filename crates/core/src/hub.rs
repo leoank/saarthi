@@ -557,9 +557,28 @@ impl Hub {
     /// The models a Claude token's account can use (ADR-0093), newest first; an empty name
     /// for the first account this client may see. Build a picker with [`models::model_choices`].
     pub async fn list_models(&self, claude_token: String) -> Result<Vec<models::ModelInfo>, CoreError> {
-        let req = v2::ModelsRequest { account: claude_token };
+        let req = v2::ModelsRequest { account: claude_token, ..Default::default() };
         let got = self.ask(req, |c, r| async move { c.accounts().models(r).await }).await?;
         Ok(got.models.into_iter().map(Into::into).collect())
+    }
+
+    /// The models that a session of `harness` can be started on at a node: under an account, `None` for what is usual there
+    /// and empty for the machine's own login. Asked as a list is opened; the machine may ask its agent for it.
+    pub async fn models_for_start(
+        &self,
+        node_id: String,
+        harness: String,
+        account: Option<String>,
+    ) -> Result<models::ModelList, CoreError> {
+        let account = account.map(named).unwrap_or_default();
+        let ask = v2::ModelsRequest { account, node: node_id, harness: harness.clone(), ..Default::default() };
+        Ok(models::list(&harness, self.hub.models(ask).await?))
+    }
+
+    /// Those that a session can be switched to.
+    pub async fn models_of_session(&self, session_id: String, harness: String) -> Result<models::ModelList, CoreError> {
+        let ask = v2::ModelsRequest { session: session_id, ..Default::default() };
+        Ok(models::list(&harness, self.hub.models(ask).await?))
     }
 
     /// Sets the account that an agent's sessions run under on a node when none is picked, of `claude-code` when it is not

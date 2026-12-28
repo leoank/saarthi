@@ -7,9 +7,9 @@ use std::time::Duration;
 use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::control::v2::{
     Allow, Answers, CountRequest, CountResponse, Deny, Filter, HelloRequest, HelloResponse, ListNodesRequest,
-    ListRequest, ListRequestsRequest, Node, OpenRequest, Picks, REVISION, ResolveRequest, Session as Record,
-    accounts_client, admin_client, hub_client, labels_client, nodes_client, notifications_client, quotas_client,
-    requests_client, resolve_request, sessions_client, stats_client, watch_client,
+    ListRequest, ListRequestsRequest, ModelsRequest, ModelsResponse, Node, OpenRequest, Picks, REVISION,
+    ResolveRequest, Session as Record, accounts_client, admin_client, hub_client, labels_client, nodes_client,
+    notifications_client, quotas_client, requests_client, resolve_request, sessions_client, stats_client, watch_client,
 };
 use tokio::time::{Instant, sleep, timeout};
 use tonic::metadata::{Ascii, MetadataValue};
@@ -366,6 +366,17 @@ impl Hub {
             Err(Failure::Outdated { .. }) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// The models that there are to pick from: of an account, for a start on a machine, or of a session. A hub before 0.32
+    /// knows an account's alone, and is not asked for another, as it would give an account's for it.
+    pub async fn models(&self, of: ModelsRequest) -> Result<ModelsResponse, Failure> {
+        let accounts = of.node.is_empty() && of.harness.is_empty() && of.session.is_empty();
+        if !accounts && self.hello().await?.revision < 4 {
+            let unlisted = "the hub is of before 0.32, and cannot say which models there are".into();
+            return Ok(ModelsResponse { unlisted, ..Default::default() });
+        }
+        self.ask(of, |c, r| async move { c.accounts().models(r).await }).await
     }
 
     /// What waits for a person on the sessions that `filter` keeps: calls held for a decision, and questions.

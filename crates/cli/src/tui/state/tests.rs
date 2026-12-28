@@ -248,6 +248,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         display_name: name.into(),
         line: line.into(),
         efforts: efforts.iter().map(|e| e.to_string()).collect(),
+        context: 0,
     };
     let all = ["low", "medium", "high", "xhigh", "max"];
     s.live.models.insert(

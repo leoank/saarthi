@@ -83,7 +83,8 @@ down, a tap beside the sheet or back closes it and keeps what you wrote. In it y
 - the **model**: Claude Code's default, the newest of a line (*Opus (latest)*, with the
   model it names now beside it), or any model the session's account can use, newest first,
   as the hub lists them from Anthropic's Models API: a new model shows up within the hour
-  it is released, with no update to saarthi. It stands under the prompt, at the right;
+  it is released, with no update to saarthi. It stands under the prompt, at the right.
+  For Pi on the machine's own login they are Pi's own, as `pi` has them there, and the first line says which it takes when you pick none: look at that before you start, as Pi may take one whose server is not running. `saarthi models --node laptop --harness pi` prints the same;
 - **runs as**, when the node has launch profiles: *the machine's user*, or a profile such
   as a sandbox (see [Sandboxed sessions](../setup/sandboxes.md)). A session
   under a profile shows its name beside it. A profile whose sandbox has less than the whole network says

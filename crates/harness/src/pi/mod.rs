@@ -15,6 +15,7 @@ use crate::{
 
 mod facts;
 mod lacks;
+mod lists;
 mod records;
 mod stream;
 
@@ -207,6 +208,10 @@ impl Harness for Pi {
 
     fn driver(&self, launch: &Launch) -> Box<dyn Driver> {
         Box::new(stream::Rpc::new(launch.word, launch.server, launch.boxed.map(Into::into)))
+    }
+
+    fn lists(&self) -> Option<&dyn crate::Lists> {
+        Some(self)
     }
 
     fn records(&self) -> Option<&dyn Records> {

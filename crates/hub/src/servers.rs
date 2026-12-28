@@ -161,6 +161,16 @@ impl Server {
         self.models.contains_key(model) || self.models.contains_key(bare)
     }
 
+    /// How many tokens one of its models reads; 0 for one that it has not.
+    pub fn context(&self, model: &str) -> u64 {
+        self.models.get(model).map_or(0, |m| m.context)
+    }
+
+    /// The one that a start takes that names none, as its node does.
+    pub fn first(&self) -> &str {
+        self.models.keys().next().map(String::as_str).unwrap_or_default()
+    }
+
     pub fn has_not(&self, model: &str) -> String {
         let all = self.models.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
         format!("{} has no model {model}, but {all}", self.name)

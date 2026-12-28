@@ -440,7 +440,11 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
     say!("Accounts.Set", c.accounts().set(set));
     let (name, person) = (of.account.clone(), of.person.clone());
     say!("Accounts.Share", c.accounts().share(ShareAccountRequest { name, person, ends: false }));
-    say!("Accounts.Models", c.accounts().models(ModelsRequest { account: of.account.clone() }));
+    let of_account = ModelsRequest { account: of.account.clone(), ..Default::default() };
+    say!("Accounts.Models", c.accounts().models(of_account));
+    let of_node = ModelsRequest { node: of.node.clone(), harness: "claude-code".into(), ..Default::default() };
+    say!("Accounts.Models by node", c.accounts().models(of_node));
+    say!("Accounts.Models by session", c.accounts().models(ModelsRequest { session: s(), ..Default::default() }));
     say!("Accounts.Models any", c.accounts().models(ModelsRequest::default()));
     say!("Quotas.List", c.quotas().list(ListQuotasRequest {}));
     let whom = Some(quota::Whom::Client(of.client.clone()));

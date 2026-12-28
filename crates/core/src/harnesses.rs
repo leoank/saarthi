@@ -7,7 +7,7 @@ use crate::types::{ClaudeTokenInfo, LOCAL, NodeInfo, ProfileInfo, SessionInfo, u
 use crate::vocabulary::{MODES, PermissionMode};
 
 /// The one that a session is of when nothing says so: from before there were others.
-const CLAUDE: &str = "claude-code";
+pub(crate) const CLAUDE: &str = "claude-code";
 
 /// An agent that a machine can start.
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]

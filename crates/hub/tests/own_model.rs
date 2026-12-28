@@ -280,8 +280,9 @@ async fn a_session_of_pi_runs_under_an_account_at_a_server_of_ones_own() {
     let is = |name: &str, at: &str, by: &str, ends| (name.to_string(), at.to_string(), by.to_string(), ends);
     let theirs = |name| is(name, "qwen", "pi", false);
     assert_eq!(all, [theirs("mine"), theirs("other"), is("work", "anthropic", "claude-code", true)]);
-    let models =
-        hub.ask(v2::ModelsRequest { account: "mine".into() }, |c, r| async move { c.accounts().models(r).await });
+    let models = hub.ask(v2::ModelsRequest { account: "mine".into(), ..Default::default() }, |c, r| async move {
+        c.accounts().models(r).await
+    });
     let models = models.await.unwrap().models;
     assert_eq!((models[0].id.as_str(), &models[0].efforts[..]), (MODEL, &["off".to_string(), "high".into()][..]));
     let pi = |n: &v2::Node| n.harnesses.iter().find(|h| h.name == "pi").cloned().unwrap();
@@ -317,6 +318,27 @@ async fn a_session_of_pi_runs_under_an_account_at_a_server_of_ones_own() {
     let mut s = soon(hub.start(on).harness("pi").prompt("by itself").into_future()).await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "did: by itself");
     assert_eq!(s.get().await.unwrap().account, "mine");
+    // What there is to pick from is whose the start would be, and never another's.
+    let ask = |account: &str, harness: &str| v2::ModelsRequest {
+        node: "test-node".into(),
+        harness: harness.into(),
+        account: account.into(),
+        ..Default::default()
+    };
+    let ids = |r: &v2::ModelsResponse| r.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    for of in [ask("", "pi"), ask("mine", "pi"), v2::ModelsRequest { session: s.id().into(), ..Default::default() }] {
+        let got = hub.models(of).await.unwrap();
+        assert_eq!((got.account.as_str(), ids(&got), got.usual.as_str()), ("mine", vec![MODEL.to_string()], MODEL));
+        assert_eq!((got.models[0].context, got.models[0].efforts.len()), (100_000, 2));
+    }
+    let got = soon(hub.models(ask("local", "pi"))).await.unwrap();
+    assert_eq!((got.account.as_str(), got.unlisted.as_str()), ("local", ""));
+    let own = format!("qwen/{MODEL}");
+    assert_eq!((ids(&got), got.usual.as_str()), (vec![own.clone()], &*own), "the person's own models.json");
+    assert!(!format!("{got:?}").contains("127.0.0.1") && !format!("{got:?}").contains(MINE));
+    let got = hub.models(ask("local", "claude-code")).await.unwrap();
+    assert!(got.models.is_empty() && got.unlisted.contains("claude-code does not say"), "{got:?}");
+    assert!(hub.models(ask("work", "pi")).await.is_err(), "Claude's are not for it");
     // To another of the same server's as it runs, and to no other's.
     let moves = async |account: &str| {
         let r = v2::SetAccountRequest { session: s.id().into(), account: account.into() };

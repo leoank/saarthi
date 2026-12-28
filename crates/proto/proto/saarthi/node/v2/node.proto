@@ -5,6 +5,7 @@ syntax = "proto3";
 package saarthi.node.v2;
 
 import "saarthi/event/v1/event.proto";
+import "saarthi/control/v2/accounts.proto";
 import "saarthi/control/v2/errors.proto";
 import "saarthi/control/v2/nodes.proto";
 import "saarthi/control/v2/sessions.proto";
@@ -306,6 +307,7 @@ message Command {
     AnswerQuestion answer_question = 21;
     LookAtFolder look_at_folder = 24;
     TrustFolder trust_folder = 25;
+    ListModels list_models = 27;
   }
 }
 
@@ -313,6 +315,12 @@ message Command {
 message LookAtFolder {
   string cwd = 1;
   string harness = 2;           // empty: the node's first
+}
+
+// Which models a harness has under the machine's own login: in `CommandResult.models`. Node-level. A node before 0.32 has no such
+// command, and is not asked.
+message ListModels {
+  string harness = 1;           // empty: the node's first
 }
 
 // Trusts what was `seen` there, or with nothing seen takes trust back. `Command.by` is who does. The answer is as for
@@ -571,4 +579,5 @@ message CommandResult {
   // machine itself, it is that one's and not the command's.
   string session_id = 19;
   saarthi.control.v2.Folder folder = 20; // LookAtFolder and TrustFolder only
+  saarthi.control.v2.ModelsResponse models = 21; // ListModels only
 }

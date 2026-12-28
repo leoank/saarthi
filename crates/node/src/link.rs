@@ -655,6 +655,7 @@ pub(crate) async fn act(
     let mut wanted = None;
     let mut carried = Carried::default();
     let mut folder = None;
+    let mut models = None;
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
@@ -813,6 +814,10 @@ pub(crate) async fn act(
                 String::new()
             })
         }
+        Some(command::Action::ListModels(l)) => spawner.models(&l.harness).await.map(|all| {
+            models = Some(told(all));
+            String::new()
+        }),
         Some(command::Action::Probe(_)) => Err("a probe is run apart".into()),
         Some(command::Action::ListShells(_)) | Some(command::Action::KillShell(_)) if holder.is_none() => {
             Err(Refusal::unsupported("terminal", "this node offers no terminal: it runs without --terminal"))
@@ -865,6 +870,7 @@ pub(crate) async fn act(
         memory_added: carried.added,
         memory_kept: carried.kept,
         folder,
+        models,
         ..Default::default()
     };
     match refusal {
@@ -930,6 +936,22 @@ async fn answer_question(
     }
     let picks = answers.answers.into_iter().map(|(q, v)| (q, v.values)).collect();
     controls.of(id, by).await.answer(&picks).await
+}
+
+/// The models of a harness as the hub is told of them.
+fn told(all: saarthi_harness::Listed) -> saarthi_proto::control::v2::ModelsResponse {
+    let model = |m: saarthi_harness::ListedModel| saarthi_proto::control::v2::Model {
+        id: m.id,
+        name: m.name,
+        efforts: m.efforts,
+        context: m.context,
+        ..Default::default()
+    };
+    saarthi_proto::control::v2::ModelsResponse {
+        models: all.models.into_iter().map(model).collect(),
+        usual: all.usual,
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]

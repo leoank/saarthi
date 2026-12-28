@@ -207,12 +207,12 @@ revoked: `ls nodes --all` alone has it.
 }
 ```
 
-**model**: `models`.
+**model**: `models`. `context` is there where it is known.
 
 ```json
 {
   "id": "claude-opus-5-6", "name": "Claude Opus 5.6", "line": "opus", "efforts": ["low", "high"],
-  "created_ms": 1797811200000
+  "context": 1000000, "created_ms": 1797811200000
 }
 ```
 

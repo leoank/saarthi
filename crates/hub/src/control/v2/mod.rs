@@ -4,6 +4,7 @@
 mod admin;
 mod count;
 mod hub;
+mod models;
 mod nodes;
 mod requests;
 mod rest;

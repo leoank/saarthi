@@ -55,21 +55,31 @@ message ShareAccountRequest {
   bool ends = 3;                // from their next request on, whatever they are at
 }
 
+// Of an account; or for a start of an agent on a machine; or of a session, as it goes on.
 message ModelsRequest {
-  string account = 1;           // empty: the first the caller may see
+  // Empty: the first the caller may see, or for a start what is usual there; for a start also `local`.
+  string account = 1;
+  // A hub of before revision 4 reads neither of these, and would give an account's list for whatever is asked.
+  string node = 2;
+  string harness = 3;           // empty: the machine's first
+  string session = 4;           // with nothing else
 }
 
 message ModelsResponse {
-  string account = 1;
+  string account = 1;           // whose they are: `local` for the machine's own login
   repeated Model models = 2;
+  string usual = 3;             // the one that a start takes that names none; empty: the agent does not say
+  // Why there is no list, in words: what can be offered then is to type a name, and never another account's list.
+  string unlisted = 4;
 }
 
 message Model {
-  string id = 1;                // `claude-opus-5-6`
+  string id = 1;                // as a start takes it: `claude-opus-5-6`, `openai/gpt-5.5` of Pi's own
   string name = 2;              // `Claude Opus 5.6`
   string line = 3;              // `opus`, the alias of its newest
-  repeated string efforts = 4;
+  repeated string efforts = 4;  // none: it has none
   int64 created_ms = 5;
+  uint64 context = 6;           // tokens that it reads; 0: not said
 }
 
 // Who may use how much of an account, and what they have used (ADR-0111). They hold what goes through the hub's

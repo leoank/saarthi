@@ -425,7 +425,7 @@ pub struct Command {
     pub for_session: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27"
     )]
     pub action: ::core::option::Option<command::Action>,
 }
@@ -475,6 +475,8 @@ pub mod command {
         LookAtFolder(super::LookAtFolder),
         #[prost(message, tag = "25")]
         TrustFolder(super::TrustFolder),
+        #[prost(message, tag = "27")]
+        ListModels(super::ListModels),
     }
 }
 /// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
@@ -484,6 +486,14 @@ pub struct LookAtFolder {
     pub cwd: ::prost::alloc::string::String,
     /// empty: the node's first
     #[prost(string, tag = "2")]
+    pub harness: ::prost::alloc::string::String,
+}
+/// Which models a harness has under the machine's own login: in `CommandResult.models`. Node-level. A node before 0.32 has no such
+/// command, and is not asked.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListModels {
+    /// empty: the node's first
+    #[prost(string, tag = "1")]
     pub harness: ::prost::alloc::string::String,
 }
 /// Trusts what was `seen` there, or with nothing seen takes trust back. `Command.by` is who does. The answer is as for
@@ -880,6 +890,9 @@ pub struct CommandResult {
     /// LookAtFolder and TrustFolder only
     #[prost(message, optional, tag = "20")]
     pub folder: ::core::option::Option<super::super::control::v2::Folder>,
+    /// ListModels only
+    #[prost(message, optional, tag = "21")]
+    pub models: ::core::option::Option<super::super::control::v2::ModelsResponse>,
 }
 /// Generated client implementations.
 pub mod node_service_client {

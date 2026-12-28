@@ -15,6 +15,7 @@
 
 mod copies;
 mod given;
+mod models;
 mod probe;
 mod roots;
 
@@ -81,6 +82,7 @@ pub struct Spawner {
     /// The token name each running session under one of the hub's tokens sends its API
     /// requests under, by id, which a switch changes (ADR-0086).
     accounts: Mutex<HashMap<String, crate::claude_api::AccountName>>,
+    asked_models: models::Asked,
     /// The hub, when the node links to one: through it a session under one of its tokens reaches the
     /// Claude API (ADR-0051), and from it a transcript comes that this node lacks.
     hub: Option<Arc<HubClient>>,
@@ -210,6 +212,7 @@ impl Spawner {
             there: Default::default(),
             homes: Default::default(),
             accounts: Mutex::new(HashMap::new()),
+            asked_models: Default::default(),
             answers: Mutex::new(HashMap::new()),
             suggest: std::sync::atomic::AtomicBool::new(true),
             hub,

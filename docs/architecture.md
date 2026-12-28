@@ -491,7 +491,7 @@ machine's login (ADR-0046).
 
 **What the hub knows of an account**: a fingerprint, when it was first seen, its expiry (a year,
 or set by hand) with one reminder a month before, its default model, its models from the
-Models API, kept an hour (ADR-0093), and its 5-hour and 7-day windows. The usage endpoint
+Models API, kept an hour (ADR-0093); those of an agent under a machine's own login its node asks the agent for (`spawner/models.rs`), and where nobody can say, that is said (`control/v2/models.rs`). And of its 5-hour and 7-day windows what was heard last. The usage endpoint
 refuses a setup-token ([[EXP-20261110-g5mht5]]), so the windows come from the rate-limit
 headers of the answers the hub relays, and from `rate_limit` events (ADR-0042). With
 `--usage-probe-node`, one node runs a throwaway Haiku turn for each idle account about every

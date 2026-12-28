@@ -1493,7 +1493,9 @@ async fn what_a_caller_may_not_see_is_not_there_for_it() {
         said.push(nodes.health(req(HealthRequest { node: node.into(), since_ms: 0 })).await.unwrap_err());
     }
     for account in ["work", "nothing"] {
-        said.push(accounts.models(req(ModelsRequest { account: account.into() })).await.unwrap_err());
+        said.push(
+            accounts.models(req(ModelsRequest { account: account.into(), ..Default::default() })).await.unwrap_err(),
+        );
         let set = SetAccountDefaultsRequest { name: account.into(), ..Default::default() };
         said.push(accounts.set(req(set)).await.unwrap_err());
     }
