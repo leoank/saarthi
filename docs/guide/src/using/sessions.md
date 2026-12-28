@@ -119,9 +119,9 @@ profile's token), as `claude -p` with its input and output owned by the node, so
 - it ends if the node daemon stops, and you cannot attach a terminal to it while it
   runs. Afterwards `claude --resume` in its directory continues it.
 
-A session of [Pi](../setup/node.md#pi) is much the same. **Your own Pi extensions are not there**, nor the project's: saarthi loads its own alone, which asks you before a call runs, as another could change the call after you allowed it. In a terminal `pi` has them as always.
+A session of [Pi](../setup/node.md#pi) is much the same. **Your own Pi extensions are not there**, nor the project's: saarthi loads its own alone, which asks you before a call runs, as another could change the call after you allowed it. In a terminal `pi` has them as always. Its mode is known from the start and switched as Claude's is, to *bypass* too.
 
-A session of [Codex](../setup/node.md#codex) is started in a sandbox alone and asks before each command and each change, reading included, by its own rules.
+A session of [Codex](../setup/node.md#codex) is started in a sandbox alone and asks before each command and each change, reading included, by its own rules. Its mode, *ask* or *bypass*, is switched between two turns.
 
 ## A session
 

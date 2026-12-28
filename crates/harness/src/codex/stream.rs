@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use super::{MODES, TRIED};
+use super::{MODES, POLICIES, RUNS_IN, TRIED};
 use crate::fact::{Body, Mark, Reason, Status};
 use crate::{Answer, Answering, Control, Decision, Driver, Gate, Launch, Sent, Signal};
 
@@ -18,6 +18,7 @@ enum Asked {
     /// What was to go to the turn at work, which may be over by then.
     Steer(String),
     Switch(String),
+    Mode,
 }
 
 pub(super) struct Server {
@@ -25,6 +26,8 @@ pub(super) struct Server {
     /// What the thread is asked to be, and has to say that it is.
     thread: Value,
     policy: &'static str,
+    /// The rules that it was asked to go by next, and the reply that waits for its word that it does.
+    switches: Option<(&'static str, String)>,
     resumed: bool,
     /// The text of the file with the person's login.
     login: String,
@@ -93,7 +96,7 @@ fn number(version: &str) -> Vec<u32> {
 
 impl Server {
     pub fn new(l: &Launch) -> Self {
-        let policy = if l.mode == MODES[1] { "never" } else { "untrusted" };
+        let policy = POLICIES[usize::from(l.mode == MODES[1])];
         let project = match l.project.trim() {
             "" => String::new(),
             text => format!("The AGENTS.md of this directory, as it was when the session began:\n\n{text}"),
@@ -110,6 +113,7 @@ impl Server {
             id: l.id.into(),
             thread,
             policy,
+            switches: None,
             resumed: l.resume,
             login: l.login.into(),
             ready: false,
@@ -182,6 +186,15 @@ impl Server {
             (Asked::Switch(to), why) => {
                 vec![Signal::Reply { to, result: why.map_or(Ok(Answer::Done), Err) }]
             }
+            (Asked::Mode, Some(why)) => {
+                let waits = self.switches.take();
+                waits.map(|(_, to)| Signal::Reply { to, result: Err(why) }).into_iter().collect()
+            }
+            // It says itself which they are now, but of those that it goes by already.
+            (Asked::Mode, None) => {
+                let same = self.switches.take_if(|(policy, _)| *policy == self.policy);
+                same.map(|(_, to)| Signal::Reply { to, result: Ok(self.is_in()) }).into_iter().collect()
+            }
             (Asked::Start | Asked::Steer(_), None) => Vec::new(),
             (_, Some(why)) => Self::unfit(why),
             (Asked::Hello, None) => self.hello(r),
@@ -229,7 +242,7 @@ impl Server {
             return Self::unfit("Codex did not take the rules by which it is to ask, so nothing was sent to it".into());
         }
         self.ready = true;
-        let mut out = vec![Signal::Ready { session: None, caps: None }];
+        let mut out = vec![Signal::Ready { session: None, caps: None }, self.mode()];
         if self.version != TRIED {
             out.push(Signal::Note(format!(
                 "This is Codex {}, and saarthi was tried with {TRIED} alone. Whether this one asks before every command and \
@@ -248,6 +261,14 @@ impl Server {
         let waited = std::mem::take(&mut self.waiting);
         out.extend(self.sent(waited));
         out
+    }
+
+    fn is_in(&self) -> Answer {
+        Answer::Mode(RUNS_IN[usize::from(self.policy == POLICIES[1])].into())
+    }
+
+    fn mode(&self) -> Signal {
+        fact(Body::Mode(RUNS_IN[usize::from(self.policy == POLICIES[1])].into()))
     }
 
     /// Something of its own for us. What nobody here knows is refused, and not left open.
@@ -290,6 +311,18 @@ impl Server {
             return Vec::new();
         }
         match method {
+            "thread/settings/updated" => {
+                let is = &p["threadSettings"];
+                let now =
+                    POLICIES.into_iter().find(|p| is["approvalPolicy"] == *p && is["approvalsReviewer"] == "user");
+                let Some(now) = now else { return Vec::new() };
+                self.policy = now;
+                let mut out = vec![self.mode()];
+                if let Some((_, to)) = self.switches.take_if(|(policy, _)| *policy == now) {
+                    out.push(Signal::Reply { to, result: Ok(self.is_in()) });
+                }
+                out
+            }
             "turn/started" => {
                 let turn = p["turn"]["id"].as_str().unwrap_or_default().to_string();
                 self.running.clear();
@@ -408,7 +441,21 @@ impl Driver for Server {
                 }
                 Sent { lines, reply: None }
             }
-            Control::Mode(_) => return Err("Codex keeps the permission mode that it was started in".into()),
+            // It takes other rules for the turns that come. Of one at work the session would say what is not so yet.
+            Control::Mode(_) if self.turn.is_some() || self.starting => {
+                return Err(
+                    "Codex takes another mode between two turns: wait for the end of this one, or interrupt it".into(),
+                );
+            }
+            Control::Mode(mode) => {
+                let at = RUNS_IN.iter().zip(MODES).position(|(runs, starts)| [*runs, starts].contains(&mode));
+                let policy =
+                    POLICIES[at.ok_or_else(|| format!("{mode} is no mode of Codex's: {}", RUNS_IN.join(", ")))?];
+                let to = format!("mode-{}", self.count);
+                self.switches = Some((policy, to.clone()));
+                let params = json!({"threadId": self.id, "approvalPolicy": policy, "approvalsReviewer": "user"});
+                Sent { lines: vec![self.ask("thread/settings/update", params, Asked::Mode)], reply: Some(to) }
+            }
             Control::TaskOutput(_) | Control::StopTask(_) => return Err("Codex tells of no background tasks".into()),
         })
     }
@@ -515,7 +562,7 @@ mod tests {
         let had = || json!({"account": {"type": "apiKey"}, "requiresOpenaiAuth": true});
         let (_, out, asked) = shaken(KEY, TRIED, had(), "untrusted");
         assert!(
-            matches!(&out[..], [Signal::Ready { .. }, Signal::Note(n), Signal::Say(_)] if n.contains("asks before"))
+            matches!(&out[..], [Signal::Ready { .. }, Signal::Fact(_), Signal::Note(n), Signal::Say(_)] if n.contains("asks before"))
         );
         let methods: Vec<_> = asked.iter().map(|a| a["method"].as_str().unwrap()).collect();
         let all = ["initialize", "initialized", "account/login/start", "account/read", "thread/resume", "turn/start"];
@@ -527,7 +574,7 @@ mod tests {
 
         // Of one that nobody tried it is said.
         let (_, out, _) = shaken(KEY, "0.181.2", had(), "untrusted");
-        assert!(matches!(&out[1], Signal::Note(n) if n.contains("not known") && n.contains("0.181.2")));
+        assert!(matches!(&out[2], Signal::Note(n) if n.contains("not known") && n.contains("0.181.2")));
         for (login, version, account, policy, why) in [
             (KEY, "0.179.9", had(), "untrusted", "0.179.9"),
             (KEY, "", had(), "untrusted", "does not say"),

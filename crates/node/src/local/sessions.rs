@@ -278,7 +278,7 @@ impl sessions_server::Sessions for Local {
             profile: s.profile,
             last_line_id: String::new(),
             harness_session: s.harness_session,
-            permission_mode: self.kept_mode(&s.harness, &s.permission_mode),
+            permission_mode: self.goes_on_in(&s.harness, &s.permission_mode),
             harness: s.harness,
             bounds: Some(kept.and_then(|k| k.how.bounds).unwrap_or_default()),
             extras: r.extras,
@@ -458,7 +458,17 @@ impl sessions_server::Sessions for Local {
 }
 
 impl Local {
-    /// The mode that a session goes on in, as the hub has it (`kept_mode` there): one it was started in that nothing
+    /// The mode that a session is gone on with in, as the hub has it (`goes_on_in` there).
+    fn goes_on_in(&self, harness: &str, mode: &str) -> String {
+        match self.parts.sessions.harness_called(harness) {
+            Ok(h) if !h.usual_mode().is_empty() => {
+                h.start_of(if mode.is_empty() { h.usual_mode() } else { mode }).to_string()
+            }
+            _ => self.kept_mode(harness, mode),
+        }
+    }
+
+    /// The mode that a session is kept in, as the hub has it (`kept_mode` there): one it was started in that nothing
     /// switches to.
     fn kept_mode(&self, harness: &str, mode: &str) -> String {
         let Ok(harness) = self.parts.sessions.harness_called(harness) else { return String::new() };
