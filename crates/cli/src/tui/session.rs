@@ -164,7 +164,7 @@ fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
         };
         (0..high).map(row).collect()
     };
-    let across = |width: usize| Line::from("─".repeat(width)).ink(t::rule());
+    let across = |width: usize| Line::from(Span::styled("─".repeat(width), t::rule()));
     let mut out = Vec::new();
     if let Some(columns) = table_columns(of.clone(), width as u32, GAP as u32) {
         let row = |cells: &[markdown::TableCell], base: Style| {
@@ -221,7 +221,7 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
                 Span::styled("│ ", t::edge()),
             )),
             BlockKind::Table => out.extend(b.table.iter().flat_map(|of| table(of, width))),
-            BlockKind::Rule => out.push(Line::from("─".repeat(width)).ink(t::rule())),
+            BlockKind::Rule => out.push(Line::from(Span::styled("─".repeat(width), t::rule()))),
             BlockKind::Code => {
                 // On its own ground as wide as the text's, a cell in from its edge.
                 for l in b.text.lines() {
@@ -1642,6 +1642,8 @@ mod tests {
             "old.rs        9  reads the old format",
         ];
         assert_eq!(letters(text, 60), wide);
+        // Its own ink, which is kept where a line is put into another.
+        assert_eq!(markdown(text, 60)[1].spans[0].style, t::rule());
         let narrow = [
             "file      lines  what it does",
             &"─".repeat(36),
