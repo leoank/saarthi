@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What is told of a real shell of Claude Code's that is stopped through the hub
 asks: What is told of a real shell of Claude Code's that is stopped through the hub                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "it is gone at once with what it had started, and is told as stopped; the session goes on (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded            # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261228-39sbs7]
 created: 2026-12-28
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness, shells]
@@ -38,4 +39,4 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261228-5fyrdg]]: P1 to P5 hold, and nothing had to be mended. Of a shell under `saarthi run`, at a terminal, nothing is said here: there Claude is asked in words to stop it. Nor of Linux.
