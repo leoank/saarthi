@@ -24,11 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.saarthi_core.BackgroundTask
@@ -67,6 +68,7 @@ import uniffi.saarthi_core.WrittenSpan
 import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.shownText
 import uniffi.saarthi_core.span
+import androidx.compose.runtime.derivedStateOf
 
 /** How a shell stands, by the design's signs. */
 @Composable
@@ -133,7 +135,7 @@ private fun shellsNow(model: AgentsModel, s: SessionInfo): List<BackgroundTask> 
     var told by remember(s.id) { mutableStateOf<Map<String, BackgroundTask>>(emptyMap()) }
     WhileShown(s.id, model.conn.link) {
         while (true) {
-            runCatching { model.conn.connection?.tasks(s.id) }.getOrNull()?.let { all -> told = all.associateBy { it.id } }
+            runCatching { model.conn.connection?.tasks(s.id) }.getOrNull()?.let { all -> Stir.still(); told = all.associateBy { it.id } }
             delay(3_000)
         }
     }
@@ -147,14 +149,13 @@ private fun shellsNow(model: AgentsModel, s: SessionInfo): List<BackgroundTask> 
 internal fun ShellsList(model: AgentsModel, s: SessionInfo, modifier: Modifier, steps: (() -> Unit)? = null) {
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
     val tasks = shellsNow(model, s)
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    WhileShown { while (true) { delay(1_000); now = System.currentTimeMillis() } }
+    val now = clock()
     val at = tasks.indexOfFirst { it.id == shown }
     val p = paint
     OnBack(at >= 0) { shown = null }
     // The next time it begins with the list again.
     val seen = LocalShown.current
-    LaunchedEffect(seen.value) { if (!seen.value) { Stir.still(); shown = null } }
+    LaunchedEffect(Unit) { snapshotFlow { seen.value }.collectLatest { if (!it) { Stir.still(); shown = null } } }
     Column(modifier) {
         if (at >= 0) {
             fun to(step: Int) = { shown = tasks[(at + step).mod(tasks.size)].id }
@@ -162,11 +163,11 @@ internal fun ShellsList(model: AgentsModel, s: SessionInfo, modifier: Modifier, 
             return@Column
         }
         Headline(Pane.Shells, Modifier.padding(top = 34.dp, bottom = 10.dp), english = "background", note = tasks.count { it.status == "running" }.let { if (it > 0) "$it running" else "none runs" }, end = steps?.let { { Quiet("steps", "Show the steps", Modifier.padding(start = 16.dp), onClick = it) } })
-        LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(bottom = 16.dp)) {
+        LazyColumn(Modifier.weight(1f, fill = false).grows(), contentPadding = PaddingValues(bottom = 16.dp)) {
             items(tasks, key = { it.id }) { t ->
                 Lines(Modifier.press("What it wrote") { shown = t.id }, foot = 17.dp, hang = true) {
                     Line(Modifier.step(25.dp), sign = { Stands(t.status) }) { Words(shownName(t.description).ifEmpty { "a shell" }, strong = true, lines = 2) }
-                    Line(Modifier.step(20.dp)) { Words(shellSays(t, now), color = if (t.status == "failed") p.bad else p.textSoft, lines = 2) }
+                    Line(Modifier.step(20.dp)) { Says(t, now, if (t.status == "failed") p.bad else p.textSoft) }
                     // Of one that failed what went wrong first, where a line says so.
                     val said = if (t.status == "failed") t.firstError.ifEmpty { t.lastLine } else t.lastLine
                     if (said.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(shownText(said), color = p.textDim) }
@@ -178,8 +179,15 @@ internal fun ShellsList(model: AgentsModel, s: SessionInfo, modifier: Modifier, 
     }
 }
 
+/** How a shell goes on: words that alone go on with the time. */
 @Composable
-internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, up: Boolean, raise: () -> Unit, dismiss: () -> Unit) = Sheet(dismiss, up, raise) { ShellsList(model, s, Modifier.fillMaxHeight(0.92f)) }
+private fun Says(t: BackgroundTask, now: State<Long>, color: Color, more: String = "") {
+    val said by remember(t) { derivedStateOf { shellSays(t, now.value) } }
+    Words(said + more, color = color, lines = 2)
+}
+
+@Composable
+internal fun ShellsSheet(model: AgentsModel, s: SessionInfo, up: () -> Boolean, raise: () -> Unit, dismiss: () -> Unit) = Sheet(dismiss, up, raise) { ShellsList(model, s, Modifier.fillMaxHeight(0.92f)) }
 
 /** A line of what a shell wrote, once for as many [times] as it stands there in a row. */
 internal class Wrote(val line: WrittenLine, val text: String, val times: Int)
@@ -251,7 +259,7 @@ internal fun addressIn(lines: List<String>): String? = lines.asReversed().firstN
 
 /** One shell: what it wrote, the last of it first and followed until one scrolls up; under it what runs, folded; and what one can do. */
 @Composable
-private fun ColumnScope.ShellPage(model: AgentsModel, s: SessionInfo, t: BackgroundTask, now: Long, back: () -> Unit, before: (() -> Unit)?, next: (() -> Unit)?) {
+private fun ColumnScope.ShellPage(model: AgentsModel, s: SessionInfo, t: BackgroundTask, now: State<Long>, back: () -> Unit, before: (() -> Unit)?, next: (() -> Unit)?) {
     val p = paint
     val conn = model.conn
     val running = t.status == "running"
@@ -277,7 +285,7 @@ private fun ColumnScope.ShellPage(model: AgentsModel, s: SessionInfo, t: Backgro
         Box(Modifier.weight(1f).press("Back to the shells", onClick = back)) {
             Lines(foot = 9.dp, hang = true) {
                 Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(shownName(t.description).ifEmpty { "a shell" }, strong = true, lines = 2) }
-                Line(Modifier.step(20.dp)) { Words(shellSays(t, now) + if (running && lines != null && lines.isEmpty() && t.wroteMs <= 0) ", has written nothing" else "", color = if (t.status == "failed") p.bad else p.textDim, lines = 2) }
+                Line(Modifier.step(20.dp)) { Says(t, now, if (t.status == "failed") p.bad else p.textDim, if (running && lines != null && lines.isEmpty() && t.wroteMs <= 0) ", has written nothing" else "") }
             }
         }
         if (before != null) GlyphButton("up", "The shell before", p.text, modifier = Modifier.padding(top = 5.dp), before = 14.dp, after = 14.dp, onClick = before)

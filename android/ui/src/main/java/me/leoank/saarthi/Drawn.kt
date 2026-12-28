@@ -67,7 +67,7 @@ internal class Shapes private constructor(o: JSONObject) {
 
     companion object {
         private var read: Shapes? = null
-        fun of(context: Context): Shapes =
+        @Synchronized fun of(context: Context): Shapes =
             read ?: Shapes(JSONObject(context.resources.openRawResource(R.raw.shapes).bufferedReader().use { it.readText() })).also { read = it }
     }
 }
@@ -75,6 +75,12 @@ internal class Shapes private constructor(o: JSONObject) {
 private fun path(d: String): Path = PathParser().parsePathString(d).toPath().apply { fillType = PathFillType.EvenOdd }
 private fun JSONArray.f(i: Int) = getDouble(i).toFloat()
 private fun JSONArray.shapes() = List(length()) { Shape(getJSONObject(it)) }
+
+/** Reads the drawings and cuts the Hindi words of the pages, on whatever thread: that takes some frames, and is done while the hub is still asked. */
+fun drawAhead(context: Context) {
+    Shapes.of(context)
+    Hindi.ahead(context)
+}
 
 @Composable
 internal fun shapes(): Shapes = LocalContext.current.let { remember { Shapes.of(it) } }

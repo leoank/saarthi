@@ -10,5 +10,6 @@ class SaarthiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         uniffiEnsureInitialized()
+        kotlin.concurrent.thread(name = "drawings") { drawAhead(this) }
     }
 }

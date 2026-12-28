@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -108,7 +109,8 @@ fun Frame(lit: (() -> Float)?, place: Whereabouts = LocalWhereabouts.current, fo
                 .padding(top = top + HALF, bottom = if (typing) 0.dp else bottom + HALF),
         ) {
             Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars).then(if (typing) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars))) { content() }
-            if (foot != null && !typing) foot()
+            // It stays there under the keyboard, without a place, and is not made anew each time that goes.
+            if (foot != null) Box(Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, if (typing) 0 else p.height) { if (!typing) p.place(0, 0) } }) { foot() }
         }
         // The lower border on a layer of its own: its light passes from tab to tab and the page is not drawn again.
         if (!typing) Spacer(

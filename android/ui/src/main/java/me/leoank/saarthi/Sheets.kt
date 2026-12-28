@@ -29,6 +29,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -50,7 +55,6 @@ import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -72,7 +76,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 
 /** The sheets that are up, in the app's own window (ADR-0118), and those that are ready to be. */
-class Sheets internal constructor() { internal val all = mutableStateListOf<Raised>() }
+class Sheets internal constructor() {
+    internal val all = mutableStateListOf<Raised>()
+    internal val anyUp = derivedStateOf { all.any { it.up.value } }
+    /** The one that lies over the others, of those that are [what]. */
+    internal fun top(what: (Raised) -> Boolean) = all.filter(what).maxByOrNull { it.nth }
+}
 
 private val LocalSheets = staticCompositionLocalOf<Sheets> { error("a sheet needs a SheetHost around it") }
 
@@ -84,6 +93,9 @@ internal class Raised(val id: Int) {
     var content by mutableStateOf<@Composable ColumnScope.() -> Unit>({})
     /** It is up, or on its way there; else it is down, or on its way. */
     val up = mutableStateOf(false)
+    /** The how manieth it was to be raised: it lies over those before it. */
+    var nth by mutableIntStateOf(0)
+    val pieces = Pieces()
     /** Whoever has it is still there: it is kept as it is while it is down. */
     var had = true
     /** Where its border is, in the window's pixels. */
@@ -140,27 +152,29 @@ fun SheetHost(notices: SnackbarHostState, content: @Composable () -> Unit) {
     val sheets = remember { Sheets() }
     CompositionLocalProvider(LocalSheets provides sheets, LocalBrim provides remember { Brim() }) {
         Box(Modifier.fillMaxSize().then(remember { Stir.watch() }).then(remember { sheets.caught() })) {
-            val up by remember { derivedStateOf { sheets.all.any { it.up.value } } }
             // What lies under one is not there for a screen reader.
-            Box(Modifier.fillMaxSize().then(if (up) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
+            Box(Modifier.fillMaxSize().told { !sheets.anyUp.value }) { content() }
             // By themselves, after the pages: as a phone is unfolded a page moves to another place on the screen, and what it had given a sheet to
             // hold was made anew in the middle of that, which ended the app.
             SubcomposeLayout(Modifier.fillMaxSize()) { c ->
-                val all = subcompose(Unit) { sheets.all.forEachIndexed { i, r -> key(r) { Standing(r, under = { sheets.all.take(i).lastOrNull { it.up.value } }) { if (!r.up.value && !r.had) sheets.all.remove(r) } } } }.map { it.measure(c) }
+                val all = subcompose(Unit) { for (r in sheets.all) key(r) { Standing(r, sheets) } }.map { it.measure(c) }
                 layout(c.maxWidth, c.maxHeight) { for (one in all) one.place(0, 0) }
             }
             // What the page under them says at its foot or its head lies under them: that a fork was refused, for one.
-            if (up) Notices(notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
+            Said(sheets, notices, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
         }
     }
 }
+
+@Composable
+private fun Said(sheets: Sheets, notices: SnackbarHostState, modifier: Modifier) { if (sheets.anyUp.value) Notices(notices, modifier) }
 
 /** A touch beside the sheet that is up lets it go, from the moment that it is asked for: it is taken here, before what is made of the sheet can
  *  take it. One that goes down lets every touch through to what comes; but a finger that draws on it takes hold of it, and may bring it back. */
 private fun Sheets.caught(): Modifier = Modifier.pointerInput(this) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val top = all.lastOrNull { it.up.value }
+        val top = top { it.up.value }
         if (top != null && !top.stands.isNaN() && (down.position.y < top.stands || down.position.x !in top.sides)) {
             var still = true
             while (true) {
@@ -172,8 +186,8 @@ private fun Sheets.caught(): Modifier = Modifier.pointerInput(this) {
             if (still && top.up.value) top.dismiss()
             return@awaitEachGesture
         }
-        val r = all.lastOrNull { it.seen && !it.up.value && it.raise != null } ?: return@awaitEachGesture
-        if (all.any { it.up.value } || down.position.y < r.line.at) return@awaitEachGesture
+        val r = top { it.seen && !it.up.value && it.raise != null } ?: return@awaitEachGesture
+        if (anyUp.value || down.position.y < r.line.at) return@awaitEachGesture
         val fingers = VelocityTracker()
         var drawn = 0f
         while (true) {
@@ -199,19 +213,15 @@ private fun Sheets.caught(): Modifier = Modifier.pointerInput(this) {
 /** A sheet with the page's two borders and corners; the page behind it dims to 28%. Its border comes from where the one of
  *  the pane at the page's foot stands, or of the sheet whose place it takes, and goes back there; what it holds hangs on that border. There as
  *  long as whoever asks for it is, or with [up] while that says so: then it is made while nothing moves, stays as it is while it is down, and
- *  [raise] brings it back where a finger does. */
+ *  [raise] brings it back where a finger does. Only here [up] is asked: whoever has the sheet is not made anew as it comes and goes. */
 @Composable
-fun Sheet(dismiss: () -> Unit, up: Boolean = true, raise: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    // It goes with the page that it is of.
-    val seen = LocalShown.current.value
-    if (up && !seen) LaunchedEffect(Unit) { dismiss() }
-    val now = up && seen
-    var made by remember { mutableStateOf(now) }
-    if (now) made = true
-    if (!made) {
-        if (seen) LaunchedEffect(Unit) { Stir.still(1000); Stir.meanwhile { made = true } }
-        return
-    }
+fun Sheet(dismiss: () -> Unit, up: () -> Boolean = { true }, raise: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shown = LocalShown.current
+    val asked by rememberUpdatedState(up)
+    val now = remember { derivedStateOf { asked() && shown.value } }
+    val made = remember { mutableStateOf(Snapshot.withoutReadObservation { now.value }) }
+    WithItsPage({ asked() && !shown.value }, dismiss)
+    if (!made.value) return Readies(now, shown, made)
     val sheets = LocalSheets.current
     val locals = currentCompositionLocalContext
     val away = LocalFocusManager.current
@@ -224,19 +234,38 @@ fun Sheet(dismiss: () -> Unit, up: Boolean = true, raise: (() -> Unit)? = null, 
     r.content = content
     DisposableEffect(r) {
         r.had = true
-        if (r !in sheets.all) sheets.all.add(0, r)
+        if (r !in sheets.all) sheets.all.add(r)
         onDispose {
             r.had = false
             if (r.up.value) { r.up.value = false; away.clearFocus() }
             if (!r.seen) sheets.all.remove(r)
         }
     }
-    DisposableEffect(r, now) {
-        if (now) {
+    Raises(r, sheets, now)
+}
+
+/** It goes with the page that it is of. */
+@Composable
+private fun WithItsPage(left: () -> Boolean, dismiss: () -> Unit) { if (left()) LaunchedEffect(Unit) { dismiss() } }
+
+/** A sheet that nobody asked for yet is made while nothing moves, once its page is there. */
+@Composable
+private fun Readies(now: State<Boolean>, shown: State<Boolean>, made: MutableState<Boolean>) {
+    val wanted = now.value
+    val seen = shown.value
+    LaunchedEffect(wanted, seen) { if (wanted) made.value = true else if (seen) Stir.meanwhile { made.value = true } }
+}
+
+@Composable
+private fun Raises(r: Raised, sheets: Sheets, now: State<Boolean>) {
+    val away = LocalFocusManager.current
+    val up = now.value
+    DisposableEffect(r, up) {
+        if (up) {
             away.clearFocus()
             // The place of one that goes is taken.
-            if (!r.seen) sheets.all.lastOrNull { it !== r && it.seen && !it.up.value }?.let { r.takes(it); if (!it.had) sheets.all.remove(it) }
-            if (sheets.all.last() !== r) { sheets.all.remove(r); sheets.all += r }
+            if (!r.seen) sheets.top { it !== r && it.seen && !it.up.value }?.let { r.takes(it); if (!it.had) sheets.all.remove(it) }
+            r.nth = sheets.all.maxOf { it.nth } + 1
             r.up.value = true
         } else if (r.up.value) {
             r.up.value = false
@@ -247,14 +276,15 @@ fun Sheet(dismiss: () -> Unit, up: Boolean = true, raise: (() -> Unit)? = null, 
 }
 
 @Composable
-private fun Standing(r: Raised, under: () -> Raised?, gone: () -> Unit) {
+private fun Standing(r: Raised, sheets: Sheets) {
     val p = paint
     val s = shapes()
     val brim = LocalBrim.current
     val scope = rememberCoroutineScope()
-    val up = r.up.value
-    r.line.Runs { r.rests(); gone() }
-    BackHandler(up) { r.dismiss() }
+    fun under() = sheets.top { it.up.value && it.nth < r.nth }
+    r.line.Runs { r.rests(); if (!r.up.value && !r.had) sheets.all.remove(r) }
+    Leaves(r)
+    LaunchedEffect(r) { r.pieces.come { r.up.value } }
     val foot = maxOf(36.dp, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp)
     val clock = WindowInsets.statusBars.getTop(LocalDensity.current)
     val fast = 900 * LocalDensity.current.density
@@ -288,16 +318,16 @@ private fun Standing(r: Raised, under: () -> Raised?, gone: () -> Unit) {
     val layer = rememberGraphicsLayer()
     // Where it stands, its left and its top.
     val at = remember { mutableStateOf(Offset.Zero) }
-    Box(Modifier.fillMaxSize().layout { m, c -> val all = m.measure(c); layout(all.width, all.height) { all.place(0, if (r.seen) 0 else away(all.height)) } }.then(if (up) Modifier else Modifier.clearAndSetSemantics {})) {
+    Box(Modifier.fillMaxSize().layout { m, c -> val all = m.measure(c); layout(all.width, all.height) { all.place(0, if (r.seen) 0 else away(all.height), r.nth.toFloat()) } }.told { r.up.value }) {
         Box(
             Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * r.there())) }
-                .then(if (up) Modifier.semantics { onClick("Close it") { r.dismiss(); true } } else Modifier),
+                .semantics { onClick("Close it") { r.dismiss(); true } },
         )
         Box(Modifier.matchParentSize().imePadding().drawWithContent { drawContent(); if (!r.up.value) translate(at.value.x, at.value.y) { drawLayer(layer) } }) {
             Column(
                 Modifier
                     .layout { m, c ->
-                        val pane = m.measure(c.copy(minWidth = 0, maxWidth = minOf(c.maxWidth, 640.dp.roundToPx()), minHeight = 0, maxHeight = (c.maxHeight - clock).coerceAtLeast(0)))
+                        val pane = traced("sheet") { m.measure(c.copy(minWidth = 0, maxWidth = minOf(c.maxWidth, 640.dp.roundToPx()), minHeight = 0, maxHeight = (c.maxHeight - clock).coerceAtLeast(0))) }
                         high = pane.height
                         layout(c.maxWidth, c.maxHeight) {
                             val x = (c.maxWidth - pane.width) / 2
@@ -341,7 +371,11 @@ private fun Standing(r: Raised, under: () -> Raised?, gone: () -> Unit) {
                     .layout { m, c -> val held = m.measure(c); layout(held.width, held.height) { held.place(0, (r.line.at - r.stands).let { if (it.isNaN()) 0 else it.roundToInt() }) } }
                     .graphicsLayer { alpha = Moves.veil(r.there()) }
                     .fillMaxWidth(),
-            ) { r.locals?.let { CompositionLocalProvider(it) { CompositionLocalProvider(LocalShown provides r.up) { r.content(this) } } } }
+            ) { r.locals?.let { CompositionLocalProvider(it) { CompositionLocalProvider(LocalShown provides r.up, LocalPieces provides r.pieces) { r.content(this) } } } }
         }
     }
 }
+
+/** *Back* lets it go while it is up. */
+@Composable
+private fun Leaves(r: Raised) = BackHandler(r.up.value) { r.dismiss() }

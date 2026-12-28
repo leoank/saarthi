@@ -48,7 +48,7 @@ import uniffi.saarthi_core.unfollowedSays
 data class FolderAt(val nodeId: String, val cwd: String, val harness: String)
 
 /** What a folder would have a session run, as the machine said when it was last asked; or [why] it did not. */
-class Looked(val folder: FolderInfo?, val why: String = "", /** It says something else than what was to be trusted. */ val moved: Boolean = false)
+data class Looked(val folder: FolderInfo?, val why: String = "", /** It says something else than what was to be trusted. */ val moved: Boolean = false)
 
 /** The folder of a session or of one to be started (docs/design, *A folder that nobody trusted*): what trust gives away, all that it would run,
  *  and at the foot to leave it out, at any time, or to trust it, once its end was in view. [sandbox]: the profile that it was opened under, where

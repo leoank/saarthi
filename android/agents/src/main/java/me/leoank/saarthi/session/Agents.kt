@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import uniffi.saarthi_core.Agent
 import uniffi.saarthi_core.AgentState
 import uniffi.saarthi_core.Item
@@ -46,6 +45,7 @@ import uniffi.saarthi_core.agentsSaid
 import uniffi.saarthi_core.amount
 import uniffi.saarthi_core.elapsed
 import uniffi.saarthi_core.modelName
+import androidx.compose.runtime.derivedStateOf
 
 /** A session's agents (ADR-0104) to what is drawn of its talk or of one of theirs: [of] is the one whose conversation it is,
  *  empty in the session's own, and [open] goes to one. */
@@ -132,16 +132,18 @@ internal fun TeamLine(agents: List<Agent>, open: () -> Unit) {
     }
 }
 
-/** The time, again every second while [any] agent works. */
-@Composable
-private fun seconds(any: Boolean): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    WhileShown(any) { while (any) { now = System.currentTimeMillis(); delay(1000) } }
-    return now
-}
-
 /** How long it worked, or has until now; null of one of which that is not known. */
 private fun ran(a: Agent, now: Long): String? = if (agentWorks(a.state) && a.silent) null else elapsed(((if (agentWorks(a.state)) now else a.sinceMs) - a.startedMs).coerceAtLeast(0L).toULong())
+
+/** That, in a word that alone goes on with the time. */
+@Composable
+private fun Ran(a: Agent, now: State<Long>) {
+    val said by remember(a) { derivedStateOf { ran(a, now.value).orEmpty() } }
+    Words(said, color = paint.textDim)
+}
+
+/** Whether it is known. */
+private fun timed(a: Agent) = !(agentWorks(a.state) && a.silent)
 
 private fun facts(a: Agent): String = listOf("${amount(a.tokens)} tokens", if (a.model.isEmpty()) "" else modelName(a.model).lowercase().replace(' ', '-'), a.kind).filter { it.isNotEmpty() }.joinToString(", ")
 
@@ -156,7 +158,7 @@ internal fun AgentsList(agents: List<Agent>, open: (String) -> Unit, modifier: M
     val working = agents.count(::atWork)
     val failed = agents.count { it.state == AgentState.FAILED || it.state == AgentState.LIMIT }
     var which by remember { mutableStateOf(Which.All) }
-    val now = seconds(working > 0)
+    val now = clock(working > 0)
     val depth = remember(agents) { agents.associate { a -> a.id to generateSequence(a) { x -> agents.firstOrNull { it.id == x.parent && it.id != x.id } }.take(6).count() - 1 } }
     val shown = agents.filter { a ->
         when (which) {
@@ -170,14 +172,14 @@ internal fun AgentsList(agents: List<Agent>, open: (String) -> Unit, modifier: M
         if (agents.size > 8) Row(Modifier.padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((w, n) in listOf(Which.All to agents.size, Which.Working to working, Which.Failed to failed)) if (w == Which.All || n > 0) Quiet("${w.said} $n", null, Modifier.padding(vertical = 12.dp), on = w == which) { which = w }
         }
-        LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp), modifier = Modifier.fillMaxWidth()) {
+        LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp), modifier = Modifier.fillMaxWidth().grows()) {
             items(shown, key = { it.id }) { a -> AgentRow(a, if (which == Which.All) depth[a.id] ?: 0 else 0, now) { open(a.id) } }
         }
     }
 }
 
 @Composable
-private fun AgentRow(a: Agent, depth: Int, now: Long, open: () -> Unit) {
+private fun AgentRow(a: Agent, depth: Int, now: State<Long>, open: () -> Unit) {
     val p = paint
     val team = LocalTeam.current
     // Three deep is as far as there is room to stand in.
@@ -192,7 +194,7 @@ private fun AgentRow(a: Agent, depth: Int, now: Long, open: () -> Unit) {
         drawLine(p.ruleStrong, Offset(x, y), Offset(x + 9.dp.toPx(), y), 1.dp.toPx())
     }) {
         Lines(Modifier.padding(start = far), foot = 13.dp, hang = true) {
-            Line(Modifier.step(25.dp), sign = { AgentSign(a) }, end = ran(a, now)?.let { { Words(it, color = p.textDim) } }) { Words(a.name, strong = true, color = if (atWork(a)) p.text else p.textSoft, lines = if (enlarged) 2 else 1) }
+            Line(Modifier.step(25.dp), sign = { AgentSign(a) }, end = if (timed(a)) ({ Ran(a, now) }) else null) { Words(a.name, strong = true, color = if (atWork(a)) p.text else p.textSoft, lines = if (enlarged) 2 else 1) }
             val said = a.error.trim().ifEmpty { if (atWork(a)) team.doing(a) else a.report }
             if (said.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(said, color = if (a.error.isEmpty()) p.textSoft else p.bad) }
             Line(Modifier.step(20.dp)) { Words((if (atWork(a) || a.error.isNotEmpty()) "" else standing(a).first + ", ") + facts(a), color = p.textDim) }
@@ -217,10 +219,10 @@ internal fun AgentPage(model: AgentsModel, v: OpenSession, s: SessionInfo, id: S
     val place = remember(av) { StepsPlace() }
     var sheet by remember(av) { mutableStateOf<ULong?>(null) }
     val works = a != null && agentWorks(a.state)
-    val now = seconds(works)
+    val now = clock(works)
     val waiting = !beside && model.pendingFor(s).isNotEmpty()
     val at = agents.indexOfFirst { it.id == id }
-    val team = Team(agents, s.cwd, id, open)
+    val team = remember(agents, s.cwd, id, open) { Team(agents, s.cwd, id, open) }
     CompositionLocalProvider(LocalTeam provides team, LocalWays provides reading.ways) {
         Column(Modifier.fillMaxSize().background(p.ground)) {
             Box {
@@ -239,7 +241,7 @@ internal fun AgentPage(model: AgentsModel, v: OpenSession, s: SessionInfo, id: S
                 if (a != null) {
                     val (word, color) = standing(a)
                     Lines(foot = 13.dp, hang = true) {
-                        Line(Modifier.step(if (waiting) 24.dp else 27.dp), sign = { AgentSign(a) }, end = { reading.ways?.let { WaysThrough(it) } ?: ran(a, now)?.let { Words(it, color = p.textDim) } }) { Words(word, strong = true, color = if (color == p.textDim) p.text else color) }
+                        Line(Modifier.step(if (waiting) 24.dp else 27.dp), sign = { AgentSign(a) }, end = { reading.ways?.let { WaysThrough(it) } ?: if (timed(a)) Ran(a, now) else Unit }) { Words(word, strong = true, color = if (color == p.textDim) p.text else color) }
                         if (a.error.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(a.error.trim(), color = p.bad, lines = 3) }
                         else if (works && a.doing.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(if (a.silent) "last: ${team.doing(a)}" else team.doing(a), color = p.textSoft) }
                         Line(Modifier.step(20.dp)) { Words("${a.steps} step${if (a.steps == 1u) "" else "s"}, ${facts(a)}", color = p.textDim, lines = 2) }

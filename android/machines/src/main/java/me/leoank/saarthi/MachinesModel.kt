@@ -36,7 +36,7 @@ class MachinesModel(val conn: Connection) {
         val h = conn.connection ?: return
         for (n in conn.nodes.filter { it.connected && it.terminal }) {
             conn.scope.launch {
-                runCatching { h.shells(n.id) }.onSuccess { held[n.id] = it }
+                runCatching { h.shells(n.id) }.onSuccess { Stir.still(); held.keep(n.id, it) }
             }
         }
     }
@@ -117,7 +117,7 @@ class MachinesModel(val conn: Connection) {
                     }.getOrNull()
                 }
             }
-            Stir.still(100)
+            Stir.still()
             // One that is slow does not hold up the others.
             val (there, late) = asked.partition { it.second.isCompleted }
             // The numbers of all in one frame and the lines in the next: both in one were too much for it.

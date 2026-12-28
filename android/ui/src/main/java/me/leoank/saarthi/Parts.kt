@@ -30,6 +30,14 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,7 +165,7 @@ fun SessionLines(
  *  high; pink when it destroys. Without an icon it stands under those that have one, unless it does
  *  not [hang]. */
 @Composable
-fun Act(name: String, note: String = "", icon: String? = null, modifier: Modifier = Modifier, leads: Boolean = false, bad: Boolean = false, enabled: Boolean = true, hang: Boolean = true, onClick: () -> Unit) {
+fun Act(name: String, note: String = "", icon: String? = null, modifier: Modifier = Modifier, leads: Boolean = false, bad: Boolean = false, enabled: Boolean = true, hang: Boolean = true, onClick: () -> Unit) = Piece {
     val p = paint
     Lines(modifier.fillMaxWidth().press(enabled = enabled, onClick = onClick), foot = 19.dp, hang = hang) {
         Line(
@@ -286,6 +294,16 @@ fun Writing(
     }
 }
 
+/** What is written stays in sight in what scrolls it, whatever comes over it meanwhile: a line that the machine had yet to say, or the keyboard. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.staysIn(scroll: ScrollState): Modifier {
+    val at = remember { BringIntoViewRequester() }
+    var here by remember { mutableStateOf(false) }
+    LaunchedEffect(scroll) { snapshotFlow { scroll.maxValue }.collectLatest { if (here) { withFrameNanos { }; at.bringIntoView() } } }
+    return bringIntoViewRequester(at).onFocusChanged { here = it.hasFocus }
+}
+
 /** A quiet word to touch; of several, the one that is [on] is bright. */
 @Composable
 fun Quiet(word: String, label: String? = null, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) =
@@ -321,12 +339,14 @@ fun Acts(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
  *  there is one to [keep] things as they are. [note] is where it will be done or what for, or why it cannot be. The touch
  *  is [felt] where it sends something. */
 @Composable
-fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean = false, enabled: Boolean = true, keep: String? = null, onKeep: () -> Unit = {}, felt: Boolean = true, onClick: () -> Unit) =
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp, bottom = 16.dp)) {
-        val view = LocalView.current
-        val act = @Composable { m: Modifier -> Plate(word, note, bad, works, enabled, m) { if (felt) view.tick(); onClick() } }
-        if (keep == null) act(Modifier.fillMaxWidth())
-        else {
+fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean = false, enabled: Boolean = true, keep: String? = null, onKeep: () -> Unit = {}, felt: Boolean = true, onClick: () -> Unit) {
+    val view = LocalView.current
+    val act = @Composable { m: Modifier -> Plate(word, note, bad, works, enabled, m) { if (felt) view.tick(); onClick() } }
+    val room = Modifier.fillMaxWidth().padding(start = Guide.Margin, end = Guide.Right, top = 12.dp, bottom = 16.dp)
+    // One alone needs not be made anew with every height that the keyboard leaves.
+    if (keep == null) Box(room) { act(Modifier.fillMaxWidth()) }
+    else BoxWithConstraints(room) {
+        run {
             val out = @Composable { m: Modifier -> Plate(keep, "", bad = false, works = false, enabled = true, m, onKeep) }
             // Of one width beside each other, if the longer one has the room; a letter is 0.6 of its size wide.
             val wide = with(LocalDensity.current) { (14.sp * 0.6f * maxOf(keep.length, word.length)).toDp() } + 24.dp
@@ -334,6 +354,7 @@ fun Ends(word: String, note: String = "", bad: Boolean = false, works: Boolean =
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { act(Modifier.fillMaxWidth()); out(Modifier.fillMaxWidth()) }
         }
     }
+}
 
 /** The button itself, on a ground of its own and its words in the middle, where nothing that one writes on begins. */
 @Composable
@@ -375,7 +396,7 @@ fun AsksFirst(what: String, why: String, keep: String, go: String, dismiss: () -
 /** What can be changed, in the one form for it: its icon on the signs' line, its name, its value,
  *  and an arrow. 48 high. */
 @Composable
-fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: SealKind = SealKind.Machine, onClick: () -> Unit) {
+fun Pick(icon: String, name: String, value: String, seal: String? = null, kind: SealKind = SealKind.Machine, onClick: () -> Unit) = Piece {
     val p = paint
     Lines(Modifier.press("Change it", onClick = onClick), foot = 19.dp) {
         Line(Modifier.step(29.dp), sign = { GlyphSign(icon) }, end = {

@@ -635,11 +635,11 @@ class AgentsModel(val conn: Connection) {
     fun lookAt(at: FolderAt) {
         if (conn.node(at.nodeId)?.mayTrust != true) return
         conn.withHubQuietly {
-            looked[at] = try {
+            looked.keep(at, try {
                 Looked(it.lookAtFolder(at.nodeId, at.cwd, at.harness))
             } catch (e: CoreException) {
                 Looked(null, conn.describe(e))
-            }
+            })
         }
     }
 

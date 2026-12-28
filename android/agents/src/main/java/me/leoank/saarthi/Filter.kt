@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,57 +45,60 @@ internal fun filterSummary(model: AgentsModel): List<String> {
  *  Each choice applies at once, so the list behind shows it. A number is what a choice would give in place of the one that is
  *  on, with the others kept. The earlier sessions have filters of their own. */
 @Composable
-fun FilterSheet(model: AgentsModel, up: Boolean, dismiss: () -> Unit) = Sheet(dismiss, up) {
+fun FilterSheet(model: AgentsModel, up: () -> Boolean, dismiss: () -> Unit) = Sheet(dismiss, up) {
     val p = paint
     val conn = model.conn
     val f = model.filter
     val you = conn.you
-    val known = conn.sessions
+    val known by asSeen { conn.sessions.toList() }
     fun set(g: SessionsFilter) = model.changeFilter(g)
-    fun live(g: SessionsFilter): Int = known.count { g.matches(it, you) }
+    /** How many a filter keeps, null until that is counted: the core is given every session for it, which took the thread that draws 66 ms. */
+    @Composable
+    fun live(g: SessionsFilter) = off<Int?>(null, known, g, you) { known.count { g.matches(it, you) } }
     var allRepos by rememberSaveable { mutableStateOf(false) }
     var label by remember { mutableStateOf(TextFieldValue("")) }
 
     @Composable
-    fun choice(name: String, on: Boolean, to: SessionsFilter, n: Int, note: String = "", seal: Pair<String, SealKind>? = null, off: Boolean = false) = OneOf(name, note, on, there = n != 0, end = {
-        Row {
+    fun choice(name: String, on: Boolean, to: SessionsFilter, note: String = "", seal: Pair<String, SealKind>? = null, off: Boolean = false) = Piece {
+        val n = live(to)
+        OneOf(name, note, on, there = n != 0, end = { Row {
             if (seal != null) Seal(seal.first, 18.dp, Modifier.padding(end = 12.dp).beside().alignByBaseline(), off = off, kind = seal.second)
-            Words("$n", Modifier.alignByBaseline(), color = p.textDim)
-        }
-    }) { set(to) }
+            Words(n?.toString().orEmpty(), Modifier.alignByBaseline(), color = p.textDim)
+        } }) { set(to) }
+    }
 
     Column(Modifier.imePadding()) {
         Lines(foot = 11.dp) {
-            Line(Modifier.step(34.dp), end = { Words("${live(f)} of ${known.size}", color = p.textDim) }) { Words("which sessions", strong = true) }
+            Line(Modifier.step(34.dp), end = { Words(live(f)?.let { "$it of ${known.size}" }.orEmpty(), color = p.textDim) }) { Words("which sessions", strong = true) }
             // Which hub this list is of and how the phone reaches it (ADR-0076).
             Line(Modifier.step(20.dp)) { Words(listOfNotNull("on ${conn.hubName}", conn.tailnet?.let(::netLabel)).joinToString(", "), color = p.textDim) }
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Part("launched by")
-            choice("anyone", f.launcher.isEmpty(), f.copy(launcher = ""), live(f.copy(launcher = "")))
-            choice("this phone", f.launcher == FILTER_YOU, f.copy(launcher = FILTER_YOU), live(f.copy(launcher = FILTER_YOU)), seal = you.removePrefix("client:").ifEmpty { null }?.let { it to SealKind.Client })
-            choice("by hand at a machine", f.launcher == "node:", f.copy(launcher = "node:"), live(f.copy(launcher = "node:")), "In a terminal, or under saarthi run.")
-            choice("any client or app", f.launcher == "client:", f.copy(launcher = "client:"), live(f.copy(launcher = "client:")), "Started through the hub.")
-            choice("another session", f.launcher == "session:", f.copy(launcher = "session:"), live(f.copy(launcher = "session:")), "What an agent started by itself.")
+            choice("anyone", f.launcher.isEmpty(), f.copy(launcher = ""))
+            choice("this phone", f.launcher == FILTER_YOU, f.copy(launcher = FILTER_YOU), seal = you.removePrefix("client:").ifEmpty { null }?.let { it to SealKind.Client })
+            choice("by hand at a machine", f.launcher == "node:", f.copy(launcher = "node:"), "In a terminal, or under saarthi run.")
+            choice("any client or app", f.launcher == "client:", f.copy(launcher = "client:"), "Started through the hub.")
+            choice("another session", f.launcher == "session:", f.copy(launcher = "session:"), "What an agent started by itself.")
             for (l in known.map { it.launchedBy }.filter { it.isNotEmpty() && it != you && !it.startsWith("node:") && !it.startsWith("session:") }.distinct().sorted()) {
-                choice(launcherLabel(l, you), f.launcher == l, f.copy(launcher = l), live(f.copy(launcher = l)), seal = l.takeIf { it.startsWith("client:") }?.let { it.removePrefix("client:") to SealKind.Client })
+                choice(launcherLabel(l, you), f.launcher == l, f.copy(launcher = l), seal = l.takeIf { it.startsWith("client:") }?.let { it.removePrefix("client:") to SealKind.Client })
             }
             if (conn.nodes.size > 1 || f.nodeId.isNotEmpty()) {
                 Part("machine")
-                choice("any machine", f.nodeId.isEmpty(), f.copy(nodeId = ""), live(f.copy(nodeId = "")))
+                choice("any machine", f.nodeId.isEmpty(), f.copy(nodeId = ""))
                 val (apps, machines) = conn.nodes.sortedBy { it.name }.partition { it.app.isNotEmpty() }
-                for (n in machines) choice(n.name, f.nodeId == n.id, f.copy(nodeId = n.id), live(f.copy(nodeId = n.id)), "", n.name to SealKind.Machine, off = !n.connected)
+                for (n in machines) choice(n.name, f.nodeId == n.id, f.copy(nodeId = n.id), "", n.name to SealKind.Machine, off = !n.connected)
                 // A node that lives in an app is no machine (phase PHS-20261126-f3e51h item 16).
                 if (apps.isNotEmpty()) Part("app")
-                for (n in apps) choice(n.appName, f.nodeId == n.id, f.copy(nodeId = n.id), live(f.copy(nodeId = n.id)), n.name, n.name to SealKind.Machine, off = !n.connected)
+                for (n in apps) choice(n.appName, f.nodeId == n.id, f.copy(nodeId = n.id), n.name, n.name to SealKind.Machine, off = !n.connected)
             }
-            val repos = known.map { repoOf(it) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
+            val repos = off(emptyList(), known) { known.map { repoOf(it) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key } }
             if (repos.size > 1 || f.repo.isNotEmpty()) {
                 Part("repository", "${repos.size}")
-                choice("any repository", f.repo.isEmpty(), f.copy(repo = ""), live(f.copy(repo = "")))
+                choice("any repository", f.repo.isEmpty(), f.copy(repo = ""))
                 // The busiest first; a long list folds after a few, the chosen one always shown.
                 val shown = if (allRepos || repos.size <= REPOS_FOLDED + 1) repos else (repos.take(REPOS_FOLDED) + listOf(f.repo).filter { it.isNotEmpty() }).distinct()
-                for (r in shown) choice(r, f.repo == r, f.copy(repo = r), live(f.copy(repo = r)))
+                for (r in shown) choice(r, f.repo == r, f.copy(repo = r))
                 if (shown.size < repos.size) Act("all ${repos.size}", icon = "down") { allRepos = true }
             }
             Part("labels")
@@ -100,11 +106,11 @@ fun FilterSheet(model: AgentsModel, up: Boolean, dismiss: () -> Unit) = Sheet(di
                 ButtonLine(Modifier.step(23.dp), sign = { SignMark(Sign.Here) }, buttons = { GlyphButton("close", "Take $k off", p.textDim) { set(f.copy(labels = f.labels - k)) } }) { Words("$k=$v", strong = true) }
             }
             // Those the sessions carry, with how many carry each, to pick rather than write.
-            val carried = known.flatMap { it.labels.entries.map { e -> e.key to e.value } }
+            val carried = off(emptyList(), known, f, you) { known.flatMap { it.labels.entries.map { e -> e.key to e.value } }
                 .distinct().filter { (k, v) -> f.labels[k] != v }
-                .map { kv -> kv to live(f.copy(labels = f.labels + kv)) }
-                .sortedWith(compareByDescending<Pair<Pair<String, String>, Int>> { it.second }.thenBy { it.first.first }).take(12)
-            for ((kv, n) in carried) OneOf("${kv.first}=${kv.second}", "", false, there = n != 0, end = { Words("$n", color = p.textDim) }) { set(f.copy(labels = f.labels + kv)) }
+                .map { kv -> kv to f.copy(labels = f.labels + kv).let { g -> known.count { g.matches(it, you) } } }
+                .sortedWith(compareByDescending<Pair<Pair<String, String>, Int>> { it.second }.thenBy { it.first.first }).take(12) }
+            for ((kv, n) in carried) Piece { OneOf("${kv.first}=${kv.second}", "", false, there = n != 0, end = { Words("$n", color = p.textDim) }) { set(f.copy(labels = f.labels + kv)) } }
             val key = label.text.substringBefore('=').trim()
             // As the hub checks them.
             val good = '=' in label.text && key.length in 1..64 && key.all { it.isLetterOrDigit() && it.code < 128 || it in "_.-/" }
@@ -116,6 +122,14 @@ fun FilterSheet(model: AgentsModel, up: Boolean, dismiss: () -> Unit) = Sheet(di
         }
         if (f.count() > 0) Acts(Modifier.padding(bottom = 8.dp)) { Ask("show every session") { set(SessionsFilter()) } }
     }
+}
+
+/** What takes long to work out, off the thread that draws: what it was before, or [first], until it is known. */
+@Composable
+private fun <T> off(first: T, vararg of: Any?, what: () -> T): T {
+    val now = remember { mutableStateOf(first) }
+    LaunchedEffect(*of) { now.value = withContext(Dispatchers.Default) { what() } }
+    return now.value
 }
 
 /** Repositories listed before the rest fold. */

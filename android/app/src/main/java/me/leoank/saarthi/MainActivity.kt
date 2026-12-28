@@ -431,6 +431,7 @@ fun App(
         model, go = { part, goal -> openSettings(part); settingsGoal = goal },
         openAccounts = { settings = false; tab = Workspace.More; screen = Screen.Tokens }, openStats = { settings = false; tab = Workspace.More; screen = Screen.Stats },
     )
+    @Composable
     fun deed(w: Workspace, s: Screen): Deed? = when (s) {
         // They have a line of their own at the foot, or at the head.
         is Screen.Session, is Screen.Changes, is Screen.Terminal, Screen.History -> null

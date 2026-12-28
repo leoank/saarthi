@@ -20,13 +20,14 @@ class NewShell(val model: MachinesModel, val open: (Shell) -> Unit) {
     private val prefs = model.conn.prefs
     private var last by mutableStateOf(prefs.getString("last_shell", "").orEmpty())
 
+    @Composable
     fun deed(here: String? = null): Deed {
         val nodes = model.conn.nodes.filter { it.connected && it.terminal && (it.app.isEmpty() || it.id == here) && (here == null || it.id == here) }.sortedBy { it.name }
         val node = nodes.firstOrNull { it.id == last } ?: nodes.firstOrNull()
-        return Deed(
+        return remember(nodes, node, here) { Deed(
             "shell" + here.orEmpty(), Pane.NewShell, "Open a shell", deep = if (here != null) 1 else 0, enabled = node != null,
             note = { if (node != null) On(node.name) else Words(if (here != null) "it takes none" else "no machine", color = paint.textDim) },
-        ) { r -> if (node != null) Form(nodes, node, here != null, r) }
+        ) { r -> if (node != null) Form(nodes, node, here != null, r) } }
     }
 
     @Composable

@@ -296,6 +296,8 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(v) {
         while (true) {
+            // Not in the middle of a movement.
+            Stir.still()
             progress = v.working()
             now = System.currentTimeMillis()
             delay(1000)
@@ -485,19 +487,19 @@ private val MODES = listOf(
 /** Picks the permission mode: a tap switches it. Those a session [can] be switched to (`Caps.modes`; to bypass
  *  one can only be started, EXP-20261209-m72qhj), or any for one that is only begun. */
 @Composable
-internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, up: Boolean = true, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss, up) {
+internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, up: () -> Boolean = { true }, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss, up) {
     val p = paint
     Headline(Pane.Mode, Modifier.padding(top = 34.dp, bottom = 16.dp))
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { for ((mode, what) in MODES) {
         val on = mode == now
         if (!on && !can(mode)) continue
-        Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
+        Piece { Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
             val c = if (on) p.text else p.textSoft
             Line(Modifier.step(23.dp), sign = { GlyphSign(modeIcon(mode), c) }, end = if (on) ({ SignMark(Sign.Here, Modifier.beside(), back = true) }) else null) {
                 Words(modeWord(mode), color = c, strong = on)
             }
             Line(Modifier.step(20.dp)) { Words(what, color = p.textDim) }
-        }
+        } }
     } }
     Spacer(Modifier.height(16.dp))
 }
@@ -510,7 +512,7 @@ internal const val LATEST = " (latest)"
  *  model takes. Where there is no list one writes the model, under why there is none. The efforts, and what is left to think
  *  with, stand still at the foot. */
 @Composable
-internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenInfo?, start: Boolean = false, up: Boolean = true, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss, up) {
+internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenInfo?, start: Boolean = false, up: () -> Boolean = { true }, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss, up) {
     val p = paint
     val usual = list.choices.firstOrNull()
     val rows = list.choices.drop(1) + listOfNotNull(usual?.copy(value = if (start) "" else "default"))
@@ -529,12 +531,12 @@ internal fun ModelSheet(now: ModelInUse?, list: ModelList, account: ClaudeTokenI
         for (c in rows) {
             val on = c.value == nowValue
             val detail = listOf(if (c.label.endsWith(LATEST)) "latest" else "", if (enlarged && !long) "" else c.detail).filter { it.isNotEmpty() }.joinToString(", ")
-            Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = if (long) 13.dp else 19.dp, hang = true) {
+            Piece { Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = if (long) 13.dp else 19.dp, hang = true) {
                 Line(Modifier.step(if (long) 23.dp else 29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { if (!long) Words(detail, Modifier.widthIn(max = LocalPage.current * 0.38f), color = p.textDim) }) {
                     Words(c.label.removeSuffix(LATEST), color = if (on) p.text else p.textSoft, strong = on)
                 }
                 if (long) Line(Modifier.step(20.dp)) { Words(detail, color = p.textDim, lines = 2) }
-            }
+            } }
         }
     }
     if (list.unlisted.isNotEmpty()) {

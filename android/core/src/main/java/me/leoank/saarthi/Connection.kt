@@ -438,13 +438,13 @@ class Connection(val app: Application, val scope: CoroutineScope) {
 
     private suspend fun load(key: String, harness: String, account: String, ask: suspend (Hub) -> ModelList) {
         val h = hub ?: return
-        lists[key] = try {
+        lists.keep(key, try {
             ask(h)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             aliases(harness, account, describe(e))
-        }
+        })
     }
 
     /** What is known without asking: Claude Code's aliases, and of another agent nothing. */
@@ -561,3 +561,6 @@ fun <T> MutableList<T>.upsert(item: T, same: (T) -> Boolean) {
 
 /** The name of the app a node is embedded in; empty for a machine's. */
 val NodeInfo.appName: String get() = app.removePrefix("client:")
+
+/** Puts it there if it says something else: who reads any of a snapshot map is told of every write to it. */
+fun <K, V> MutableMap<K, V>.keep(key: K, value: V) { if (this[key] != value) this[key] = value }

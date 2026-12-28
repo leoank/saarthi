@@ -304,7 +304,7 @@ private fun Measure(s: Series, values: List<Pair<Long, Double>>, detail: String?
                 Words(listOfNotNull(s.name, detail).joinToString(", "), color = p.textDim)
             }
         }
-        Chart(values, s.max ?: (values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1), Modifier.padding(start = Guide.Margin, end = Guide.Right).fillMaxWidth().height(36.dp), bad)
+        Chart({ values }, s.max ?: (values.maxOf { it.second }.coerceAtLeast(1e-9) * 1.1), Modifier.padding(start = Guide.Margin, end = Guide.Right).fillMaxWidth().height(36.dp), bad)
         if (facts) Lines(foot = 0.dp) {
             Line(Modifier.step(20.dp), end = { Words("peak ${s.label(values.maxOf { it.second })}", color = p.textDim) }) { Words("${clockTime(values.first().first)} to ${clockTime(values.last().first)}", color = p.textDim) }
         }

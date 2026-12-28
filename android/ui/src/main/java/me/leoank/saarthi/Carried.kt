@@ -17,6 +17,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -41,6 +49,17 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -70,12 +89,49 @@ object Moves {
  *  else is shown, so that a change is a change of what is placed. */
 val LocalShown = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
 
-/** Does [what] each time this comes to be seen, or one of [keys] is another while it is, and stops it as it goes. */
+/** Does [what] each time this comes to be seen, or one of [keys] is another while it is, and stops it as it goes. Where it was there before and is
+ *  only shown again, what brought it comes to rest first. Nothing is made anew for it. */
 @Composable
 fun WhileShown(vararg keys: Any?, what: suspend CoroutineScope.() -> Unit) {
-    val shown = LocalShown.current.value
-    LaunchedEffect(shown, *keys) { if (shown) what() }
+    val shown = LocalShown.current
+    val again = remember { booleanArrayOf(false) }
+    LaunchedEffect(*keys) {
+        snapshotFlow { shown.value }.collectLatest { now ->
+            if (!now) again[0] = true
+            else {
+                if (again[0]) Stir.still()
+                again[0] = false
+                coroutineScope(what)
+            }
+        }
+    }
 }
+
+/** What [of] says, as it was last seen: news that comes meanwhile waits until this is seen again and what brought it has come to rest. */
+@Composable
+fun <T> asSeen(of: () -> T): State<T> {
+    val shown = LocalShown.current
+    val live = remember { mutableStateOf(Snapshot.withoutReadObservation { shown.value }) }
+    WhileShown { try { live.value = true; awaitCancellation() } finally { live.value = false } }
+    val latest by rememberUpdatedState(of)
+    return remember {
+        var last: Pair<T, Unit>? = null
+        derivedStateOf(structuralEqualityPolicy()) { if (live.value || last == null) latest().also { last = it to Unit } else last!!.first }
+    }
+}
+
+/** The time, again every second while this is seen and [any] goes on. It is read as late as can be: what says another word by it is made anew, and
+ *  nothing around that. */
+@Composable
+fun clock(any: Boolean = true): State<Long> {
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    WhileShown(any) { while (any) { Stir.still(); now.longValue = System.currentTimeMillis(); delay(1000) } }
+    return now
+}
+
+/** What is there only while it is asked for. That is asked here alone, so that whoever has it is not made anew by it. */
+@Composable
+fun When(asked: () -> Boolean, content: @Composable () -> Unit) { if (asked()) content() }
 
 /** *Back*, while this is seen. */
 @Composable
@@ -117,20 +173,61 @@ fun Modifier.titleOf(key: String?): Modifier = if (key == null) this else compos
 @Composable
 fun Modifier.comesOver(): Modifier = LocalOnPage.current?.let { then(it.comes) } ?: this
 
+/** Not there for a finger or a screen reader while it is not [shown]. That is asked where it is needed, so that what is in it need not be made
+ *  anew as it goes or comes. */
+fun Modifier.there(shown: () -> Boolean): Modifier = told(shown).then(Kept(shown))
+
+/** The same for a screen reader alone: what a finger does there goes on to what lies under it. */
+fun Modifier.told(shown: () -> Boolean): Modifier = then(Told(shown))
+
+private data class Told(val shown: () -> Boolean) : ModifierNodeElement<ToldNode>() {
+    override fun create() = ToldNode(shown)
+    override fun update(node: ToldNode) { node.shown = shown; node.look() }
+}
+
+private class ToldNode(var shown: () -> Boolean) : Modifier.Node(), SemanticsModifierNode, ObserverModifierNode {
+    private var now = true
+    override val shouldClearDescendantSemantics get() = !now
+    override fun SemanticsPropertyReceiver.applySemantics() {}
+    override fun onAttach() = look()
+    override fun onObservedReadsChanged() = look()
+
+    fun look() {
+        val was = now
+        observeReads { now = shown() }
+        if (was != now) invalidateSemantics()
+    }
+}
+
+private data class Kept(val shown: () -> Boolean) : ModifierNodeElement<KeptNode>() {
+    override fun create() = KeptNode(shown)
+    override fun update(node: KeptNode) { node.shown = shown }
+}
+
+private class KeptNode(var shown: () -> Boolean) : Modifier.Node(), PointerInputModifierNode {
+    override fun onCancelPointerInput() {}
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        if (pass == PointerEventPass.Initial && !shown()) pointerEvent.changes.forEach { it.consume() }
+    }
+}
+
 /** Takes every touch before what is in it does. */
 fun Modifier.deaf(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
 }
 
 /** One of the pages that are there: how much of it is, 0 to 1, and how far its content has been made. */
-private class Leaf<S>(val key: String, page: S, val waits: Boolean) {
+private class Leaf<S>(val key: String, page: S, val waits: Boolean, whole: Boolean) {
     var page by mutableStateOf(page)
     val there = Way(0f, Tokens.Motion.Page, 0.004f)
     val shown = mutableStateOf(false)
-    /** As high as it may be while it is made ahead; whole once it was seen. */
-    var made by mutableIntStateOf(0)
+    /** As high as it may be so far. */
+    var made by mutableIntStateOf(if (whole) Int.MAX_VALUE else 0)
     /** It goes as large as it was, though the tabs have come or gone under it. */
     var room: Constraints? = null
+    /** What there was the last time it was asked, and one more each time that it is shown where that is another room than its own. */
+    var given: Constraints? = null
+    var again by mutableIntStateOf(0)
 }
 
 /** One page after another: the one that goes fades as the next comes, and the title of what was opened, or is left, goes from where
@@ -153,7 +250,7 @@ fun <S : Any> Pages(
     var changed by remember { mutableIntStateOf(0) }
     val here = named(of)
     // Read so that this is done again when one was added, or taken away.
-    changed.let { if (leaves.none { it.key == here }) leaves += Leaf(here, of, waits = leaves.isNotEmpty()).also { it.shown.value = true } }
+    changed.let { if (leaves.none { it.key == here }) leaves += Leaf(here, of, waits = true, whole = deep(of) > 0).also { it.shown.value = true } }
     // The page before this one, until this one was seen.
     val was = remember { arrayOfNulls<Any>(1) }
     val rise = with(LocalDensity.current) { 10.dp.toPx() }
@@ -168,6 +265,7 @@ fun <S : Any> Pages(
         val cut = before == null || deep(before) == 0 && deep(of) == 0
         for (l in leaves) {
             l.shown.value = l === now
+            if (l === now && l.given != l.room) l.again++
             val goal = if (l === now) 1f else 0f
             if (cut) l.there.put(goal) else l.there.go(goal)
         }
@@ -181,30 +279,41 @@ fun <S : Any> Pages(
     /** Those that were left and are not to stay go once they are not seen any more. */
     fun tidy() { if (leaves.removeAll { it.key != named(latest) && !it.there.moves && !(stays(it.page) && it.key in by) }) changed++ }
     val missing = if (ahead) near.firstOrNull { deep(it) == 0 && leaves.none { l -> l.key == named(it) } } else null
-    LaunchedEffect(missing?.let(named), changed) { if (missing != null) Stir.meanwhile { if (leaves.none { it.key == named(missing) }) { leaves += Leaf(named(missing), missing, waits = false); changed++ } } }
+    LaunchedEffect(missing?.let(named), changed) { if (missing != null) Stir.meanwhile { if (leaves.none { it.key == named(missing) }) { leaves += Leaf(named(missing), missing, waits = false, whole = false); changed++ } } }
     LaunchedEffect(by) { Stir.still(); tidy() }
+    val go = remember { { tidy() } }
+    val away = remember { { key: String -> key != named(latest) } }
     Box(Modifier.fillMaxSize().clipToBounds().onPlaced { titles.host = it }) {
-        for (l in leaves) key(l.key) {
-            l.there.Runs { tidy() }
-            val leaving = remember { { l.key != named(latest) } }
-            val deeper = remember { deep(l.page) > 0 }
-            val comes = remember { Modifier.graphicsLayer { alpha = Moves.veil(l.there.at); translationY = if (deeper) rise * (1 - l.there.at) else 0f } }
-            if (!l.shown.value) Ahead(l)
-            val size = Modifier.fillMaxSize().layout { m, c ->
-                if (l.shown.value) { l.room = c; l.made = Int.MAX_VALUE }
-                val room = l.room ?: c.also { l.room = it }
-                val p = traced("page of ${l.key.substringBefore('/')}") { m.measure(if (room.maxHeight > l.made) room.copy(minHeight = 0, maxHeight = l.made) else room) }
-                layout(c.maxWidth, c.maxHeight) { if (l.shown.value) p.place(0, 0, 1f) else p.place(0, if (l.there.at > 0f) 0 else away(c.maxHeight)) }
-            }
-            val on = remember { OnPage(titles, l.key, leaving, comes) }
-            val whole = if (pane(l.page)) size else size.then(comes)
-            Box(if (l.shown.value) whole else whole.deaf().clearAndSetSemantics {}) {
-                // One that comes for the first time is made in the frame after the touch, in which the page before it goes.
-                if (l.waits) Later { Body(l.page, anew, leaving, on, l.shown, if (stays(l.page)) kept else null, l.key, content) }
-                else Body(l.page, anew, leaving, on, l.shown, if (stays(l.page)) kept else null, l.key, content)
-            }
-        }
+        for (l in leaves) key(l.key) { One(l, deep(l.page) > 0, pane(l.page), if (stays(l.page)) kept else null, titles, rise, anew, away, go, content) }
         titles.flight?.let { Flying(titles, it) }
+    }
+}
+
+/** One of the pages that are there. Which one is shown is asked where it is laid and where it is drawn: a change of page makes none of those
+ *  anew that were there, and measures none. What is not shown lies where it will be seen, drawn, under the one that is, and lets nothing through. */
+@Composable
+private fun <S : Any> One(
+    l: Leaf<S>, deeper: Boolean, pane: Boolean, kept: SaveableStateHolder?, titles: Titles, rise: Float, anew: Any?, away: (String) -> Boolean, go: () -> Unit,
+    content: (page: S, leaving: () -> Boolean) -> @Composable () -> Unit,
+) {
+    l.there.Runs(go)
+    val leaving = remember { { away(l.key) } }
+    val comes = remember { Modifier.graphicsLayer { alpha = Moves.veil(l.there.at); translationY = if (deeper) rise * (1 - l.there.at) else 0f } }
+    Grows(l)
+    val size = Modifier.fillMaxSize().layout { m, c ->
+        // Not measured because it is shown, or is not any more.
+        l.again
+        l.given = c
+        if (Snapshot.withoutReadObservation { l.shown.value }) l.room = c
+        val room = l.room ?: c.also { l.room = it }
+        val p = traced("page of ${l.key.substringBefore('/')}") { m.measure(if (room.maxHeight > l.made) room.copy(minHeight = 0, maxHeight = l.made) else room) }
+        layout(c.maxWidth, c.maxHeight) { p.place(0, 0, if (l.shown.value) 1f else 0f) }
+    }
+    val on = remember { OnPage(titles, l.key, leaving, comes) }
+    Box((if (pane) size else size.then(comes)).there { l.shown.value }) {
+        // One that comes for the first time is made in the frame after the touch, in which the page before it goes.
+        if (l.waits) Later { Body(l.page, anew, leaving, on, l.shown, kept, l.key, content) }
+        else Body(l.page, anew, leaving, on, l.shown, kept, l.key, content)
     }
 }
 
@@ -220,12 +329,16 @@ private fun <S : Any> Body(page: S, anew: Any?, leaving: () -> Boolean, on: OnPa
     }
 }
 
-/** A page that is made before it is asked for grows from its head by a row or two in a frame, and only while nothing moves. */
+/** A tab's page grows from its head by a row or two in a frame: one that is made before it is asked for only while nothing moves, one that is
+ *  shown in every frame. */
 @Composable
-private fun <S> Ahead(l: Leaf<S>) {
+private fun <S> Grows(l: Leaf<S>) {
     val row = with(LocalDensity.current) { 90.dp.roundToPx() }
     val most = LocalWindowInfo.current.containerSize.height
-    LaunchedEffect(l) { while (l.made < most) Stir.meanwhile { l.made += row } }
+    LaunchedEffect(l) {
+        while (l.made < most) if (l.shown.value) { withFrameNanos { }; l.made += 2 * row } else Stir.meanwhile({ l.shown.value }) { l.made += row }
+        l.made = Int.MAX_VALUE
+    }
 }
 
 @Composable
@@ -333,8 +446,9 @@ fun Modifier.grows(foot: Boolean = false, more: () -> Boolean = { true }): Modif
     val piece = with(LocalDensity.current) { 130.dp.roundToPx() }
     val most = LocalWindowInfo.current.containerSize.height
     var made by remember { mutableIntStateOf(0) }
+    val shown = LocalShown.current
     LaunchedEffect(Unit) {
-        while (made < most) { withFrameNanos { }; made += piece }
+        while (made < most) if (shown.value) { withFrameNanos { }; made += piece } else Stir.meanwhile({ shown.value }) { made += piece }
         made = Int.MAX_VALUE
     }
     return layout { m, c ->
@@ -342,6 +456,32 @@ fun Modifier.grows(foot: Boolean = false, more: () -> Boolean = { true }): Modif
         val p = m.measure(c.copy(minHeight = minOf(now, c.minHeight), maxHeight = now))
         layout(p.width, maxOf(p.height, c.minHeight)) { p.place(0, if (foot && more()) maxOf(p.height, c.minHeight) - p.height else 0) }
     }
+}
+
+/** How much of what comes in [Piece]s may be made, and how many have asked. */
+class Pieces internal constructor() {
+    internal var may by mutableIntStateOf(0)
+    internal var asked by mutableIntStateOf(0)
+
+    /** One more while nothing moves; or three in every frame, once it is [shown]. */
+    internal suspend fun come(shown: () -> Boolean) {
+        snapshotFlow { asked }.first { it > 0 }
+        while (asked > may) if (shown()) { withFrameNanos { }; may += 3 } else Stir.meanwhile(shown) { may++ }
+        // What comes into it later is no part of its coming.
+        may = Int.MAX_VALUE
+    }
+}
+
+internal val LocalPieces = staticCompositionLocalOf<Pieces?> { null }
+
+/** A part of a sheet, which comes in a frame of its own: a sheet is made before one asks for it, and the whole of one takes several frames. What
+ *  a list has needs none, as that [grows]. */
+@Composable
+fun Piece(content: @Composable () -> Unit) {
+    val all = LocalPieces.current ?: return content()
+    val nth = remember { Snapshot.withoutReadObservation { all.asked++ } }
+    val now by remember { derivedStateOf { nth < all.may } }
+    if (now) content()
 }
 
 /** What is not the first of a page waits for the frame after that, or for one of the [next]. */

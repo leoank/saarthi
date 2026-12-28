@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,13 +86,16 @@ fun Wheel(size: Dp, color: Color = paint.text, modifier: Modifier = Modifier, tu
 @Composable
 private fun turn(): FloatState {
     val turn = remember { mutableFloatStateOf(0f) }
-    WhileShown {
-        if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return@WhileShown
-        while (true) {
-            // All that turn do so in the same frame.
-            val now = SystemClock.uptimeMillis()
-            turn.floatValue = now / STEP * STEP % 8000 * 360 / 8000f
-            delay(STEP - now % STEP)
+    val shown = LocalShown.current
+    LaunchedEffect(Unit) {
+        if (currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
+        snapshotFlow { shown.value }.collectLatest { seen ->
+            while (seen) {
+                // All that turn do so in the same frame.
+                val now = SystemClock.uptimeMillis()
+                turn.floatValue = now / STEP * STEP % 8000 * 360 / 8000f
+                delay(STEP - now % STEP)
+            }
         }
     }
     return turn

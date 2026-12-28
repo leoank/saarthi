@@ -100,7 +100,7 @@ private val LocalHang = compositionLocalOf { false }
 
 @Composable
 private fun Stacked(modifier: Modifier, foot: Dp, content: @Composable () -> Unit) {
-    Layout(content, modifier) { children, constraints ->
+    Layout(content, modifier) { children, constraints -> traced("lines") {
         val grown = grown()
         // Kept as fractions of a pixel, so that nothing drifts from line to line.
         var last = 0f
@@ -116,7 +116,7 @@ private fun Stacked(modifier: Modifier, foot: Dp, content: @Composable () -> Uni
         layout(width, (last + foot.toPx() * grown).roundToInt().coerceAtLeast(constraints.minHeight)) {
             for ((p, y) in placed) p.placeRelative(0, y)
         }
-    }
+    } }
 }
 
 /** How far a line in [Lines] is from the one before it. */

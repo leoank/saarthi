@@ -40,13 +40,14 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
     /** A new project in a lab notebook (ADR-0053, 0060): a session spawned in the notebook on
      *  `/yajna:<kind> <brief>`, which reads the notebook and then interviews the person. [here] is the
      *  notebook that is looked at, by its machine and path, where one is. */
+    @Composable
     fun deed(here: Pair<String, String>? = null): Deed {
         val labs = model.projectNotebooks()
         val lab = here?.let { (node, url) -> labs.firstOrNull { it.nodeId == node && it.url == url } } ?: labs.firstOrNull { it.key() == book } ?: labs.firstOrNull()
-        return Deed(
+        return remember(labs, lab, here) { Deed(
             "project", Pane.NewProject, "Begin a project", deep = if (here != null) 1 else 0, enabled = lab != null,
             note = { if (lab == null || !LocalNarrow.current) Words(lab?.namespace ?: "no lab", color = paint.textDim) },
-        ) { r -> if (lab != null) Form(labs, lab, r) }
+        ) { r -> if (lab != null) Form(labs, lab, r) } }
     }
 
     private enum class Choosing { Book, Kind, Account, Model }
@@ -61,14 +62,15 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
         WhileShown(lab.nodeId, token) { conn.loadStartModels(lab.nodeId, "", token) }
         val llms = conn.startModels(lab.nodeId, "", token).choices
         val accounts = conn.claudeTokens.filter { runsUnder(it, "") }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
             Pick("machine", "notebook", lab.namespace, seal = node?.name) { choosing = Choosing.Book }
             Pick("folder", "kind", projectKinds.first { it.first == kind }.second) { choosing = Choosing.Kind }
             if (accounts.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
             Pick("model", "model", (llms.firstOrNull { it.value == llm }?.label ?: llm).lowercase().ifEmpty { "the account's" }) { choosing = Choosing.Model }
             Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
             Lines(foot = 11.dp, hang = true) {
-                Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(brief, { brief = it }, "what is it about?", Modifier.focusRequester(r.focus)) }
+                Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(brief, { brief = it }, "what is it about?", Modifier.focusRequester(r.focus).staysIn(scroll)) }
                 Line(Modifier.step(32.dp)) { Words("Claude reads the notebook, then asks you one thing at a time. Nothing is made until you agree.", color = p.textDim, lines = 4) }
             }
         }

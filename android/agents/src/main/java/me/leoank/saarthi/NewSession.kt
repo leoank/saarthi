@@ -41,6 +41,7 @@ import uniffi.saarthi_core.shortPath
 import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.tightestQuota
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
  *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. Without a [prompt] of its own, what
@@ -123,8 +124,9 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), null).also { it.harness = lastAgent(conn, node.id) }
     }
     val c = begun
-    if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
-    return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
+    val goes by rememberUpdatedState(spawned)
+    if (c == null || spawnable.isEmpty()) return remember { Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {} }
+    return remember(c, spawnable) { Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         WhileShown { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
             conn.prefs.edit().putString("last_node", c.nodeId).putString("last_folder", c.cwd).putString("agent_${c.nodeId}", c.harness).apply()
@@ -139,10 +141,10 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
                 model.draftTaken("", "", said)
                 c.started(said)
                 r.close()
-                spawned(node, id)
+                goes(node, id)
             }
         }
-    }
+    } }
 }
 
 /** The agent of the last session begun on a machine from here. */
@@ -198,7 +200,8 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
     val other = remember(tokens, quotas, account, labels, conn.you) { otherAccount(tokens, quotas, account, labels, conn.you) }
     val spent = quota != null && quotaState(quota) == QuotaState.SPENT
     WhileShown(account) { while (true) { conn.loadQuotas(); delay(30_000) } }
-    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    val scroll = rememberScrollState()
+    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
         Pick("machine", "machine", if (here != null) node.name else cannot.orEmpty(), seal = name) { choosing = Choosing.Machine }
         val agents = remember(node) { if (forkOf == null) agentsOffered(node) else emptyList() }
         if (agents.size > 1) Pick("tool", "agent", harnessWord(agent?.name.orEmpty())) { choosing = Choosing.Agent }
@@ -221,7 +224,7 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
         Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
         Lines(foot = 32.dp) {
-            Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus)) }
+            Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus).staysIn(scroll)) }
         }
     }
     // The shell's own swipes are the tabs' line's here.

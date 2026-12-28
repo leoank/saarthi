@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,7 +112,12 @@ internal class Hindi private constructor(context: Context, word: String, size: F
         private val cut = HashMap<Triple<String, Float, Int>, Hindi>()
 
         /** Cut once: the outline of a word takes the third of a frame, and there are some thirty words. */
-        fun of(context: Context, word: String, size: Float, wide: Int) = cut.getOrPut(Triple(word, size, wide)) { Hindi(context, word, size, wide) }
+        @Synchronized fun of(context: Context, word: String, size: Float, wide: Int) = cut.getOrPut(Triple(word, size, wide)) { Hindi(context, word, size, wide) }
+
+        /** Those of a page's headline and of a line, at the size that this phone has them. */
+        fun ahead(context: Context) = with(Density(context)) {
+            for (p in Pane.entries) { of(context, p.hindi, 20.sp.toPx() / HEADLINE, 92); of(context, p.hindi, Style.HindiLine.fontSize.toPx(), 90) }
+        }
     }
 }
 

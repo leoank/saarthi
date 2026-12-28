@@ -32,6 +32,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,15 +136,16 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
     val deeds = remember { arrayOfNulls<Deed>(now.size) }
     now.forEachIndexed { i, d -> if (d != null) deeds[i] = d }
     val ready = deeds[tab]?.enabled == true
+    // How high what the sheet holds is, under its line.
     var high by remember { mutableIntStateOf(0) }
     // How many pixels more than the line show.
     val up = remember { Way(0f, Tokens.Motion.Sheet, name = "area") }
     var dragged by remember { mutableStateOf(false) }
-    val most = (high - closed).coerceAtLeast(0).toFloat()
+    fun most() = high.toFloat()
     // Read only where it is drawn: the sheet is not composed again in each frame of its way.
-    val far = remember(closed) { { (high - closed).let { if (it <= 0) 0f else (up.at / it).coerceIn(0f, 1f) } } }
-    // It follows its own height too: a longer prompt, the keyboard.
-    SideEffect { if (!dragged && !up.held && !(open && most == 0f)) up.go(if (open) most else 0f) }
+    val far = remember { { if (high <= 0) 0f else (up.at / high).coerceIn(0f, 1f) } }
+    val opens by rememberUpdatedState(open)
+    val on by rememberUpdatedState(tab)
     up.Runs()
     BackHandler(enabled = open) { onOpen(false) }
     val lifted by remember { derivedStateOf { up.at > 0f } }
@@ -156,7 +158,7 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
     val made = remember { mutableStateListOf<String>() }
     if (shows) id(of[0])?.let { if (it !in made) made += it }
     val next = (listOf(tab) + deeds.indices).firstNotNullOfOrNull { w -> id(w)?.takeIf { it !in made } }
-    LaunchedEffect(next) { if (next != null) { Stir.still(1200); Stir.meanwhile { if (next !in made) made += next } } }
+    LaunchedEffect(next) { if (next != null) Stir.meanwhile { if (next !in made) made += next } }
     // A tap is for writing; a drag may be for a look only.
     var write by remember { mutableStateOf(false) }
     // As its border comes down, or up, from another place's.
@@ -190,11 +192,12 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
                 .fillMaxWidth()
                 .layout { m, c ->
                     val sheet = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight - 32.dp.roundToPx()).coerceAtLeast(closed)))
-                    high = sheet.height
                     layout(c.maxWidth, c.maxHeight) {
+                        // It follows its own height too: a longer prompt, the keyboard.
+                        if (!dragged && !up.held && !(opens && most() == 0f)) up.go(if (opens) most() else 0f)
                         val y = c.maxHeight - closed
                         val off = coordinates?.let { rise.placed(it.positionInRoot().y + y + RIM.toPx(), brim, null, null) } ?: 0f
-                        sheet.place(0, y + off.roundToInt() - up.at.coerceAtMost((sheet.height - closed).coerceAtLeast(0).toFloat()).roundToInt())
+                        sheet.place(0, y + off.roundToInt() - up.at.coerceAtMost(most()).roundToInt())
                     }
                 }
                 .drawWithCache {
@@ -212,15 +215,15 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
                 }
                 .catches(up)
                 .draggable(
-                    rememberDraggableState { d -> up.hold((up.at - d).coerceIn(0f, if (most > 0f) most else Float.MAX_VALUE)) },
+                    rememberDraggableState { d -> up.hold((up.at - d).coerceIn(0f, most().let { if (it > 0f) it else Float.MAX_VALUE })) },
                     Orientation.Vertical,
                     enabled = ready || open,
                     onDragStarted = { dragged = true; up.hold() },
                     onDragStopped = { speed ->
                         val fast = 900 * one
-                        val on = if (speed < -fast) true else if (speed > fast) false else up.at > most * if (open) 0.7f else 0.3f
+                        val on = if (speed < -fast) true else if (speed > fast) false else up.at > most() * if (open) 0.7f else 0.3f
                         // On from here as fast as the finger was.
-                        up.go(if (on) most else 0f, -speed)
+                        up.go(if (on) most() else 0f, -speed)
                         onOpen(on)
                         dragged = false
                     },
@@ -233,25 +236,37 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
                 Box(Modifier.held(rise)) {
                     Lines { Line(Modifier.step(47.dp), sign = { Glyph("down", if (ready) p.text else p.textDim, Modifier.graphicsLayer { rotationZ = 180f * (1 - far()) }) }) { Words("") } }
                     deeds.forEachIndexed { w, d ->
-                        if (d != null) Box(Modifier.graphicsLayer { val (strong, beside) = passing.look(w); alpha = strong; translationX = beside * WAY.toPx() }.then(if (w == tab) Modifier else Modifier.clearAndSetSemantics {})) { Said(d, far) }
+                        if (d != null) Box(Modifier.graphicsLayer { val (strong, beside) = passing.look(w); alpha = strong; translationX = beside * WAY.toPx() }.told { on == w }) { Said(d, far) }
                     }
                 }
             }
             // The one that is up says how high it is; the others are only there.
             val there = deeds.indices.filter { id(it) in made }
             val at = there.indexOf(of[0])
+            // The room those that are not up are measured in: all there was, whatever the keyboard leaves of it now.
+            val room = remember { arrayOfNulls<Constraints>(1) }
             Layout({ for (w in there) deeds[w]?.let { d -> key(w, d.key) {
                 val shown = remember { mutableStateOf(false) }
+                val pieces = remember { Pieces() }
                 val now = shows && w == of[0]
                 SideEffect { shown.value = now }
-                CompositionLocalProvider(LocalShown provides shown) { Column { d.body(this, rising[w]) } }
-            } } }, if (shows) Modifier else Modifier.clearAndSetSemantics {}) { all, c ->
-                val each = all.map { it.measure(c.copy(minHeight = 0)) }
-                layout(c.maxWidth, each.getOrNull(at)?.height ?: 0) { each.forEachIndexed { i, it -> it.place(0, if (i == at) 0 else away(c.maxHeight)) } }
+                LaunchedEffect(Unit) { pieces.come { shown.value } }
+                Held(d, rising[w], shown, pieces)
+            } } }, Modifier.there { opens || lifted }) { all, c ->
+                val whole = room[0]?.takeIf { it.maxWidth == c.maxWidth && it.maxHeight >= c.maxHeight } ?: c.copy(minHeight = 0).also { room[0] = it }
+                val each = all.mapIndexed { i, it -> it.measure(if (i == at) c.copy(minHeight = 0) else whole) }
+                high = each.getOrNull(at)?.height ?: 0
+                // As high as the highest, whichever is up: else the border would be drawn anew with every change of tab. The others lie under it and are not seen.
+                layout(c.maxWidth, (each.maxOfOrNull { it.height } ?: 0).coerceAtMost(c.maxHeight)) { each.forEachIndexed { i, it -> it.placeWithLayer(0, 0, if (i == at) 1f else 0f) { alpha = if (i == at) 1f else 0f } } }
             }
         }
     }
 }
+
+/** What a deed's sheet holds; not made anew because another one is up. */
+@Composable
+private fun Held(d: Deed, r: Rising, shown: State<Boolean>, pieces: Pieces) =
+    CompositionLocalProvider(LocalShown provides shown, LocalPieces provides pieces) { Column(Modifier.there { shown.value }) { d.body(this, r) } }
 
 /** A deed's words: नव सत्र, *new session*, and at the right where, which steps aside as the sheet
  *  opens and says it in full. In a place that is deeper in a tab they pass as between tabs. */
@@ -259,9 +274,8 @@ private fun BoxScope.Edge(now: List<Deed?>, tab: Int, passing: Passing, there: B
 private fun Said(deed: Deed, far: () -> Float) = Passes(deed, { it.key }, { a, b -> b.deep >= a.deep }) { d ->
     val p = paint
     val ink = if (d.enabled) p.text else p.textDim
-    val whole by remember(far) { derivedStateOf { far() == 1f } }
     Lines(hang = true) {
-        Line(Modifier.step(47.dp), end = if (whole) null else ({ Box(Modifier.graphicsLayer { alpha = 1 - far() }) { d.note() } })) {
+        Line(Modifier.step(47.dp), end = { Box(Modifier.told { far() < 1f }.graphicsLayer { alpha = 1 - far() }) { d.note() } }) {
             Row {
                 if (LocalHindi.current) {
                     HindiInLine(d.words.hindi, ink, Modifier.padding(start = Guide.Bearing).alignByBaseline())

@@ -13,11 +13,12 @@ import androidx.compose.ui.unit.dp
  *  a hairline for nought. [values] by their time, up to [max]; pink only when it says that
  *  something is wrong. One too low for dots is the line alone. */
 @Composable
-fun Chart(values: List<Pair<Long, Double>>, max: Double, modifier: Modifier, bad: Boolean = false) {
+fun Chart(all: () -> List<Pair<Long, Double>>, max: Double, modifier: Modifier, bad: Boolean = false) {
     val p = paint
     val color = if (bad) p.bad else p.run
     val dot = if (bad) p.badDot else p.runDot
     Canvas(modifier) { traced("chart") {
+        val values = all()
         val one = 1.dp.toPx()
         val t0 = values.firstOrNull()?.first ?: 0L
         val span = ((values.lastOrNull()?.first ?: 0L) - t0).coerceAtLeast(1L).toFloat()

@@ -32,7 +32,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -52,6 +51,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
 
 /** One session (docs/design, *A session*): its head, the conversation live as a terminal has it, and
  *  the prompt's pane, or the request's that waits, at the foot. */
@@ -82,11 +83,13 @@ fun SessionScreen(
         model.shown(v)
         onDispose { model.hidden(v) }
     }
-    val live = model.conn.session(nodeId, sessionId)
+    // By what they say, and not anew with every word of another session.
+    val live by remember(nodeId, sessionId) { derivedStateOf { model.conn.session(nodeId, sessionId) } }
     val s = live ?: v.session
     val ended = live == null
     // Those of them that run.
-    val started = model.conn.sessions.filter { it.launchedBy == "session:$sessionId" }.sortedBy { it.startedMs }
+    val started by remember(sessionId) { derivedStateOf { model.conn.sessions.filter { it.launchedBy == "session:$sessionId" }.sortedBy { it.startedMs } } }
+    val others by remember(nodeId, sessionId) { derivedStateOf { model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId } } }
     val node = model.conn.node(nodeId)?.name ?: "node"
     var menu by remember { mutableStateOf(false) }
     var confirmKill by remember { mutableStateOf(false) }
@@ -155,12 +158,12 @@ fun SessionScreen(
     val openAgent = { id: String -> if (wide) model.showStepsBeside(true); agent = id }
     // Hidden, the pane takes with it what it held.
     LaunchedEffect(beside) { if (wide && !beside) { agent = null; team = false } }
-    OnBack(agent != null || beside && (team || showShells)) { if (agent != null) agent = null else if (showShells) showShells = false else team = false }
+    Backs({ agent != null || beside && (team || showShells) }) { if (agent != null) agent = null else if (showShells) showShells = false else team = false }
     val turn = reading.turn
 
-    CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
-        val over = agent != null && !beside
-        Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
+    CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides remember(v.agents, s.cwd, openAgent) { Team(v.agents, s.cwd, open = openAgent) }) {
+        val over = { agent != null && !beside }
+        Row(Modifier.fillMaxSize().there { !over() }) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {
             Box(Modifier.comesOver()) { Later { if (find != null) FindHead(
                 find.orEmpty(), { find = it; findAt = null }, findCount, findAt ?: (findCount - 1),
@@ -173,7 +176,7 @@ fun SessionScreen(
                     ended -> "${s.where()} on $node, ended"
                     else -> "${s.where()} on $node"
                 },
-                node, others = model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId }, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
+                node, others, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
                 quota = quota, lost = model.conn.lost(s), page = pageOf(nodeId, sessionId),
                 // What changes how one goes on is said without being asked for.
                 lines = listOfNotNull(
@@ -284,12 +287,12 @@ fun SessionScreen(
         }
         }
         // Over the talk, which keeps its place under it.
-        agent?.takeIf { over }?.let { of -> key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) } }
-        if (v.agents.isNotEmpty() && !beside) Sheet({ team = false }, team && agent == null, { team = true }) { AgentsList(v.agents, openAgent, if (v.agents.size > 6) Modifier.fillMaxHeight(0.92f) else Modifier) }
-        sheet?.takeIf { agent == null }?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } }
+        When(over) { agent?.let { of -> key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) } } }
+        if (v.agents.isNotEmpty() && !beside) Sheet({ team = false }, { team && agent == null }, { team = true }) { AgentsList(v.agents, openAgent, if (v.agents.size > 6) Modifier.fillMaxHeight(0.92f) else Modifier) }
+        When({ sheet != null && agent == null }) { sheet?.let { of -> Sheet({ sheet = null }) { StepsList(model, v, of, s.busy && !ended, place, Modifier.fillMaxHeight(0.92f)) { sheet = null } } } }
     }
 
-    Sheet({ menu = false }, menu, { menu = true }) {
+    Sheet({ menu = false }, { menu }, { menu = true }) {
         // What a session can be asked for and has no place on its page. Most of it is *About*'s,
         // once that page is drawn as the design has it.
         fun then(what: () -> Unit) = { menu = false; what() }
@@ -327,47 +330,59 @@ fun SessionScreen(
         }
     }
 
-    if (askProject) ProjectSheet(
-        model.projects, model.projects.of(s), model.projects.choices(s.nodeId, s.cwd, s.gitBranch), "What this session belongs to: history and usage are kept by it.", dismiss = { askProject = false },
-    ) { model.projects.give(listOf(s.nodeId to s.id), it) }
+    When({ askProject }) {
+        ProjectSheet(
+            model.projects, model.projects.of(s), model.projects.choices(s.nodeId, s.cwd, s.gitBranch), "What this session belongs to: history and usage are kept by it.", dismiss = { askProject = false },
+        ) { model.projects.give(listOf(s.nodeId to s.id), it) }
+    }
 
     // Claude Code goes into *bypass* only where it was started in it; another agent does as saarthi says.
     val claudes = s.harness.isEmpty() || s.harness == "claude-code"
     var confirmBypass by remember { mutableStateOf(false) }
-    if (s.caps.modes.isNotEmpty()) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, up = pickMode, dismiss = { pickMode = false }) { m ->
+    if (s.caps.modes.isNotEmpty()) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, up = { pickMode }, dismiss = { pickMode = false }) { m ->
         if (m == "bypassPermissions") confirmBypass = true
         else {
             model.setPermissionMode(s, m) { modeChanged = it }
         }
     }
-    if (confirmBypass) AsksFirst(
-        "let “${s.title()}” run everything?", "From here on no command and no change of it waits for you, until you switch it back.",
-        keep = "keep it asking", go = "let it run", dismiss = { confirmBypass = false },
-    ) {
-        confirmBypass = false
-        model.setPermissionMode(s, "bypassPermissions") { modeChanged = it }
+    When({ confirmBypass }) {
+        AsksFirst(
+            "let “${s.title()}” run everything?", "From here on no command and no change of it waits for you, until you switch it back.",
+            keep = "keep it asking", go = "let it run", dismiss = { confirmBypass = false },
+        ) {
+            confirmBypass = false
+            model.setPermissionMode(s, "bypassPermissions") { modeChanged = it }
+        }
     }
 
-    if (showUsage) {
+    When({ showUsage }) {
         AboutSheet(model, v, s, node, ended, dismiss = { showUsage = false }) { clipboard.setText(AnnotatedString(s.id)) }
     }
 
-    if (trusting) TrustSheet(model, itsFolder, model.conn.node(nodeId)?.profiles?.firstOrNull { it.name == s.profile && it.sandboxed }?.name.orEmpty()) { trusting = false }
-    if (confirmAnew) AsksFirst("start “${s.title()}” anew?", "What it is doing stops. It goes on with the same conversation, and with its folder's own settings.", keep = "let it go on", go = "start it anew", dismiss = { confirmAnew = false }) {
-        confirmAnew = false
-        model.anew(s)
+    When({ trusting }) {
+        TrustSheet(model, itsFolder, model.conn.node(nodeId)?.profiles?.firstOrNull { it.name == s.profile && it.sandboxed }?.name.orEmpty()) { trusting = false }
+    }
+    When({ confirmAnew }) {
+        AsksFirst("start “${s.title()}” anew?", "What it is doing stops. It goes on with the same conversation, and with its folder's own settings.", keep = "let it go on", go = "start it anew", dismiss = { confirmAnew = false }) {
+            confirmAnew = false
+            model.anew(s)
+        }
     }
 
-    if (showStarted) StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
+    When({ showStarted }) {
+        StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
+    }
 
-    if (s.backgroundTasks.isNotEmpty() && !beside || showShells && !beside) {
-        ShellsSheet(model, s, showShells, { showShells = true }) { showShells = false }
+    // Also once none is left, as long as it is up.
+    val shells by remember(s.backgroundTasks.isEmpty()) { derivedStateOf { s.backgroundTasks.isNotEmpty() || showShells } }
+    if (shells && !beside) {
+        ShellsSheet(model, s, { showShells }, { showShells = true }) { showShells = false }
     }
 
     if (s.caps.models) {
         val conn = model.conn
-        LaunchedEffect(pickModel) { if (pickModel) conn.loadSessionModels(s) }
-        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, up = pickModel, dismiss = { pickModel = false }) { m, e ->
+        LaunchedEffect(Unit) { snapshotFlow { pickModel }.collect { if (it) { Stir.still(); conn.loadSessionModels(s) } } }
+        ModelSheet(model.modelOf(s), conn.sessionModels(s), conn.claudeTokens.firstOrNull { it.name == s.claudeToken }, up = { pickModel }, dismiss = { pickModel = false }) { m, e ->
             model.setModel(s, m, e)
             modelChanged = true
         }
@@ -387,7 +402,7 @@ fun SessionScreen(
         }
     }
 
-    if (confirmDelete) {
+    When({ confirmDelete }) {
         DeleteDialog(s.title(), dismiss = { confirmDelete = false }) {
             confirmDelete = false
             model.deleteSession(s) { back() }
@@ -405,22 +420,30 @@ fun SessionScreen(
     val then = interrupts(text, model.photosOf(s).size, model.outgoing(s)) != Interrupts.Alone
     // It may finish while this is asked: then there is nothing left to stop.
     LaunchedEffect(s.busy) { if (!s.busy) confirmStop = false }
-    if (confirmStop) AsksFirst(
-        "interrupt “${s.title()}”?",
-        "It stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
-        keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
-    ) {
-        confirmStop = false
-        model.interrupt(s, text)
+    When({ confirmStop }) {
+        AsksFirst(
+            "interrupt “${s.title()}”?",
+            "It stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
+            keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
+        ) {
+            confirmStop = false
+            model.interrupt(s, text)
+        }
     }
 
-    if (confirmKill) AsksFirst(
-        "end “${s.title()}”?",
-        if (steered) "It stops at once on $node. What was said stays."
-        else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in on $node ends its session. What was said stays.",
-        keep = "keep it", go = "end it", dismiss = { confirmKill = false },
-    ) { confirmKill = false; model.kill(s); back() }
+    When({ confirmKill }) {
+        AsksFirst(
+            "end “${s.title()}”?",
+            if (steered) "It stops at once on $node. What was said stays."
+            else "It was started outside saarthi: it gets SIGTERM, and a terminal it runs in on $node ends its session. What was said stays.",
+            keep = "keep it", go = "end it", dismiss = { confirmKill = false },
+        ) { confirmKill = false; model.kill(s); back() }
+    }
 }
+
+/** *Back* within the session, asked for here alone. */
+@Composable
+private fun Backs(what: () -> Boolean, back: () -> Unit) = OnBack(what(), back)
 
 /** Whether a session's copy can go there: to a machine, or to the app's own node it is on. */
 private fun NodeInfo.takes(s: SessionInfo) = connected && spawnRoots.isNotEmpty() && (app.isEmpty() || id == s.nodeId)

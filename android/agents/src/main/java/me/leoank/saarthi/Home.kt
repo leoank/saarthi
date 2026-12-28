@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,8 +86,7 @@ fun HomeScreen(
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true }, modifier = Modifier.fillMaxSize()) {
             // One list across machines, by what each session needs (phase PHS-20261117-f22kxe
             // item 4). The core arranges it, once for each state of the sessions and not each time the page is made.
-            val found by remember(model) { derivedStateOf { arranged(model) } }
-            val ours = found.ours
+            val found by asSeen { arranged(model) }
             val asking = found.asking
             val orphans = found.orphans
             val settling = remember { Settling(SystemClock::uptimeMillis) }
@@ -95,7 +95,9 @@ fun HomeScreen(
             // While a finger is on the list, each row keeps its place.
             var held by remember { mutableStateOf(false) }
             val listed = remember { arrayOfNulls<Listed>(1) }
-            val now = listed[0]?.takeIf { held } ?: found.also { listed[0] = it }
+            // Compared by what it says: a list makes all its rows anew for another one that says the same.
+            val now by remember { derivedStateOf(structuralEqualityPolicy()) { listed[0]?.takeIf { held } ?: found.also { listed[0] = it } } }
+            val ours = found.ours
             val list = rememberLazyListState()
             // The first in view may be the one that walks: the page does not go with it.
             val sections = now.sections()
@@ -190,7 +192,7 @@ private fun arranged(model: AgentsModel): Listed {
 }
 
 /** The list as it is arranged; [ours] are the person's own, and so many requests are [waiting]. */
-private class Listed(val ours: List<SessionInfo>, val waiting: Int, val asking: List<Pair<SessionInfo, Placed>>, val orphans: List<PendingInfo>, val working: List<Pair<SessionInfo, Placed>>, val ready: List<Pair<SessionInfo, Placed>>, val theirs: List<Pair<SessionInfo, Placed>>) {
+private data class Listed(val ours: List<SessionInfo>, val waiting: Int, val asking: List<Pair<SessionInfo, Placed>>, val orphans: List<PendingInfo>, val working: List<Pair<SessionInfo, Placed>>, val ready: List<Pair<SessionInfo, Placed>>, val theirs: List<Pair<SessionInfo, Placed>>) {
     /** Which section each row is in, by its key. */
     fun sections(): Map<Any, Int> = listOf(asking, working, ready).flatMapIndexed { i, rows -> rows.map { (s, _) -> rowKey(s) to i } }.toMap()
 }
@@ -241,7 +243,7 @@ private fun Shown(model: AgentsModel, live: Int, machines: List<NodeInfo>, openS
         // While it chooses, the cross that shows everything again takes the arrow's place.
         if (filtered) GlyphButton("close", "Show every session", p.textSoft, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp).lineHigh()) { model.changeFilter(SessionsFilter()) }
     }
-    FilterSheet(model, open) { open = false }
+    FilterSheet(model, { open }) { open = false }
 }
 
 /** A section's headline with the air that belongs to it: 52 from the last baseline over it. */

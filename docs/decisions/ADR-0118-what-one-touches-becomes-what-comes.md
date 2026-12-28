@@ -24,14 +24,23 @@ of a sheet that moves by touching it, and what it lets go of goes on as fast as 
 **5. Nothing is made in a movement that could be there before it.** The tabs' pages are made while nothing moves, a few rows in a frame, and stay: a change of tab is a change of what is placed. So do the sheets that one goes to and fro between and
 what the area over the tabs holds. What is not seen lies out of sight, drawn, with its wheels still and its questions to the hub unasked. A session, which is made as it is opened, comes in pieces, its foot first and its talk from the end up.
 
-**6. The numbers are tokens**: `springs` in `design/tokens.json`, how stiff each is. A whole movement takes as long as it did by a clock, 260 ms for a page, 240 for a sheet, 320 for a row. With Android's *remove animations* each is there at once.
+**6. A touch makes nothing anew but what says which one is up** (2026-12-28, after 75 seconds recorded on the owner's phone: one late frame for each touch, the first, in which whole screens were made again). Which page, sheet or form is up is asked where
+a thing is laid and where it is drawn, never in the body of a page: whoever shows a sheet hands it a question (`up: () -> Boolean`) and does not ask it. What is kept and has not changed is made 0 times at a change, and measured 0 times, also by the keyboard.
+News that comes for what is not seen waits until it is (`asSeen`), and what tells the time asks for it itself (`clock`), as late as it can. What Compose cannot know to be unchanging, the hub's records and the lists of them, is named in
+`android/stability.conf`; a record whose words are the same as before is not another one.
 
-**7. What is sent is felt at the touch**: a light tick, and two knocks for *deny*. Only a touch of the person's own is felt, never what arrives. Android's own setting for the feel of a touch holds for these too.
+**7. What is made ahead comes in pieces** (`Piece`, `grows`), one in a frame, and none until nothing has moved for a second.
+
+**8. The numbers are tokens**: `springs` in `design/tokens.json`, how stiff each is. A whole movement takes as long as it did by a clock, 260 ms for a page, 240 for a sheet, 320 for a row. With Android's *remove animations* each is there at once.
+
+**9. What is sent is felt at the touch**: a light tick, and two knocks for *deny*. Only a touch of the person's own is felt, never what arrives. Android's own setting for the feel of a touch holds for these too.
 
 ## Alternatives
 - **Compose's shared elements.** Every page would be measured twice in every frame, the conversation too, for a title that is one line of text.
 - **Material's sheet with our curve.** Its movement cannot be changed from outside in the version we have, and it would still come from below the screen.
 - **The clock kept, and begun with the speed that there is.** A curve over a time has no speed to begin with: it is the curve's own. A second one to match it bends in two places.
+- **A limit in milliseconds.** An emulator is some eight times as fast as the owner's phone in the first frame after a rest, whose cores begin at their slowest, and differs from one run to the next. How often a thing is made is the same on both.
+- **Paused precomposition**, Compose's own way to make a thing in pieces: the version we have offers it to its own lists alone.
 - **A tick once the hub has it.** One could look away; but on a slow network a touch without an answer feels dead.
 
 ## Consequences
@@ -39,6 +48,8 @@ what the area over the tabs holds. What is not seen lies out of sight, drawn, wi
 - For a tenth of a second two pages are there at once.
 - What is kept costs memory: about 10 MB more on an emulator with eight machines and twelve sessions.
 - What a page or a sheet does as it is shown has to ask for that (`WhileShown`, `OnBack`): it is there also while it is not seen.
+- `android/counts.py` holds the sixth: it goes to and fro between two tabs, a form and a session's sheets in a build that names what it makes, and fails if a page, a sheet, a list or a row is made again, or more than a few small parts are.
+- A record of `saarthi_core` is never written to once it was shown: Compose is told that it does not change.
 - `WayTest` holds that no clock comes back, and turns a way at 20, 50 and 80 hundredths and ten times to and fro at 80 ms.
 
 ## What moves, and what a turn on its way did to it

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -17,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import uniffi.saarthi_core.NodeInfo
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 
 /** The Machines workspace's root (docs/design, *The phone*; ADR-0076): the machines, those up
  *  first, each with what runs on it, what is wrong or how it is set, and its load. The rest of a
@@ -70,41 +73,49 @@ fun MachinesScreen(model: MachinesModel, here: String? = null, open: (NodeInfo) 
 @Composable
 private fun MachineRow(model: MachinesModel, n: NodeInfo, open: () -> Unit) {
     val p = paint
-    val m = model.latest[n.id].orEmpty()
+    // Read where it is said: a number that changes makes no more than itself anew.
+    val m = { model.latest[n.id].orEmpty() }
     val narrow = LocalNarrow.current
     Box(Modifier.press(onClick = open)) {
         Lines(foot = 20.dp) {
             // A measure and its number, read as one.
-            val measure: @Composable (String, Double?) -> Unit = { name, v ->
-                if (v != null) Row {
-                    Words("$name ", color = p.textDim)
-                    Words("${v.toInt()}%")
-                }
-            }
-            Line(Modifier.step(28.dp), broad = true, end = { measure("cpu", m["cpu.util_pct"]) }) { Words(n.name, color = if (n.connected) p.text else p.textSoft, strong = true) }
+            Line(Modifier.step(28.dp), broad = true, end = { Measure("cpu") { m()["cpu.util_pct"] } }) { Words(n.name, color = if (n.connected) p.text else p.textSoft, strong = true) }
             if (!n.connected) {
                 Line(Modifier.step(20.dp), broad = true) { Words("off, last seen ${shortAge(n.lastSeenMs)} ago", color = p.textDim) }
                 return@Lines
             }
-            Line(Modifier.step(20.dp), broad = true, end = { measure("mem", memory(m)) }) { Words(sessionsOn(model.conn, n), color = p.textSoft) }
-            val wrong = wrong(m)
-            val held = model.held[n.id].orEmpty().size
+            Line(Modifier.step(20.dp), broad = true, end = { Measure("mem") { memory(m()) } }) { Words(sessionsOn(model.conn, n), color = p.textSoft) }
             Line(Modifier.step(20.dp), broad = true, end = {
-                val busy = model.busy[n.id].orEmpty()
-                if (busy.size > 1) Chart(busy, 100.0, Modifier.padding(end = Guide.Bearing).size(if (narrow) 64.dp else 80.dp, 16.dp).beside().semantics { contentDescription = "CPU over the last hour" })
+                val busy = { model.busy[n.id].orEmpty() }
+                val there by remember(n.id) { derivedStateOf { busy().size > 1 } }
+                if (there) Chart(busy, 100.0, Modifier.padding(end = Guide.Bearing).size(if (narrow) 64.dp else 80.dp, 16.dp).beside().semantics { contentDescription = "CPU over the last hour" })
             }) {
-                Words(
-                    wrong ?: listOfNotNull(
+                val said by remember(n) { derivedStateOf {
+                    val wrong = wrong(m())
+                    val held = model.held[n.id].orEmpty().size
+                    (wrong ?: listOfNotNull(
                         n.defaultClaudeToken.ifEmpty { "own login" },
                         if (model.keepAwake(n.id) == true) "kept awake" else null,
                         if (held > 0) "$held shell" + (if (held == 1) "" else "s") else null,
-                    ).joinToString(", "),
-                    color = if (wrong != null) p.bad else p.textDim,
-                )
+                    ).joinToString(", ")) to (wrong != null)
+                } }
+                Words(said.first, color = if (said.second) p.bad else p.textDim)
             }
         }
         // Its middle between the first two lines.
         Seal(n.name, 40.dp, Modifier.align(Alignment.TopStart).padding(start = Guide.Broad - 20.dp, top = 13.dp), off = !n.connected)
+    }
+}
+
+/** A measure and its number, read as one. */
+@Composable
+private fun Measure(name: String, of: () -> Double?) {
+    val now by remember { derivedStateOf { of()?.toInt() } }
+    now?.let { v ->
+        Row {
+            Words("$name ", color = paint.textDim)
+            Words("$v%")
+        }
     }
 }
 

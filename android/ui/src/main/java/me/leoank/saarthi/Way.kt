@@ -167,13 +167,15 @@ object Stir {
         }
     }
 
-    /** Does [what] once nothing has moved for a while, and lets the frame that it takes go by before the next. */
-    suspend fun meanwhile(what: () -> Unit) = turn.withLock {
-        still()
+    /** Does [what] once nothing has moved for a second, and lets the frame that it takes go by before the next; or at once, if it is wanted [now]. */
+    suspend fun meanwhile(now: () -> Boolean = { false }, what: () -> Unit) = turn.withLock {
+        while (!now() && !isStill(1000)) delay(40)
         what()
         withFrameNanos { }
         withFrameNanos { }
     }
+
+    private fun isStill(ms: Long) = on == 0 && SystemClock.uptimeMillis() - last >= ms
 
     /** What is in it is watched for fingers and for what they scroll. */
     fun watch(): Modifier = Modifier.nestedScroll(object : NestedScrollConnection {
