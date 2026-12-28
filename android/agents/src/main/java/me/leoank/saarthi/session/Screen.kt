@@ -41,7 +41,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import uniffi.saarthi_core.unansweredSays
 import uniffi.saarthi_core.NodeInfo
 import uniffi.saarthi_core.FolderTrust
 import uniffi.saarthi_core.QuotaInfo
@@ -179,8 +178,6 @@ fun SessionScreen(
                 quota = quota, lost = model.conn.lost(s), page = pageOf(nodeId, sessionId),
                 // What changes how one goes on is said without being asked for.
                 lines = listOfNotNull(
-                    // It works still, and this goes by itself: nobody is called.
-                    s.unanswered?.let { HeadLine("no answer", "model", unansweredSays(it, System.currentTimeMillis()), "", go = null) },
                     model.conn.whoBegan(s).ifEmpty { null }?.let { by -> val from = model.conn.starterOf(s); HeadLine("by another", "next".takeIf { from != null }, by, "Open the session that started it", go = from?.let { { openKin(it) } }) },
                     if (started.isEmpty()) null else started.count { model.pendingFor(it).isNotEmpty() }.let { ask ->
                         HeadLine(if (ask == 0) "${started.size} started" else "$ask of ${started.size} asks", "next", "started ${started.size} other" + if (started.size == 1) "" else "s", "Show those it started", hot = ask > 0, hotWords = false, end = if (ask == 0) "live" else if (ask == 1) "1 needs you" else "$ask need you") { showStarted = true }
@@ -236,6 +233,7 @@ fun SessionScreen(
                     detachPhoto = { model.detach(s, it) },
                     v = v,
                     waits = waitsNow(s)?.let { model.conn.whoWaits(it).orEmpty() },
+                    unanswered = s.unanswered,
                     more = {
                         // Prompts the node holds until this turn ends, oldest first.
                         for (q in model.queueOf(s)) QueuedLine(q, sendNow = { model.unqueue(s, q, true) }, discard = { model.unqueue(s, q, false) })

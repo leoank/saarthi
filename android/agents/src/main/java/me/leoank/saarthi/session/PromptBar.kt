@@ -79,6 +79,8 @@ import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.elapsed
 import uniffi.saarthi_core.modeWord
 import uniffi.saarthi_core.thousands
+import uniffi.saarthi_core.Unanswered
+import uniffi.saarthi_core.unansweredSays
 
 /** The prompt (docs/design, *The prompt*): a pane without a box, its loudest thing the line one
  *  writes on. Its headline says निर्देश, or कार्यरत while an agent works, with what it does and
@@ -118,6 +120,8 @@ internal fun PromptBar(
     v: OpenSession? = null,
     /** It waits for its turn at a quota: whose, or empty where that is not known. */
     waits: String? = null,
+    /** Its model does not answer: since when, and what the last try came to. */
+    unanswered: Unanswered? = null,
     /** What stands between the pane's headline and its line: queued prompts, background shells. */
     more: @Composable () -> Unit = {},
     send: () -> Unit,
@@ -178,7 +182,7 @@ internal fun PromptBar(
             else -> ""
         }
         val above = full && note.isEmpty()
-        if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null, waits)
+        if (busy && !waiting && !resuming && v != null) Works(v, if (stoppable) stop else null, full, if (full) tools else null, waits, unanswered)
         else if (!waiting) Box {
             Headline(Pane.Prompt, note = note, edge = true, taken = if (above) 82.dp else 0.dp)
             if (above) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp).lineHigh()) { tools() }
@@ -284,9 +288,9 @@ private fun heard(listening: Boolean): Int {
 
 /** While an agent works: how long since the prompt that began it and the tokens it has written
  *  (phase item 30), from the turn and not from when this was drawn; the turning wheel, what it
- *  does, and *stop*, with [tools] before it. */
+ *  does, or that its model does not answer, and *stop*, with [tools] before it. */
 @Composable
-private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@Composable () -> Unit)?, waits: String?) {
+private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@Composable () -> Unit)?, waits: String?, unanswered: Unanswered?) {
     val p = paint
     var progress by remember { mutableStateOf(v.working()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -302,9 +306,8 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
         listOfNotNull(w.outputTokens?.takeIf { it > 0uL && !narrow }?.let { "${thousands(it)} tokens" }, elapsed((now - w.sinceMs).coerceAtLeast(0L).toULong())).joinToString(", ")
     }.orEmpty()
     // The call that is still open is what it does; between calls it thinks.
-    val doing = remember(v.version) {
-        v.view.doing()?.let { said(it) } ?: "thinking"
-    }
+    val does = remember(v.version) { v.view.doing()?.let { said(it) } ?: "thinking" }
+    val doing = unanswered?.let { unansweredSays(it, now) } ?: does
     Headline(if (waits == null) Pane.Working else Pane.Waits, note = note, edge = true)
     if (waits != null) {
         Lines(hang = true, foot = 13.dp) {
@@ -317,7 +320,7 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
         return
     }
     // A tap shows a long command whole: while it runs it stands nowhere else.
-    var whole by remember(doing) { mutableStateOf(false) }
+    var whole by remember(does) { mutableStateOf(false) }
     // Over the prompt's line, which *stop* reaches into.
     Lines(Modifier.zIndex(1f).press(if (whole) "Show its first line" else "Show it whole") { whole = !whole }) {
         ButtonLine(
@@ -329,7 +332,7 @@ private fun Works(v: OpenSession, stop: (() -> Unit)?, then: Boolean, tools: (@C
                     if (stop != null) GlyphButton("stop", if (then) "Interrupt, then send" else "Interrupt", p.text, onClick = stop)
                 }
             },
-        ) { Words(doing, color = p.textSoft, lines = if (whole) 8 else 1) }
+        ) { Words(doing, color = p.textSoft, lines = if (whole) 8 else if (unanswered != null) 3 else 1) }
     }
 }
 
