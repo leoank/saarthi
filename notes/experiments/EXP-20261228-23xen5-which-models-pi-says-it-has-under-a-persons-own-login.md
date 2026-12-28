@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Which models Pi says it has under a person's own login
 asks: Which models Pi says it has under a person's own login                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "all that a list needs (draft): each model with its context and levels, and the one that is taken when none is named, in 0.2 s; not whether its server is there"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261227-ta95ky, EXP-20261228-058fy4]
 created: 2026-12-28
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -42,4 +43,17 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261228-23yffm]], with the real Pi 1.11.0 and made-up keys: 8 of 9 checks.
+
+| | |
+|---|---|
+| P1 | Holds. |
+| P2 | Holds: the first of the list, or the settings' own; with three keys it was `anthropic/claude-opus-5-5`, by Pi's own order. |
+| P3 | Holds: a change is there in the next process alone. |
+| P4 | Holds for the address of each provider; the key and the headers were not in the answer. Named fields alone go on. |
+| P5 | Holds: 0.2 s from its start to both answers, no session, nobody asked. It leaves a file of its own catalogue in its directory, as each start does. |
+| P6 | Holds: nothing says that nobody listens at a server. |
+| P7 | Holds, for a model of one's own and for each seventh of the providers': a level is there unless the map has `null` for it, and `xhigh` and `max` only where the map has them. |
+| P8 | **Fails in its second half**: with nothing there `get_state` names a model `unknown` of a provider `unknown`, and not none. |
+
+**What it means.** The node can ask Pi each time that somebody opens the list. What a start without a model takes is known beforehand, and can be shown.
