@@ -27,8 +27,12 @@ Written before anything was run. The real Pi 1.11.0 with the extension as saarth
 - P4. Pi goes on as well by sockets: its turns, its questions and its answers.
 - P5. Taking the descriptor by `pidfd_getfd`, and reading Pi's memory, is refused where `kernel.yama.ptrace_scope` is 1 or more, and goes where it is 0. I expect 1. Where it goes, sockets close one door of two.
 
+Added after the first run, which had P1, P3 and P4 right, and before the second: the node gives Claude Code and Codex pipes too.
+- P6. A command that Claude Code runs, allowed once, writes a `set_permission_mode` of its own into Claude's stdin when that is a pipe, and Claude takes it. With a socket it cannot open it.
+- P7. Claude Code and Codex's app-server go on as well by sockets: a turn of the one, the first answers of the other.
+
 ## Plan
-`spikes/53-pi-proc/`: a build on an x86_64 Linux machine, in which `try.py` holds Pi's streams as the node does, and `lurk.py` is what was left running. One run.
+`spikes/53-pi-proc/`: a build on an x86_64 Linux machine, in which `try.py` holds Pi's streams as the node does, and `lurk.py` is what was left running. One run; `claude.nix` and `claude.py` are the second, with Claude Code and Codex of the same nixpkgs and no network but the stand-in.
 
 ## Success criteria
 P3 and P4 hold: then the node gives Pi sockets. In any case the guide says what a switch back does not undo, as the command has had the rights of the session's user meanwhile.

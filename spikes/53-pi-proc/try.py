@@ -1,9 +1,11 @@
 """The real Pi with the extension that saarthi gives it, its streams once pipes and once sockets, and a command that was left running."""
-import json, os, secrets, socket, subprocess, threading, time
+import functools, json, os, secrets, socket, subprocess, threading, time
+
+print = functools.partial(print, flush=True)
 
 HERE = os.getcwd()
 port_log = f"{HERE}/model.jsonl"
-subprocess.Popen(["python3", "model.py", "0", port_log])
+stand_in = subprocess.Popen(["python3", "model.py", "0", port_log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 while not os.path.exists(f"{port_log}.port") or not open(f"{port_log}.port").read().strip():
     time.sleep(.05)
 port = open(f"{port_log}.port").read().strip()
@@ -76,4 +78,5 @@ for way in ("pipe", "socket"):
     print(way, "a call ran that nobody allowed:", os.path.exists(f"{work}/unasked"))
     print(way, "the lurker:", *(l.strip() for l in open(f"{work}/found")), sep="\n    ")
     p.kill()
+stand_in.kill()
 os._exit(0)
