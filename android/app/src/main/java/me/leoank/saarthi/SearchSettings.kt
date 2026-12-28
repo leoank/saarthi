@@ -57,7 +57,7 @@ fun searchSettings(model: HubModel, go: (Workspace?, String) -> Unit, openAccoun
         CompositionLocalProvider(LocalFind provides field.text.trim()) {
             LazyColumn(contentPadding = PaddingValues(top = 5.dp, bottom = 16.dp), modifier = Modifier.fillMaxWidth()) {
                 if (found.isEmpty()) item { Lines(hang = true) { Line(Modifier.step(28.dp)) { Words("No setting is called that or does that.", color = p.textDim) } } }
-                items(found, key = { it.part + it.name }) { s ->
+                items(found, key = { all.indexOf(it) }) { s ->
                     Lines(Modifier.press(when (s.on) { true -> "Switch it off"; false -> "Switch it on"; null -> "Go to it" }, onClick = s.act), foot = 13.dp) {
                         Line(Modifier.step(25.dp), end = {
                             when (s.on) {
