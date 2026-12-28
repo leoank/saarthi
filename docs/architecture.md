@@ -124,7 +124,7 @@ kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 tools forbidden are kept on the session's row, as Claude Code keeps no tool's limit, and given to the node at every
 start: a resume by anybody, and a fork that is not given others. A session started in a mode that nothing
 switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit; to take it out of that asks for
-`AllowTools`. Pi and Codex know no setting of their person's for it (`Harness::usual_mode`): theirs go on in the mode that they were in, and a switch to one that asks less than the usual is judged as a start in it would be. Codex takes other rules between two turns (`thread/settings/update`), and refuses while one is at work. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
+`AllowTools`. Pi and Codex know no setting of their person's for it (`Harness::usual_mode`): theirs go on in the mode that they were in, and a switch to one that asks less than the usual is judged as a start in it would be. Codex takes other rules between two turns (`thread/settings/update`), and refuses while one is at work; one that says it goes by rules we do not know is ended. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
 without; the node writes the servers to a file of the user's alone (`lent/` in its state directory), which is gone when
 the session ends, or when the next node starts after one that was killed, and refuses both for a sandbox. Each part is
 an action of the policies.

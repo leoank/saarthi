@@ -604,6 +604,7 @@ impl Spawner {
             // The calls that its stream asked about. Dropped with their turn or with the process they are let go
             // ([`Pending::hold`]): nobody there waits for an answer any more.
             let mut gates = tokio::task::JoinSet::new();
+            // Whether it came to be as it must not be used, and is to be ended.
             let reader = async {
                 let mut said = early;
                 let mut watch = Watch::new(this.contained.quiet);
@@ -637,7 +638,11 @@ impl Spawner {
                             }
                             Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.
-                            Signal::Ready { .. } | Signal::Unfit(_) => {}
+                            Signal::Ready { .. } => {}
+                            Signal::Unfit(why) => {
+                                this.sessions.outbox().said(&sid, vec![notice(why)]).await;
+                                return true;
+                            }
                             Signal::Model(is) => {
                                 if let Some(over) = watch.hears(is) {
                                     this.sessions.outbox().said(&sid, vec![over]).await;
@@ -656,7 +661,7 @@ impl Spawner {
                             }
                         }
                     };
-                    let Ok(Some(line)) = line else { break };
+                    let Ok(Some(line)) = line else { return false };
                     said = driver.lock().unwrap().decode(&line);
                 }
             };
@@ -669,7 +674,12 @@ impl Spawner {
                 tokio::time::sleep(KILL_GRACE).await;
             };
             tokio::select! {
-                _ = reader => {}
+                unfit = reader => {
+                    if unfit {
+                        tracing::warn!(session = %sid, "the session is as it must not be used; killing it");
+                        child.kill(pid);
+                    }
+                }
                 _ = killer => {
                     tracing::info!(session = %sid, "the session outlived its closed input or its kill; killing it");
                     child.kill(pid);

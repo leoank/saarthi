@@ -51,6 +51,9 @@ pub(super) struct Server {
     running: HashSet<String>,
 }
 
+const OTHER_RULES: &str = "Codex went over to rules for asking that saarthi does not know, so it was ended. Resumed, it is asked to go by \
+     the ones that it had.";
+
 fn fact(body: Body) -> Signal {
     Signal::Fact(body.into())
 }
@@ -315,7 +318,8 @@ impl Server {
                 let is = &p["threadSettings"];
                 let now =
                     POLICIES.into_iter().find(|p| is["approvalPolicy"] == *p && is["approvalsReviewer"] == "user");
-                let Some(now) = now else { return Vec::new() };
+                // It might ask before nothing by them, while the session says what they were.
+                let Some(now) = now else { return Self::unfit(OTHER_RULES.into()) };
                 self.policy = now;
                 let mut out = vec![self.mode()];
                 if let Some((_, to)) = self.switches.take_if(|(policy, _)| *policy == now) {
@@ -555,6 +559,27 @@ mod tests {
         assert_eq!(is("item/completed", item("commandExecution", "2")), [Answering::Rests]);
         assert_eq!(is("item/completed", item("commandExecution", "3")), [Answering::Asked]);
         assert_eq!(is("turn/completed", json!({"turn": {"status": "completed"}})), [Answering::Rests]);
+    }
+
+    #[test]
+    fn rules_that_are_not_known_end_it_and_leave_no_mode_standing() {
+        let had = || json!({"account": {"type": "apiKey"}, "requiresOpenaiAuth": true});
+        let says = |policy: Value, reviewer: &str| {
+            let (mut s, ..) = shaken(KEY, TRIED, had(), "untrusted");
+            let rules = json!({"approvalPolicy": policy, "approvalsReviewer": reviewer});
+            let params = json!({"threadId": s.id, "threadSettings": rules});
+            s.decode(&json!({"method": "thread/settings/updated", "params": params}).to_string())
+        };
+        assert!(matches!(&says(json!("never"), "user")[..], [Signal::Fact(_)]));
+        for (policy, reviewer) in [
+            (json!("on-request"), "user"),
+            (json!({"granular": {}}), "user"),
+            (Value::Null, "user"),
+            (json!("untrusted"), "agent"),
+        ] {
+            let out = says(policy.clone(), reviewer);
+            assert!(matches!(&out[..], [Signal::Unfit(_)]), "{policy} {reviewer}: {out:?}");
+        }
     }
 
     #[test]
