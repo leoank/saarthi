@@ -1,30 +1,12 @@
 use super::super::state::Action;
 use super::help::wrapped_rows;
-use super::shells::{fold, own_description};
 use super::*;
 
-use crate::tui::state::{Key, ModelsOf, State};
+use crate::tui::state::{Key, ModelsOf, Purpose, State};
 use saarthi_core::{BackgroundTask, Change, ClaudeTokenInfo, NodeInfo, PendingInfo, SessionInfo};
 
 fn text(s: &State, w: u16, h: u16) -> String {
     shown(s, None, w, h)
-}
-
-#[test]
-fn a_long_command_folds_and_a_description_that_is_only_the_command_is_not_shown() {
-    let (lines, cut) = fold(&"x".repeat(25), 10, 2);
-    assert_eq!(lines, vec!["x".repeat(10), format!("{}…", "x".repeat(9))]);
-    assert!(cut);
-    assert_eq!(fold("a\nb", 10, usize::MAX), (vec!["a".to_string(), "b".to_string()], false));
-    let t = |description: &str| BackgroundTask {
-        description: description.into(),
-        command: "S=/tmp/x && cd y && make".into(),
-        ..Default::default()
-    };
-    assert_eq!(own_description(&t("S=/tmp/x && cd y && make")), None, "the command again");
-    assert_eq!(own_description(&t("S=/tmp/x && cd…")), None, "its start");
-    assert_eq!(own_description(&t("")), None);
-    assert_eq!(own_description(&t("Build it")), Some("Build it"));
 }
 
 fn shown(s: &State, open: Option<&saarthi_core::opened::OpenedSession>, w: u16, h: u16) -> String {
@@ -484,7 +466,14 @@ fn the_effort_stands_under_any_number_of_models() {
     s.models.insert(ModelsOf::Session { id: "s2".into(), harness: String::new() }, Some(list));
     for (w, h) in [(80, 24), (60, 16)] {
         for at in [0, 15, 31] {
-            s.mode = Some(Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0, typed: String::new() });
+            s.mode = Some(Mode::Model {
+                node: "r".into(),
+                session: "s2".into(),
+                at,
+                effort: 0,
+                typed: String::new(),
+                modes: None,
+            });
             let said = shown(&s, Some(&o), w, h);
             assert!(said.contains(" effort "), "{w}x{h}, {at}:\n{said}");
         }
@@ -503,8 +492,15 @@ fn a_list_of_models_says_what_the_default_is_and_why_there_is_none() {
     };
     let choices = vec![line("", "Pi's own: qwen3"), line("qwen3", "qwen3"), line("gemma4", "gemma4")];
     let (mut s, o) = with_agents();
-    let sheet =
-        |at, typed: &str| Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0, typed: typed.into() };
+    let sheet = |at, typed: &str| Mode::Model {
+        node: "r".into(),
+        session: "s2".into(),
+        at,
+        effort: 0,
+        typed: typed.into(),
+        modes: None,
+    };
+    s.live.sessions.get_mut("s2").unwrap().caps.models = true;
     s.mode = Some(sheet(0, ""));
     assert!(shown(&s, Some(&o), 80, 24).contains("asking which there are"));
     let of = s.models_to_ask().unwrap();
@@ -536,18 +532,158 @@ fn a_list_of_models_says_what_the_default_is_and_why_there_is_none() {
 #[test]
 fn the_modes_say_what_they_let_go_unasked_and_the_last_one_asks_first() {
     let (mut s, o) = at_the_prompt();
-    s.live.sessions.get_mut("s2").unwrap().caps.modes =
-        ["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec();
-    s.key(Key::Ctrl('z'));
+    let x = s.live.sessions.get_mut("s2").unwrap();
+    (x.caps.modes, x.caps.models) = (["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec(), true);
+    s.key(Key::Ctrl('o'));
+    let of = s.models_to_ask().unwrap();
+    let choices = saarthi_core::models::model_choices(Vec::new());
+    s.models_arrived(of, Ok(saarthi_core::models::ModelList { choices, ..Default::default() }));
     for (w, h) in SIZES {
         let said = shown(&s, Some(&o), w, h);
-        assert!(said.contains("▐ accept edits  edits go ahead") && said.contains("  bypass "), "{w}x{h}\n{said}");
+        assert!(said.contains("▐ Opus (latest)") && said.contains("── permission mode ─"), "{w}x{h}\n{said}");
+        assert!(said.contains("  accept edits  edits go ahead, the rest asks  now"), "{w}x{h}\n{said}");
         assert!(!said.contains("reads and plans"), "it cannot be switched to plan\n{said}");
     }
-    s.key(Key::Down);
+    // In a low window the one that the cursor is not in steps aside.
+    let said = shown(&s, Some(&o), 80, 16);
+    assert!(said.contains("▐ Opus") && said.contains("permission mode  accept edits ↓"), "{said}");
+    s.live.sessions.get_mut("s2").unwrap().permission_mode = "bypassPermissions".into();
+    s.key(Key::Esc);
+    s.key(Key::BackTab);
+    let said = shown(&s, Some(&o), 80, 16);
+    assert!(said.contains("▐ bypass ") && !said.contains("Opus (latest)"), "{said}");
     s.key(Key::Enter);
     let said = shown(&s, Some(&o), 80, 24);
     assert!(said.contains("from now on: y if so") && said.contains("y switch it"), "{said}");
+}
+
+/// A session with a shell in each way that one can stand.
+fn with_shells() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
+    let (mut s, o) = at_the_prompt();
+    let m = 60_000;
+    let shell = |id: &str, status: &str, name: &str, command: &str| BackgroundTask {
+        id: id.into(),
+        status: status.into(),
+        description: name.into(),
+        command: command.into(),
+        started_ms: m,
+        ..Default::default()
+    };
+    let shells = vec![
+        BackgroundTask {
+            wrote_ms: 3 * m,
+            last_line: "ready in 412 ms".into(),
+            ..shell("b1", "running", "The preview", "npm run dev -- --port 5173\necho over")
+        },
+        BackgroundTask {
+            exit_code: Some(101),
+            ended_ms: 7 * m,
+            last_line: "failed, to run it again".into(),
+            first_error: "error: no \u{202e}field".into(),
+            ..shell("b2", "failed", "All the tests", "cargo test")
+        },
+        shell("b3", "running", "", "sleep 900"),
+    ];
+    s.told = shells.iter().map(|t| (t.id.clone(), t.clone())).collect();
+    s.live.sessions.get_mut("s2").unwrap().background_tasks = shells;
+    (s, o)
+}
+
+#[test]
+fn the_list_of_shells_says_how_each_goes_on_and_what_it_said_last() {
+    let (mut s, o) = with_shells();
+    s.key(Key::Ctrl('b'));
+    for (w, h) in SIZES {
+        let said = shown(&s, Some(&o), w, h);
+        for want in [
+            "background shells, 2 running",
+            "▐ ⊕ The preview",
+            "running 9m, quiet for 7m",
+            "ready in 412 ms",
+            "× All the tests",
+            "failed with 101 after 6m",
+            r"error: no \u{202e}field",
+            "⊕ a shell",
+            "sleep 900",
+            "⏎ what it wrote",
+        ] {
+            assert!(said.contains(want), "{want:?} missing at {w}x{h}\n{said}");
+        }
+        assert!(!said.contains("to run it again"), "what went wrong first\n{said}");
+    }
+    // In a low window the one that is picked is in view.
+    s.key(Key::End);
+    assert!(shown(&s, Some(&o), 80, 14).contains("▐ × All the tests"));
+}
+
+#[test]
+fn a_shell_s_page_has_what_it_wrote_first_and_follows_it_until_one_scrolls_up() {
+    let (mut s, o) = with_shells();
+    s.key(Key::Ctrl('b'));
+    s.key(Key::Enter);
+    s.shells_to_ask(1);
+    assert!(shown(&s, Some(&o), 80, 24).contains("one moment"));
+    let write = |s: &mut State, output: &str, next: &str| {
+        let got = saarthi_core::TaskOutput { output: output.into(), truncated: false, next: next.into(), anew: false };
+        s.shell_wrote("s2", "b1", Ok(got));
+        s.shells_to_ask(1_000_000);
+    };
+    write(&mut s, "", "0");
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(said.contains("It has written nothing yet. That may be right for what it does."), "{said}");
+    let many: String = (1..=99).map(|n| format!("line {n}\n")).collect();
+    write(&mut s, &format!("error: first\n{many}error[E1]: \u{1b}[31mno\u{1b}[0m\nbeat\nbeat"), "1");
+    for (w, h) in SIZES {
+        let said = shown(&s, Some(&o), w, h);
+        for want in ["The preview", "running 9m, quiet for 7m", "line 99", "beat  2 times", "followed", "npm run dev"] {
+            assert!(said.contains(want), "{want:?} missing at {w}x{h}\n{said}");
+        }
+        assert!(
+            said.contains("! to the first of 2 errors") && said.contains("1 more line, e shows it whole"),
+            "{said}"
+        );
+        assert!(!said.contains("line 1\n") && said.contains("esc the shells"), "{said}");
+    }
+    // One goes up: what comes then moves nothing.
+    let top = |s: &State| {
+        let said = shown(s, Some(&o), 80, 24);
+        let at = said.lines().position(|l| l.contains("running 9m")).unwrap();
+        (said.lines().nth(at + 2).unwrap().trim_matches(['│', ' ']).to_string(), said.contains("end follows it"))
+    };
+    s.key(Key::PageUp);
+    let was = top(&s);
+    assert!(was.1 && was.0.starts_with("line "), "{was:?}");
+    write(&mut s, "\nmore\nand more", "2");
+    assert_eq!(top(&s), was);
+    s.key(Key::Down);
+    assert_ne!(top(&s).0, was.0);
+    for _ in 0..20 {
+        s.key(Key::PageDown);
+        top(&s);
+    }
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(said.contains("and more") && said.contains("followed"), "at its end it is followed again\n{said}");
+    s.key(Key::Char('!'));
+    assert_eq!(top(&s).0, "error: first");
+    // What is looked for, and the command whole.
+    s.key(Key::Char('/'));
+    "e 7".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(
+        said.contains("/ e 7█  finds in 105 lines") && said.contains("line 78") && !said.contains("line 8"),
+        "{said}"
+    );
+    "xx".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    assert!(shown(&s, Some(&o), 80, 24).contains("No line has that."));
+    s.key(Key::Esc);
+    s.key(Key::Char('e'));
+    assert!(shown(&s, Some(&o), 80, 24).contains("   echo over"));
+    s.key(Key::Char('s'));
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(
+        said.contains("stop this shell?") && said.contains("the session goes on") && said.contains("let it run"),
+        "{said}"
+    );
 }
 
 fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
@@ -750,27 +886,38 @@ fn a_long_name_of_a_model_leaves_its_effort_in_view() {
 }
 
 #[test]
-fn a_key_draws_the_prompt_another_way_and_a_small_window_keeps_to_the_rows() {
+fn how_a_session_stands_at_the_prompt_is_chosen_where_one_prompts_from_the_list() {
     let (mut s, o) = at_the_prompt();
     let beside = |s: &State, w, h| {
         let screen = shown(s, Some(&o), w, h);
         screen.lines().any(|l| l.contains("ready") && l.contains("❯ go on"))
     };
-    assert!(beside(&s, 120, 40));
-    assert_eq!(s.key(Key::Ctrl('d')), Some(Action::PromptWay));
-    assert!(!beside(&s, 120, 40) && !beside(&s, 240, 60));
-    s.key(Key::Ctrl('d'));
+    assert!(beside(&s, 120, 40) && beside(&s, 100, 30) && !beside(&s, 99, 30) && !beside(&s, 100, 29));
+    let screen = s.screen.take();
+    let choose = |s: &mut State| {
+        s.mode = Some(Mode::Input {
+            purpose: Purpose::Prompt { node: "r".into(), session: "s2".into() },
+            text: "go".into(),
+        });
+        assert_eq!(s.key(Key::Tab), Some(Action::PromptWay));
+        let said = text(s, 110, 30);
+        assert!(said.contains("❯ go█"), "{said}");
+        s.key(Key::Esc);
+        said
+    };
+    let said = choose(&mut s);
+    assert!(said.contains("in the session this stands  beside your words  tab"), "{said}");
+    s.screen = screen;
     // As it was asked for it is there in a window that would have the rows by itself, down to the smallest.
-    assert!(beside(&s, 120, 40) && beside(&s, 80, 24) && !beside(&s, 79, 24) && !beside(&s, 120, 23));
-    assert!(beside(&s, 120, 40));
-    s.key(Key::Ctrl('d'));
-    assert!(beside(&s, 100, 30) && !beside(&s, 99, 30) && !beside(&s, 100, 29));
+    assert!(beside(&s, 80, 24) && !beside(&s, 79, 24) && !beside(&s, 120, 23));
+    let screen = s.screen.take();
+    assert!(choose(&mut s).contains("under your words"));
+    s.screen = screen;
+    assert!(!beside(&s, 240, 60));
+    let screen = s.screen.take();
+    assert!(choose(&mut s).contains("by the window's size"));
+    s.screen = screen;
     assert_eq!(s.prompt_way, Default::default());
-    assert_eq!(s.boxed().text, "go on", "nothing was typed by it");
-    // Its keys are told.
-    s.key(Key::Ctrl('l'));
-    s.key(Key::Char('?'));
-    assert!(shown(&s, Some(&o), 120, 60).contains("ctrl-d"));
 }
 
 /// Whatever a session is in, it is drawn whole at each size and with what a poor terminal can show.

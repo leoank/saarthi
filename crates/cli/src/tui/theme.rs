@@ -304,6 +304,54 @@ pub fn removed() -> Style {
     bad().patch(lift(|t| &t.bad_wash, |t| &t.bad, 0.13))
 }
 
+/// Behind what is looked for.
+pub fn found() -> Style {
+    if few() { Style::new().add_modifier(Modifier::REVERSED) } else { Style::new().bg(ground_of(|t| &t.rule_strong)) }
+}
+
+/// The weight of one ink on another, as WCAG counts it.
+fn contrast(a: Rgb, b: Rgb) -> f32 {
+    let part = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    let light = |c: Rgb| 0.2126 * part(c.0) + 0.7152 * part(c.1) + 0.0722 * part(c.2);
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// What a program wrote, in its colours: a terminal's sixteen are roles of the theme, and one of its own is kept where it can
+/// be read. In a line that begins as an error the rest is as [`bad`].
+pub fn written(s: &saarthi_core::written::WrittenSpan, error: bool) -> Style {
+    let step = |n: u32| if n == 0 { 0 } else { 55 + 40 * n as u8 };
+    let usual = if error { bad() } else { text() };
+    let own = |c: Rgb| {
+        let l = look();
+        let ground = l.ground.filter(|_| !l.painted).unwrap_or(rgb(&l.theme.ground));
+        (!few() && contrast(c, ground) >= 4.5).then(|| Style::new().fg(color(c)))
+    };
+    let ink = match s.colour {
+        None if s.dim => soft(),
+        None => usual,
+        Some(0 | 8) => dim(),
+        Some(1 | 9) => bad(),
+        Some(2 | 10) => bright(),
+        Some(3 | 11) => code_value(),
+        Some(4 | 12) => code_text(),
+        Some(5 | 13) => code_word(),
+        Some(6 | 14) => works(),
+        Some(7 | 15) => text(),
+        Some(c @ 16..232) => own((step((c - 16) / 36), step((c - 16) / 6 % 6), step((c - 16) % 6))).unwrap_or(usual),
+        Some(c @ 232..256) => own([8 + 10 * (c - 232) as u8; 3].into()).unwrap_or(usual),
+        Some(c) => own(((c >> 16) as u8, (c >> 8) as u8, c as u8)).unwrap_or(usual),
+    };
+    let mut ink = if s.inverse || s.ground.is_some() { ink.patch(chosen()) } else { ink };
+    for (is, how) in [(s.bold, Modifier::BOLD), (s.italic, Modifier::ITALIC), (s.underline, Modifier::UNDERLINED)] {
+        ink = if is { ink.add_modifier(how) } else { ink };
+    }
+    ink
+}
+
 /// How a session stands.
 pub fn state(state: SessionState) -> Style {
     match state {

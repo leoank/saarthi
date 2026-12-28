@@ -33,7 +33,7 @@ use actions::{
     act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
     went,
 };
-use loads::{Loaded, apply_loaded, fetch_models, fetch_output, fetch_projects, output};
+use loads::{Loaded, apply_loaded, fetch_models, fetch_projects, fetch_shells};
 use state::{Action, Key, State};
 use watch::{FromSession, Hear, Open, PreviewReady, cache_dir, cost, end_preview, preview_ready, sync_preview};
 
@@ -150,13 +150,8 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
             if let Some(of) = state.models_to_ask() {
                 fetch_models(&hub, of, &loaded_tx);
             }
-            // The shells sheet's detail: what the shell under its cursor wrote (item 28).
-            if let Some(key) = state.due_sheet(saarthi_node::outbox::now_ms()) {
-                let (hub, tx) = (hub.clone(), loaded_tx.clone());
-                tokio::spawn(async move {
-                    let got = output(&hub, &key.1, &key.2).await;
-                    let _ = tx.send(Loaded::Sheet { key, got });
-                });
+            for ask in state.shells_to_ask(saarthi_node::outbox::now_ms()) {
+                fetch_shells(&hub, ask, &loaded_tx);
             }
             let shown = open.session.clone();
             let previewed = open.preview.as_ref().map(|(_, o)| o.clone());
@@ -188,7 +183,6 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                                 let _ = std::fs::write(p, state.prompt_way.word());
                             }
                         }
-                        Some(Action::TaskOutput { node, session, task }) => fetch_output(&hub, &mut state, node, session, task, &loaded_tx),
                         Some(a) if a.prompt().is_some() => send(&hub, &mut state, a, &loaded_tx),
                         Some(Action::Copy { text, what }) => copy(&mut state, &text, &what),
                         Some(a @ (Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. })) => copy_from(&open, &mut state, a),
@@ -319,10 +313,6 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                     // What was typed, kept on the hub once typing pauses (item 7).
                     while state.live.linked && let Some((key, text)) = state.draft_to_save(saarthi_node::outbox::now_ms()) {
                         save_draft(&hub, key, text, &loaded_tx);
-                    }
-                    // A running shell's output, shown in full, moves on by itself.
-                    if let Some(Action::TaskOutput { node, session, task }) = state.due_output(saarthi_node::outbox::now_ms()) {
-                        fetch_output(&hub, &mut state, node, session, task, &loaded_tx);
                     }
                 }
             }

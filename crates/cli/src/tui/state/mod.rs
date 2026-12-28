@@ -50,7 +50,7 @@ pub use project::Projects;
 pub use screen::SETTLES;
 pub use screen::{AccountUsage, Asked, Screen};
 use select::select_key;
-pub use shells::{running_shells, shells};
+pub use shells::{ShellPage, ShellsAsk, Wrote, running_shells, shell_says, shells};
 pub use stats::{STATS_BY, STATS_RANGE, StatsView};
 pub use trust::{Place, TrustView};
 
@@ -122,13 +122,8 @@ pub enum Mode {
         at: usize,
         effort: usize,
         typed: String,
-    },
-    /// The permission mode of an open session, of those that it can be switched to; `sure` once bypass was asked for.
-    Permission {
-        node: String,
-        session: String,
-        at: usize,
-        sure: bool,
+        /// Of the modes under them, where the cursor is there; `true` once bypass was asked for.
+        modes: Option<(usize, bool)>,
     },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
     Account {
@@ -183,14 +178,18 @@ pub enum Mode {
         session: String,
         at: usize,
     },
-    /// What a background shell wrote, its end; `back` lines scrolled up from the end.
-    Output {
+    /// What one of them wrote, on a page of its own ([`ShellPage`]).
+    Shell {
         node: String,
         session: String,
         task: String,
-        text: String,
-        truncated: bool,
-        back: usize,
+    },
+    /// Whether one is to be stopped.
+    StopShell {
+        node: String,
+        session: String,
+        task: String,
+        back: Box<Mode>,
     },
     /// Lines being selected to copy (item 13): a snapshot of what was in view as plain text,
     /// from `anchor` to the cursor `at`; `back` is where Esc or the copy returns.
@@ -254,34 +253,23 @@ pub struct State {
     pub preview_shown: Cell<bool>,
     /// The previewed session's tokens by the accounts that served it, in and out (item 21).
     pub preview_usage: Option<((String, String), AccountUsage)>,
-    /// When a shell's output shown in full was last fetched.
-    pub output_fetched_ms: i64,
-    /// The shell whose output is being fetched, off the event loop (item 10): its answer opens
-    /// or moves the output only while the person still waits for it; one fetch at a time.
-    pub output_asked: Option<(String, String, String)>,
     /// When the request under the cursor became another with nobody moving the cursor, or a key came too early after that.
     slipped: Option<Instant>,
     /// The requests of which the last drawing has all in their row.
     pub shown_whole: RefCell<HashSet<String>>,
-    /// Background shells' commands shown whole rather than folded (`e`, item 11).
-    pub shell_whole: bool,
     /// When `r` asked for everything again, until it came (a spinner on the status line).
     pub reloading_since: Option<i64>,
-    /// What the shell under the sheet's cursor wrote, shown in its detail pane (item 28): the
-    /// shell, its output's end, when it was fetched, and the shell being fetched now.
-    pub sheet_output: Option<((String, String, String), String)>,
-    pub sheet_fetched_ms: i64,
-    pub sheet_asked: Option<(String, String, String)>,
-    /// The shells sheet's detail pane has the keys (→ or l), scrolled this many lines.
-    pub sheet_focus: bool,
-    pub sheet_scroll: Cell<usize>,
+    /// How the open session's shells go on, as they were last asked while somebody looks at them, by their ids.
+    pub told: HashMap<String, saarthi_core::BackgroundTask>,
+    told_ms: i64,
+    told_asking: bool,
+    /// The page of one of them.
+    pub shell: Option<ShellPage>,
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
-    /// Where the session stands at the prompt, as the person chose it, and the window as last drawn, by whose size it is
-    /// drawn otherwise.
+    /// Where the session stands at the prompt, as the person chose it.
     pub prompt_way: crate::tui::prompt::Way,
-    pub window: Cell<(u16, u16)>,
     /// What is typed and not sent (ADR-0089), and the forms of the forks on their way.
     pub drafts: HashMap<DraftKey, saarthi_core::draft::Draft>,
     pub forks: HashMap<DraftKey, NewForm>,
@@ -530,6 +518,10 @@ impl State {
                 Key::Esc | Key::Enter | Key::Char('q' | '?') => (Mode::Normal, None),
                 _ => (Mode::Help { scroll }, None),
             },
+            Mode::Input { purpose, text } if key == Key::Tab && matches!(purpose, Purpose::Prompt { .. }) => {
+                self.prompt_way = self.prompt_way.next();
+                (Mode::Input { purpose, text }, Some(Action::PromptWay))
+            }
             Mode::Input { purpose, text } => input(purpose, text, key),
             Mode::ConfirmKill { node, session } => match key {
                 Key::Char('y') => (Mode::Normal, Some(Action::Kill { node, session })),
@@ -540,8 +532,12 @@ impl State {
             }
             Mode::New(form) => self.new_form(form, key),
             Mode::Agents { at } => self.team_key(at, key),
-            Mode::Model { node, session, at, effort, typed } => self.model_key((node, session), at, effort, typed, key),
-            Mode::Permission { node, session, at, sure } => self.mode_key((node, session), at, sure, key),
+            Mode::Model { node, session, at, effort, typed, modes: None } => {
+                self.model_key((node, session), at, effort, typed, key)
+            }
+            Mode::Model { node, session, at, effort, typed, modes: Some(modes) } => {
+                self.mode_key((node, session), (at, effort, typed), modes, key)
+            }
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
             Mode::Trust => self.trust_key(key),
             Mode::GoOn(g) => self.go_on_key(g, key),
@@ -557,9 +553,11 @@ impl State {
             },
             Mode::Tasks { node, session, at } => self.tasks_key(node, session, at, key),
             Mode::Select { title, lines, anchor, at, back } => select_key(title, lines, anchor, at, back, key),
-            Mode::Output { node, session, task, text, truncated, back } => {
-                self.output_key(node, session, task, text, truncated, back, key)
-            }
+            Mode::Shell { node, session, task } => self.shell_key(node, session, task, key),
+            Mode::StopShell { node, session, task, back } => match key {
+                Key::Char('y') => (*back, Some(Action::StopTask { node, session, task })),
+                _ => (*back, None),
+            },
         };
         self.mode = Some(mode);
         action

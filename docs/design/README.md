@@ -739,7 +739,7 @@ How a session stands is seen at one glance, at the left, where the words begin; 
   first, or the step that runs.
 - **The rows (C)** are the same facts in the same order under the words, one row of them in 24 rows and three in more.
 - **By the window alone**: the block from 100 columns and 30 rows on, else the rows. One border, and nothing that a session does moves
-  it. Ctrl-D asks for the other one, and the choice is kept; a block that was asked for is there down to 80 by 24.
+  it. The other one is asked for where one prompts from the list, as one chooses it once, and is kept; a block that was asked for is there down to 80 by 24.
 - **Air** over and under it: none under 30 rows, one row from there, two under it from 50.
 - The effort is five steps, `▁▂▄▆█`, where the terminal has braille; elsewhere its word is enough.
 - A context over 80%, a quota that is nearly used up and what waits for the person are in `attention`. A mode that asks less has its own colour, as in the talk.
@@ -747,6 +747,12 @@ How a session stands is seen at one glance, at the left, where the words begin; 
 **A session's agents** are a table over its talk while any works (B): name, what it does or came to, tokens, model, kind, time. Under 110
 columns model and kind go, under 90 the tokens; the one that is picked has them on a line of its own. It is a third of the talk at
 most, and half when one picks; the last line counts the rest.
+
+**Its background shells** are as on the phone, in the same words: a list of three lines each, and a page for one with what it wrote first. A line that
+begins as an error has `bad-wash` behind it where there are grounds, and is in `bad`. The command under it is in the colours of code, one line of it until it is unfolded.
+
+**What it replies with and what it may do unasked** are one sheet, a heading each: बुद्धि and अनुमति. Where a low window has no room for both, the one that
+the cursor is not in is a line.
 
 **Hindi in a terminal.** Printed plainly, a word has another width in each of kitty, tmux and Ghostty, and kitty drops
 its vowel signs. Its text-sizing protocol (OSC 66) draws it whole: `\e]66;s=2:w=N:n=3:d=4:h=2;word\a`, where N is

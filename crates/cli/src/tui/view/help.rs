@@ -30,7 +30,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
                 "a / d",
                 "allow or answer, or deny, the request (or the session's first); one that is longer than its row is opened",
             ),
-            ("p", "send the session a prompt"),
+            (
+                "p",
+                "send the session a prompt; tab there: whether its state stands beside your words in it, under them, or by the window's size",
+            ),
             ("i / x", "interrupt it / end it (asks first)"),
             ("L", "label it: key=value sets one, -key takes it off"),
             ("P", "the project it is of: one there is, or a new one typed"),
@@ -109,17 +112,15 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
                 "copy the row under the cursor: a prompt, a reply as written, a tool call with what it returned",
             ),
             ("ctrl-v", "select lines to copy, from the row under the cursor"),
-            ("ctrl-o", "the model it replies with, ↑↓, and its thinking effort, ←→"),
+            (
+                "ctrl-o",
+                "the model it replies with, ↑↓, and its thinking effort, ←→; under them every mode, with bypass where it can",
+            ),
             ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
-            ("ctrl-z", "all the modes that it can be switched to, bypass too where it can"),
             ("ctrl-t", "the hub's account it runs under, from its next request"),
             (
                 "ctrl-r",
                 "after a turn refused at a quota: raise it, ←→ to how much, and send the prompt again, or go on under another account",
-            ),
-            (
-                "ctrl-d",
-                "how the prompt is drawn: its session in a block beside the words, in rows under them, or by the window's size",
             ),
             ("ctrl-f", "fork it onto a machine, this or another"),
             ("ctrl-g", "the project it is of"),
@@ -129,7 +130,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "ctrl-b",
-                "its background shells: ↑↓ pick, ⏎ what one wrote (r again, s stop), → its detail to scroll, y copy its command, V select, e the whole command, esc back",
+                "its background shells, each with how it goes on and its last line: ↑↓ pick, ⏎ the page of one, s stop, after a y",
             ),
             ("ctrl-u / ctrl-k", "send the first queued prompt now / drop it"),
         ],
@@ -143,13 +144,23 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "What a background shell wrote",
+        &[
+            ("(followed)", "the page moves on with it until you scroll up; end follows it again"),
+            ("↑↓ PgUp PgDn", "scroll · Home the first line that is kept · End the last"),
+            ("/", "only the lines with what you type; esc shows all of them again"),
+            ("!", "the first line that begins as an error"),
+            ("[ ]", "the shell before or after"),
+            ("e", "its command whole, or folded"),
+            ("s", "stop it, after a y; the session goes on"),
+            ("r", "ask for it again, where it could not be read"),
+        ],
+    ),
+    (
         "Copying",
         &[
-            (
-                "y",
-                "in the preview: Claude's latest reply; in the shells sheet: the command; over a shell's output: all of it",
-            ),
-            ("V", "select lines from the preview, a shell or its output (ctrl-v in an open session)"),
+            ("y", "in the preview: Claude's latest reply; on a shell's page: all that it wrote (Y: its command)"),
+            ("V", "select lines from the preview or a shell's page (ctrl-v in an open session)"),
             ("↑↓ PgUp PgDn", "in a selection: extend it; y or ⏎ copies, esc cancels"),
             ("", "copied by the terminal's clipboard (OSC 52), through ssh and tmux; tmux needs set-clipboard on"),
         ],

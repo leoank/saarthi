@@ -57,7 +57,8 @@ impl State {
     pub fn models_to_ask(&mut self) -> Option<ModelsOf> {
         let of = match self.mode() {
             Mode::New(f) => self.spawnable().get(f.node).map(|n| self.models_of_form(n, f))?,
-            Mode::Model { session, .. } => self.models_of_session(session),
+            Mode::Model { session, .. } if self.can(session, |c| c.models) => self.models_of_session(session),
+            Mode::Model { .. } => return None,
             // Over the form, which is there again after it.
             Mode::Trust => return None,
             _ => {
@@ -78,10 +79,10 @@ impl State {
         // The form or the sheet that asked is closed.
         let Some(there) = self.models.get_mut(&of) else { return };
         *there = Some(got.unwrap_or_else(|why| of.without(why)));
-        let Some(Mode::Model { node, session, typed, .. }) = self.mode.clone() else { return };
+        let Some(Mode::Model { node, session, typed, modes, .. }) = self.mode.clone() else { return };
         if of == self.models_of_session(&session) {
             let (at, effort) = self.model_now(&session);
-            self.mode = Some(Mode::Model { node, session, at, effort, typed });
+            self.mode = Some(Mode::Model { node, session, at, effort, typed, modes });
         }
     }
 
@@ -140,13 +141,20 @@ impl State {
         let named = at >= choices.len() && !unlisted.is_empty();
         let last = (choices.len() + !unlisted.is_empty() as usize).saturating_sub(1);
         let efforts = |at: usize| choices.get(at).map_or(0, |c| c.efforts.len());
+        // Under the last of them are the modes.
+        let under = at >= last && !self.session_modes(&session).is_empty();
+        let to_modes = |typed: String| {
+            let (node, session) = (node.clone(), session.clone());
+            (Mode::Model { node, session, at, effort, typed, modes: Some((0, false)) }, None)
+        };
         let go = |at: usize, effort: usize, typed: String| {
             let effort = effort.min(efforts(at).saturating_sub(1));
-            (Mode::Model { node: node.clone(), session: session.clone(), at, effort, typed }, None)
+            (Mode::Model { node: node.clone(), session: session.clone(), at, effort, typed, modes: None }, None)
         };
         match key {
             Key::Esc => (Mode::Normal, None),
             Key::Up => go(at.saturating_sub(1), effort, name),
+            Key::Down if under => to_modes(name),
             Key::Down => go((at + 1).min(last), effort, name),
             Key::Enter => {
                 let (model, effort) = match choices.get(at) {
@@ -163,6 +171,7 @@ impl State {
                 go(at, effort, name)
             }
             Key::Char('k') => go(at.saturating_sub(1), effort, name),
+            Key::Char('j') if under => to_modes(name),
             Key::Char('j') => go((at + 1).min(last), effort, name),
             Key::Left | Key::Char('h') => go(at, effort.saturating_sub(1), name),
             Key::Right | Key::Char('l') => go(at, effort + 1, name),

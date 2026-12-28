@@ -208,12 +208,6 @@ pub enum Action {
         name: String,
         model: String,
     },
-    /// Fetch what a background shell wrote, and show it.
-    TaskOutput {
-        node: String,
-        session: String,
-        task: String,
-    },
     /// The open session's question answered, held or not (item 27).
     AnswerQuestion {
         node: String,

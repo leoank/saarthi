@@ -39,24 +39,19 @@ impl Way {
         }
     }
 
-    /// The next of the three: first the one that is not seen now, then the other, then by the size again.
-    pub fn next(self, size: (u16, u16)) -> Self {
-        let (own, other) = match Self::BySize.is_block(size) {
-            true => (Self::Block, Self::Rows),
-            false => (Self::Rows, Self::Block),
-        };
+    pub fn next(self) -> Self {
         match self {
-            Self::BySize => other,
-            way if way == other => own,
-            _ => Self::BySize,
+            Self::BySize => Self::Block,
+            Self::Block => Self::Rows,
+            Self::Rows => Self::BySize,
         }
     }
 
     pub fn says(self) -> &'static str {
         match self {
-            Self::BySize => "the prompt is drawn by the window's size",
-            Self::Block => "the prompt has its session beside it, where the window has room",
-            Self::Rows => "the prompt has its session under it",
+            Self::BySize => "by the window's size",
+            Self::Block => "beside your words",
+            Self::Rows => "under your words",
         }
     }
 
@@ -121,7 +116,7 @@ fn wide(spans: &[Span]) -> usize {
 }
 
 /// No wider than that: the last that has room is cut.
-fn fit(spans: Spans, room: usize) -> Spans {
+pub fn fit(spans: Spans, room: usize) -> Spans {
     let mut left = room;
     let mut out = Vec::new();
     for s in spans.into_iter().take_while(|_| room > 0) {
@@ -448,13 +443,8 @@ mod tests {
     }
 
     #[test]
-    fn a_key_goes_through_the_three_and_the_first_press_is_seen() {
-        for (size, first, second) in [((120, 40), Way::Rows, Way::Block), ((90, 30), Way::Block, Way::Rows)] {
-            assert_ne!(Way::BySize.next(size).is_block(size), Way::BySize.is_block(size));
-            assert_eq!(Way::BySize.next(size), first);
-            assert_eq!(first.next(size), second);
-            assert_eq!(second.next(size), Way::BySize);
-        }
+    fn the_three_go_round_and_each_is_kept_by_its_word() {
+        assert_eq!([Way::BySize, Way::Block, Way::Rows].map(Way::next), [Way::Block, Way::Rows, Way::BySize]);
         for way in [Way::BySize, Way::Block, Way::Rows] {
             assert_eq!(Way::of(&format!("{}\n", way.word())), way);
         }
