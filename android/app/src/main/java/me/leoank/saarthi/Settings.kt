@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,6 +46,7 @@ private val THEMES = mapOf(
 /** The app's settings in four parts (docs/design, *Settings*; ADR-0076): *general*, the hubs it knows,
  *  how it looks and its notifications, and one for each workspace. A setting is a word and what it is.
  *  Folded the parts are words over them; with room ([wide]) a list at the left. It opens on [start]'s. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     model: HubModel,
@@ -84,9 +87,10 @@ fun SettingsScreen(
             Box(Modifier.weight(1f)) { Half { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 8.dp)) { body() } } }
         } else Column(Modifier.fillMaxSize()) {
             head()
-            Row(Modifier.fillMaxWidth().padding(horizontal = Guide.Margin - Guide.Bearing), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 14.dp), on = t == part) { part = t }
-            }
+            val each = @Composable { for (t in parts) Quiet(t?.label ?: "general", null, Modifier.padding(vertical = 14.dp), on = t == part) { part = t } }
+            val room = Modifier.fillMaxWidth().padding(horizontal = Guide.Margin - Guide.Bearing)
+            // With large letters they are wider than a line, and would touch.
+            if (enlarged) FlowRow(room, horizontalArrangement = Arrangement.spacedBy(20.dp)) { each() } else Row(room, horizontalArrangement = Arrangement.SpaceBetween) { each() }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { body() }
         }
         Notices(snackbar, Modifier.align(Alignment.BottomCenter))
