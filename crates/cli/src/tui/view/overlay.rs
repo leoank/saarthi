@@ -3,6 +3,7 @@
 use ratatui::Frame;
 use ratatui::text::{Line, Span};
 use saarthi_core::format::short_path;
+use saarthi_core::quotas::quota_of_session;
 
 use super::form::form_overlay;
 use super::help::help;
@@ -10,32 +11,31 @@ use super::popup;
 use super::shells::{output_overlay, tasks_overlay};
 use crate::tui::state::{Mode, Pick, Purpose, State};
 use crate::tui::theme::{self as t, Ink};
+use crate::tui::{prompt, session};
 
 /// What fits in a sheet `width` wide, as [`popup`] draws it.
 fn inside(f: &Frame, width: u16) -> usize {
     width.min(f.area().width.saturating_sub(4)).saturating_sub(4) as usize
 }
 
-/// A text being typed, behind the prompt's mark, with the cursor at its end.
+/// A word or a line being typed, behind the prompt's mark, with the cursor at its end.
 fn typed(text: &str) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line> = text
-        .split('\n')
-        .enumerate()
-        .map(|(i, l)| {
-            let mark = if i == 0 { Span::styled(format!("{} ", t::PROMPT), t::place()) } else { Span::raw("  ") };
-            Line::from(vec![mark, Span::styled(l.to_string(), t::text())])
-        })
-        .collect();
-    if let Some(last) = lines.last_mut() {
-        last.push_span(t::cursor());
-    }
-    lines
+    prompt::typed(text, "", 60, 10)
 }
 
 /// Why the prompt in a sheet stands there again.
 fn not_taken(s: &State, node: &str, session: &str, width: usize) -> Vec<Line<'static>> {
     let why = s.drafts.get(&(node.to_string(), session.to_string())).and_then(|d| d.why.as_ref());
     why.map(|w| crate::tui::session::reason("not sent", w, width)).unwrap_or_default()
+}
+
+/// The session that a prompt in a sheet is for, as its own page has it where one types.
+fn about(s: &State, node: &str, session: &str, width: usize, now_ms: i64) -> Vec<Line<'static>> {
+    let its = s.live.sessions.get(session);
+    let waiting: Vec<_> = s.waiting().iter().filter(|p| p.session_id == session).collect();
+    let machine = s.live.nodes.get(node).map(|n| n.name.clone()).unwrap_or_default();
+    let quota = its.and_then(|x| quota_of_session(&s.live.quotas, x));
+    session::known(None, None, its, &machine, &waiting, quota.as_ref(), now_ms).in_a_sheet(width)
 }
 
 /// The choices of a picker, one a line.
@@ -54,6 +54,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         Mode::Normal => {}
         Mode::Help { scroll } => help(f, s, *scroll),
         Mode::Input { purpose, text } => {
+            let hint = if matches!(purpose, Purpose::Prompt { .. }) { "what next?" } else { "" };
             let (word, title) = match purpose {
                 Purpose::Prompt { .. } => (Some(t::YOUR_PROMPT), "your prompt"),
                 Purpose::Deny { .. } => (None, "deny, with a message for Claude (optional)"),
@@ -61,9 +62,11 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 Purpose::Expiry { .. } => (Some(t::ACCOUNTS), "token expires on (YYYY-MM-DD, or clear)"),
                 Purpose::Labels { .. } => (None, "labels: key=value sets one, -key takes it off"),
             };
-            let mut lines = typed(text);
+            let mut lines = prompt::typed(text, hint, inside(f, 70), 8);
             if let Purpose::Prompt { node, session } = purpose {
                 lines.extend(not_taken(s, node, session, inside(f, 70)));
+                lines.push(Line::from(""));
+                lines.extend(about(s, node, session, inside(f, 70), now_ms));
             }
             if let Purpose::Labels { node, session } = purpose {
                 let have = s.labels_of(node, session);
@@ -97,7 +100,32 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 1;
             popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
-        Mode::Model { session, at, effort, .. } => model_overlay(f, s, session, *at, *effort),
+        Mode::Model { session, at, effort, typed, .. } => model_overlay(f, s, session, *at, *effort, typed),
+        Mode::Permission { session, at, sure, .. } => {
+            let width = inside(f, 60);
+            let modes = s.session_modes(session);
+            let mut lines: Vec<Line> = modes
+                .iter()
+                .enumerate()
+                .map(|(k, m)| {
+                    let means = match m.value {
+                        "default" => "asks before each change",
+                        "acceptEdits" => "edits go ahead, the rest asks",
+                        "plan" => "reads and plans, changes nothing",
+                        "auto" => "the agent decides what is safe",
+                        _ => "every tool runs without asking",
+                    };
+                    let word = Span::styled(format!(" {:<14}", m.word), if k == *at { t::strong() } else { t::text() });
+                    t::pick(k == *at, Line::from(vec![word, Span::styled(means, t::dim())]), width)
+                })
+                .collect();
+            if *sure {
+                lines.push(Line::from(""));
+                lines.push(Line::from("  Every tool runs without asking, from now on: y if so.").ink(t::bad()));
+            }
+            let h = lines.len() as u16 + 1;
+            popup(f, s, Some(t::PERMISSION), "permission mode", lines, 60, h);
+        }
         Mode::Account { at, .. } => {
             let lines = choices(s.live.accounts.iter().map(|a| a.name.clone()), *at, inside(f, 60));
             let h = lines.len() as u16 + 1;
@@ -117,7 +145,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 Line::from(""),
                 Line::from("prompt (none resumes it idle)").ink(t::dim()),
             ];
-            lines.extend(typed(prompt));
+            lines.extend(prompt::typed(prompt, "", inside(f, 70), 8));
             lines.extend(not_taken(s, node, session, inside(f, 70)));
             let h = lines.len() as u16 + 1;
             popup(f, s, None, "resume", lines, 70, h.min(14));
@@ -148,18 +176,11 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         }
         Mode::AccountModel { name, at } => {
             let room = f.area().height.saturating_sub(6) as usize;
-            let lines = model_lines(&s.model_choices(name), *at, room, inside(f, 60));
+            let lines = model_lines(&s.account_models(name), *at, room, inside(f, 60));
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::MODEL), &format!("{name} starts on"), lines, 60, h);
         }
-        // Beside the talk where there is room, which the session draws.
-        Mode::Agents { at } if f.area().width < crate::tui::session::TEAM_FROM || s.under.is_some() => {
-            let width = f.area().width.saturating_sub(4).min(76);
-            let (lines, sight) = crate::tui::session::team_lines(&s.team(), Some(*at), width as usize - 4, now_ms);
-            let height = (lines.len() as u16 + 1).min(f.area().height.saturating_sub(4));
-            let skip = sight.end.saturating_sub(height as usize - 1);
-            popup(f, s, None, "agents", lines.into_iter().skip(skip).collect(), width, height);
-        }
+        // Over the talk, which the session draws.
         Mode::Agents { .. } => {}
         Mode::Tasks { node, session, at } => tasks_overlay(f, s, node, session, *at, now_ms),
         Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, s, title, lines, *anchor, *at),
@@ -171,24 +192,43 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
 }
 
 /// An open session's model and thinking effort.
-fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize) {
-    let choices = s.session_choices(session);
-    let room = f.area().height.saturating_sub(8) as usize;
-    let mut lines = model_lines(&choices, at, room, inside(f, 60));
+fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize, typed: &str) {
+    let width = inside(f, 60);
+    let Some((choices, unlisted)) = s.session_models(session) else {
+        let lines = vec![Line::from("  asking which there are…").ink(t::dim())];
+        return popup(f, s, Some(t::MODEL), "reply with", lines, 60, 2);
+    };
+    let mut under = Vec::new();
+    let named = at >= choices.len();
+    if !unlisted.is_empty() {
+        let name = prompt::typed(typed, "a model's name", width.saturating_sub(3), 1);
+        for mut l in name {
+            l.spans.insert(0, Span::raw(" "));
+            if !named {
+                l.spans.retain(|s| s.content != t::CURSOR);
+            }
+            under.push(t::pick(named, l, width));
+        }
+        under.extend(crate::tui::session::wrap(&[(format!("  {unlisted}"), t::soft())], width, 2));
+    }
     // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
     // model takes (ADR-0093)
-    lines.push(Line::from(""));
-    let mut spans = vec![Span::styled("  effort ", t::dim())];
-    let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
-    if efforts.is_empty() {
-        spans.push(Span::styled(" none: this model does not think ", t::dim()));
+    if let Some(c) = choices.get(at) {
+        under.push(Line::from(""));
+        let mut spans = vec![Span::styled("  effort ", t::dim())];
+        if c.efforts.is_empty() {
+            spans.push(Span::styled(" none: this model does not think ", t::dim()));
+        }
+        for (k, e) in c.efforts.iter().enumerate() {
+            let on = k == effort;
+            spans.push(t::mark(on));
+            spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
+        }
+        under.push(Line::from(spans));
     }
-    for (k, e) in efforts.iter().enumerate() {
-        let on = k == effort;
-        spans.push(t::mark(on));
-        spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
-    }
-    lines.push(Line::from(spans));
+    let room = f.area().height.saturating_sub(6) as usize;
+    let mut lines = model_lines(choices, at.min(choices.len()), room.saturating_sub(under.len()), width);
+    lines.extend(under);
     let h = lines.len() as u16 + 1;
     popup(f, s, Some(t::MODEL), "reply with", lines, 60, h);
 }

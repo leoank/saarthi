@@ -85,11 +85,16 @@ pub struct Unanswered {
     pub why: String,
 }
 
-/// The line of such a session, beside that it works. How long it is comes from two clocks, so it is no more than a day and no less
-/// than one minute.
+/// For how long it does not. That comes from two clocks, so it is no more than a day and no less than one minute.
+#[uniffi::export]
+pub fn unanswered_for(u: &Unanswered, now_ms: i64) -> String {
+    lasted((now_ms - u.since_ms).clamp(60_000, 24 * 3_600_000))
+}
+
+/// The line of such a session, beside that it works.
 #[uniffi::export]
 pub fn unanswered_says(u: &Unanswered, now_ms: i64) -> String {
-    let quiet = lasted((now_ms - u.since_ms).clamp(60_000, 24 * 3_600_000));
+    let quiet = unanswered_for(u, now_ms);
     let why = visible(&u.why.split_whitespace().collect::<Vec<_>>().join(" ")).0;
     match why.as_str() {
         "" => format!("no answer from the model for {quiet}"),

@@ -111,10 +111,15 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("ctrl-v", "select lines to copy, from the row under the cursor"),
             ("ctrl-o", "the model it replies with, ↑↓, and its thinking effort, ←→"),
             ("shift+tab", "the next permission mode: accept edits, plan, auto, ask"),
+            ("ctrl-z", "all the modes that it can be switched to, bypass too where it can"),
             ("ctrl-t", "the hub's account it runs under, from its next request"),
             (
                 "ctrl-r",
                 "after a turn refused at a quota: raise it, ←→ to how much, and send the prompt again, or go on under another account",
+            ),
+            (
+                "ctrl-d",
+                "how the prompt is drawn: its session in a block beside the words, in rows under them, or by the window's size",
             ),
             ("ctrl-f", "fork it onto a machine, this or another"),
             ("ctrl-g", "the project it is of"),

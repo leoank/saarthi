@@ -686,8 +686,8 @@ to 28%. A drag down, a touch beside it and *back* let it go. One that opens from
 
 ![Agents in the terminal](img/terminal-agents.webp)
 
-The TUI is the same design in cells. The two pictures are the drawings of round 7; what is built after them is in
-`crates/cli/src/tui`, drawn cell by cell by `spikes/33-terminal-design` (`gallery.rs`, `shots.py`), which is how to look
+The TUI is the same design in cells. The picture is the drawing of round 7; what is built after it is in
+`crates/cli/src/tui`, drawn cell by cell by `spikes/33-terminal-design` (`gallery.rs`, and `sessions.sh` for an open session; `shots.py`), which is how to look
 at a change to it on every screen, width and theme.
 
 - **The ground is the terminal's own** unless a theme is asked for ([ADR-0106](../decisions/ADR-0106-the-terminal-ui-in-the-design.md)).
@@ -698,16 +698,38 @@ at a change to it on every screen, width and theme.
   right end; what it says, with what it works on. History is no wider than 130 cells.
 - **What is chosen has `▐` in crimson and a ground a little lighter**, as wide as its list: in lists, pickers and forms
   alike. Nothing else has either. A row of a talk has the mark alone.
-- **On the phone the headline is an open line. Here it is the box rule** `─`, and where Claude asks
-  the pane is a whole box. The owner chose both. The prompt's pane is open below, where the keys are.
+- **On the phone the headline is an open line. Here it is the box rule** `─`. What Claude asks stands where one types,
+  under the same rule in the colour of what needs you.
 - **A step** has a sign of one cell for its kind (`$ ◦ ~ + / ↓ ⊕ ☐ ? ·`), its outcome at the right end, and `│` down to the
   next step. What folds has `›`, and `▾` when it is open.
 - **`❯` is the prompt**, there and before every text that is typed; `█` in crimson is the cursor.
 - A machine has its seal's three strokes, `⋈Ⅲ∧ heron`: a seal's figure would take two lines.
 - A sheet lies over the page with all of it in one quiet ink, its heading in the upper edge and its keys in the lower.
 - The keys that work now are always in the last row, what matters most first; what goes on beside the talk is at its
-  right end. The head loses the hub's address first, then the names of the tabs one is not on; a session's head its
-  cost, its account, its model.
+  right end. The head loses the hub's address first, then the names of the tabs one is not on. In an open session the head
+  has its name and by whom it was begun, and the last row the keys, alone.
+
+![A session's prompt with its session beside it, and its agents](img/terminal-prompt.webp)
+
+**Where one types** (the owner, 2026-12-28: *"I like D. Maybe we can switch to C on narrow terminal."*; `tui/prompt.rs`).
+How a session stands is seen at one glance, at the left, where the words begin; nothing of it is at the right end.
+
+- **The block (D)** is 32 cells at the left, a rule, and the words beside it, no more than 110 cells of them. A fact has a line, and always
+  the same one: how it stands and for how long; what it does or what is the matter; mode; context; model and effort;
+  machine; folder; account; cost. A line that has nothing to say stays empty or says that it is not known *yet*, so that nothing moves. In
+  a lower window the last ones go: three are left in 24 rows, seven in 30, all in 50.
+- **The second line has one thing**, the most telling: that the model does not answer, a quota nearly used up, that others are answered
+  first, or the step that runs.
+- **The rows (C)** are the same facts in the same order under the words, one row of them in 24 rows and three in more.
+- **By the window alone**: the block from 100 columns and 30 rows on, else the rows. One border, and nothing that a session does moves
+  it. Ctrl-D asks for the other one, and the choice is kept; a block that was asked for is there down to 80 by 24.
+- **Air** over and under it: none under 30 rows, one row from there, two under it from 50.
+- The effort is five steps, `▁▂▄▆█`, where the terminal has braille; elsewhere its word is enough.
+- A context over 80%, a quota that is nearly used up and what waits for the person are in `attention`. A mode that asks less has its own colour, as in the talk.
+
+**A session's agents** are a table over its talk while any works (B): name, what it does or came to, tokens, model, kind, time. Under 110
+columns model and kind go, under 90 the tokens; the one that is picked has them on a line of its own. It is a third of the talk at
+most, and half when one picks; the last line counts the rest.
 
 **Hindi in a terminal.** Printed plainly, a word has another width in each of kitty, tmux and Ghostty, and kitty drops
 its vowel signs. Its text-sizing protocol (OSC 66) draws it whole: `\e]66;s=2:w=N:n=3:d=4:h=2;word\a`, where N is

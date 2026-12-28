@@ -17,7 +17,7 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     };
     let accounts = s.form_accounts(node, form);
     let agent = s.form_agent(node, form);
-    let (modes, its_own) = (s.form_modes(node, form), agent.is_some_and(|h| h.own_login));
+    let (modes, models) = (s.form_modes(node, form), s.form_models(node, form));
     let mode = modes.get(form.mode).or(modes.first()).copied();
     let fork = form.fork.is_some();
     let of = |field: Field| -> (&str, String, bool) {
@@ -33,14 +33,15 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             },
             Field::Directory => ("Folder", form.cwd.clone(), false),
             Field::Prompt if form.prompt.is_empty() && !on => ("Prompt", "(none: starts idle)".into(), false),
-            Field::Prompt => ("Prompt", form.prompt.replace('\n', " ⏎ "), false),
-            Field::Model if its_own => {
-                ("Model", format!("{}'s", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default())), true)
-            }
-            Field::Model => {
-                let account = crate::tui::state::form_account(node, &accounts, form.account);
-                ("Model", model_label(&s.model_choices(&account), form.model), true)
-            }
+            Field::Prompt => ("Prompt", form.prompt.clone(), false),
+            Field::Model => match models {
+                Some(m) => match model_label(&m.choices, &form.model) {
+                    None if !m.unlisted.is_empty() => ("Model", form.model.clone(), false),
+                    None => ("Model", model_label(&m.choices, "").unwrap_or_default(), true),
+                    Some(label) => ("Model", label, true),
+                },
+                None => ("Model", "(asking which there are)".into(), false),
+            },
             Field::Permissions if fork => ("Permissions", "as it ran".into(), false),
             Field::Permissions => ("Permissions", mode.map(|m| m.word.to_string()).unwrap_or_default(), true),
             Field::Account => {
@@ -67,6 +68,20 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             t::text()
         };
         let label = format!(" {:<12} ", label.to_lowercase());
+        // As it is typed in a session.
+        if field == Field::Prompt && !quiet {
+            let typed = crate::tui::prompt::typed(&form.prompt, "what should it do?", width as usize - 5 - 14, 10);
+            for (k, mut l) in typed.into_iter().enumerate() {
+                let label = if k == 0 { label.clone() } else { " ".repeat(14) };
+                l.spans.insert(0, Span::styled(label, t::dim()));
+                // The cursor is where one types.
+                if !on {
+                    l.spans.retain(|s| s.content != t::CURSOR);
+                }
+                lines.push(t::pick(on, l, width as usize - 4));
+            }
+            continue;
+        }
         let mut said = vec![(label, t::dim()), (if on && choice { format!("‹ {value} ›") } else { value }, ink)];
         if on && !choice {
             said.push((t::CURSOR.into(), t::place()));
@@ -76,6 +91,10 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
         lines.extend(of_it.into_iter().map(|l| t::pick(on, l, width as usize - 4)));
     }
     lines.push(Line::from(""));
+    if let Some(m) = models.filter(|m| form.field == Field::Model && !m.unlisted.is_empty()) {
+        let says = format!("  {}: type a name, or go on with the default", m.unlisted);
+        lines.extend(crate::tui::session::wrap(&[(says, t::soft())], width as usize - 4, 2));
+    }
     if let Some(why) = &form.why {
         lines.extend(crate::tui::session::reason("not started", why, width as usize - 4));
     }
@@ -114,12 +133,11 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     popup(f, s, Some(t::NEW_SESSION), title, lines, width, height);
 }
 
-/// The new-session form's model: the picked line's label and what it names.
-fn model_label(choices: &[saarthi_core::models::ModelChoice], at: usize) -> String {
-    match choices.get(at) {
-        Some(c) if c.detail.is_empty() || c.value.is_empty() => c.label.clone(),
-        Some(c) if c.value.starts_with("claude-") => c.label.clone(),
-        Some(c) => format!("{} · {}", c.label, c.detail),
-        None => "Default".into(),
-    }
+/// The new-session form's model: the picked line's label and what it names; none where it is not one of them.
+fn model_label(choices: &[saarthi_core::models::ModelChoice], model: &str) -> Option<String> {
+    let c = choices.iter().find(|c| c.value == model)?;
+    Some(match c.detail.is_empty() || c.detail == c.label || c.value.starts_with("claude-") {
+        true => c.label.clone(),
+        false => format!("{} · {}", c.label, c.detail),
+    })
 }

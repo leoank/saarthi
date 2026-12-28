@@ -465,6 +465,7 @@ impl Spawner {
             beside: &text(&beside),
             records: &records,
             word: &uuid::Uuid::new_v4().simple().to_string(),
+            secret: &uuid::Uuid::new_v4().simple().to_string(),
             now: &jiff::Timestamp::now().to_string(),
             login: &login.map(read).unwrap_or_default(),
             project: &project.unwrap_or_default(),
@@ -628,6 +629,11 @@ impl Spawner {
                             Signal::Gate(gate) => {
                                 while gates.try_join_next().is_some() {}
                                 gates.spawn(this.clone().gate(sid.clone(), gate));
+                            }
+                            Signal::Free(call) => {
+                                if let Some((pending, _)) = this.gates.get() {
+                                    pending.frees(&sid, &call).await;
+                                }
                             }
                             Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.

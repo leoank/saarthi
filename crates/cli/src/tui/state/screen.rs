@@ -4,8 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
-use saarthi_core::models::ModelChoice;
-use saarthi_core::vocabulary::MODE_CYCLE;
+use saarthi_core::vocabulary::{MODE_CYCLE, MODES, PermissionMode};
 use saarthi_core::{Agent, Caps, Question};
 
 use super::{Key, Mode, PAGE_ROWS, State, action::Action, answer::answer, input::typed};
@@ -258,25 +257,8 @@ impl State {
                 return (Mode::Normal, None);
             }
             Key::Ctrl('o') => {
-                // the model it replies with ("Opus 5.6"), else its line's alias
-                let current = sc.model.clone();
-                let choices = self.session_choices(&session);
-                let label = current.as_ref().map(|(l, _)| l.clone()).unwrap_or_default();
-                let at = choices
-                    .iter()
-                    .position(|c| c.label == label)
-                    .or_else(|| {
-                        choices.iter().position(|c| !label.is_empty() && label.to_lowercase().starts_with(&c.value))
-                    })
-                    .unwrap_or(0);
-                // the effort it replies with, else Claude Code's default, medium
-                let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
-                let effort = current
-                    .as_ref()
-                    .and_then(|(_, e)| efforts.iter().position(|x| x == e))
-                    .or_else(|| efforts.iter().position(|x| x == "medium"))
-                    .unwrap_or(0);
-                return (Mode::Model { node, session, at, effort }, None);
+                let (at, effort) = self.model_now(&session);
+                return (Mode::Model { node, session, at, effort, typed: String::new() }, None);
             }
             // The prompt in $EDITOR (item 7).
             Key::Ctrl('e') => Some(Action::EditDraft),
@@ -294,6 +276,12 @@ impl State {
             Key::Ctrl('r') => return (self.go_on(), None),
             Key::Ctrl('s') => return self.trust_of(node, &session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
+            // The block beside the words, the rows under them, or whichever has room.
+            Key::Ctrl('d') => {
+                self.prompt_way = self.prompt_way.next(self.window.get());
+                self.say(self.prompt_way.says(), false);
+                return (Mode::Normal, Some(Action::PromptWay));
+            }
             Key::Ctrl('a') if sc.agents.is_empty() => {
                 self.say("Claude started no agents in it", false);
                 return (Mode::Normal, None);
@@ -335,12 +323,11 @@ impl State {
                         self.say("its mode is not known yet: the node learns it at its next prompt", false);
                         None
                     }
-                    None => {
-                        self.say(format!("from {now}, Shift+Tab does not cycle; change it at its terminal"), true);
-                        None
-                    }
+                    // Out of the cycle, as in bypass.
+                    None => return self.modes_of(node, session),
                 }
             }
+            Key::Ctrl('z') => return self.modes_of(node, session),
             Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
             Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
             Key::Backspace | Key::Char(_) | Key::Pasted(_) | Key::Ctrl('j') => {
@@ -419,46 +406,45 @@ impl State {
         (Mode::Normal, action)
     }
 
-    /// The models an open session can be switched to: its account's, without Claude Code's
-    /// default, which a running session cannot be sent back to.
-    pub fn session_choices(&self, session: &str) -> Vec<ModelChoice> {
-        let account = self.live.sessions.get(session).map(|s| s.claude_token.clone());
-        let mut c = self.model_choices(&account.unwrap_or_default());
-        c.remove(0);
-        c
+    /// The modes that a session can be switched to, in the order they are offered.
+    pub fn session_modes(&self, session: &str) -> Vec<&'static PermissionMode> {
+        let can = self.live.sessions.get(session).map(|s| s.caps.modes.as_slice()).unwrap_or_default();
+        MODES.iter().filter(|m| can.iter().any(|c| c == m.value)).collect()
     }
 
-    /// A key in an open session's model picker.
-    pub(super) fn model_key(
+    /// All of them to pick from, with the one that Shift+Tab leaves out.
+    fn modes_of(&mut self, node: String, session: String) -> (Mode, Option<Action>) {
+        let modes = self.session_modes(&session);
+        if modes.is_empty() {
+            self.say("its mode can only be changed at its terminal", true);
+            return (Mode::Normal, None);
+        }
+        let now = self.live.sessions.get(&session).map(|s| s.permission_mode.as_str());
+        let at = modes.iter().position(|m| Some(m.value) == now).unwrap_or(0);
+        (Mode::Permission { node, session, at, sure: false }, None)
+    }
+
+    /// A key in the sheet of modes. One in which nothing is asked any more is asked for once itself.
+    pub(super) fn mode_key(
         &mut self,
-        node: String,
-        session: String,
+        (node, session): (String, String),
         at: usize,
-        effort: usize,
+        sure: bool,
         key: Key,
     ) -> (Mode, Option<Action>) {
-        let choices = self.session_choices(&session);
-        let efforts = |at: usize| choices.get(at).map_or(0, |c| c.efforts.len());
-        match key {
-            Key::Up | Key::Char('k') => {
-                let at = at.saturating_sub(1);
-                (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Down | Key::Char('j') => {
-                let at = (at + 1).min(choices.len().saturating_sub(1));
-                (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
-            Key::Right | Key::Char('l') => {
-                (Mode::Model { node, session, at, effort: (effort + 1).min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Enter => match choices.get(at) {
-                Some(c) => {
-                    let effort = c.efforts.get(effort).cloned().unwrap_or_default();
-                    (Mode::Normal, Some(Action::SetModel { node, session, model: c.value.clone(), effort }))
-                }
-                None => (Mode::Normal, None),
-            },
+        let modes = self.session_modes(&session);
+        let set = |m: &PermissionMode| {
+            let (node, session) = (node.clone(), session.clone());
+            (Mode::Normal, Some(Action::SetPermissionMode { node, session, mode: m.value.into() }))
+        };
+        let to = |at, sure| (Mode::Permission { node: node.clone(), session: session.clone(), at, sure }, None);
+        match (key, modes.get(at)) {
+            (Key::Char('y'), Some(m)) if sure => set(m),
+            _ if sure => to(at, false),
+            (Key::Up | Key::Char('k'), _) => to(at.saturating_sub(1), false),
+            (Key::Down | Key::Char('j'), _) => to((at + 1).min(modes.len().saturating_sub(1)), false),
+            (Key::Enter, Some(m)) if m.value == "bypassPermissions" => to(at, true),
+            (Key::Enter, Some(m)) => set(m),
             _ => (Mode::Normal, None),
         }
     }

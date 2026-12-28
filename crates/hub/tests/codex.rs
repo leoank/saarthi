@@ -432,6 +432,28 @@ async fn a_session_is_steered_switched_gone_on_with_forked_and_counted() {
     let Waited::Turn(_) = soon(s.wait_or_asked()).await.unwrap() else { panic!("it asked") };
     assert!(laptop.work().join("made").exists());
 
+    // It asks in the other, from the next turn on, and says which it is in.
+    let sets = async |mode: &str| {
+        let ask = v2::SetModeRequest { session: s.id().into(), mode: mode.into() };
+        soon(hub.ask(ask, |c, r| async move { c.sessions().set_mode(r).await })).await
+    };
+    let mut its = s.clone();
+    assert_eq!(its.get().await.unwrap().mode, "bypassPermissions");
+    sets("default").await.unwrap();
+    sets("default").await.unwrap();
+    assert_eq!(its.get().await.unwrap().mode, "default");
+    soon(its.send(format!("do: {} ;; echo", shell("touch asked"))).into_future()).await.unwrap();
+    let Waited::Asked(r) = soon(its.wait_or_asked()).await.unwrap() else { panic!("it ran without a word") };
+    assert!(sets("bypassPermissions").await.unwrap_err().to_string().contains("between two turns"));
+    hub.allow(&r.id).await.unwrap();
+    soon(its.wait()).await.unwrap();
+    assert!(laptop.work().join("asked").exists());
+    sets("bypassPermissions").await.unwrap();
+    soon(its.send(format!("do: {} ;; echo", shell("touch unasked"))).into_future()).await.unwrap();
+    let Waited::Turn(_) = soon(its.wait_or_asked()).await.unwrap() else { panic!("it asked") };
+    assert!(laptop.work().join("unasked").exists());
+    let mut s = its;
+
     let mut joins = s.clone();
     soon(s.send("do: slow 3 one ;; say two").into_future()).await.unwrap();
     common::until(&s, |s| s.state() == v2::State::Busy).await;

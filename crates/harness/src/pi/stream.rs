@@ -6,11 +6,16 @@ use serde_json::{Value, json};
 
 use super::facts::said;
 use super::lacks::{Held, told};
+use super::{MODES, runs_in, started};
 use crate::fact::{Body, Mark, Reason, Status};
 use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
+/// Its question about the mode, and its word which that is.
+const MODE: &str = "saarthi:mode";
+/// Its word that a call is held no more, by the call's id.
+const OVER: &str = "saarthi:over";
 
 /// What an answer is to be read as.
 enum Asked {
@@ -29,6 +34,12 @@ pub(super) struct Rpc {
     /// The one whose models it has alone, of a session under an account at a server of somebody's own.
     server: Option<(String, Vec<ServedModel>)>,
     word: String,
+    secret: String,
+    /// The extension's question that a change of the mode answers, once it has the secret.
+    open: Option<String>,
+    told: bool,
+    /// The reply that waits for the mode, and which that is to be.
+    switches: Option<(String, String)>,
     /// The extension said the word, so what it holds, holds.
     gated: bool,
     waiting: Vec<String>,
@@ -54,10 +65,15 @@ fn failed(why: &str) -> Vec<Signal> {
 const UNGATED: &str = "Pi started without saarthi's extension, which holds its calls until they are allowed";
 
 impl Rpc {
-    pub fn new(word: &str, server: Option<Served>, held: Option<Held>) -> Self {
+    /// By the word that the extension says and the one that it is to hear ([`crate::Launch`]).
+    pub fn new([word, secret]: [&str; 2], server: Option<Served>, held: Option<Held>) -> Self {
         Self {
             server: server.map(|s| (s.name.to_string(), s.models.to_vec())),
             word: word.into(),
+            secret: secret.into(),
+            open: None,
+            told: false,
+            switches: None,
             gated: false,
             waiting: Vec::new(),
             count: 0,
@@ -125,6 +141,29 @@ impl Rpc {
             Some("setStatus") if v["statusKey"] == GATE => {
                 self.gated = v["statusText"].as_str().is_some_and(|w| w == self.word) && !self.word.is_empty();
                 Vec::new()
+            }
+            Some("setStatus") if v["statusKey"] == MODE => {
+                let Some(now) = v["statusText"].as_str() else { return Vec::new() };
+                let is = || runs_in(now).to_string();
+                let mut out = vec![fact(Body::Mode(is()))];
+                if let Some((to, asked)) = self.switches.take() {
+                    let result = if asked == now { Ok(Answer::Mode(is())) } else { Err(format!("it stays in {now}")) };
+                    out.push(Signal::Reply { to, result });
+                }
+                out
+            }
+            // Before any turn, so that nothing runs yet that could look on.
+            Some("input") if v["title"] == MODE && !self.told => {
+                self.told = true;
+                vec![Signal::Say(json!({"type": "extension_ui_response", "id": id, "value": self.secret}).to_string())]
+            }
+            Some("input") if v["title"] == MODE => {
+                self.open = Some(id);
+                Vec::new()
+            }
+            Some("setStatus") if v["statusKey"] == OVER => {
+                let call = v["statusText"].as_str().unwrap_or_default().to_string();
+                self.gates.remove(&call).map(|_| Signal::Free(call)).into_iter().collect()
             }
             Some("input") if v["title"] == GATE => {
                 let call: Value =
@@ -208,7 +247,7 @@ impl Driver for Rpc {
             Control::Decide { gate, decision } => {
                 // Closed by the turn's end.
                 let Some(id) = self.gates.remove(&gate.id) else { return Ok(Sent::default()) };
-                let word = &self.word;
+                let word = &self.secret;
                 let value = match decision {
                     Decision::Allow => format!("{word}:allow"),
                     Decision::Deny(why) if why.trim().is_empty() => format!("{word}:deny:The user said no."),
@@ -218,7 +257,19 @@ impl Driver for Rpc {
                 let line = json!({"type": "extension_ui_response", "id": id, "value": value});
                 Sent { lines: vec![line.to_string()], reply: None }
             }
-            Control::Mode(_) => return Err("Pi keeps the permission mode that it was started in".into()),
+            Control::Mode(mode) => {
+                let mode = started(mode);
+                if !MODES.contains(&mode) {
+                    return Err(format!("{mode} is no mode of Pi's: {}", MODES.join(", ")));
+                }
+                let id = self.open.take().ok_or("its mode cannot be changed now: try again in a moment")?;
+                self.count += 1;
+                let to = format!("mode-{}", self.count);
+                self.switches = Some((to.clone(), mode.into()));
+                let value = format!("{}:{mode}", self.secret);
+                let line = json!({"type": "extension_ui_response", "id": id, "value": value});
+                Sent { lines: vec![line.to_string()], reply: Some(to) }
+            }
             Control::TaskOutput(_) | Control::StopTask(_) => return Err("Pi has no background tasks".into()),
         })
     }
@@ -261,7 +312,7 @@ mod tests {
         "data":{"model":{"id":"m","provider":"p"},"thinkingLevel":"low"}}"#;
 
     fn open() -> Rpc {
-        let mut d = Rpc::new("w", None, None);
+        let mut d = Rpc::new(["w", "s"], None, None);
         d.open();
         d
     }
@@ -294,7 +345,7 @@ mod tests {
     #[test]
     fn a_turn_that_has_no_key_in_a_sandbox_says_what_the_sandbox_lacks() {
         let held = crate::Boxed { profile: "box", files: &[], reach: "reaches no host at all" };
-        let mut d = Rpc::new("w", None, Some(held.into()));
+        let mut d = Rpc::new(["w", "s"], None, Some(held.into()));
         d.open();
         d.decode(LOADED);
         d.decode(STATE);
@@ -345,8 +396,8 @@ mod tests {
             assert_eq!((gate.tool.as_str(), &gate.input["command"]), ("bash", &json!("ls")));
             d.encode(Control::Decide { gate, decision: &decision }).unwrap().lines.remove(0)
         };
-        assert!(answer(&mut d, Decision::Allow).contains(r#""value":"w:allow""#));
-        assert!(answer(&mut d, Decision::Deny("use tmp".into())).contains(r#""value":"w:deny:use tmp""#));
+        assert!(answer(&mut d, Decision::Allow).contains(r#""value":"s:allow""#));
+        assert!(answer(&mut d, Decision::Deny("use tmp".into())).contains(r#""value":"s:deny:use tmp""#));
         assert!(answer(&mut d, Decision::Leave).contains(r#""value":"""#));
         let [Signal::Gate(gate)] = &d.decode(&ask)[..] else { panic!() };
         d.decode(r#"{"type":"agent_settled","aborted":true}"#);
@@ -354,6 +405,44 @@ mod tests {
         // What another extension asks is not left open.
         let other = d.decode(r#"{"type":"extension_ui_request","id":"u9","method":"confirm","title":"Sure?"}"#);
         assert!(matches!(&other[..], [Signal::Say(l)] if l.contains(r#""cancelled":true"#)));
+    }
+
+    #[test]
+    fn the_mode_is_what_the_extension_says_and_is_changed_with_the_secret_alone() {
+        let mut d = ready();
+        let open =
+            |id: &str| json!({"type": "extension_ui_request", "id": id, "method": "input", "title": MODE}).to_string();
+        let says = |mode: &str| {
+            json!({"type": "extension_ui_request", "id": "s", "method": "setStatus", "statusKey": MODE, "statusText": mode})
+                .to_string()
+        };
+        assert_eq!(d.decode(&says("manual")), [fact(Body::Mode("default".into()))]);
+        assert!(d.encode(Control::Mode("default")).is_err(), "it has not asked yet");
+        assert!(
+            matches!(&d.decode(&open("q1"))[..], [Signal::Say(l)] if l.contains(r#""value":"s""#) && l.contains("q1"))
+        );
+        assert_eq!(d.decode(&open("q2")), []);
+        assert!(d.encode(Control::Mode("plan")).is_err());
+        let sent = d.encode(Control::Mode("acceptEdits")).unwrap();
+        assert!(sent.lines[0].contains(r#""value":"s:acceptEdits""#) && sent.lines[0].contains("q2"));
+        assert!(d.encode(Control::Mode("default")).is_err(), "one at a time");
+        let to = sent.reply.unwrap();
+        let is = fact(Body::Mode("acceptEdits".into()));
+        let done = Signal::Reply { to, result: Ok(Answer::Mode("acceptEdits".into())) };
+        assert_eq!(d.decode(&says("acceptEdits")), [is, done]);
+        // What it confirms counts, and not what was asked for.
+        d.decode(&open("q3"));
+        d.encode(Control::Mode("bypassPermissions")).unwrap();
+        let said = d.decode(&says("acceptEdits"));
+        assert!(matches!(&said[..], [Signal::Fact(_), Signal::Reply { result: Err(_), .. }]), "{said:?}");
+        // A call that the new mode allows is over, once.
+        d.decode(
+            &json!({"type": "extension_ui_request", "id": "u1", "method": "input", "title": GATE,
+            "placeholder": r#"{"id":"c1","tool":"bash","input":{}}"#})
+            .to_string(),
+        );
+        let over = says("c1").replace(MODE, OVER);
+        assert_eq!((d.decode(&over), d.decode(&over)), (vec![Signal::Free("c1".into())], vec![]));
     }
 
     #[test]

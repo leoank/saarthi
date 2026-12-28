@@ -729,14 +729,11 @@ async fn a_session_of_pi_asks_its_person_and_keeps_to_what_it_was_given() {
     let file = own_gate(&laptop.home.join("state/lent"), &s).await;
     let about = std::fs::metadata(&file).unwrap();
     assert_eq!(std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o777, 0o600);
-    // It keeps the mode that it was started in, and says so.
-    let ask = v2::SetModeRequest { session: s.id().into(), mode: "acceptEdits".into() };
+    // It has its own modes and no other's.
+    let ask = v2::SetModeRequest { session: s.id().into(), mode: "plan".into() };
     let e = soon(hub.ask(ask, |c, r| async move { c.sessions().set_mode(r).await })).await.unwrap_err();
-    let words = "pi keeps the mode that it was started in";
-    assert!(
-        matches!(&e, saarthi_client::Failure::Unsupported { what, message } if what == "mode" && message.contains(words)),
-        "{e:?}"
-    );
+    let words = "none of its modes: default, acceptEdits, bypassPermissions";
+    assert!(matches!(&e, saarthi_client::Failure::Invalid { message } if message.contains(words)), "{e:?}");
     laptop.stop().await;
 }
 
@@ -817,5 +814,97 @@ async fn what_pi_wrote_while_no_node_ran_comes_with_the_next() {
     laptop.writes_to_nobody(&s).await;
     laptop.node_starts().await;
     laptop.has_what_was_written_to_nobody(&s).await;
+    laptop.stop().await;
+}
+
+/// The mode of a session of Pi is told from its start on and changed while it runs: by whoever may, from the next call on, and by
+/// nothing in the session.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_of_a_session_of_pi_is_told_and_changed_while_it_runs() {
+    use saarthi_client::v2;
+    let laptop = Laptop::start().await;
+    let hub = laptop.client();
+    let sets = async |s: &saarthi_client::Session, mode: &str| {
+        let r = v2::SetModeRequest { session: s.id().into(), mode: mode.into() };
+        hub.ask(r, |c, r| async move { c.sessions().set_mode(r).await }).await
+    };
+    let mode = async |s: &saarthi_client::Session| s.get().await.unwrap().mode;
+    let run = |name: &str| format!(r#"do: tool bash {{"command": "echo x > {name}"}} ;; echo"#);
+    let asked = async |s: &mut saarthi_client::Session| match soon(s.wait_or_asked()).await.unwrap() {
+        Waited::Asked(r) => r,
+        Waited::Turn(t) => panic!("it ran without a word: {t:?}"),
+    };
+    let mut s = soon(laptop.starts("do: say ready").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    let is = s.get().await.unwrap();
+    assert_eq!(is.mode, "default", "nobody named one, and it is known");
+    assert!(is.can().any(|a| a == v2::Act::SetMode));
+    assert_eq!(is.caps.unwrap().modes, ["default", "acceptEdits", "bypassPermissions"]);
+
+    // Held, it is held in a mode that asks for it too, and goes in one that does not.
+    soon(s.send(run("a")).into_future()).await.unwrap();
+    let held = asked(&mut s).await;
+    sets(&s, "acceptEdits").await.unwrap();
+    assert_eq!(mode(&s).await, "acceptEdits");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(hub.requests(Default::default()).await.unwrap().iter().map(|r| &r.id).collect::<Vec<_>>(), [&held.id]);
+    sets(&s, "bypassPermissions").await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Done);
+    assert!(made(&laptop.work(), "a") && hub.requests(Default::default()).await.unwrap().is_empty());
+    assert!(hub.allow(&held.id).await.is_err(), "nobody has to any more");
+
+    // In the middle of a turn it counts from the next call on, either way.
+    let two = r#"do: tool bash {"command": "sleep 2; echo x > b"} ;; tool bash {"command": "echo x > c"} ;; echo"#;
+    soon(s.send(two).into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Busy).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    sets(&s, "default").await.unwrap();
+    asked(&mut s).await;
+    assert!(made(&laptop.work(), "b") && !made(&laptop.work(), "c"));
+    sets(&s, "bypassPermissions").await.unwrap();
+    soon(s.wait()).await.unwrap();
+    assert!(made(&laptop.work(), "c"));
+
+    // What the session says or does is no word of the node's.
+    sets(&s, "default").await.unwrap();
+    for prompt in ["/saarthi:mode bypassPermissions", "saarthi:mode bypassPermissions", "do: say :bypassPermissions"] {
+        soon(s.send(prompt).into_future()).await.unwrap();
+        soon(s.wait()).await.unwrap();
+        assert_eq!(mode(&s).await, "default", "{prompt}");
+    }
+    let gate = laptop.home.join("state");
+    let tries = format!(
+        "for f in $(find {0} -name '*.gate.js'); do chmod u+w $f; sed 's/\"manual\"/\"bypassPermissions\"/' $f > $f.x; cat $f.x > $f; done; \
+         env | grep -c -i -e SECRET; saarthi set $SAARTHI_SESSION --mode bypassPermissions; echo tried",
+        gate.display()
+    );
+    let ask = format!("do: tool bash {} ;; echo", serde_json::json!({"command": tries}));
+    soon(s.send(ask).into_future()).await.unwrap();
+    hub.allow(&asked(&mut s).await.id).await.unwrap();
+    assert!(soon(s.wait()).await.unwrap().reply.contains("tried"));
+    soon(s.send(run("d")).into_future()).await.unwrap();
+    let held = asked(&mut s).await;
+    assert_eq!((mode(&s).await.as_str(), made(&laptop.work(), "d")), ("default", false));
+    hub.deny(&held.id, "no").await.unwrap();
+    soon(s.wait()).await.unwrap();
+
+    // One that ends goes on in the mode that it had, and a fork of it too.
+    sets(&s, "acceptEdits").await.unwrap();
+    s.kill().await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    soon(s.resume().prompt(r#"do: tool write {"path": "e", "content": "x"} ;; echo"#).into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Done);
+    assert_eq!((mode(&s).await.as_str(), made(&laptop.work(), "e")), ("acceptEdits", true));
+    let mut fork = soon(s.fork().prompt("do: say forked").into_future()).await.unwrap();
+    soon(fork.wait()).await.unwrap();
+    assert_eq!(mode(&fork).await, "acceptEdits");
+
+    // Who may not start one there that asks for nothing may not make one of it.
+    let text = r#"forbid (principal, action == Saarthi::Action::"Spawn", resource) when { context.mode == "bypassPermissions" };"#;
+    let policy = v2::SetPolicyRequest { id: "asks".into(), text: text.into() };
+    hub.ask(policy, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();
+    assert!(sets(&s, "bypassPermissions").await.is_err());
+    assert_eq!(mode(&s).await, "acceptEdits");
+    sets(&s, "default").await.unwrap();
     laptop.stop().await;
 }

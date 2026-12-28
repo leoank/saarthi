@@ -135,6 +135,7 @@ impl Hub {
         });
         let labels = self.labels_for(client, &k.sources);
         let s = k.session;
+        let usual_mode = named(&s.harness).map_or("", |h| h.usual_mode());
         let waits = self.quotas.waits(&s.id);
         // A request that the hub itself holds is not the model's to answer yet.
         let unanswered = k.unanswered.filter(|_| state == State::Busy && waits.is_none());
@@ -166,7 +167,11 @@ impl Hub {
             account: called(s.account),
             model: k.model,
             effort: k.effort,
-            mode: s.permission_mode,
+            // Of one that was begun before 0.32 nobody said that it is in the usual one.
+            mode: match s.permission_mode {
+                none if none.is_empty() => usual_mode.into(),
+                mode => mode,
+            },
             profile: if s.profile.is_empty() { HOST.into() } else { s.profile },
             bounds: Some(k.held.bounds).filter(|b| *b != Bounds::default()),
             launched_by: s.launched_by,

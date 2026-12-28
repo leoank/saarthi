@@ -114,7 +114,7 @@ under the last row says how long the turn has run and the tokens it has written.
 do; move up and it stays where you are. A reply taller than the window scrolls line by line.
 
 ```text
- ▹ Fix the word count test  ~/tally             ⋈Ⅲ∧ heron   42% context   $0.31
+ ▹ Fix the word count test  from The morning's list
 ────────────────────────────────────────────────────────────────────────────────
   ❯ The test in test_tally.py fails. Find out why, fix tally.py so it passes.
 
@@ -129,35 +129,56 @@ do; move up and it stays where you are. A reply taller than the window scrolls l
 
 ▐   The test now passes.
                                               14 s · 3.2k in · 410 out · $0.01
-╭── your prompt ───────────────────────────────────────────────────────────────╮
-│ ❯ █type a prompt for Claude                                                  │
+── your prompt ─────────────────────────────────────────────────────────────────
+ ❯ █what next?
+   ▹ ready for 4 min    ⏵⏵ accept edits    42% ━━━───── context    Opus 5.6 ▁▂▄▆█ high
  ⏎ send   esc back   ctrl-c interrupt   ↑↓ scroll   ? keys
 ```
 
+**The session, where you type.** In a window of 100 columns and 30 rows or more, how the session stands is in a block at the
+left, each fact always on its own line, and your words are beside it:
+
+```text
+── your prompt ─────────────────────────────────────────────────────────────────────────────────────
+
+ ⊕ working 4m 36s               │ ❯ and then the docs█
+ $ cargo test queue             │
+ ⏵⏵ accept edits                │ no project yet: ctrl-g files it
+ 42% ━━━───── context           │
+ Opus 5.6 ▁▂▄▆█ high            │
+ ⋈Ⅲ∧ heron                      │
+ ~/work/tally:main              │
+```
+
+First how it stands and for how long; then what it does, or what is the matter: that the model does not answer, a quota nearly
+used up; its permission mode; how full its context is; the model and effort it replies with; its machine; its folder and branch; in a
+high window also its account and what it has cost. In a smaller window the same facts are in a row under your words, and those that matter least
+are left out: `p` in the list shows them all. **Ctrl-D** changes between the two, and once more goes back to *by the window's size*;
+what you chose is kept for the next start (in `~/.cache/saarthi/tui`).
+
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
 box empty, Enter folds or opens the row under the cursor. While a request of the session's
-waits, the box asks it instead: what Claude wants to do, with *1 Yes* and *2 No, and tell
+waits, it is asked there instead: what Claude wants to do, with *1 Yes* and *2 No, and tell
 Claude what to do differently*; a question of Claude's shows every option with its
 description and *Type your own answer* after them, as Claude Code asks it (↑↓ and Enter, or
 an option's number; type on the last line for your own words). A question still open after
 the node stopped holding it (nine minutes, a keystroke at its terminal, a restart) shows in
-the box too, from the transcript: for a session under `saarthi run` you answer it the same
+that place too, from the transcript: for a session under `saarthi run` you answer it the same
 way and the node types your answer into Claude Code's dialog at its terminal; another
-session's says to answer it there. Prompts the node holds for when Claude is next idle show
-above the box.
+session's says to answer it there. Prompts that wait until Claude is next idle stand over your words.
 
 While Claude runs shells in the background, the session is listed with the working ones and
 their count stays in view, as in Claude Code:
-at the right end of the line under the box (*⊕ 2 shells ctrl-b*), on the session's card in
+under your words (*⊕ 2 shells ctrl-b*), on the session's card in
 Agents, and in total on the line above the list.
 
 **Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
 *waits*, `◦` *reported*, `×` *failed* or *limit reached*, `■` *stopped*. What an agent sends Claude is after
 `←`, what Claude sends it after `→`, each with the agent's name and its first lines; Enter shows the rest.
 The arrows are the same in the agent's own conversation: *→ Claude asked*, *← Its report*. None of it is a
-prompt of yours. While any works, the list of them is beside the talk (in a window of 100
-columns or more), those at work first, each with what it did last, its tokens, model and kind. Ctrl-A goes
-into the list, or shows it in a narrower window; Enter on an agent there, or on the line it was started at,
+prompt of yours. While any works, a table of them stands over the talk, those at work first, each with what it
+does or came to and for how long, and in a wider window its tokens, model and kind. What it has no room for is counted. Ctrl-A goes
+into the table, or shows it when all are done; there ↑↓ picks, and Enter on an agent, or on the line it was started at,
 opens its own conversation. That one you read: `[` and `]` go to the agent before and after, Esc back to
 the session.
 
@@ -169,9 +190,7 @@ of*: it may still work, or its end was lost, and nothing waits for it any more.
 An ended session opens the same way, read from the hub; a prompt typed in its box resumes
 it there, under the account it last ran on, and its conversation goes on live.
 
-The title line has the session's directory and machine, the account it runs under, the model and
-effort it replies with, how full its context is and what it has cost. In a narrow window the cost leaves first,
-then the account and the model; how full the context is stays.
+The title line has the session's name and what started it.
 
 A session opens with its last few hundred lines; moving above the first brings the page
 before it. What it has read is kept in `~/.cache/saarthi/tui` (or `$XDG_CACHE_HOME`), so
@@ -204,7 +223,7 @@ or over ssh, `COLORTERM=truecolor` is most often what is missing.
 
 ## A folder's own settings
 
-A session goes without the hooks, servers and variables that its folder brings [until you trust it](sessions.md#a-folders-own-settings). Its preview says so, and a line above the box of an open one. `T`, or Ctrl-S in an open session and in the form of a
+A session goes without the hooks, servers and variables that its folder brings [until you trust it](sessions.md#a-folders-own-settings). Its preview says so, and a line with your words in an open one. `T`, or Ctrl-S in an open session and in the form of a
 new one, shows all that they would run: PgDn goes on, `r` reads the programs, `1` leaves it out and `2` trusts it once the end was in view.
 
 **On a machine that joined with `saarthi join` it cannot be done here**, as an agent there could type it too. Do it on your phone, or in `claude` itself in a terminal there.
@@ -215,7 +234,7 @@ Every session should be of a [project](statistics.md#labels), so that history an
 be read by it. One that has none says so in a quiet line, and nothing more happens until you ask:
 
 - on its row in Agents and in the preview, *no project: P*; in an open session, *no project yet ·
-  ctrl-g files it* above the box;
+  ctrl-g files it* with your words;
 - `P`, or Ctrl-G in an open session, opens a box with the projects there are. The first is the likely
   one: that of the last session in the same folder, else of the same path on another machine or the
   same repository; where none is known, a new one called as the folder. Type to narrow the list or to
@@ -277,12 +296,14 @@ at once.
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
 | | (what cannot be done) | a key for something the session does not take from here, such as an interrupt, another mode or another model for a plain `claude`, says so |
-| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model its account can use) and its thinking effort (←→: those the model takes, of low, medium, high, xhigh, max) |
+| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model that its account, or its agent on that machine, has) and its thinking effort (←→: those the model takes). Where they cannot be listed it says why, and a line takes a model's name |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Ctrl-R | after a turn that was refused at a [quota](../setup/hub.md#quotas): ↑↓ how it goes on, ←→ to how much the quota is raised, Enter |
 | | Ctrl-G | the project it is of (see *Projects*) |
-| | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask; shown under the box |
+| | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask |
+| | Ctrl-Z | every mode that the session can be switched to while it runs, with *bypass* where that is one of them: it asks once more before every tool runs unasked |
+| | Ctrl-D | how the session stands beside your words or under them, or by the window's size |
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
 | | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
@@ -306,7 +327,7 @@ at once.
 | | `m` | the model its sessions start on |
 | Agents, an open session, a new one | `T`, Ctrl-S | what the folder's own settings would run, and to trust them |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
-| | `n` | start a session: machine, folder (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
+| | `n` | start a session: machine, folder (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice. The models are those of the agent, the machine and the account that the form names, the default with the model that it is now; where nobody can list them, type a name |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |

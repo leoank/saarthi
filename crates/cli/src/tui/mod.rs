@@ -8,6 +8,7 @@
 mod actions;
 mod ask;
 mod loads;
+mod prompt;
 #[cfg(test)]
 mod prompts;
 mod session;
@@ -31,7 +32,7 @@ use actions::{
     act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
     went,
 };
-use loads::{Loaded, apply_loaded, fetch_output, fetch_projects, output};
+use loads::{Loaded, apply_loaded, fetch_models, fetch_output, fetch_projects, output};
 use state::{Action, Key, State};
 use watch::{FromSession, Hear, Open, PreviewReady, cache_dir, cost, end_preview, preview_ready, sync_preview};
 
@@ -41,6 +42,11 @@ const CALL: Duration = Duration::from_secs(30);
 /// Where the Agents tab's filter is kept between runs, beside the sessions' cache.
 fn filter_file() -> Option<PathBuf> {
     cache_dir().map(|d| d.join("filter.json"))
+}
+
+/// Where it is kept how the prompt is drawn, beside that.
+fn prompt_file() -> Option<PathBuf> {
+    cache_dir().map(|d| d.join("prompt"))
 }
 
 /// How it looks, where `ctl.toml` or the environment says so (ADR-0106).
@@ -65,6 +71,9 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
         .and_then(|t| saarthi_core::lists::filter_from_json(&t))
     {
         state.filter = f;
+    }
+    if let Some(word) = prompt_file().and_then(|p| std::fs::read_to_string(p).ok()) {
+        state.prompt_way = prompt::Way::of(&word);
     }
 
     let (told_tx, mut told) = mpsc::unbounded_channel::<Change>();
@@ -137,6 +146,9 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                 return Ok(());
             }
             sync_preview(&hub, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
+            if let Some(of) = state.models_to_ask() {
+                fetch_models(&hub, of, &loaded_tx);
+            }
             // The shells sheet's detail: what the shell under its cursor wrote (item 28).
             if let Some(key) = state.due_sheet(saarthi_node::outbox::now_ms()) {
                 let (hub, tx) = (hub.clone(), loaded_tx.clone());
@@ -168,6 +180,11 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                         Some(Action::FilterChanged) => {
                             if let Some(p) = filter_file() {
                                 let _ = std::fs::write(p, saarthi_core::lists::filter_to_json(&state.filter));
+                            }
+                        }
+                        Some(Action::PromptWay) => {
+                            if let Some(p) = prompt_file() {
+                                let _ = std::fs::write(p, state.prompt_way.word());
                             }
                         }
                         Some(Action::TaskOutput { node, session, task }) => fetch_output(&hub, &mut state, node, session, task, &loaded_tx),

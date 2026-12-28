@@ -23,7 +23,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use super::state::{Mode, Row, State, Tab};
 use super::theme::{self as t, Ink};
 use agents::agents;
-pub use agents::{card_title, stands, starter_title, waits_now};
+pub use agents::{card_title, stands, starter_title};
 use history::history;
 use machines::{accounts, machines};
 use overlay::overlay;
@@ -42,10 +42,11 @@ pub fn draw(
     now_ms: i64,
 ) {
     let area = f.area();
+    s.window.set((area.width, area.height));
     let foot = Rect { y: area.bottom().saturating_sub(1), height: 1.min(area.height), ..area };
     t::ground(f.buffer_mut(), Rect { height: 1.min(area.height), ..area }, foot);
     page(f, s, open, previewed, now_ms);
-    if over(s, area.width) {
+    if over(s) {
         t::veil(f.buffer_mut());
         if let Some(line) = status_line(s, now_ms) {
             f.render_widget(Paragraph::new(line).style(t::page().patch(t::strip())), foot);
@@ -56,12 +57,12 @@ pub fn draw(
 }
 
 /// Whether something lies over the page.
-fn over(s: &State, width: u16) -> bool {
+fn over(s: &State) -> bool {
     match s.mode() {
         Mode::Normal => false,
-        // In an open session the question is asked in its pane, and its agents stand beside the talk.
+        // In an open session the question is asked where one types, and its agents stand over the talk.
         Mode::Answer { .. } => s.screen.is_none(),
-        Mode::Agents { .. } => width < super::session::TEAM_FROM || s.under.is_some(),
+        Mode::Agents { .. } => false,
         _ => true,
     }
 }
@@ -94,6 +95,7 @@ fn page(
             quota.as_ref(),
             &by,
             s.is_trusted(&sc.session),
+            s.prompt_way,
             now_ms,
         );
         // What just happened stands on the keys' line for a moment.
@@ -351,6 +353,8 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
             ("esc", "back"),
         ],
         Mode::Select { .. } => vec![("⏎", "copy"), ("↑↓", "extend"), ("Home End", "to its ends"), ("esc", "leave it")],
+        Mode::Permission { sure: true, .. } => vec![("y", "switch it"), ("any other", "leave it")],
+        Mode::Permission { .. } => vec![("↑↓", "mode"), ("⏎", "switch"), ("esc", "leave it")],
         Mode::ConfirmKill { .. } => vec![("y", "end it"), ("any other", "keep it")],
         Mode::Answer { .. } => vec![
             ("⏎", "next, or send"),

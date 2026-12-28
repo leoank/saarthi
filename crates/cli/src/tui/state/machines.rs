@@ -86,7 +86,7 @@ impl State {
                 (Mode::Input { purpose: Purpose::Expiry { name: t.name.clone() }, text }, None)
             }
             Key::Char('m') => {
-                let at = self.model_choices(&t.name).iter().position(|c| c.value == t.default_model).unwrap_or(0);
+                let at = self.account_models(&t.name).iter().position(|c| c.value == t.default_model).unwrap_or(0);
                 (Mode::AccountModel { name: t.name.clone(), at }, None)
             }
             _ => (Mode::Normal, None),
@@ -110,7 +110,7 @@ impl State {
 
     /// A key in the picker of an account's default model.
     pub(super) fn account_model_key(&mut self, name: String, at: usize, key: Key) -> (Mode, Option<Action>) {
-        let choices = self.model_choices(&name);
+        let choices = self.account_models(&name);
         match key {
             Key::Up | Key::Char('k') => (Mode::AccountModel { name, at: at.saturating_sub(1) }, None),
             Key::Down | Key::Char('j') => {

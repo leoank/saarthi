@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use saarthi_core::lists::pending_line;
+use saarthi_core::models::ModelList;
 use saarthi_core::{BackgroundTask, Caps, ClaudeTokenInfo, HistoryItem, HistoryPage, NodeInfo, PendingInfo};
 
 use super::history::Listed;
@@ -232,8 +233,10 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");
     // the model, picked from a list starting at the one in use
     s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
+    let sheet = |at, effort| Mode::Model { node: "a".into(), session: "s2".into(), at, effort, typed: String::new() };
     s.key(Key::Ctrl('o'));
-    assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 2, effort: 2 });
+    models_come(&mut s, Vec::new());
+    assert_eq!(s.mode(), &sheet(2, 2));
     s.key(Key::Up);
     // and its effort, ←→ (item 29)
     s.key(Key::Right);
@@ -251,24 +254,19 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         context: 0,
     };
     let all = ["low", "medium", "high", "xhigh", "max"];
-    s.live.models.insert(
-        String::new(),
-        vec![
-            m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
-            m("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", &all),
-            m("claude-sonnet-4-6", "Claude Sonnet 4.6", "sonnet", &["low", "medium", "high", "max"]),
-        ],
-    );
+    let list = vec![
+        m("claude-opus-5-6", "Claude Opus 5.6", "opus", &all),
+        m("claude-sonnet-5-6", "Claude Sonnet 5.6", "sonnet", &all),
+        m("claude-sonnet-4-6", "Claude Sonnet 4.6", "sonnet", &["low", "medium", "high", "max"]),
+    ];
     s.screen.as_mut().unwrap().model = Some(("Sonnet 5.6".into(), "max".into()));
+    assert_eq!(s.models_to_ask(), None);
     s.key(Key::Ctrl('o'));
+    models_come(&mut s, list);
     // opus, sonnet, then Opus 5.6, Sonnet 5.6, Sonnet 4.6
-    assert_eq!(s.mode(), &Mode::Model { node: "a".into(), session: "s2".into(), at: 3, effort: 4 });
+    assert_eq!(s.mode(), &sheet(3, 4));
     s.key(Key::Down);
-    assert_eq!(
-        s.mode(),
-        &Mode::Model { node: "a".into(), session: "s2".into(), at: 4, effort: 3 },
-        "the effort within those it takes"
-    );
+    assert_eq!(s.mode(), &sheet(4, 3), "the effort within those it takes");
     assert_eq!(
         s.key(Key::Enter),
         Some(Action::SetModel {
@@ -278,7 +276,6 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
             effort: "max".into()
         })
     );
-    s.live.models.clear();
     // another of the hub's accounts, starting at the one it runs under (ADR-0086)
     assert_eq!(s.key(Key::Ctrl('t')), None);
     assert!(s.status.as_ref().unwrap().0.contains("own login"), "{:?}", s.status);
@@ -311,6 +308,31 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         s.key(Key::BackTab),
         Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() })
     );
+    // ctrl-z: each that it can be switched to; bypass, where it can, is asked for once more, and shift+tab leaves it out
+    s.key(Key::Ctrl('z'));
+    let sheet = |at, sure| Mode::Permission { node: "a".into(), session: "s2".into(), at, sure };
+    assert_eq!(s.mode(), &sheet(2, false), "at the one that it has");
+    s.key(Key::Esc);
+    let before = s.live("s2").caps.modes.clone();
+    s.live("s2").caps.modes = ["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec();
+    s.live("s2").permission_mode = "default".into();
+    s.key(Key::Ctrl('z'));
+    s.key(Key::Down);
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Enter), None);
+    assert_eq!(s.mode(), &sheet(2, true));
+    s.key(Key::Enter);
+    assert_eq!(s.mode(), &sheet(2, false), "an enter too many does nothing");
+    s.key(Key::Enter);
+    let bypass = "bypassPermissions".to_string();
+    let set = Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: bypass.clone() };
+    assert_eq!(s.key(Key::Char('y')), Some(set));
+    s.live("s2").permission_mode = bypass;
+    assert_eq!(s.key(Key::BackTab), None);
+    assert_eq!(s.mode(), &sheet(2, false), "from bypass one picks where to");
+    s.key(Key::Esc);
+    s.live("s2").caps.modes = before;
+    s.live("s2").permission_mode = "plan".into();
     // ctrl-b: its background shells, one's output fetched and shown, a running one stopped
     assert_eq!(s.key(Key::Ctrl('b')), None, "none");
     assert_eq!(s.mode(), &Mode::Normal);
@@ -819,6 +841,7 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
     let mut s = state();
     s.live.accounts = vec![ClaudeTokenInfo { name: "work".into(), ..Default::default() }];
     s.key(Key::Char('n'));
+    models_come(&mut s, Vec::new());
     let Mode::New(f) = s.mode() else { panic!("{:?}", s.mode()) };
     assert_eq!((f.cwd.as_str(), f.field), ("/w", Field::Directory));
     for c in "/x".chars() {
@@ -835,6 +858,7 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
     s.key(Key::Left); // bypass
     s.key(Key::Tab);
     s.key(Key::Right); // work
+    models_come(&mut s, Vec::new());
     assert_eq!(
         s.key(Key::Enter),
         Some(Action::Spawn {
@@ -849,6 +873,100 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
             profile: String::new(),
         })
     );
+}
+
+/// The list that a form or a sheet asks for has come.
+fn models_come(s: &mut State, models: Vec<saarthi_core::models::ModelInfo>) -> ModelsOf {
+    let of = s.models_to_ask().expect("asked");
+    assert_eq!(s.models_to_ask(), None, "once");
+    let choices = saarthi_core::models::model_choices(models);
+    s.models_arrived(of.clone(), Ok(ModelList { choices, ..Default::default() }));
+    of
+}
+
+/// Each agent is offered its own models: of the machine, the agent and the account that the form names, and nothing until they
+/// are known. A name can be typed where nobody can say them.
+#[test]
+fn the_models_offered_are_of_whom_they_are_for() {
+    use saarthi_core::models::ModelChoice;
+    let mut s = state();
+    let has = |name: &str| saarthi_core::HarnessInfo { name: name.into(), ..Default::default() };
+    s.live.accounts = vec![ClaudeTokenInfo { name: "home".into(), harnesses: vec!["pi".into()], ..Default::default() }];
+    s.apply(Change::Node { node: NodeInfo { harnesses: vec![has("claude-code"), has("pi")], ..node("a", true) } });
+    let line =
+        |value: &str| ModelChoice { value: value.into(), label: value.into(), detail: String::new(), efforts: vec![] };
+    let model = |s: &mut State| match s.key(Key::Enter) {
+        Some(Action::Spawn { model, .. }) => {
+            s.drafts.clear();
+            model
+        }
+        a => panic!("{a:?}"),
+    };
+    let start = |harness: &str, account: Option<&str>| ModelsOf::Start {
+        node: "a".into(),
+        harness: harness.into(),
+        account: account.map(Into::into),
+    };
+    s.key(Key::Char('n'));
+    let claude = s.models_to_ask();
+    assert_eq!(claude, Some(start("claude-code", None)));
+    s.key(Key::BackTab);
+    s.key(Key::Right);
+    let pi = s.models_to_ask().unwrap();
+    assert_eq!(pi, start("pi", None));
+    // Claude's come late, and are not Pi's.
+    s.models_arrived(claude.unwrap(), Ok(ModelList { choices: vec![line(""), line("opus")], ..Default::default() }));
+    for _ in 0..3 {
+        s.key(Key::Tab);
+    }
+    s.key(Key::Right);
+    s.models_arrived(pi, Ok(ModelList { choices: vec![line(""), line("qwen"), line("gemma")], ..Default::default() }));
+    s.key(Key::Right);
+    // The account at a server has one of them too: what was picked stays.
+    s.key(Key::Tab);
+    s.key(Key::Tab);
+    s.key(Key::Right);
+    let home = s.models_to_ask().unwrap();
+    assert_eq!(home, start("pi", Some("home")));
+    s.models_arrived(home.clone(), Ok(ModelList { choices: vec![line(""), line("qwen")], ..Default::default() }));
+    let form = s.mode.clone();
+    assert_eq!(model(&mut s), "qwen");
+    // Another has not.
+    s.mode = form.clone();
+    s.models_arrived(home.clone(), Ok(ModelList { choices: vec![line(""), line("other")], ..Default::default() }));
+    assert_eq!(model(&mut s), "");
+    // Nobody can say: a name is typed, and goes as it is.
+    s.mode = form;
+    s.models_arrived(home, Err("the machine does not answer".into()));
+    s.key(Key::BackTab);
+    s.key(Key::BackTab);
+    for _ in 0.."qwen".len() {
+        s.key(Key::Backspace);
+    }
+    for c in "a/b:7".chars() {
+        s.key(Key::Char(c));
+    }
+    assert_eq!(model(&mut s), "a/b:7");
+
+    // In an open session of Pi's its own, and a name under them.
+    let mut of_pi = session("a", "s9", 9_000);
+    (of_pi.harness, of_pi.caps.models) = ("pi".into(), true);
+    s.apply(Change::Session { session: of_pi });
+    assert_eq!(s.models_to_ask(), None);
+    s.open("a", "s9", 0);
+    s.key(Key::Ctrl('o'));
+    let of = s.models_to_ask().unwrap();
+    assert_eq!(of, ModelsOf::Session { id: "s9".into(), harness: "pi".into() });
+    s.key(Key::Enter);
+    assert!(matches!(s.mode(), Mode::Model { .. }), "nothing to pick yet");
+    let list = ModelList { choices: vec![line(""), line("qwen")], unlisted: "not all".into(), ..Default::default() };
+    s.models_arrived(of, Ok(list));
+    s.key(Key::Down);
+    for c in "jk".chars() {
+        s.key(Key::Char(c));
+    }
+    let set = Action::SetModel { node: "a".into(), session: "s9".into(), model: "jk".into(), effort: String::new() };
+    assert_eq!(s.key(Key::Enter), Some(set));
 }
 
 /// A machine that has another agent beside Claude: the form has a line for it, and what does not fit that agent is not there.
@@ -1038,7 +1156,7 @@ fn a_new_session_starts_under_its_folders_project_until_another_is_named() {
             s.draft(&DraftKey::default()).taken();
             project
         }
-        a => panic!("{a:?}"),
+        a => panic!("{a:?} {:?}", s.status),
     };
     s.key(Key::Char('n'));
     assert_eq!(started(&mut s), "atlas");

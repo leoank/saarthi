@@ -27,6 +27,17 @@ const GATE: &str = include_str!("gate.js");
 /// The modes that the extension makes, by the names that everybody has for them: `manual` asks before all but reading in the
 /// session's directory.
 pub const MODES: [&str; 3] = ["manual", "acceptEdits", "bypassPermissions"];
+/// The same as a session that runs calls them, as one of Claude Code's does.
+const RUNS_IN: [&str; 3] = ["default", MODES[1], MODES[2]];
+
+fn started(mode: &str) -> &str {
+    if mode == RUNS_IN[0] { MODES[0] } else { mode }
+}
+
+fn runs_in(mode: &str) -> &str {
+    if mode == MODES[0] { RUNS_IN[0] } else { mode }
+}
+
 pub const EFFORTS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// The first version whose stream and session files are the ones read here.
@@ -67,6 +78,7 @@ impl Harness for Pi {
             gate: true,
             questions: true,
             models: true,
+            modes: RUNS_IN.map(String::from).into(),
             efforts: EFFORTS.map(String::from).into(),
             resume: true,
             fork: true,
@@ -76,6 +88,14 @@ impl Harness for Pi {
 
     fn starts_in(&self) -> &'static [&'static str] {
         &MODES
+    }
+
+    fn start_of<'a>(&self, mode: &'a str) -> &'a str {
+        started(mode)
+    }
+
+    fn usual_mode(&self) -> &'static str {
+        RUNS_IN[0]
     }
 
     /// Those at a server of one's own. The keys of Anthropic, OpenAI and Google wait for one to try them with (ADR-0108).
@@ -207,7 +227,7 @@ impl Harness for Pi {
     }
 
     fn driver(&self, launch: &Launch) -> Box<dyn Driver> {
-        Box::new(stream::Rpc::new(launch.word, launch.server, launch.boxed.map(Into::into)))
+        Box::new(stream::Rpc::new([launch.word, launch.secret], launch.server, launch.boxed.map(Into::into)))
     }
 
     fn lists(&self) -> Option<&dyn crate::Lists> {
