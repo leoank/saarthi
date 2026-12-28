@@ -6,6 +6,7 @@ use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::event::v1::{Answers, PendingRequest, Resolution, resolution};
 use saarthi_proto::event::v2::RequestClosed;
 use saarthi_proto::failure::fail;
+use saarthi_proto::ids::is_id;
 use saarthi_proto::node::v2::{AnswerQuestion, CommandResult, command::Action};
 use serde_json::json;
 use tonic::Status;
@@ -37,7 +38,9 @@ impl Hub {
             let _ = self.know_session(node, &request.session_id).await;
         }
         open.retain(|(node, request)| {
-            self.authz.allows(client, "ViewSession", Res::Session { node, id: &request.session_id }, json!({}))
+            // One that a hub before 0.32 took by an id that is none would stand in a line to paste.
+            is_id(&request.id)
+                && self.authz.allows(client, "ViewSession", Res::Session { node, id: &request.session_id }, json!({}))
         });
         Ok(open)
     }

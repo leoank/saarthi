@@ -80,7 +80,9 @@ impl Hub {
         let (text, remote) = (std::mem::take(&mut f.text), std::mem::take(&mut f.remote));
         let remote = match remote.is_empty() {
             true => remote,
+            // A host alone, which a rule may be for, is no repository.
             false => repository::meant(&remote)
+                .filter(|name| name.contains('/'))
                 .ok_or_else(|| Status::invalid_argument("a repository is as github.com/some/app"))?,
         };
         Ok((db::Filter { remote, ..self.filter_of(client, Some(f)).await? }, text))
