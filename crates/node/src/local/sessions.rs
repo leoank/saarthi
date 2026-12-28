@@ -475,8 +475,8 @@ impl sessions_server::Sessions for Local {
 impl Local {
     /// The mode that a session is gone on with in, as the hub has it (`goes_on_in` there).
     fn goes_on_in(&self, harness: &str, mode: &str) -> String {
-        match self.parts.sessions.harness_called(harness) {
-            Ok(h) if !h.usual_mode().is_empty() => {
+        match self.parts.sessions.harness_known(harness) {
+            Some(h) if !h.usual_mode().is_empty() => {
                 h.start_of(if mode.is_empty() { h.usual_mode() } else { mode }).to_string()
             }
             _ => self.kept_mode(harness, mode),
@@ -486,7 +486,7 @@ impl Local {
     /// The mode that a session is kept in, as the hub has it (`kept_mode` there): one it was started in that nothing
     /// switches to.
     fn kept_mode(&self, harness: &str, mode: &str) -> String {
-        let Ok(harness) = self.parts.sessions.harness_called(harness) else { return String::new() };
+        let Some(harness) = self.parts.sessions.harness_known(harness) else { return String::new() };
         let switched_to = harness.caps(From::Spawned).modes;
         let kept = harness.starts_in().contains(&mode) && !switched_to.iter().any(|m| m == mode);
         if kept { mode.into() } else { String::new() }

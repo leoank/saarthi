@@ -419,6 +419,11 @@ impl Sessions {
         known.cloned().ok_or_else(|| format!("this node runs no sessions of {name}"))
     }
 
+    /// The same of one whose program may be gone, for what a session of it is.
+    pub fn harness_known(&self, name: &str) -> Option<&Arc<dyn Harness>> {
+        self.ever().find(|h| name.is_empty() || h.id() == name)
+    }
+
     /// The harness of a session.
     pub async fn harness_of(&self, id: &str) -> Arc<dyn Harness> {
         self.entries.lock().await.get(id).map_or_else(|| self.harness().clone(), |e| e.harness.clone())

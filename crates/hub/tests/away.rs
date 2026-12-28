@@ -398,6 +398,30 @@ async fn the_node_says_of_a_session_what_the_hub_says() {
     node.stop().await;
 }
 
+/// The program of a session's agent is gone, and the hub is away: the mode that the session is kept in is kept all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_kept_in_its_mode_without_its_agent_s_program() {
+    let mut world = World::new().await;
+    let node = node(&world.dir).await;
+    let own = own(&world.dir);
+    side(&own, false).await;
+    let mut s = own.start(world.on()).account("local").prompt("first").mode("dontAsk").await.unwrap();
+    reply(&mut s).await;
+    world.hub_goes();
+    side(&own, true).await;
+    std::fs::remove_file(world.dir.join("claude")).unwrap();
+    own.start(world.on()).account("local").prompt("misses it").await.unwrap();
+    let gone = async {
+        while own.nodes().await.unwrap()[0].harnesses.iter().any(|h| h.name == "claude-code") {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(SOON, gone).await.expect("it is missed");
+    let mode = v2::SetModeRequest { session: s.id().into(), mode: "acceptEdits".into() };
+    is_away(own.ask(mode, |c, r| async move { c.sessions().set_mode(r).await }).await);
+    node.stop().await;
+}
+
 /// Run by the test below as a process of its own.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "run by the test below, as a process of its own"]
