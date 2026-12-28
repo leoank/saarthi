@@ -8,6 +8,7 @@
 mod actions;
 mod ask;
 mod loads;
+mod prompt;
 #[cfg(test)]
 mod prompts;
 mod session;
@@ -43,6 +44,11 @@ fn filter_file() -> Option<PathBuf> {
     cache_dir().map(|d| d.join("filter.json"))
 }
 
+/// Where it is kept how the prompt is drawn, beside that.
+fn prompt_file() -> Option<PathBuf> {
+    cache_dir().map(|d| d.join("prompt"))
+}
+
 /// How it looks, where `ctl.toml` or the environment says so (ADR-0106).
 pub struct Looks {
     pub theme: Option<String>,
@@ -65,6 +71,9 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
         .and_then(|t| saarthi_core::lists::filter_from_json(&t))
     {
         state.filter = f;
+    }
+    if let Some(word) = prompt_file().and_then(|p| std::fs::read_to_string(p).ok()) {
+        state.prompt_way = prompt::Way::of(&word);
     }
 
     let (told_tx, mut told) = mpsc::unbounded_channel::<Change>();
@@ -168,6 +177,11 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                         Some(Action::FilterChanged) => {
                             if let Some(p) = filter_file() {
                                 let _ = std::fs::write(p, saarthi_core::lists::filter_to_json(&state.filter));
+                            }
+                        }
+                        Some(Action::PromptWay) => {
+                            if let Some(p) = prompt_file() {
+                                let _ = std::fs::write(p, state.prompt_way.word());
                             }
                         }
                         Some(Action::TaskOutput { node, session, task }) => fetch_output(&hub, &mut state, node, session, task, &loaded_tx),

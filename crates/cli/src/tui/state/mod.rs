@@ -268,6 +268,10 @@ pub struct State {
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
+    /// Where the session stands at the prompt, as the person chose it, and the window as last drawn, by whose size it is
+    /// drawn otherwise.
+    pub prompt_way: crate::tui::prompt::Way,
+    pub window: Cell<(u16, u16)>,
     /// What is typed and not sent (ADR-0089), and the forms of the forks on their way.
     pub drafts: HashMap<DraftKey, saarthi_core::draft::Draft>,
     pub forks: HashMap<DraftKey, NewForm>,

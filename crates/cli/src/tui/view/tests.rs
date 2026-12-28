@@ -419,7 +419,11 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
         sc.queued = vec![("q1".into(), "and then the docs".into())];
     }
     let screen = shown(&s, Some(&o), 100, 30);
-    assert!(screen.contains("Opus 5.5 high   42% context   $1.50"), "{screen}");
+    // In 30 rows seven facts, each on its line at the left, and nothing of them in the head.
+    let at = |what: &str| screen.lines().position(|l| l.starts_with(&format!(" {what}"))).unwrap_or(0);
+    let block = [at("▸ needs you"), at("42% ━━━"), at("Opus 5.5 ▁▂▄▆█ high"), at("◇Ⅲφ rogue")];
+    assert!(block[0] > 15 && block.is_sorted(), "{block:?}: {screen}");
+    assert!(!screen.lines().next().unwrap().contains("Opus"), "{screen}");
     assert!(
         screen.contains("Allow Bash?") && screen.contains("  nix flake check") && screen.contains("▐ 1  Yes"),
         "the request's box: {screen}"
@@ -433,7 +437,7 @@ fn an_open_session_shows_its_conversation_folded_with_the_cursor_on_the_last_row
     // without the request the prompt box is there
     s.live.pending.clear();
     let screen = shown(&s, Some(&o), 100, 30);
-    assert!(screen.contains("❯ █type a prompt for Claude"), "{screen}");
+    assert!(screen.contains("❯ █what next?"), "{screen}");
     // the turn opened, the call shows with the first lines of its output
     o.view().set_open(1, true);
     s.rows_changed(o.view().len() as usize, 0);
@@ -541,7 +545,10 @@ fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>)
     };
     s.heard_of(vec![
         Agent { report: "Seven callers. All of them push.".into(), ..agent("a1", "Who calls push", "t1", "", Done) },
-        Agent { doing: "reads docs/tus.md".into(), ..agent("a2", "How servers answer", "t2", "", Working) },
+        Agent {
+            doing: "reads /Users/ank/workspace/hub/leoank/neusis/docs/tus.md".into(),
+            ..agent("a2", "How servers answer", "t2", "", Working)
+        },
         Agent { error: "You've hit your limit".into(), ..agent("a3", "What old files look like", "t3", "", Limit) },
         Agent { doing: "runs ls".into(), ..agent("a4", "Read the notes", "t9", "a2", Working) },
     ]);
@@ -549,45 +556,250 @@ fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>)
 }
 
 #[test]
-fn a_session_s_agents_are_in_its_talk_and_beside_it_while_they_work() {
+fn a_session_s_agents_are_in_its_talk_and_in_a_table_over_it_while_they_work() {
     let (mut s, o) = with_agents();
-    let screen = shown(&s, Some(&o), 120, 44);
-    // The talk's half of a line.
-    let line = |what: &str| {
-        let mut talk = screen.lines().map(|l| l.split('│').next().unwrap_or_default());
-        talk.find(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what:?} in\n{screen}")).to_string()
+    let screen = shown(&s, Some(&o), 120, 60);
+    let (table, talk) = screen.split_once("\n───────").unwrap();
+    let (table, talk) = match table.contains("at work") {
+        true => (table, talk),
+        // Without a theme a line stands under the head.
+        false => talk.split_once("\n───────").unwrap(),
     };
-    assert!(line("◦ Who calls push").contains("reported"));
-    assert!(line("⊕ How servers answer").contains("works") && line("× What old files").contains("limit reached"));
-    assert!(screen.contains("← Who calls push") && screen.contains("→ Who calls push"), "{screen}");
-    assert!(screen.contains("Seven callers.") && screen.contains("… 1 more line"), "folded: {screen}");
+    let line = |of: &str, what: &str| {
+        let l = of.lines().find(|l| l.contains(what));
+        l.unwrap_or_else(|| panic!("no {what:?} in\n{screen}")).to_string()
+    };
+    assert!(line(talk, "◦ Who calls push").contains("reported"));
+    assert!(line(talk, "⊕ How servers answer").contains("works") && line(talk, "× What old").contains("limit reached"));
+    assert!(talk.contains("← Who calls push") && talk.contains("→ Who calls push"), "{screen}");
+    assert!(talk.contains("Seven callers.") && talk.contains("… 1 more line"), "folded: {screen}");
     assert!(!screen.contains("signal handler"), "{screen}");
-    for want in [
-        "2 at work",
-        "reads docs/tus.md",
-        "  ⊕ Read the notes",
-        "You've hit your limit",
-        "61k tokens",
-        "2 agents at work ctrl-a",
-        "Seven callers. All of them push.",
-    ] {
-        assert!(screen.contains(want), "{want:?} missing from\n{screen}");
-    }
+    assert!(line(table, "2 at work  ctrl-a").ends_with("tokens  model       kind         time"), "{table}");
+    assert!(line(table, "⊕ How servers answer").contains("reads docs/tus.md"));
+    assert!(line(table, "⊕   Read the notes").contains("runs ls"), "under the one that started it: {table}");
+    assert!(line(table, "× What old files look like").contains("You've hit your limit"));
+    let who = line(table, "◦ Who calls push");
+    assert!(who.contains("Seven callers. All of them push.") && who.contains("61k  haiku-5-5   Explore"), "{who}");
     // One that has said nothing for long may be over, and is not counted on.
     for a in &mut s.screen.as_mut().unwrap().agents {
         a.silent = true;
     }
     let silent = shown(&s, Some(&o), 120, 44);
-    for want in ["2 not heard of", "not heard of since: reads", "2 agents not heard of ctrl-a"] {
+    for want in ["2 not heard of", "not heard of since: reads"] {
         assert!(silent.contains(want), "{want:?} missing from\n{silent}");
     }
     s.screen.as_mut().unwrap().agents.iter_mut().for_each(|a| a.silent = false);
-    // Too narrow for the two, the list is a sheet that is asked for.
-    let narrow = shown(&s, Some(&o), 80, 40);
-    assert!(!narrow.contains("reads docs/tus.md") && narrow.contains("2 agents at work"), "{narrow}");
+    // Where there is little room it has what one does and for how long; the one that is picked has the rest too.
+    let narrow = shown(&s, Some(&o), 80, 24);
+    assert!(narrow.contains("reads docs/tus.md") && !narrow.contains("haiku"), "{narrow}");
     s.key(Key::Ctrl('a'));
-    let narrow = shown(&s, Some(&o), 80, 40);
-    assert!(narrow.contains("── agents ─") && narrow.contains("reads docs/tus.md"), "{narrow}");
+    let narrow = shown(&s, Some(&o), 80, 24);
+    assert!(narrow.contains("▐⊕ How servers answer") && narrow.contains("61k tokens, haiku-5-5, Explore"), "{narrow}");
+    assert!(narrow.contains("It is on") || narrow.contains("The queue is on disk."), "the talk goes on: {narrow}");
+}
+
+/// However many there are, those at work are in view, the rest is counted, and each can be picked.
+#[test]
+fn a_table_of_many_agents_says_how_many_more_there_are() {
+    for (w, h) in [(80, 24), (120, 40), (200, 40), (240, 60)] {
+        for n in [1, 5, 15] {
+            let (mut s, o) = with_agents();
+            let one = s.screen.as_ref().unwrap().agents[1].clone();
+            s.screen.as_mut().unwrap().agents = (0..n)
+                .map(|k| saarthi_core::Agent {
+                    id: format!("n{k:02}"),
+                    name: format!(
+                        "{k:02} reads every migration there is and lists the ones that lock a table for long"
+                    ),
+                    ..one.clone()
+                })
+                .collect();
+            let rows =
+                |screen: &str| screen.lines().filter(|l| l.starts_with(" ⊕ ") && l.contains(" reads every ")).count();
+            let screen = shown(&s, Some(&o), w, h);
+            let more = n - rows(&screen);
+            assert!(rows(&screen) >= n.min(3), "{w}x{h}, {n}\n{screen}");
+            assert_eq!(screen.contains(&format!("… {more} more: ctrl-a")), more > 0, "{w}x{h}, {n}\n{screen}");
+            s.key(Key::Ctrl('a'));
+            for k in 0..n {
+                let screen = shown(&s, Some(&o), w, h);
+                assert!(screen.contains(&format!("▐⊕ {k:02} reads")), "{w}x{h}, {k} of {n}\n{screen}");
+                s.key(Key::Down);
+            }
+            let open = s.key(Key::Enter);
+            assert_eq!(open, Some(Action::OpenAgent { id: format!("n{:02}", n - 1) }));
+        }
+    }
+}
+
+/// A session with all that can be known of it, open, and what is typed in it.
+fn at_the_prompt() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
+    let (mut s, o) = with_agents();
+    let sc = s.screen.as_mut().unwrap();
+    sc.agents.clear();
+    (sc.model, sc.context, sc.cost) = (Some(("Opus 5.5".into(), "high".into())), Some((42_000, 100_000)), 1.5);
+    let x = s.live.sessions.get_mut("s2").unwrap();
+    (x.title, x.git_branch, x.permission_mode) = ("Fix the clock".into(), "main".into(), "acceptEdits".into());
+    x.labels = [("project".to_string(), "neusis".to_string())].into();
+    x.launched_by = "session:s0".into();
+    x.launcher_title = "The morning's list".into();
+    s.paste("go on");
+    (s, o)
+}
+
+const SIZES: [(u16, u16); 4] = [(80, 24), (120, 40), (200, 40), (240, 60)];
+
+#[test]
+fn the_session_stands_where_one_types_and_the_head_has_its_name_alone() {
+    for (w, h) in SIZES {
+        let (s, o) = at_the_prompt();
+        let screen = shown(&s, Some(&o), w, h);
+        let (talk, prompt) = screen.rsplit_once("your prompt").unwrap();
+        let head = talk.lines().next().unwrap().trim();
+        assert_eq!(head, "▹ Fix the clock  from The morning's list", "{w}x{h}");
+        for want in ["▹ ready for", "accept edits", "42% ━━━───── context", "❯ go on█"] {
+            assert!(prompt.contains(want), "{want:?} missing at {w}x{h}\n{screen}");
+        }
+        for want in ["Opus 5.5 ▁▂▄▆█ high", "◇Ⅲφ rogue", "neusis:main"] {
+            assert_eq!(prompt.contains(want), h > 24, "{want:?} at {w}x{h}\n{screen}");
+        }
+        assert_eq!(prompt.contains("$1.50") && prompt.contains("account work"), h > 50, "{screen}");
+        // Beside it, on one line, or under it.
+        let beside = prompt.lines().any(|l| l.contains("ready") && l.contains("❯ go on"));
+        assert_eq!(beside, w >= 100, "{w}x{h}\n{screen}");
+        // Nothing of it is at the right end, but for the keys.
+        let prompt = prompt.trim_end().rsplit_once('\n').unwrap().0;
+        let far = |l: &str| l.char_indices().skip(80).any(|(_, c)| !matches!(c, ' ' | '─'));
+        assert!(w <= 80 || !prompt.lines().any(far), "{w}x{h}\n{screen}");
+    }
+}
+
+#[test]
+fn a_key_draws_the_prompt_another_way_and_a_small_window_keeps_to_the_rows() {
+    let (mut s, o) = at_the_prompt();
+    let beside = |s: &State, w, h| {
+        let screen = shown(s, Some(&o), w, h);
+        screen.lines().any(|l| l.contains("ready") && l.contains("❯ go on"))
+    };
+    assert!(beside(&s, 120, 40));
+    assert_eq!(s.key(Key::Ctrl('d')), Some(Action::PromptWay));
+    assert!(!beside(&s, 120, 40) && !beside(&s, 240, 60));
+    s.key(Key::Ctrl('d'));
+    // As it was asked for it is there in a window that would have the rows by itself, down to the smallest.
+    assert!(beside(&s, 120, 40) && beside(&s, 80, 24) && !beside(&s, 79, 24) && !beside(&s, 120, 23));
+    assert!(beside(&s, 120, 40));
+    s.key(Key::Ctrl('d'));
+    assert!(beside(&s, 100, 30) && !beside(&s, 99, 30) && !beside(&s, 100, 29));
+    assert_eq!(s.prompt_way, Default::default());
+    assert_eq!(s.boxed().text, "go on", "nothing was typed by it");
+    // Its keys are told.
+    s.key(Key::Ctrl('l'));
+    s.key(Key::Char('?'));
+    assert!(shown(&s, Some(&o), 120, 60).contains("ctrl-d"));
+}
+
+/// Whatever a session is in, it is drawn whole at each size and with what a poor terminal can show.
+#[test]
+fn each_state_of_a_session_is_told_at_the_prompt_at_every_size() {
+    use crate::tui::ask::Told;
+    use crate::tui::theme::{Depth, Look, set};
+    use saarthi_core::{Question, Unanswered};
+    let long = "a-name-that-has-no-end-".repeat(12);
+    type Change1 = fn(&mut State);
+    let cases: [(&str, Change1, &[&str]); 8] = [
+        (
+            "new",
+            |s| {
+                let sc = s.screen.as_mut().unwrap();
+                (sc.model, sc.context) = (None, None);
+                let x = s.live.sessions.get_mut("s2").unwrap();
+                (x.permission_mode, x.caps.modes) = (String::new(), vec!["default".into()]);
+            },
+            &["ready", "no mode yet"],
+        ),
+        ("without modes", |s| s.live.sessions.get_mut("s2").unwrap().permission_mode.clear(), &["ready", "42%"]),
+        ("at work", |s| s.live.sessions.get_mut("s2").unwrap().busy = true, &["⊕ working"]),
+        (
+            "unanswered",
+            |s| {
+                let x = s.live.sessions.get_mut("s2").unwrap();
+                (x.busy, x.unanswered) =
+                    (true, Some(Unanswered { since_ms: 7 * 60_000, why: "429: rate limit".into() }));
+            },
+            &["no answer for 3 min", "it is asked again: 429: rate limit"],
+        ),
+        (
+            "asked",
+            |s| {
+                let pending = PendingInfo {
+                    node_id: "r".into(),
+                    id: "p9".into(),
+                    session_id: "s2".into(),
+                    tool_name: "Bash".into(),
+                    summary: "ls".into(),
+                    created_ms: 9 * 60_000,
+                    ..Default::default()
+                };
+                s.apply(Change::PendingOpened { pending });
+            },
+            &["needs you 1m 0s", "Allow Bash?", "2  No, and tell"],
+        ),
+        (
+            "a question",
+            |s| {
+                let q = Question {
+                    question: "Which clock?".into(),
+                    options: vec!["The wall's".into(), "Mine".into()],
+                    descriptions: vec![String::new(); 2],
+                    ..Default::default()
+                };
+                s.screen.as_mut().unwrap().open_question = Some(vec![q]);
+            },
+            &["Claude asks", "Which clock?", "2  Mine", "3  Type your own"],
+        ),
+        (
+            "a paste and a queue",
+            |s| {
+                let lines: Vec<String> = (1..=200).map(|n| format!("line {n}")).collect();
+                s.paste(&lines.join("\n"));
+                s.screen.as_mut().unwrap().queued = (0..5).map(|n| (n.to_string(), format!("queued {n}"))).collect();
+            },
+            &["lines above", "line 200█", "▹ queued 0", "ctrl-u now", "2 more queued"],
+        ),
+        ("ended", |s| s.live.sessions.clear(), &["○ ended", "❯ go on█"]),
+    ];
+    for poor in [false, true] {
+        let depth = if poor { Depth::Sixteen } else { Depth::Full };
+        set(Look { dots: !poor, ..Look::of(None, true, depth, Told::default()).unwrap() });
+        for (name, change, want) in &cases {
+            for (w, h) in SIZES {
+                for way in ["size", "block", "rows"] {
+                    let (mut s, o) = at_the_prompt();
+                    s.prompt_way = crate::tui::prompt::Way::of(way);
+                    change(&mut s);
+                    let screen = shown(&s, Some(&o), w, h);
+                    for want in *want {
+                        assert!(screen.contains(want), "{name}, {way}, {w}x{h}: {want:?} missing\n{screen}");
+                    }
+                    let odd = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c) || "▁▂▆".contains(c);
+                    assert!(!poor || !screen.contains(odd), "{name}, {w}x{h}\n{screen}");
+                    assert!(screen.lines().last().unwrap().contains("? keys"), "{name}, {w}x{h}\n{screen}");
+                    // Names of any length move nothing.
+                    let lines = screen.lines().filter(|l| l.contains('│')).count();
+                    if let Some(x) = s.live.sessions.get_mut("s2") {
+                        (x.title, x.git_branch, x.claude_token) = (long.clone(), long.clone(), long.clone());
+                        x.cwd = format!("/home/ank/{long}/{long}");
+                        let other = shown(&s, Some(&o), w, h);
+                        assert_eq!(
+                            other.lines().filter(|l| l.contains('│')).count(),
+                            lines,
+                            "{name}, {w}x{h}\n{other}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -726,7 +938,7 @@ fn a_window_of_any_size_is_drawn_and_the_head_and_the_keys_say_what_matters_most
     let (s, o) = with_agents();
     let screen = shown(&s, Some(&o), 60, 24);
     let keys = screen.lines().last().unwrap();
-    assert!(keys.contains("⏎ send") && keys.contains("? keys") && keys.contains("2 agents at work"), "{keys}");
+    assert!(keys.contains("⏎ send") && keys.contains("? keys"), "{keys}");
 }
 
 #[test]

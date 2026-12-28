@@ -116,6 +116,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
                 "ctrl-r",
                 "after a turn refused at a quota: raise it, ←→ to how much, and send the prompt again, or go on under another account",
             ),
+            (
+                "ctrl-d",
+                "how the prompt is drawn: its session in a block beside the words, in rows under them, or by the window's size",
+            ),
             ("ctrl-f", "fork it onto a machine, this or another"),
             ("ctrl-g", "the project it is of"),
             (

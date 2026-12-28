@@ -294,6 +294,12 @@ impl State {
             Key::Ctrl('r') => return (self.go_on(), None),
             Key::Ctrl('s') => return self.trust_of(node, &session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
+            // The block beside the words, the rows under them, or whichever has room.
+            Key::Ctrl('d') => {
+                self.prompt_way = self.prompt_way.next(self.window.get());
+                self.say(self.prompt_way.says(), false);
+                return (Mode::Normal, Some(Action::PromptWay));
+            }
             Key::Ctrl('a') if sc.agents.is_empty() => {
                 self.say("Claude started no agents in it", false);
                 return (Mode::Normal, None);

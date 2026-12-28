@@ -33,7 +33,7 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             },
             Field::Directory => ("Folder", form.cwd.clone(), false),
             Field::Prompt if form.prompt.is_empty() && !on => ("Prompt", "(none: starts idle)".into(), false),
-            Field::Prompt => ("Prompt", form.prompt.replace('\n', " ⏎ "), false),
+            Field::Prompt => ("Prompt", form.prompt.clone(), false),
             Field::Model if its_own => {
                 ("Model", format!("{}'s", harness_word(agent.map(|h| h.name.as_str()).unwrap_or_default())), true)
             }
@@ -67,6 +67,20 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
             t::text()
         };
         let label = format!(" {:<12} ", label.to_lowercase());
+        // As it is typed in a session.
+        if field == Field::Prompt && !quiet {
+            let typed = crate::tui::prompt::typed(&form.prompt, "what should it do?", width as usize - 5 - 14, 10);
+            for (k, mut l) in typed.into_iter().enumerate() {
+                let label = if k == 0 { label.clone() } else { " ".repeat(14) };
+                l.spans.insert(0, Span::styled(label, t::dim()));
+                // The cursor is where one types.
+                if !on {
+                    l.spans.retain(|s| s.content != t::CURSOR);
+                }
+                lines.push(t::pick(on, l, width as usize - 4));
+            }
+            continue;
+        }
         let mut said = vec![(label, t::dim()), (if on && choice { format!("‹ {value} ›") } else { value }, ink)];
         if on && !choice {
             said.push((t::CURSOR.into(), t::place()));

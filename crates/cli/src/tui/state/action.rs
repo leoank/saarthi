@@ -184,6 +184,8 @@ pub enum Action {
     },
     /// The filter changed: kept for the next run.
     FilterChanged,
+    /// The prompt is drawn another way from now on.
+    PromptWay,
     /// A machine's health of the last hour.
     Health {
         node: String,

@@ -105,6 +105,11 @@ pub fn mark_of_ours() -> &'static str {
     if look().dots { "⢎⡱" } else { "⊕" }
 }
 
+/// Whether signs beyond the usual can be shown: braille, and steps of a block.
+pub fn dots_shown() -> bool {
+    look().dots
+}
+
 fn rgb(role: &Role) -> Rgb {
     match role.rgb {
         Color::Rgb(r, g, b) => (r, g, b),
