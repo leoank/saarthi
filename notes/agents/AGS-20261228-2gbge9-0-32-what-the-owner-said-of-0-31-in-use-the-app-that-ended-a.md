@@ -71,3 +71,36 @@ something looked torn as the machines came.
 - **Not known yet**: how it runs on the owner's phone.
 - **Folding.** A look at the wide screen before handing it over ended the app: any sheet of a page did, up as the phone was unfolded, since 0.32.0 and not in 0.31.1. The sheets are made by themselves now, and the trial folds. Two hubs of one name ended it too, where the search of
   the settings was opened, and in this build at its start, as that is made ahead.
+
+### 2026-12-28, one late frame for each touch, for the eighteenth build
+
+- **Recorded on the owner's phone**, 75 seconds with the seventeenth: 1,668 frames, 137 late, half in 10 ms, one in a hundred in 53. The app's own thread was at work in 92 of 100 parts of the late ones. It is the first frame of each movement, in which whole screens were made
+  again, on cores that begin at their slowest. *Times three*, by which the seventeenth was judged, was some eight in that frame.
+- **Found by counting**, not by time: how many parts a touch makes, and how many lines of text it measures. What was shown was asked in the body of the pages and of the session, so all of it was made again; the hub's records and the lists of them are nothing that Compose takes
+  for unchanging; a list derived from the news was another one each time. And the forms of the other tabs, which are not seen, were measured in every frame of the keyboard.
+
+  | Made by a touch; lines measured | dusk 17 | dusk 18 |
+  |---|--:|--:|
+  | from tab to tab | 218 | 45; 1 |
+  | the new session's form, up | 61 | 14; 4 to 8 |
+  | the same, down | 224 | 20; 15 |
+  | a session's sheet, agents, shells or menu | 65 to 660 | 4 or 5; 0 |
+  | its models or modes, where the clock over the prompt may go on meanwhile | 65 to 660 | 4 to 14; 0 or 1 |
+
+  `android/counts.py` holds it, and fails for the seventeenth everywhere.
+- **By time, which on an emulator is a hint and no more**: the heaviest frame of a touch after more than a second of rest, ms at the emulator's own speed, the middle of ten, the two builds in turn on the same hub and under the same load (for 18 of five, but for the first row).
+
+  | | dusk 17 | dusk 18 |
+  |---|--:|--:|
+  | to the machines, and back | 2.7, 5.0 | 1.6, 4.4 |
+  | the form up, and down | 4.4, 4.5 | 4.8, 4.0 |
+  | agents down, shells down | 4.5, 4.8 | 1.4, 1.1 |
+  | models up, and down | 4.7, 4.2 | 1.6, 1.3 |
+  | menu up, and down | 3.7, 4.1 | 2.5, 1.5 |
+
+  How a phone does the first frame after a rest cannot be had here: its cores are not to be slowed as they are there. The form is not faster by this; its heaviest frame has the keyboard in it.
+- **Made ahead** in pieces, `FilterSheet` too, whose counts are done beside the thread that draws: the worst 6 to 7 ms on the emulator, but for 15 to 17 of the first page at the start. None within a second after anything moved.
+- **Turned on the way** again: tabs, form, a page, a sheet and one thrown and caught: no jump, but for one in one run of the form, which did not come again in four.
+- **Broken and mended on the way**: a page's words that lay over others took their touches; and in the new session the prompt went out of sight under the keyboard, as a line above it came later than before. It now holds its place.
+- **What is left**: a change of tab makes the tabs' words and the edge over them anew. A session's first opening is 9 to 12 ms on the emulator, not less than before.
+- **Not known yet**: how it runs on the owner's phone.
