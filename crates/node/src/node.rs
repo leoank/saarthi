@@ -656,9 +656,10 @@ async fn offers(sessions: Arc<Sessions>, spawner: Arc<Spawner>, every: Duration)
         }
     };
     let asks = async {
+        asking.ask_all(true).await;
         loop {
-            asking.ask_all().await;
             tokio::time::sleep(every).await;
+            asking.ask_all(false).await;
         }
     };
     tokio::join!(asks, answers);

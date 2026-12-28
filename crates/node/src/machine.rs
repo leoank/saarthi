@@ -198,15 +198,13 @@ pub(crate) fn claude(shell: &Path, program: &str, boxed: Vec<PathBuf>) -> crate:
         let mut asking = tokio::process::Command::new(&shell);
         let ask = r#"printf '\nsaarthi:%s\n' "$(command -v "$0")""#;
         crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", ask, &program]);
-        asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
         let in_a_box = boxed.iter().any(|dir| dir.join(&program).exists());
         let none = format!("there is no {program} on this machine, by its login shell");
         Box::pin(async move {
             if in_a_box {
                 return Some(Ok(()));
             }
-            let said = tokio::time::timeout(VERSION_WAIT, asking.output()).await.ok()?.ok()?;
-            let said = String::from_utf8_lossy(&said.stdout).into_owned();
+            let said = said_in_time(&mut asking).await?.ok()?;
             let found = said.lines().find_map(|l| l.strip_prefix("saarthi:"))?;
             Some(if found.is_empty() { Err(none) } else { Ok(()) })
         })
@@ -215,6 +213,36 @@ pub(crate) fn claude(shell: &Path, program: &str, boxed: Vec<PathBuf>) -> crate:
 
 /// How long one may take to say its version before it is asked anew.
 const VERSION_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// What a login shell writes; none when it did not end in [`VERSION_WAIT`], nor did what it started. That goes with it, also when
+/// nobody waits any more: a profile that hangs is asked again and again.
+async fn said_in_time(asking: &mut tokio::process::Command) -> Option<std::io::Result<String>> {
+    use tokio::io::AsyncReadExt;
+    struct Group(i32);
+    impl Drop for Group {
+        fn drop(&mut self) {
+            // SAFETY: it is the group of the child, which is not waited for before this, so that its number is nobody else's.
+            unsafe { libc::killpg(self.0, libc::SIGKILL) };
+        }
+    }
+    asking.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let mut child = match asking.process_group(0).spawn() {
+        Ok(child) => child,
+        Err(e) => return Some(Err(e)),
+    };
+    let group = child.id().map(|pid| Group(pid as i32));
+    let mut said = Vec::new();
+    let mut out = child.stdout.take()?;
+    let read = tokio::time::timeout(VERSION_WAIT, out.read_to_end(&mut said)).await.ok();
+    if read.is_some() {
+        // What a profile leaves running behind itself is the person's.
+        std::mem::forget(group);
+    } else {
+        drop(group);
+    }
+    let _ = child.wait().await;
+    Some(read?.map(|_| String::from_utf8_lossy(&said).into_owned()))
+}
 
 /// Where the user's harness keeps its own, asked of their login shell, or why no sessions of it are run.
 async fn asked(
@@ -228,16 +256,14 @@ async fn asked(
     let mut asking = tokio::process::Command::new(shell);
     // As a session of it is started.
     crate::containment::as_in_a_terminal(&mut asking).args(["-l", "-c", &ask, program]).env("PI_OFFLINE", "1");
-    asking.stdin(std::process::Stdio::null()).kill_on_drop(true);
     let said = loop {
-        match tokio::time::timeout(VERSION_WAIT, asking.output()).await {
-            Ok(said) => break said.map_err(|e| e.to_string())?,
-            Err(_) => {
+        match said_in_time(&mut asking).await {
+            Some(said) => break said.map_err(|e| e.to_string())?,
+            None => {
                 tracing::warn!("{program} has not said its version in {} s: it is asked anew", VERSION_WAIT.as_secs())
             }
         }
     };
-    let said = String::from_utf8_lossy(&said.stdout).into_owned();
     let mut said = said.lines().filter_map(|l| l.strip_prefix("saarthi:"));
     let version = said.next().filter(|v| !v.is_empty()).ok_or(format!("there is no {program}"))?;
     // `codex-cli 0.180.0`
@@ -277,5 +303,37 @@ async fn poll_usage(u: Usage, outbox: Outbox) {
             },
         }
         tokio::time::sleep(wait).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_login_shell_that_hangs_goes_with_all_that_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = dir.path().join("started");
+        let mut asking = tokio::process::Command::new("/bin/sh");
+        asking.args(["-c", "sleep 600 & echo $! > \"$0\"; wait"]).arg(&started);
+        // The clock is let go once it hangs.
+        let waits = async {
+            while !std::fs::read_to_string(&started).is_ok_and(|s| s.ends_with('\n')) {
+                std::thread::sleep(Duration::from_millis(5));
+                tokio::task::yield_now().await;
+            }
+        };
+        let (said, ()) = tokio::join!(said_in_time(&mut asking), waits);
+        assert!(said.is_none());
+        let pid: i32 = std::fs::read_to_string(&started).unwrap().trim().parse().unwrap();
+        // SAFETY: it only asks whether there is such a process.
+        let is_there = || unsafe { libc::kill(pid, 0) } == 0;
+        for _ in 0..1000 {
+            if !is_there() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("what the shell started runs on");
     }
 }

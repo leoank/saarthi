@@ -685,8 +685,14 @@ impl Spawner {
                     child.kill(pid);
                 }
             }
-            let status = child.wait().await;
+            let (status, code) = child.wait().await;
             tracing::info!(session = %sid, ?status, "spawned session exited");
+            // By these a shell says that there is no such program, by its name or, in bash, by its path. There was, or it had not
+            // been started.
+            if matches!(code, Some(126 | 127)) {
+                let sessions = this.sessions.clone();
+                tokio::spawn(async move { sessions.look_for_claude().await });
+            }
             this.procs.lock().await.remove(&sid);
             this.accounts.lock().await.remove(&sid);
             this.answers.lock().await.retain(|(session, _), _| *session != sid);

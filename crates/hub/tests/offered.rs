@@ -10,11 +10,14 @@ use saarthi_client::On;
 use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
 
 async fn node(home: &Path, addr: &str) -> Node {
+    // The login shell, which writes down each time that it is asked.
+    let shell = format!("#!/bin/sh\necho >> '{}'\nexec /bin/sh \"$@\"\n", home.join("asked").display());
+    write_program(home.join("sh"), shell);
     let opts = Options {
         hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
         claude: home.join("claude").to_string_lossy().into_owned(),
         spawn_roots: vec![PathBuf::from(home)],
-        tuning: Tuning { shell: "/bin/sh".into(), agents_every: Duration::from_millis(50), ..Default::default() },
+        tuning: Tuning { shell: home.join("sh"), agents_every: Duration::from_millis(50), ..Default::default() },
         machine: Some(Machine { pi: home.join("pi").to_string_lossy().into_owned(), ..Machine::of(home) }),
         ..Options::new("test-node", home.join("state"))
     };
@@ -60,7 +63,14 @@ async fn an_agent_that_comes_or_goes_while_the_node_runs_is_offered_or_not() {
     offers(&addr, &["pi"]).await;
     there(home.join("claude"), "2.1.354");
     offers(&addr, &["claude-code", "pi"]).await;
+    // Nothing is missing, and no shell is started any more to find that out.
+    let asked = || std::fs::read_to_string(home.join("asked")).unwrap().len();
+    let before = asked();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(asked(), before, "in 20 times of asking");
+    // One that goes is missed by the first start of it.
     std::fs::remove_file(home.join("claude")).unwrap();
+    app(&addr).start(on()).prompt("go").await.unwrap();
     offers(&addr, &["pi"]).await;
     drop(node);
 }

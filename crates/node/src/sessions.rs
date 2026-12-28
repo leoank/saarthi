@@ -55,6 +55,7 @@ pub struct Sessions {
     harnesses: Vec<Runs>,
     ask_claude: Option<AskClaude>,
     no_claude: std::sync::Mutex<Option<String>>,
+    looking: Mutex<()>,
     /// How often a program was asked for that starts one of them, and answered.
     answered: watch::Sender<u64>,
     begun: Ledger,
@@ -202,6 +203,7 @@ impl Sessions {
             harnesses: vec![Runs { harness: Arc::new(Claude), apart: None }],
             ask_claude: None,
             no_claude: Default::default(),
+            looking: Default::default(),
             begun: Default::default(),
         }
     }
@@ -244,8 +246,11 @@ impl Sessions {
         self.no_claude.lock().expect("not poisoned").clone()
     }
 
-    async fn look_for_claude(&self) {
+    /// Asks once at a time, so that the later answer is the one that counts. For a claude that was found this is done when a
+    /// start does not find it.
+    pub async fn look_for_claude(&self) {
         let Some(ask) = &self.ask_claude else { return };
+        let _one = self.looking.lock().await;
         let Some(is_there) = ask().await else { return };
         let was = std::mem::replace(&mut *self.no_claude.lock().expect("not poisoned"), is_there.clone().err());
         if was != is_there.clone().err() {
@@ -263,15 +268,20 @@ impl Sessions {
         self.answered.subscribe()
     }
 
-    /// Asks for each harness that is not there; returns once all have answered. Claude Code is asked for each time: it is taken to
-    /// be there, and may be gone.
-    pub async fn ask_all(&self) {
+    /// Asks for each harness that is not there; returns once all have answered. Claude Code is taken to be there, so it is asked
+    /// for `first` too.
+    pub async fn ask_all(&self, first: bool) {
         let others = async {
             for apart in self.harnesses.iter().filter_map(|r| r.apart.as_ref()) {
                 let _ = self.ask(apart).await;
             }
         };
-        tokio::join!(self.look_for_claude(), others);
+        let claude = async {
+            if first || self.without_claude().is_some() {
+                self.look_for_claude().await;
+            }
+        };
+        tokio::join!(claude, others);
     }
 
     /// Asks once at a time: whoever comes meanwhile has the same answer.

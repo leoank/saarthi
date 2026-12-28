@@ -492,17 +492,20 @@ impl Child {
 }
 
 impl Proc {
-    /// Waits for the process to exit, and says how it ended.
-    pub async fn wait(&mut self) -> String {
+    /// Waits for the process to exit, and says how it ended, in words, and with which code.
+    pub async fn wait(&mut self) -> (String, Option<i32>) {
         match self {
-            Proc::Own(c) => format!("{:?}", c.wait().await),
+            Proc::Own(c) => {
+                let ended = c.wait().await;
+                (format!("{ended:?}"), ended.ok().and_then(|s| s.code()))
+            }
             #[cfg(all(target_os = "macos", feature = "sandbox"))]
             Proc::Seatbelt(p) => loop {
                 // mxc's wait blocks; polling keeps the handle free for a kill.
                 match p.try_wait() {
-                    Ok(Some(code)) => break format!("exited {code}"),
+                    Ok(Some(code)) => break (format!("exited {code}"), Some(code)),
                     Ok(None) => tokio::time::sleep(std::time::Duration::from_millis(200)).await,
-                    Err(e) => break format!("wait failed: {e}"),
+                    Err(e) => break (format!("wait failed: {e}"), None),
                 }
             },
         }
