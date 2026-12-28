@@ -22,6 +22,12 @@ pub(super) enum Loaded {
         more: bool,
         page: Result<saarthi_core::HistoryPage, String>,
     },
+    /// How many sessions the history has for this filter and these words, and for each other choice.
+    Counted {
+        of: saarthi_core::lists::SessionsFilter,
+        query: String,
+        counts: saarthi_core::SessionCounts,
+    },
     Search {
         asked_gen: u64,
         hits: Result<Vec<saarthi_core::SearchHit>, String>,
@@ -84,6 +90,9 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
                 Ok(hits) => state.history.hits = hits,
                 Err(e) => state.say(e, true),
             }
+        }
+        Loaded::Counted { of, query, counts } if of == state.history.filter && query == state.history.query => {
+            state.history.counts = Some(counts);
         }
         Loaded::Stats { asked_gen, data } if asked_gen == state.stats.asked_gen => {
             let st = &mut state.stats;

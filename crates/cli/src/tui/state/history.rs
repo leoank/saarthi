@@ -19,6 +19,9 @@ pub struct History {
     /// What it shows (phase PHS-20261214-rk9bm8 item 9): the machine, launcher and label go
     /// to the hub with each page, the repository is kept here.
     pub filter: SessionsFilter,
+    /// How many sessions the hub has for the filter, and for each other choice in it; none until it has said, and of a
+    /// hub before 0.32.
+    pub counts: Option<saarthi_core::SessionCounts>,
     /// The pages by day as listed, worked out when they change, not at each key and frame.
     pub days: Vec<saarthi_core::lists::HistoryDay>,
     /// The latest load or search asked for; an answer to an older one is dropped.
@@ -217,6 +220,36 @@ impl State {
             (true, true) => Some(Action::HistoryLoad { more: false }),
             (true, false) => Some(Action::Search { query: h.query.clone() }),
         }
+    }
+
+    /// How many sessions the history would have with `value` in one field, the others kept. None where the hub does not say
+    /// it: it knows no repository as it is kept here, and one that is set keeps to what is loaded.
+    pub fn history_kept(&self, field: usize, value: &str) -> Option<usize> {
+        let (f, c) = (&self.history.filter, self.history.counts.as_ref()?);
+        if !f.repo.is_empty() {
+            return None;
+        }
+        let of =
+            |all: &[saarthi_core::LabelValue], v: &str| all.iter().find(|x| x.value == v).map_or(0, |x| x.sessions);
+        let n = match (field, value.split_once('=')) {
+            (0, _) if value.is_empty() => c.nodes.iter().map(|x| x.sessions).sum(),
+            (0, _) => of(&c.nodes, value),
+            (1, _) if !value.is_empty() => {
+                let to = SessionsFilter { launcher: value.into(), ..Default::default() };
+                saarthi_core::lists::counted_by(
+                    &c.launchers,
+                    &saarthi_core::lists::filter_launcher(&to, self.you.clone()),
+                )
+            }
+            (1, _) if f.launcher.is_empty() => c.total,
+            (3, None) if f.labels.is_empty() => c.total,
+            // Another label takes the place of the one that is set, and the hub counted with that one.
+            (3, Some((key, v))) if f.labels.keys().all(|k| k == key) => {
+                of(&c.labels.iter().find(|l| l.key == key)?.values, v)
+            }
+            _ => return None,
+        };
+        Some(n as usize)
     }
 
     /// The History filter's choices for a field: every machine; the launchers, repositories

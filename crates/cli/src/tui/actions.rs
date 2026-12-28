@@ -41,6 +41,9 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
             state.history.loading = true;
             state.history.asked_gen += 1;
             let asked_gen = state.history.asked_gen;
+            if !more {
+                count(&hub, state, node.clone(), String::new(), filter.clone(), loaded);
+            }
             let from = if more { state.history.next.clone() } else { String::new() };
             let tx = loaded.clone();
             tokio::spawn(async move {
@@ -77,6 +80,7 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
             }
             state.history.loading = true;
             let asked_gen = state.history.asked_gen;
+            count(&hub, state, node.clone(), query.clone(), filter.clone(), loaded);
             let tx = loaded.clone();
             tokio::spawn(async move {
                 let hits = in_time(tokio::time::timeout(CALL, hub.search(query, node, filter)).await);
@@ -102,6 +106,31 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
         }
         _ => {}
     }
+}
+
+/// How many sessions the history's filter has at the hub, and each other choice in it.
+fn count(
+    hub: &Arc<Hub>,
+    state: &mut State,
+    node: String,
+    query: String,
+    filter: saarthi_core::SessionFilter,
+    loaded: &mpsc::UnboundedSender<Loaded>,
+) {
+    let h = &mut state.history;
+    h.counts = None;
+    let of = h.filter.clone();
+    let carried = h.items.iter().flat_map(|i| i.session.labels.keys().cloned());
+    let keys: std::collections::BTreeSet<String> = of.labels.keys().cloned().chain(carried).collect();
+    let project = saarthi_core::projects::PROJECT;
+    let keys = std::iter::once(project.to_string()).chain(keys.into_iter().filter(|k| k != project)).take(16).collect();
+    let (hub, tx) = (hub.clone(), loaded.clone());
+    tokio::spawn(async move {
+        let asked = tokio::time::timeout(CALL, hub.count_sessions(node, query.clone(), None, filter, keys)).await;
+        if let Ok(Some(counts)) = in_time(asked) {
+            let _ = tx.send(Loaded::Counted { of, query, counts });
+        }
+    });
 }
 
 pub(super) fn session_action(a: &Action) -> bool {

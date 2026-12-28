@@ -13,8 +13,8 @@ pub struct Pick {
     pub at: usize,
 }
 
-/// A filter value as the picker lists it: what it sets, what it shows, and on the Agents tab
-/// how many sessions it keeps.
+/// A filter value as the picker lists it: what it sets, what it shows, and how many sessions there would be with it and
+/// the other fields as they are, where that is known.
 pub type FilterChoice = (String, String, Option<usize>);
 
 /// Values a filter's picker shows at once; PgUp and PgDn move by as many.
@@ -61,7 +61,14 @@ impl State {
     /// holds every word typed, in any case.
     pub fn picked(&self, field: usize, history: bool, query: &str) -> Vec<FilterChoice> {
         let all: Vec<FilterChoice> = if history {
-            self.history_filter_choices(field).into_iter().map(|(v, l)| (v, l, None)).collect()
+            {
+                let kept = |v: &str| self.history_kept(field, v);
+                self.history_filter_choices(field)
+                    .into_iter()
+                    .map(|(v, l)| (kept(&v), v, l))
+                    .map(|(n, v, l)| (v, l, n))
+                    .collect()
+            }
         } else {
             self.filter_choices(field).into_iter().map(|(v, l, n)| (v, l, Some(n))).collect()
         };
@@ -109,6 +116,8 @@ impl State {
             }
             Key::Enter => {
                 let value = match choices.get(pick.at) {
+                    // It would leave nothing, and says so.
+                    Some(c) if c.2 == Some(0) && !c.0.is_empty() => None,
                     Some(c) => Some(c.0.clone()),
                     // A repository or label nothing loaded has yet, as typed.
                     None if typed_value_fits(field, &pick.query) => Some(pick.query.trim().to_string()),

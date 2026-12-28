@@ -674,6 +674,8 @@ The answers to a question or a request are no buttons but its list, *1 allow*, *
 fit, under each other: in `bad` where it cannot be undone, on a ground of `rule` while it is pressed, in `text-dim` where it is not possible. An act in the middle of a
 list of others keeps the form it had: icon, word, a quiet note.
 
+**A number beside a filter's choice** is what one would get with it in place of the one that is on, the others kept, over all sessions that there are. None is dim and cannot be touched. What is not known for all of them has no number.
+
 **A sheet** has the same two borders and corners, and is a part of the page: its upper border comes from where that of the pane under it stands, and goes back there. The page behind it is dimmed
 to 28%. A drag down, a touch beside it and *back* let it go. One that opens from another takes its place. The chosen item in a sheet has the crimson leaf.
 
