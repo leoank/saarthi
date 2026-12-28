@@ -6,13 +6,15 @@ its end.
 
 `ADB` is the adb to call ("adb -s emulator-5554"). The app has joined a hub that may be written to, with two machines, and
 is on its first tab. What asks is played by a stand-in for claude: --asks is a prompt at which it wants to run a command,
---question one at which it asks which of its --answers is right.
+--question one at which it asks which of its --answers is right, --shells one at which it leaves commands running.
+
+The last steps unfold the phone and fold it again with each sheet up, and while it still moves (`wm size`).
 """
 import argparse, os, re, shlex, subprocess, sys, time
 
 a = argparse.ArgumentParser()
 a.add_argument("package")
-for name in "machine", "other", "account", "project", "profile", "asks", "question", "answer":
+for name in "machine", "other", "account", "project", "profile", "asks", "question", "answer", "shells":
     a.add_argument("--" + name)
 a.add_argument("--agent", action="append", default=[], help="another agent to start, idle")
 a.add_argument("--from", dest="first", default="", help="the step to begin at")
@@ -45,10 +47,19 @@ def find(word, wait=6.0, begins=False):
             raise SystemExit(f"FAILED at {step}: {word!r} is not there, but {[s[0] for s in screen()]}")
 
 
+last = ""  # where was tapped
+
+
+def touch(x, y):
+    global last
+    last = f"input tap {x} {y}"
+    adb("shell", last)
+    time.sleep(1)
+
+
 def tap(word, foot=False, **how):
     _, x, y, y2 = find(word, **how)
-    adb("shell", f"input tap {x} {y2 - 12 if foot else y}")
-    time.sleep(1)
+    touch(x, y2 - 12 if foot else y)
 
 
 def write(text):
@@ -152,6 +163,110 @@ def answer():
     find("what next?", wait=15)
 
 
+def unfold(yes):
+    adb("shell", "wm size 2000x2100" if yes else "wm size reset")
+
+
+def there(word):
+    return any(x[0].startswith(word) for x in screen())
+
+
+def folds(name, raise_, word, one=True):
+    """Unfolds and folds the phone with what [raise_] brings up, which says [word]; then as it goes down and as it comes up, and ten times
+    quickly. It takes [one] touch, or it is not caught as it comes up."""
+    print("     ", name, flush=True)
+    raise_()
+    how = last
+    for yes in True, False:
+        unfold(yes)
+        time.sleep(1.5)
+        find(word, wait=8, begins=True)
+    for _ in range(3):
+        for act in ("input keyevent 4", how) if one else ("input keyevent 4",):
+            adb("shell", act + "; sleep .05; wm size 2000x2100; sleep .5; wm size reset; sleep .7")
+            if not pid():
+                return
+        if not there(word):  # the touch met it elsewhere
+            raise_()
+    adb("shell", "for i in 1 2 3 4 5 6 7 8 9 10; do wm size 2000x2100; sleep .12; wm size reset; sleep .12; done")
+    time.sleep(2)
+    find(word, wait=8, begins=True)
+    while there(word):
+        adb("shell", "input keyevent 4")
+        time.sleep(1)
+
+
+def begins(word):
+    return lambda: tap(word, begins=True)
+
+
+def folding():
+    form()
+    adb("shell", "input keyevent 4")
+    time.sleep(1)
+
+    def new():
+        tap("new session")
+        adb("shell", "input keyevent 111")  # the keyboard
+        time.sleep(0.5)
+
+    while not there("all "):  # the list is where it was left
+        adb("shell", "input swipe 500 700 500 1700 200")
+    folds("the filters", begins("all "), "which sessions")
+    folds("the form", new, "your prompt")
+    new()
+    # A choice goes with the form's place on the screen and does not stay; the app and the form do.
+    for row in "machine", "folder", "project", "account", "as set there", "model":
+        if not there(row):
+            continue
+        print("       its", row, flush=True)
+        for wait in 1, 1, 0.05, 0.1:
+            _, x, y, _ = find(row)
+            adb("shell", f"input tap {x} {y}; sleep {wait}; wm size 2000x2100; sleep .5; wm size reset; sleep 1")
+            if not pid():
+                return
+            if there("machine"):
+                continue
+            adb("shell", "input keyevent 4")  # it was still up
+            time.sleep(1)
+            if not there("machine"):
+                new()
+    begin(A.asks or "Count the words", then="allow" if A.asks else "what next?")
+    print("      a request that waits, and the keyboard", flush=True)
+    if A.asks:
+        for yes in (True, False) * 5:
+            unfold(yes)
+            time.sleep(0.4)
+        tap("allow")
+        find("what next?", wait=15)
+    tap("what next?")
+    for yes in (True, False) * 5:
+        unfold(yes)
+        time.sleep(0.4)
+    adb("shell", "input keyevent 111")
+    time.sleep(1)
+    folds("a session's menu", lambda: touch(300, 230), "about this session")
+    folds("its mode", begins("Permission mode"), "permission mode")
+    folds("its model", begins("Model:"), "effort")
+    trust = next((x[0] for x in screen() if "settings are left out" in x[0]), "")
+    if trust:
+        folds("the trust", lambda: tap(trust), "leave it out")
+    folds("what asks first", lambda: menu("end the session"), "end it", one=False)
+    if A.shells:
+        form(), begin(A.shells)
+        time.sleep(3)
+        rows = screen()
+        at = next(x for x in rows if re.fullmatch(r"(\d+\w ?)+\+\d+", x[0]))  # how long the first runs, and how many more
+        up = lambda: touch(400, at[2])
+        folds("the shells", up, "background")
+        print("      one of them", flush=True)  # unfolded they stand beside the talk, and begin with their list
+        up(), touch(400, 560)
+        for wait in (1, 1, 0.1, 0.1, 0.1, 0.1, 0.1):
+            adb("shell", f"wm size 2000x2100; sleep {wait}; wm size reset; sleep {wait}")
+        time.sleep(2)
+        screen()
+
+
 STEPS = [
     ("a start, to wait", lambda: (form(), begin())),
     ("a start with a prompt", lambda: (form(), begin("Count the words"))),
@@ -174,6 +289,8 @@ if A.asks:
 if A.question:
     STEPS.append(("an answer", answer))
 
+STEPS.append(("folded and unfolded", folding))
+
 adb("logcat", "-c", "-b", "crash")
 adb("shell", "am force-stop " + A.package)
 adb("shell", f"am start -n {A.package}/me.leoank.saarthi.MainActivity")
@@ -183,6 +300,7 @@ for step, do in STEPS[next(i for i, s in enumerate(STEPS) if s[0].startswith(A.f
     try:
         do()
     finally:
+        unfold(False)
         now = pid()
         if now != was:
             print(adb("logcat", "-d", "-b", "crash")[:3000])

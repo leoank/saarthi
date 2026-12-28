@@ -63,6 +63,8 @@ be written to, of the version that the person has:
    --asks <prompt> --question <prompt> --answer <choice> --agent pi`. It starts sessions to wait and with a prompt, in another mode and
    model, in a folder that is made, on an account, in a project, in a profile and with another agent; sends a message; forks here and to the
    other machine; ends and resumes; allows and answers. It stops at the first step that ends the app or does not come to its end.
+   Then it unfolds the phone and folds it again with each sheet up, with a request that waits and with the keyboard, also while they still move: up to 0.32.0 that ended the app wherever a page had a sheet up, and
+   nobody had tried it. `--shells <prompt>` is one at which the stand-in leaves commands running.
 4. The filters, the page of models and the machines by hand. What the emulator could not try, a real claude for one, is said with the build.
 
 An app that was put on with `adb install` runs uncompiled until the phone has had a night on its charger, and stutters more than it will. To
