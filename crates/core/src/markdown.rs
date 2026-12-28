@@ -421,29 +421,25 @@ mod tests {
     fn inline_styles_nest_and_links_keep_their_address() {
         let of = |text: &str| markdown_blocks(text.into()).remove(0).spans;
         let s = of("a `code` and **bold `x`** *it* ~~no~~ [docs](https://e.org) end");
-        let shape: Vec<(&str, bool, bool, bool, bool, Option<&str>)> =
-            s.iter().map(|s| (s.text.as_str(), s.bold, s.italic, s.code, s.struck, s.link.as_deref())).collect();
-        let f = false;
-        assert_eq!(
-            shape,
-            vec![
-                ("a ", f, f, f, f, None),
-                ("code", f, f, true, f, None),
-                (" and ", f, f, f, f, None),
-                ("bold ", true, f, f, f, None),
-                ("x", true, f, true, f, None),
-                (" ", f, f, f, f, None),
-                ("it", f, true, f, f, None),
-                (" ", f, f, f, f, None),
-                ("no", f, f, f, true, None),
-                (" ", f, f, f, f, None),
-                ("docs", f, f, f, f, Some("https://e.org")),
-                (" end", f, f, f, f, None),
-            ]
-        );
+        let plain = |text: &str| Span { text: text.into(), ..Default::default() };
+        let is = [
+            plain("a "),
+            Span { code: true, ..plain("code") },
+            plain(" and "),
+            Span { bold: true, ..plain("bold ") },
+            Span { bold: true, code: true, ..plain("x") },
+            plain(" "),
+            Span { italic: true, ..plain("it") },
+            plain(" "),
+            Span { struck: true, ..plain("no") },
+            plain(" "),
+            Span { link: Some("https://e.org".into()), ..plain("docs") },
+            plain(" end"),
+        ];
+        assert_eq!(s, is);
         // what is not Markdown stays as it is
-        for plain in ["2 * 3 * 4", "my_long_name and other_long_name", "~5 min, ~6 GB", "a ** b", "x < y && z"] {
-            assert_eq!(of(plain), [Span { text: plain.into(), ..Default::default() }], "{plain}");
+        for text in ["2 * 3 * 4", "my_long_name and other_long_name", "~5 min, ~6 GB", "a ** b", "x < y && z"] {
+            assert_eq!(of(text), [plain(text)]);
         }
     }
 

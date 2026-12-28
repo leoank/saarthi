@@ -127,12 +127,15 @@ fn pieces(spans: &[markdown::Span], base: Style) -> Vec<(String, Style)> {
     spans.iter().map(styled).collect()
 }
 
+/// A table's cell: its runs, how wide it is, and whether it stands at the right.
+type Cell = (Vec<(String, Style)>, usize, bool);
+
 /// A table: columns where their words have room, else each row by itself, a line for each column with its name before it.
 fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
     const GAP: usize = 2;
     let none = || Span::raw("");
     // Cells side by side, each in its width, with their words under each other.
-    let beside = |cells: &[(Vec<(String, Style)>, usize, bool)]| -> Vec<Line<'static>> {
+    let beside = |cells: &[Cell]| -> Vec<Line<'static>> {
         let cells: Vec<_> = cells.iter().map(|(c, w, right)| (wrap_in(c, *w, none(), none()), *w, *right)).collect();
         let high = cells.iter().map(|(c, ..)| c.len()).max().unwrap_or(0);
         let row = |n: usize| {
