@@ -86,6 +86,9 @@ impl Hub {
                 *labels[i].entry(s.labels.get(key).cloned()).or_default() += 1;
             }
         }
+        // A session of one's own may be on a machine that one may not see, and so not choose.
+        let seen = self.nodes_for(client).await?;
+        by[NODE].retain(|id, _| seen.iter().any(|n| n.id == *id));
         let [nodes, launchers, persons, remotes] = by.map(told);
         let labels = keys.into_iter().zip(labels).map(|(key, mut values)| {
             let without = values.remove(&None).unwrap_or_default();
