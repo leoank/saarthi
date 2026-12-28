@@ -28,3 +28,4 @@ From the coordinator with the owner's words of 2026-12-28 (`docs/design/history.
 - Decided without asking: the borders, the key, and that the block's lines stay where they are when one is empty.
 - **The models offered** (the owner on 0.31.1: *"The models selection sheet is wrong."*): asked for of the agent, the machine and the account that a form or a session names (`state/models.rs`). Tried with the real Pi, two made-up servers and no network.
 - **The modes**: Shift+Tab goes on in its cycle, and Ctrl-Z lists all that `Caps.modes` has, bypass with one more question. Switched in a running session of the real Pi.
+- **Code in three colours** (`tui/code.rs`): read by a thread of its own, drawn plain until then, kept by text and language. A line is broken alike before and after. In 16 colours none of the three, after counting blue and green on the grounds of six terminals, and looking.

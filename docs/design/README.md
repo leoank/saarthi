@@ -757,7 +757,10 @@ the TUI asks as it starts and leaves the Hindi out elsewhere.
 
 **Fewer colours.** In 256 each role has the nearest one. In 16 it has its `ansi` name in `tokens.json`, and `text-dim` is the
 terminal's own *dim*, since bright black is the ground itself in some schemes. With `NO_COLOR` what needs you and what failed is bold,
-code is underlined, and the signs say the rest.
+code is underlined, and the signs say the rest. The three parts of code have the text's own ink in 16: of the two colours that mean
+nothing else here, blue has 1.5 to 3.9 on a dark ground and green 2.2 to 3.4 on a light one, and an option is what one has to see before
+one allows. Programs and names are bold everywhere, and a changed line is told by its colour where it has no ground, but by its sign alone where
+it waits to be allowed.
 
 ## The hub
 

@@ -188,6 +188,16 @@ impl Laptop {
         self.home.join("work/app")
     }
 
+    /// Starts one once the machine knows whether Pi is there: until then it says that it is still asking, and starts nothing.
+    async fn starts_when_asked(&self, prompt: &str) -> Result<saarthi_client::Session, saarthi_client::Failure> {
+        loop {
+            match soon(self.starts(prompt).into_future()).await {
+                Err(e) if e.to_string().contains("still being asked") => {}
+                answer => return answer,
+            }
+        }
+    }
+
     fn starts(&self, prompt: &str) -> saarthi_client::Start {
         let on = On::node("test-node").dir(self.work().to_string_lossy());
         self.client().start(on).harness("pi").model("anthropic/claude-sonnet-5-6").account("local").prompt(prompt)
@@ -765,7 +775,7 @@ async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
         }
         laptop.node_stops().await;
         laptop.node_starts().await;
-        let e = soon(laptop.starts("do: say no").into_future()).await.map(|_| ()).unwrap_err();
+        let e = laptop.starts_when_asked("do: say no").await.map(|_| ()).unwrap_err();
         assert!(e.to_string().contains("this node runs no sessions of pi"), "{e}");
         assert_eq!(laptop.offered().await, ["claude-code"]);
     }
@@ -773,7 +783,7 @@ async fn a_machine_without_pi_or_with_an_old_one_offers_none() {
     std::fs::remove_file(laptop.home.join("pi/how")).unwrap();
     write_program(laptop.home.join("pi/new"), pi);
     std::fs::rename(laptop.home.join("pi/new"), laptop.home.join("pi/pi")).unwrap();
-    let mut s = soon(laptop.starts("do: say hello").into_future()).await.unwrap();
+    let mut s = laptop.starts_when_asked("do: say hello").await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "hello");
     laptop.offers(&["claude-code", "pi"]).await;
     laptop.stop().await;

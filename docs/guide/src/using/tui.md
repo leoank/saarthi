@@ -95,7 +95,8 @@ Enter on a session opens it full screen: your prompts behind `❯`, Claude's rep
 as columns or, in a narrow window, a line for each column of a row, and
 its tool calls as a timeline of steps. A step is a line with its sign, what it did, and at the right end how it
 came out: what an edit added and took away, *failed*, or the wheel while it runs. Under it are the first lines of its
-output, or an edit's diff; Enter on it shows the rest.
+output, or an edit's diff; Enter on it shows the rest. Code, commands, files that were read and diffs have their parts in three quiet
+colours, and so has what waits for you to allow it, where each program that would run is bold. With 16 colours or none only the bold is there.
 
 | Sign | Step | Sign | Step |
 |---|---|---|---|
