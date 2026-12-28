@@ -25,6 +25,8 @@ tokio-stream = "0.1.19"
 tonic = "0.14.6"
 uniffi = { version = "0.32.2", features = ["tokio"] }
 sha2 = "0.10.9"
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5.1", default-features = false, features = ["syntect-fancy"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }

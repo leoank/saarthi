@@ -2,7 +2,7 @@
 //! Markdown is shown as it is, never hidden. The app draws the blocks with Compose and `saarthi tui` with ratatui; the rules
 //! are one, and so is how wide a table's columns are.
 
-use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
@@ -26,6 +26,8 @@ pub struct Block {
     pub marker: String,
     /// Code, as it is; of others none.
     pub text: String,
+    /// The language that code says it is in, for `code_runs`; empty when it says none.
+    pub lang: String,
     pub spans: Vec<Span>,
     /// Code that is a picture of letters, a table or a diagram: it is nothing any more once its lines are broken.
     pub drawn: bool,
@@ -120,6 +122,7 @@ pub fn markdown_blocks(text: String) -> Vec<Block> {
         level: level as u32,
         marker: String::new(),
         text: String::new(),
+        lang: String::new(),
         spans: Vec::new(),
         drawn: false,
         table: None,
@@ -149,9 +152,10 @@ pub fn markdown_blocks(text: String) -> Vec<Block> {
                 end(&mut out, &mut now);
                 now = Some(plain(BlockKind::Heading, level as usize));
             }
-            Event::Start(Tag::CodeBlock(_)) => {
+            Event::Start(Tag::CodeBlock(kind)) => {
                 end(&mut out, &mut now);
-                now = Some(plain(BlockKind::Code, lists.len()));
+                let lang = if let CodeBlockKind::Fenced(lang) = kind { lang.into() } else { String::new() };
+                now = Some(Block { lang, ..plain(BlockKind::Code, lists.len()) });
             }
             Event::Start(Tag::HtmlBlock) => {
                 end(&mut out, &mut now);
@@ -380,6 +384,7 @@ mod tests {
         assert_eq!(kinds(text), is.map(|(k, l, m, t)| (k, l, m.to_string(), t.to_string())));
         // a fence closes on a bare ``` only; a stray closing fence leaves nothing
         assert_eq!(kinds("```\n```md\n```\n```"), vec![(Code, 0, "".into(), "```md".into())]);
+        assert_eq!(markdown_blocks("```rust\nfn x() {}\n```".into())[0].lang, "rust");
         // One that is written still, and what is no Markdown.
         assert_eq!(kinds("```sh\nls"), vec![(Code, 0, "".into(), "ls".into())]);
         assert_eq!(kinds("a <b>bold</b> & <T>\n\n<div>\nx\n</div>")[0].3, "a <b>bold</b> & <T>");
