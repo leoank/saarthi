@@ -16,7 +16,7 @@ use saarthi_core::agents::{agent_sign, agent_word, agent_works, agents_said, in_
 use saarthi_core::draft::Draft;
 use saarthi_core::folders::{folder_word, unfollowed_says};
 use saarthi_core::format::{ago, amount, elapsed, lasted, short_path};
-use saarthi_core::markdown::{BlockKind, markdown_blocks, markdown_spans};
+use saarthi_core::markdown::{self, BlockKind, Table, markdown_blocks, table_columns};
 use saarthi_core::opened::OpenedSession;
 use saarthi_core::quotas::{QuotaInfo, QuotaState, quota_short, quota_state, unanswered_for, unanswered_says};
 use saarthi_core::rows::{Row, RowKind};
@@ -116,6 +116,82 @@ fn plain(text: &str, style: Style, width: usize, lead: &str) -> Vec<Line<'static
     wrap_in(&[(text.to_string(), style)], width, Span::styled(lead.to_string(), style), Span::raw(pad))
 }
 
+/// Runs of Markdown in the terminal's styles.
+fn pieces(spans: &[markdown::Span], base: Style) -> Vec<(String, Style)> {
+    let styled = |s: &markdown::Span| {
+        let mut st = if s.code { base.patch(t::code()) } else { base };
+        for (is, how) in [
+            (s.bold, Modifier::BOLD),
+            (s.italic, Modifier::ITALIC),
+            (s.struck, Modifier::CROSSED_OUT),
+            (s.link.is_some(), Modifier::UNDERLINED),
+        ] {
+            st = if is { st.add_modifier(how) } else { st };
+        }
+        (s.text.clone(), st)
+    };
+    spans.iter().map(styled).collect()
+}
+
+/// A table's cell: its runs, how wide it is, and whether it stands at the right.
+type Cell = (Vec<(String, Style)>, usize, bool);
+
+/// A table: columns where their words have room, else each row by itself, a line for each column with its name before it.
+fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
+    const GAP: usize = 2;
+    let none = || Span::raw("");
+    // Cells side by side, each in its width, with their words under each other.
+    let beside = |cells: &[Cell]| -> Vec<Line<'static>> {
+        let cells: Vec<_> = cells.iter().map(|(c, w, right)| (wrap_in(c, *w, none(), none()), *w, *right)).collect();
+        let high = cells.iter().map(|(c, ..)| c.len()).max().unwrap_or(0);
+        let row = |n: usize| {
+            let mut line = Vec::new();
+            for (k, (cell, w, right)) in cells.iter().enumerate() {
+                let said = cell.get(n).cloned().unwrap_or_default();
+                let air = Span::raw(" ".repeat(w.saturating_sub(said.width())));
+                if k > 0 {
+                    line.push(Span::raw(" ".repeat(GAP)));
+                }
+                if *right {
+                    line.push(air);
+                    line.extend(said.spans);
+                } else {
+                    line.extend(said.spans);
+                    line.push(air);
+                }
+            }
+            Line::from(line)
+        };
+        (0..high).map(row).collect()
+    };
+    let across = || Line::from("─".repeat(width)).ink(t::edge());
+    let mut out = Vec::new();
+    if let Some(columns) = table_columns(of.clone(), width as u32, GAP as u32) {
+        let row = |cells: &[markdown::TableCell], base: Style| {
+            let of_each = cells.iter().zip(&columns).zip(&of.right);
+            beside(&of_each.map(|((c, w), right)| (pieces(&c.spans, base), *w as usize, *right)).collect::<Vec<_>>())
+        };
+        out.extend(row(&of.head, t::dim()));
+        out.push(across());
+        of.rows.iter().for_each(|r| out.extend(row(&r.cells, t::text())));
+        return out;
+    }
+    let names: Vec<String> = of.head.iter().map(|c| c.spans.iter().map(|s| s.text.as_str()).collect()).collect();
+    let longest = names.iter().map(|n| n.width()).max().unwrap_or(0).min(width / 3).max(1);
+    for (n, r) in of.rows.iter().enumerate() {
+        if n > 0 {
+            out.push(across());
+        }
+        // What a row does not say of itself is left out.
+        for (name, cell) in names.iter().zip(&r.cells).filter(|(_, c)| !c.spans.is_empty()) {
+            let room = width.saturating_sub(longest + GAP);
+            let name = vec![(name.clone(), t::dim())];
+            out.extend(beside(&[(name, longest, false), (pieces(&cell.spans, t::text()), room, false)]));
+        }
+    }
+    out
+}
+
 /// Claude's Markdown, block by block.
 fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
     let mut out = Vec::new();
@@ -125,45 +201,26 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
             out.push(Line::from(""));
         }
         was = Some(b.kind);
-        let spans = |text: &str, base: Style| -> Vec<(String, Style)> {
-            markdown_spans(text.to_string())
-                .into_iter()
-                .map(|s| {
-                    let mut st = base;
-                    if s.bold {
-                        st = st.add_modifier(Modifier::BOLD);
-                    }
-                    if s.italic {
-                        st = st.add_modifier(Modifier::ITALIC);
-                    }
-                    if s.code {
-                        st = st.patch(t::code());
-                    }
-                    if s.link.is_some() {
-                        st = st.add_modifier(Modifier::UNDERLINED);
-                    }
-                    (s.text, st)
-                })
-                .collect()
-        };
+        // What belongs to a list's item stands under its words.
+        let under = || Span::raw("  ".repeat(b.level as usize));
         match b.kind {
-            BlockKind::Paragraph => {
-                out.extend(wrap_in(&spans(&b.text, t::text()), width, Span::raw(""), Span::raw("")))
-            }
+            BlockKind::Paragraph => out.extend(wrap_in(&pieces(&b.spans, t::text()), width, under(), under())),
             BlockKind::Heading => {
-                out.extend(wrap_in(&spans(&b.text, t::strong()), width, Span::raw(""), Span::raw("")))
+                out.extend(wrap_in(&pieces(&b.spans, t::strong()), width, Span::raw(""), Span::raw("")))
             }
             BlockKind::ListItem => {
                 let lead = format!("{}{} ", "  ".repeat(b.level as usize), b.marker);
                 let pad = " ".repeat(lead.chars().count());
-                out.extend(wrap_in(&spans(&b.text, t::text()), width, Span::styled(lead, t::dim()), Span::raw(pad)));
+                out.extend(wrap_in(&pieces(&b.spans, t::text()), width, Span::styled(lead, t::dim()), Span::raw(pad)));
             }
             BlockKind::Quote => out.extend(wrap_in(
-                &spans(&b.text, t::soft().add_modifier(Modifier::ITALIC)),
+                &pieces(&b.spans, t::soft().add_modifier(Modifier::ITALIC)),
                 width,
                 Span::styled("│ ", t::edge()),
                 Span::styled("│ ", t::edge()),
             )),
+            BlockKind::Table => out.extend(b.table.iter().flat_map(|of| table(of, width))),
+            BlockKind::Rule => out.push(Line::from("─".repeat(width)).ink(t::edge())),
             BlockKind::Code => {
                 // On its own ground as wide as the text's, a cell in from its edge.
                 for l in b.text.lines() {
@@ -1563,6 +1620,47 @@ mod tests {
         assert_eq!(text(&l), vec!["abcdefghij", "klmnop"]);
         let l = wrap_in(&[("a\nb".into(), Style::new())], 20, Span::raw("│ "), Span::raw("│ "));
         assert_eq!(text(&l), vec!["│ a", "│ b"]);
+    }
+
+    /// The letters of each line, without the air at its end.
+    fn letters(text: &str, width: usize) -> Vec<String> {
+        let lines = markdown(text, width);
+        assert!(lines.iter().all(|l| l.width() <= width), "{lines:?}");
+        lines.iter().map(|l| l.to_string().trim_end().to_string()).collect()
+    }
+
+    #[test]
+    fn a_table_has_columns_where_they_fit_and_rows_where_not() {
+        let text = "| file | lines | what it does |\n|---|---:|---|\n| `queue.rs` | 412 | keeps the parts until they are **sent** |\n| old.rs | 9 | reads the old format |";
+        let wide = [
+            "file      lines  what it does",
+            &"─".repeat(60),
+            "queue.rs    412  keeps the parts until they are sent",
+            "old.rs        9  reads the old format",
+        ];
+        assert_eq!(letters(text, 60), wide);
+        let narrow = [
+            "file      lines  what it does",
+            &"─".repeat(36),
+            "queue.rs    412  keeps the parts",
+            "                 until they are sent",
+            "old.rs        9  reads the old",
+            "                 format",
+        ];
+        assert_eq!(letters(text, 36), narrow);
+        let rows = [
+            "file      queue.rs",
+            "lines     412",
+            "what it   keeps the",
+            "does      parts until",
+            "          they are sent",
+            &"─".repeat(24),
+            "file      old.rs",
+            "lines     9",
+            "what it   reads the old",
+            "does      format",
+        ];
+        assert_eq!(letters(text, 24), rows);
     }
 
     #[test]

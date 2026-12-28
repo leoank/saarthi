@@ -268,6 +268,10 @@ drag along it to see the nearest prompt, and let go to jump there.
 
 ### Wrapping long lines
 
+A table in a reply has its columns where they fit the screen. On a narrow one each of its rows stands by itself, a line for
+each column with its name before it. A table or a diagram that is drawn with letters keeps its lines, and scrolls sideways
+whatever is chosen for other code.
+
 Code, diffs and command output scroll sideways by default. *wrap long lines* in the session's
 sheet (also in the full-screen viewer) wraps them to the screen instead. It is one setting
 for the whole app and is remembered.

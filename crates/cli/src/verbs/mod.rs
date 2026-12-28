@@ -195,6 +195,7 @@ mod tests {
         ("Sessions.GetDraft", "draft"),
         ("Sessions.SetDraft", "draft"),
         ("Sessions.Ask", "ask"),
+        ("Sessions.Count", "none: it is for the numbers beside a filter, and `ls` has the sessions"),
         ("Requests.List", "ls"),
         ("Requests.Resolve", "allow"),
         ("Watch.Watch", "watch"),

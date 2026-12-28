@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What Pi needs for a model of one's own under an account of the hub's
 asks: "What does Pi have to be given, and what does the relay have to know, for a server that speaks OpenAI's completions to work under an account of the hub's, where Pi's own models.json is not there or says otherwise?"                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "it works (draft): the extension makes the server known to Pi, requests go by a mark over the socket whatever the person's models.json says, one call, a use that is read as Pi counts; the names of models have to be held against a list by us"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261227-ta95ky, EXP-20261226-rxf7fd]
 created: 2026-12-28
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness, accounts]
@@ -44,4 +45,17 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261228-06ew2p]], with the real Pi 1.11.0, a stand-in for the server and no real key: 16 of 16 checks.
+
+| | |
+|---|---|
+| P1 | Holds. The extension's `registerProvider` is enough: no `models.json`, no login, no `--api-key`. Pi then offers the models of this provider alone. |
+| P2 | Holds in what matters: with a `models.json` that has the same name with another address, key and list, the request goes over the socket with the dummy, because it goes by a mark and not by its host. A header that the person had set for that provider was not looked for in what the relay was sent, so the relay has to let through named headers alone. |
+| P3 | Holds: one call, `POST /v1/chat/completions`, and the use in the last piece, read as Pi counts. |
+| P4 | Holds: nothing but its letters, and Pi asks four times in all. |
+| P5 | Holds for 402, 403 and 429: one request, the hub's words. A 503 of the server's is asked four times, and then its words are the turn's. |
+| P6 | Holds: `off` is sent as `none`; `medium`, which the server has not, becomes `high`, and Pi says so. |
+| P7 | **A name that is not in the list is sent to the server as it is** when the provider is written before it, and Pi ends at once when it is not. So the hub or the node has to hold the name against the list. |
+| P8 | Holds. |
+
+**What it means.** An account at a server of one's own needs from the hub, beside the relay: the provider's name and, of each model, its id, its context, its longest answer, whether it takes pictures, and its levels of thinking. No list of a server's has all of that, so it is written where its address is.

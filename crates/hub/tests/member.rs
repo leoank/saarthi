@@ -312,6 +312,8 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
 
     let mut x = c.sessions();
     say!("Sessions.List", x.list(ListRequest::default()));
+    let labels = ["project", "job", "mcp"].map(String::from).to_vec();
+    say!("Sessions.Count", x.count(CountRequest { labels, ..Default::default() }));
     for (name, f) in [
         ("words", Filter { text: "curlew".into(), ..any() }),
         ("node", Filter { node: of.node.clone(), ..any() }),
