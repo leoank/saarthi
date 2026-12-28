@@ -336,8 +336,7 @@ fun SessionScreen(
     if (pickMode) ModeSheet(modeOf(s), { it in s.caps.modes && (!claudes || it != "bypassPermissions") }, dismiss = { pickMode = false }) { m ->
         if (m == "bypassPermissions") confirmBypass = true
         else {
-            model.setPermissionMode(s, m)
-            modeChanged = true
+            model.setPermissionMode(s, m) { modeChanged = it }
         }
     }
     if (confirmBypass) AsksFirst(
@@ -345,8 +344,7 @@ fun SessionScreen(
         keep = "keep it asking", go = "let it run", dismiss = { confirmBypass = false },
     ) {
         confirmBypass = false
-        model.setPermissionMode(s, "bypassPermissions")
-        modeChanged = true
+        model.setPermissionMode(s, "bypassPermissions") { modeChanged = it }
     }
 
     if (showUsage) {
