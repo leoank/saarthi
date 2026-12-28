@@ -68,6 +68,9 @@ mod tests {
     fn a_hub_that_does_not_know_the_first_call_is_said_to_be_too_old() {
         let e = CoreError::at_first(tonic::Status::unimplemented("").into());
         assert!(matches!(&e, CoreError::Hub { reason } if reason.contains("older than 0.30")), "{e:?}");
+        // Why a token is none reaches whoever typed it in the hub's own words.
+        let e = CoreError::at_first(tonic::Status::unauthenticated("this is an invite's code").into());
+        assert_eq!(e.to_string(), "this is an invite's code");
         let e = CoreError::from(tonic::Status::unimplemented(""));
         assert!(matches!(&e, CoreError::Hub { reason } if reason.contains("older than this program")), "{e:?}");
     }

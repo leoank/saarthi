@@ -1769,6 +1769,14 @@ async fn a_way_in_that_is_over_says_so_to_whom_it_was_alone() {
     for made_up in ["sc_made-up", "", &near] {
         assert_eq!(told(made_up).await, "unknown client token");
     }
+    // An invite's code is no token, and that is said by its form alone, of one that there is as of one that there is not.
+    let kind = Some(device("owner", "tablet"));
+    let ask = InviteRequest { kind, address: "http://hub:7700".into(), ..Default::default() };
+    let invite = h.asks(&h.owner, async |c| c.admin().invite(ask).await).await.unwrap();
+    let code = invite.link.split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
+    let said = told(&code).await;
+    assert!(said.contains("an invite's code") && said.contains("sc_"), "{said}");
+    assert_eq!(told("si_made-up").await, said);
     // It is not away for others, but over, whatever ran there.
     let nodes = h.owner.nodes().await.unwrap();
     let is = |name: &str| nodes.iter().find(|n| n.name == name).map(|n| n.over).unwrap();

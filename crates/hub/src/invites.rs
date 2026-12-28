@@ -27,6 +27,9 @@ use crate::people::{self, Kind, active_person, conflict, internal, not_anothers,
 use crate::tokens::{Holder, hash};
 use crate::who::Who;
 
+/// What each code begins with, so that one is known from a token.
+pub(crate) const CODE: &str = "si_";
+
 /// How long one is good unless it is asked for longer, and the longest.
 pub const SOON_MS: i64 = 10 * 60 * 1000;
 pub const MOST_MS: i64 = 24 * 60 * 60 * 1000;
@@ -232,7 +235,7 @@ impl Hub {
         };
         let mut code = [0u8; 16];
         getrandom::fill(&mut code).expect("the system's random source");
-        let code = format!("si_{}", URL_SAFE_NO_PAD.encode(code));
+        let code = format!("{CODE}{}", URL_SAFE_NO_PAD.encode(code));
         let (id, now) = (format!("i_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]), now_ms());
         let expires_ms = now + if w.for_ms == 0 { SOON_MS } else { w.for_ms };
         let mut tx = self.db.pool.begin().await.map_err(internal)?;

@@ -319,6 +319,12 @@ impl Layer {
             Some(_) => tonic::Status::permission_denied(
                 "an app calls saarthi.control.v2, and no older one: `saarthi`, but not `saarthi ctl`",
             ),
+            // By its form alone: whether there is such an invite is told to nobody here.
+            None if auth.strip_prefix("Bearer ").is_some_and(|token| token.starts_with(crate::invites::CODE)) => {
+                tonic::Status::unauthenticated(
+                    "this is an invite's code, and no token: join with the invite's link, or make a token on the hub's page (it begins with sc_)",
+                )
+            }
             None => self.0.let_out(auth).unwrap_or_else(unknown_client),
         }
     }

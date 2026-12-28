@@ -791,3 +791,17 @@ async fn a_folder_is_trusted_as_it_was_shown_and_not_as_it_is_since() {
     assert_eq!(laptop.json(&trust).0["trust"], "none");
     laptop.stop().await;
 }
+
+/// Somebody who puts an invite's code where a token belongs reads that, and not that the token is unknown.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invites_code_in_the_place_of_a_token_is_called_that() {
+    let laptop = Laptop::start().await;
+    std::fs::write(laptop.home.join("token"), "si_AAAAAAAAAAAAAAAAAAAAAA\n").unwrap();
+    for args in [&["ls"][..], &["ctl", "nodes"]] {
+        let out = laptop.run(args);
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && said.contains("an invite's code") && said.contains("sc_"), "{args:?}: {said}");
+        println!("{args:?}: {said}");
+    }
+    laptop.stop().await;
+}

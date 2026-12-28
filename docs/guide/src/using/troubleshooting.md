@@ -16,6 +16,7 @@ Where to look first: the daemon's log (the file named in the launchd plist on ma
   `identity.toml`; the node looks at it again every few seconds, so a mended file needs no restart.
 - *this way in to the hub was revoked* and *… is no more on this hub* are told to a phone, a machine or an app whose credential was good once, with whom to ask for an invite. *unknown client token* is
   a token that never was one: look for a character that is missing.
+- *this is an invite's code, and no token* means that the `si_…` out of an invite's link stands where a client's token belongs. Open the whole link on the phone, or give it to `saarthi join`. Where only a token fits, as in the app's *client token*, make one on the [admin page](../setup/hub.md#people-and-tokens): it begins with `sc_`.
 - *the hub is away: …* says what of a call only the hub has; the rest works on that machine meanwhile. See [When the hub is away](../setup/node.md#when-the-hub-is-away).
 - *something else was asked for by this request_id* means that a script gave one id to two different things. Take another for each.
 - *this machine's own socket does not carry …* is said of admin work and invites, which no program of a machine's user may do by its node. *no node of this machine answers on …* is
