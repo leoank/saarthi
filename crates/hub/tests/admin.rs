@@ -1129,3 +1129,50 @@ async fn work_is_shown_by_project_to_whom_it_is_and_filed_by_rules_and_by_hand()
         assert_eq!(nobody.get(path).await.0, StatusCode::UNAUTHORIZED);
     }
 }
+
+/// To look at the page is to ask for nothing that one may not: the record of refusals is for what somebody tried to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_refused_anything_by_looking_at_the_page() {
+    let Setup { dir: _dir, hub, origin, mut c, page: mut owner } = setup(Some(KEY)).await;
+    let link = c.enrol_admin(req(EnrolAdminRequest { person: "owner".into() })).await.unwrap().into_inner().link;
+    enrol_with(&mut owner, &link, &origin).await;
+    hub.db.register_node("test-node", "0", 1).await.unwrap();
+    let account = json!({"name": "team", "token": "sk-ant-oat01-team", "person": "owner"});
+    assert_eq!(owner.post("/api/accounts", account).await.0, StatusCode::OK);
+    let rule = |person: &str| json!({"person": person, "cwd": "~/w", "project": "x", "only_say": false});
+    assert_eq!(owner.post("/api/rules", rule("")).await.0, StatusCode::OK);
+    for role in ["member", "monitor"] {
+        let name = format!("a-{role}");
+        let (_, made) = owner.post("/api/people", json!({"name": name, "role": role})).await;
+        assert_eq!(owner.post("/api/rules", rule(&name)).await.0, StatusCode::OK);
+        let mut page =
+            Page { http: reqwest::Client::new(), base: origin.clone(), origin: origin.clone(), cookie: None };
+        enrol_with(&mut page, made["link"].as_str().unwrap(), &origin).await;
+        // As `app.js` asks for them: some only of whoever may.
+        let may = page.get("/api/me").await.1["may"].clone();
+        let may = |what: &str| may[what] == true;
+        let mut asks = vec!["people", "now", "used", "work", "work/sessions?ended=true", "projects"];
+        asks.extend((may("tokens") || may("own_clients")).then_some("invites"));
+        asks.extend(may("audit").then_some(["activity", "refusals"]).into_iter().flatten());
+        asks.extend((may("audit") || may("policies")).then_some("policies"));
+        for path in asks {
+            assert_eq!(page.get(&format!("/api/{path}")).await.0, StatusCode::OK, "{role}: {path}");
+        }
+        // What was tried is written down, in its order and a moment later: once the last is there, so is all before it.
+        assert_eq!(page.post("/api/rules", rule("")).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(page.post("/api/people", json!({"name": "bo", "role": "member"})).await.0, StatusCode::FORBIDDEN);
+        let refused = async {
+            loop {
+                let all = hub.db.refusals(0, 100).await.unwrap();
+                let its = all.into_iter().filter(|(_, r)| r.principal.contains(&name)).map(|(_, r)| r.action);
+                let its: Vec<_> = its.collect();
+                if its.first().is_some_and(|last| last != "ManageLabelRules") {
+                    return its;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        let its = tokio::time::timeout(std::time::Duration::from_secs(10), refused).await.unwrap();
+        assert_eq!(its[1..], ["ManageLabelRules"], "{role}: {its:?}");
+    }
+}

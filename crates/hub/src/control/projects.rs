@@ -129,7 +129,7 @@ impl Hub {
             }
         }
         // Whoever may make none reads no list of them, and has the rest of the page.
-        let everyone = self.may_rule(who, "").is_ok();
+        let everyone = self.could_rule(who, "");
         let own = self.authz.allows(who, "ManageOwnLabelRules", Res::Hub, json!({}));
         let rules = if everyone || own || self.authz.allows(who, "ViewLabelRules", Res::Hub, json!({})) {
             self.rules(who).await?
@@ -144,7 +144,7 @@ impl Hub {
                 "node": if r.node.is_empty() { String::new() } else { called(&r.node) },
                 "project": r.labels.get(PROJECT), "others": others,
                 "sessions": filed.get(&(&*r.person, &*r.id)).map_or(0, HashSet::len),
-                "may": self.may_rule(who, &r.person).is_ok() && (!r.decided || decides),
+                "may": self.could_rule(who, &r.person) && (!r.decided || decides),
                 // By whom, where that is an admin and the rule another's: it is not theirs to change.
                 "set_by": if r.decided && !r.person.is_empty() { &*r.set_by } else { "" },
             })

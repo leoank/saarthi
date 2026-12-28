@@ -19,6 +19,11 @@ fn not_theirs(e: anyhow::Error) -> Status {
     }
 }
 
+/// The action of whoever sets rules for this person's sessions, or with none for everybody's.
+fn sets_rules_of(client: &Who, person: &str) -> &'static str {
+    if person == client.person() && !person.is_empty() { "ManageOwnLabelRules" } else { "ManageLabelRules" }
+}
+
 impl Hub {
     /// The rules that a client may see: whoever reads everything all of them, and anybody else their person's.
     pub(crate) async fn rules(&self, client: &Who) -> Result<Vec<Rule>, Status> {
@@ -39,8 +44,12 @@ impl Hub {
 
     /// Whether a client may set rules for this person's sessions, or with none for everybody's.
     pub(crate) fn may_rule(&self, client: &Who, person: &str) -> Result<(), Status> {
-        let own = person == client.person() && !person.is_empty();
-        self.authz.check(client, if own { "ManageOwnLabelRules" } else { "ManageLabelRules" }, Res::Hub, json!({}))
+        self.authz.check(client, sets_rules_of(client, person), Res::Hub, json!({}))
+    }
+
+    /// The same as a yes or no, for what is shown: nobody tried anything, so no refusal is written down.
+    pub(crate) fn could_rule(&self, client: &Who, person: &str) -> bool {
+        self.authz.allows(client, sets_rules_of(client, person), Res::Hub, json!({}))
     }
 
     pub(crate) fn decides_rules(&self, client: &Who) -> bool {
