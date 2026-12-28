@@ -55,17 +55,19 @@ something looked torn as the machines came.
 
   | Worst frame of a movement, a third of the emulator's speed, ms | dusk 16 | now |
   |---|--:|--:|
-  | agents to machines and back, the first time | 106 | 19 |
-  | the same, later | 63 | 10 to 16 |
+  | agents to machines and back, the first time | 106 | 13 to 24 |
+  | the same, later | 63 | 10 to 24 |
   | ten times to and fro, 80 ms each | 63 | 9 to 14 |
-  | a session opened: one with a dozen tables | 82 | 33 |
-  | a session opened: code and text | not measured | 18 to 21 |
+  | a session opened: one with a dozen tables | 82 | 28 to 33, the first time 38 to 54 |
+  | a session opened: code and text | not measured | 12 to 18, the first time 21 to 30 |
   | back from it | 67 | 12 to 24 |
-  | a sheet over a session | not measured | 14 |
+  | a sheet over a session | not measured | 9 to 14 |
   | the new session's form | 60 | 9 to 17 |
   | frames in a second at rest, with wheels | 60 | 20 |
 
   The ranges are of several runs: the same build differs by some milliseconds from one to the next.
 - **Turned on the way** at 40, 65 and 90 hundredths of the way between tabs, elsewhere where the touch happened to meet it, and ten times to and fro at 80 ms: in no frame the place or the speed changed by more than the spring gives. The unit test turns at 20, 50 and 80.
-- **What is left**: one frame over 16 ms as one goes back from a session, and where one message holds a dozen tables. The sheets that are made ahead take one frame of some 30 to 45 ms each, about two seconds after a session was opened, while nothing moves but the wheels.
+- **What is left**: a frame over 16 ms now and then as one goes back from a session, and where one message holds a dozen tables; and the drawing thread, which on the emulator is the host's and says little of a phone. The sheets that are made ahead take one frame of some 30 to 45 ms each, about two seconds after a session was opened, while nothing moves but the wheels.
 - **Not known yet**: how it runs on the owner's phone.
+- **Folding.** A look at the wide screen before handing it over ended the app: any sheet of a page did, up as the phone was unfolded, since 0.32.0 and not in 0.31.1. The sheets are made by themselves now, and the trial folds. Two hubs of one name ended it too, where the search of
+  the settings was opened, and in this build at its start, as that is made ahead.
