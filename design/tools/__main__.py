@@ -27,7 +27,7 @@ STEPS = {
     "tabs": "the page of the chosen tab, three ways",
     "talk": "the page after the third build in the hand: a conversation's frame, steps, a turn's line, the ways through it",
     "gallery": "the page of round 7, with what the steps before it found",
-    "check": "derive, web, badges, align, contrast, calm, opens and forms",
+    "check": "derive, web, badges, align, contrast, calm, opens, forms and frame",
     "all": "check, views, tui, paths and gallery",
 }
 
@@ -59,7 +59,7 @@ def main():
     parser.add_argument("pictures", nargs="*", help="for calm: pictures to measure; for page: pages")
     parser.add_argument("--write", action="store_true", help="for derive: write the colours into design/tokens.json; for web: the files into design/web")
     args = parser.parse_args()
-    check = ("derive", "web", "badges", "align", "contrast", "calm", "opens", "forms")
+    check = ("derive", "web", "badges", "align", "contrast", "calm", "opens", "forms", "frame")
     steps = {"check": check, "all": (*check, "views", "tui", "paths", "gallery")}.get(args.step, (args.step,))
     failed = [name for name in steps if step(name, args)]
     if failed:

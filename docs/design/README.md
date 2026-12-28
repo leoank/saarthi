@@ -722,7 +722,8 @@ code is underlined, and the signs say the rest.
 The page is wide, so the width is used for air and not for more panes. Drawn at 1280 by 728.
 
 - **One frame** round the page, 16 px from the edge: borders on all four sides, a tile at each
-  corner. It is the only ornament on the page.
+  corner. It is the only ornament on the page. **Nothing goes under it**: from the window's edge to a little inside the leaves there is ground over what
+  scrolls, on all four sides, and a dialog ends before it and scrolls in itself. `nix run .#design -- frame` holds it, at five widths, with a row open and words that have no end.
 - There is no head. The mark stands over the list, and the page's first headline is at its height, on 46.
 - **The list has one mark for each page**: the Hindi word, 21.6 px, and its own headline going on over the
   English in the same weight, 1.8 px. A choice in settings has the Hindi at the open page alone; with the

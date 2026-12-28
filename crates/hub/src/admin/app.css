@@ -42,6 +42,7 @@ body {
   padding: 0 var(--edge);
   font-size: 0.875rem;
   line-height: 1.25rem;
+  overflow-wrap: break-word; /* a name is anybody's, and may have no place to break in */
 }
 :focus-visible {
   outline: 1px solid var(--theme-text-soft);
@@ -470,6 +471,7 @@ header.top {
 }
 .head :is(h1, h2) {
   flex: 1;
+  min-width: 0;
   margin: 0;
   font: 600 0.875rem/1.25rem var(--mono);
 }
@@ -1810,7 +1812,8 @@ summary {
 
 dialog {
   width: min(480px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 72px); /* it ends before the frame's leaves, and scrolls in itself */
+  overscroll-behavior: contain;
   border: 1px solid var(--theme-rule-strong);
   padding: 27px 24px 24px;
   background: var(--theme-ground);
