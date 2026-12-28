@@ -639,6 +639,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn one_look_is_done_at_a_time_for_all_that_wait() {
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
         static MOST: AtomicUsize = AtomicUsize::new(0);
         static LOOKS: AtomicUsize = AtomicUsize::new(0);
@@ -655,9 +656,14 @@ mod tests {
         tokio::spawn(serve_by(listener, app, slow));
         let mut all = tokio::task::JoinSet::new();
         for _ in 0..100 {
-            all.spawn(async move { reqwest::get(format!("http://{at}/")).await.unwrap().text().await.unwrap() });
+            all.spawn(async move {
+                let (mut to, mut said) = (TcpStream::connect(at).await.unwrap(), String::new());
+                to.write_all(b"GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n").await.unwrap();
+                to.read_to_string(&mut said).await.unwrap();
+                said
+            });
         }
-        assert!(all.join_all().await.iter().all(|said| said == "heard"));
+        assert!(all.join_all().await.iter().all(|said| said.ends_with("\r\n\r\nheard")));
         let (most, looks) = (MOST.load(SeqCst), LOOKS.load(SeqCst));
         assert!(most == 1 && looks < 50, "{looks} looks, {most} at once");
     }
