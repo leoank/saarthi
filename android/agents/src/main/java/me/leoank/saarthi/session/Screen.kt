@@ -160,7 +160,7 @@ fun SessionScreen(
     BackHandler(enabled = agent != null || beside && team) { if (agent != null) agent = null else team = false }
     val turn = reading.turn
 
-    CompositionLocalProvider(LocalWrap provides Wrap(model.wrap, model::toggleWrap), LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
+    CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
         val over = agent != null && !beside
         Row(Modifier.fillMaxSize().then(if (over) Modifier.clearAndSetSemantics {} else Modifier)) {
         Box(Modifier.weight(1f)) { Half(alone = !beside) { Column(Modifier.fillMaxSize()) {

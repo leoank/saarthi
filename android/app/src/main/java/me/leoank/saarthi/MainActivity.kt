@@ -551,7 +551,9 @@ fun App(
     // Whatever has a name has a seal, given in the hub's order as its page does, and kept.
     val seals = remember { Seals(conn.prefs) }
     val names = mapOf(SealKind.Machine to conn.nodes.map { it.name }, SealKind.Account to conn.claudeTokens.sortedBy { it.firstSeenMs }.map { it.name })
-    CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
+    // Every page's and every sheet's, whoever shows it.
+    val wrap = Wrap(agents.wrap, agents::toggleWrap)
+    CompositionLocalProvider(LocalSeals provides remember(names) { seals.of(names) }, LocalWrap provides wrap, LocalFoot provides androidx.compose.ui.Modifier.barGestures({ switcher = true }, ::step)) {
         Frame(if (inSession) null else ({ slots[focus].passing.at }), foot = if (inSession) null else foot) {
             if (settings) Over(focus, across) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.comes()) { SettingsScreen(
                 model, snackbar,
@@ -604,18 +606,18 @@ fun App(
                 }
             }
         }
+        if (switcher) SwitcherSheet(
+            model, places, places.firstOrNull { it.w == tab && it.screen.key() == screen.key() },
+            go = { switcher = false; go(it) },
+            goOther = if (split) ({ switcher = false; go(it, other = true) }) else null,
+            close = { drop(it) },
+            dismiss = { switcher = false },
+        )
+        conn.joining?.let { JoinSheet(conn, it) }
+        if (needs) NeedsYouSheet(
+            model,
+            open = { node, id -> needs = false; go(Place(Workspace.Agents, Screen.Session(node, id))) },
+            dismiss = { needs = false },
+        )
     }
-    if (switcher) SwitcherSheet(
-        model, places, places.firstOrNull { it.w == tab && it.screen.key() == screen.key() },
-        go = { switcher = false; go(it) },
-        goOther = if (split) ({ switcher = false; go(it, other = true) }) else null,
-        close = { drop(it) },
-        dismiss = { switcher = false },
-    )
-    conn.joining?.let { JoinSheet(conn, it) }
-    if (needs) NeedsYouSheet(
-        model,
-        open = { node, id -> needs = false; go(Place(Workspace.Agents, Screen.Session(node, id))) },
-        dismiss = { needs = false },
-    )
 }
