@@ -127,6 +127,12 @@ pub struct Theme {
     pub plan: Role,
     /// The dots in its cells.
     pub plan_dot: Role,
+    /// In code: the language's own words, and in a command its programs, which are strong.
+    pub code_word: Role,
+    /// In code: what is in quotes.
+    pub code_text: Role,
+    /// In code: numbers, options, variables.
+    pub code_value: Role,
     /// The seven leaves of a border, in their order.
     pub leaves: [Role; 7],
 }
@@ -161,6 +167,9 @@ pub const DUSK: Theme = Theme {
     bad_wash: Role { rgb: Color::Rgb(0x2e, 0x1e, 0x25), ansi: Color::Reset },
     plan: Role { rgb: Color::Rgb(0x1b, 0x29, 0x29), ansi: Color::DarkGray },
     plan_dot: Role { rgb: Color::Rgb(0x32, 0x42, 0x42), ansi: Color::DarkGray },
+    code_word: Role { rgb: Color::Rgb(0xb7, 0xb0, 0xdc), ansi: Color::Blue },
+    code_text: Role { rgb: Color::Rgb(0x95, 0xbb, 0xd4), ansi: Color::Green },
+    code_value: Role { rgb: Color::Rgb(0xb6, 0xb9, 0x8f), ansi: Color::Gray },
     leaves: [
         Role { rgb: Color::Rgb(0x1f, 0x29, 0x28), ansi: Color::DarkGray },
         Role { rgb: Color::Rgb(0x45, 0x27, 0x2a), ansi: Color::DarkGray },
@@ -201,6 +210,9 @@ pub const SOOT: Theme = Theme {
     bad_wash: Role { rgb: Color::Rgb(0x2d, 0x1e, 0x25), ansi: Color::Reset },
     plan: Role { rgb: Color::Rgb(0x1b, 0x28, 0x28), ansi: Color::DarkGray },
     plan_dot: Role { rgb: Color::Rgb(0x32, 0x41, 0x41), ansi: Color::DarkGray },
+    code_word: Role { rgb: Color::Rgb(0xb7, 0xb0, 0xdc), ansi: Color::Blue },
+    code_text: Role { rgb: Color::Rgb(0x95, 0xbb, 0xd4), ansi: Color::Green },
+    code_value: Role { rgb: Color::Rgb(0xb5, 0xb9, 0x8e), ansi: Color::Gray },
     leaves: [
         Role { rgb: Color::Rgb(0x1f, 0x28, 0x28), ansi: Color::DarkGray },
         Role { rgb: Color::Rgb(0x1d, 0x27, 0x2e), ansi: Color::DarkGray },
@@ -241,6 +253,9 @@ pub const LAC: Theme = Theme {
     bad_wash: Role { rgb: Color::Rgb(0x2e, 0x1e, 0x25), ansi: Color::Reset },
     plan: Role { rgb: Color::Rgb(0x30, 0x24, 0x26), ansi: Color::DarkGray },
     plan_dot: Role { rgb: Color::Rgb(0x4b, 0x3c, 0x3e), ansi: Color::DarkGray },
+    code_word: Role { rgb: Color::Rgb(0xb7, 0xb0, 0xdc), ansi: Color::Blue },
+    code_text: Role { rgb: Color::Rgb(0x95, 0xbb, 0xd4), ansi: Color::Green },
+    code_value: Role { rgb: Color::Rgb(0xb6, 0xb9, 0x8f), ansi: Color::Gray },
     leaves: [
         Role { rgb: Color::Rgb(0x30, 0x25, 0x25), ansi: Color::DarkGray },
         Role { rgb: Color::Rgb(0x2c, 0x23, 0x27), ansi: Color::DarkGray },
@@ -281,6 +296,9 @@ pub const DAY: Theme = Theme {
     bad_wash: Role { rgb: Color::Rgb(0xf0, 0xd7, 0xdf), ansi: Color::Reset },
     plan: Role { rgb: Color::Rgb(0xbc, 0xd9, 0xce), ansi: Color::DarkGray },
     plan_dot: Role { rgb: Color::Rgb(0xa0, 0xc2, 0xb5), ansi: Color::DarkGray },
+    code_word: Role { rgb: Color::Rgb(0x4f, 0x44, 0x78), ansi: Color::Blue },
+    code_text: Role { rgb: Color::Rgb(0x1c, 0x50, 0x6f), ansi: Color::Green },
+    code_value: Role { rgb: Color::Rgb(0x4c, 0x4e, 0x15), ansi: Color::Gray },
     leaves: [
         Role { rgb: Color::Rgb(0xca, 0xde, 0xd2), ansi: Color::DarkGray },
         Role { rgb: Color::Rgb(0xc6, 0xdb, 0xe4), ansi: Color::DarkGray },
