@@ -289,7 +289,15 @@ fn apart(text: &str) -> String {
         } else if is_line(line) || (bare.starts_with('|') && lines.get(i + 1).is_some_and(|l| is_line(l))) {
             let until = lines[i..].iter().take_while(|l| is_line(l) || l.trim_start().starts_with('|')).count();
             if until > 1 {
+                // A tree's first line is its root's name, which has no stroke of its own.
+                let root = bare.starts_with(['├', '└'])
+                    && out.last().is_some_and(|l| {
+                        let n = l.split_whitespace().count();
+                        (1..=2).contains(&n) && !l.ends_with([':', '.', ',', '`'])
+                    });
+                let root = if root { out.pop() } else { None };
                 out.push("````".into());
+                out.extend(root);
                 out.extend(lines[i..i + until].iter().map(|l| l.to_string()));
                 out.push("````".into());
                 i += until;
@@ -412,6 +420,9 @@ mod tests {
                 assert_eq!((b.text.as_str(), b.drawn), (picture, true), "{text}");
             }
         }
+        let tree = "quill/\n├── a.rs\n└── b.rs";
+        assert_eq!(kinds(tree), [(BlockKind::Code, 0, String::new(), tree.into())]);
+        assert_eq!(kinds(&format!("It has:\n{}", &tree[7..]))[0].0, BlockKind::Paragraph);
         let code = |text: &str| markdown_blocks(format!("```\n{text}\n```")).remove(0).drawn;
         assert!(code("| a | b |\n|---|---|") && code("src\n├── a.rs\n└── b.rs"));
         assert!(!code("let x = a | b;\nlet y = |z| z + 1;") && !code("a - b"));
