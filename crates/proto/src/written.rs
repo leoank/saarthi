@@ -266,20 +266,23 @@ pub fn last_line(end: &str, most: usize) -> String {
     line.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect()
 }
 
-/// The first line that begins as programs begin one with an error. It is the word that is looked for and nothing else, so
-/// there may be an error and no such line.
+/// Whether a line begins as programs begin one with an error. It is the word that is looked for and nothing else.
+pub fn is_error(line: &str) -> bool {
+    let line = line.trim_start();
+    let low: String = line.chars().take(24).collect::<String>().to_lowercase();
+    ["error:", "error[", "fatal:", "fatal error", "panic:", "traceback (most recent", "npm err!"]
+        .iter()
+        .any(|w| low.starts_with(w))
+        || (low.starts_with("thread '") && line.contains("panicked at"))
+}
+
+/// The first line that [`is_error`]; there may be an error and no such line.
 pub fn first_error(text: &str, most: usize) -> Option<String> {
     let mut r = Reader::default();
     r.take(text);
-    let is = |line: &String| {
-        let line = line.trim_start();
-        let low: String = line.chars().take(24).collect::<String>().to_lowercase();
-        ["error:", "error[", "fatal:", "fatal error", "panic:", "traceback (most recent", "npm err!"]
-            .iter()
-            .any(|w| low.starts_with(w))
-            || (low.starts_with("thread '") && line.contains("panicked at"))
-    };
-    r.plain().find(is).map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect())
+    r.plain()
+        .find(|l| is_error(l))
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(most).collect())
 }
 
 #[cfg(test)]

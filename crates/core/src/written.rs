@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use saarthi_proto::written::{Colour, Reader};
+use saarthi_proto::written::{Colour, Reader, is_error};
 
 /// A piece of a line in one style.
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -22,6 +22,8 @@ pub struct WrittenSpan {
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
 pub struct WrittenLine {
     pub spans: Vec<WrittenSpan>,
+    /// It begins as programs begin one with an error; one that does not may be one all the same.
+    pub error: bool,
 }
 
 /// The lines that a shell wrote, the last five thousand. Give it each output as it comes, and an empty one of these where it
@@ -60,7 +62,11 @@ impl Written {
             underline: s.style.underline,
             inverse: s.style.inverse,
         };
-        all.into_iter().map(|line| WrittenLine { spans: line.into_iter().map(span).collect() }).collect()
+        let line = |line: Vec<saarthi_proto::written::Span>| WrittenLine {
+            error: is_error(&line.iter().map(|s| s.text.as_str()).collect::<String>()),
+            spans: line.into_iter().map(span).collect(),
+        };
+        all.into_iter().map(line).collect()
     }
 
     pub fn count(&self) -> u32 {
@@ -87,6 +93,8 @@ mod tests {
         assert_eq!((w.count(), text(&lines[0]), text(&lines[1])), (2, "100% of it".into(), "next x".into()));
         assert_eq!((lines[0].spans[0].colour, lines[0].spans[1].colour), (Some(2), None));
         assert_eq!(lines[1].spans[1].colour, Some(0x1_01_02_03));
-        assert_eq!((w.lines(1).len(), w.lines(9).len(), w.gone()), (1, 0, 0));
+        w.take("\nerror: \u{1b}[1mno\u{1b}[0m\nan error: no");
+        assert_eq!(w.lines(1).iter().map(|l| l.error).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!((w.lines(3).len(), w.lines(9).len(), w.gone()), (1, 0, 0));
     }
 }
