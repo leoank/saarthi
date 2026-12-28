@@ -292,6 +292,10 @@ fn scene(name: &str, now: i64) -> (State, Option<Arc<saarthi_core::opened::Opene
         return (s, None);
     }
     let o = talk(now);
+    if name == "table" {
+        let text = "Three ways, each with what it costs:\n\n| Way | Written | Read again | Lost at worst |\n|---|---|---|---|\n| a log, synced at each part | 4 ms | 90 ms | nothing |\n| a log, synced every second | 0.1 ms | 90 ms | a second of parts |\n| the list, written whole | 60 ms | **12 ms** | nothing |";
+        o.view().push(vec![item(now, 20, Role::Assistant, text)]);
+    }
     if busy {
         o.view().push(vec![call(now, 16, ToolKind::Shell, "Bash", "cargo test queue", None)]);
     }
@@ -409,6 +413,38 @@ fn hex(c: ratatui::style::Color) -> String {
     }
 }
 
+/// The sheets over an open session.
+fn sheets(name: &str, s: &mut State) {
+    use saarthi_core::models::{ModelChoice, ModelList};
+    if name == "modes" {
+        let modes = ["default", "acceptEdits", "bypassPermissions"].map(String::from);
+        s.live.sessions.get_mut("s1").unwrap().caps.modes = modes.to_vec();
+        s.key(Key::Ctrl('z'));
+    }
+    if name.starts_with("models") {
+        s.live.sessions.get_mut("s1").unwrap().caps.models = true;
+        s.key(Key::Ctrl('o'));
+        let line = |id: &str, label: &str| ModelChoice {
+            value: id.into(),
+            label: label.into(),
+            detail: id.into(),
+            efforts: ["low", "medium", "high"].map(String::from).to_vec(),
+        };
+        let of = s.models_to_ask().unwrap();
+        let choices =
+            vec![line("", "Default"), line("qwen/qwen4-35b", "Qwen 4 35B"), line("lmstudio/gemma-4", "Gemma 4")];
+        s.models_arrived(of.clone(), Ok(ModelList { choices, ..Default::default() }));
+        if name == "models-typed" {
+            s.models_arrived(of, Err("pi does not say which models it has under the machine's own login".into()));
+            s.key(Key::Down);
+            s.key(Key::Down);
+            s.key(Key::Down);
+            s.key(Key::Down);
+            "qwen/".chars().for_each(|c| drop(s.key(Key::Char(c))));
+        }
+    }
+}
+
 #[test]
 fn write_the_cells() {
     let Ok(dir) = std::env::var("GALLERY_OUT") else { return };
@@ -437,6 +473,10 @@ fn write_the_cells() {
         "team5",
         "team15",
         "pick15",
+        "modes",
+        "models",
+        "models-typed",
+        "table",
     ] {
         all.extend(SIZES.map(|(w, h)| (n.to_string(), w, h)));
     }
@@ -459,6 +499,7 @@ fn write_the_cells() {
         };
         let (mut s, talk) = scene(of, now);
         s.prompt_way = way;
+        sheets(of, &mut s);
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         for _ in 0..2 {
             t.draw(|f| draw(f, &s, talk.as_deref(), None, now)).unwrap();
