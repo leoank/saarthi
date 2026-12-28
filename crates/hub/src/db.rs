@@ -254,9 +254,20 @@ impl Db {
             .bind(&s.harness_session)
             .fetch_optional(&self.pool)
             .await?;
-        // One that a hub before 0.32 took as it was said is shown to nobody: the session is another from here on.
-        if let Some(id) = known.filter(|id| is_id(id)) {
-            return Ok(id);
+        if let Some(id) = known {
+            if is_id(&id) {
+                return Ok(id);
+            }
+            // One that a hub before 0.32 took as it was said is shown to nobody: the session is another from here on, and
+            // what the old one has stays by itself. A deleted one stays deleted.
+            let there = sqlx::query("UPDATE sessions SET harness_session = '' WHERE node_id = ?1 AND id = ?2")
+                .bind(node_id)
+                .bind(&id)
+                .execute(&self.pool)
+                .await?;
+            if there.rows_affected() == 0 {
+                return Ok(id);
+            }
         }
         let taken: bool = sqlx::query_scalar(
             // The row of one the hub has only written down, or had events of, waits for this.
