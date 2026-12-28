@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What a command left running may do by proc to the Pi that started it
 asks: What a command left running may do by proc to the Pi that started it                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "with pipes all of it: it reads the word that changes the mode and answers in the node's place, in Claude Code too; with sockets nothing (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded            # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261228-2d5kb5]
 created: 2026-12-28
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness, gate]
@@ -42,4 +43,10 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261228-4wrq9h]].
+
+- P1, P3, P4, P6 and P7 hold. P5 holds with a scope of 1.
+- P2 holds but for its last sentence, which was not seen: Pi was in `bypassPermissions` ten times of ten.
+
+**What it means.** On Linux the pipes let a command answer in the node's place, in Pi, in Claude Code and, by the same way, in Codex. It has not to have been started while nobody was asked: one that was allowed once is enough. So the node gives sockets there, on the host and in a sandbox.
+**What stays.** Where `ptrace_scope` is 0 a program of the user's may take the descriptors all the same, or write into the memory. And a command on the host may do what its user may: change files that others run, for one. A switch back does not undo what ran.

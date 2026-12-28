@@ -439,13 +439,52 @@ pub enum Proc {
     Seatbelt(mxc_sdk::v1::MxcProcess),
 }
 
+/// The node's ends of a program's stdin and stdout. On Linux they are sockets: whatever runs as the same user opens another
+/// process's pipe by `/proc/<pid>/fd`, so a command of the session's could read what the node answers there and write answers of its
+/// own (EXP-20261228-4pekn0). A socket cannot be opened so.
+struct Ends {
+    #[cfg(target_os = "linux")]
+    stdin: tokio::net::UnixStream,
+    #[cfg(target_os = "linux")]
+    stdout: tokio::net::UnixStream,
+}
+
+impl Ends {
+    /// Gives the other ends to a program that is about to start, and a pipe for its stderr.
+    fn of(command: &mut tokio::process::Command) -> std::io::Result<Self> {
+        command.stderr(std::process::Stdio::piped());
+        #[cfg(target_os = "linux")]
+        {
+            let pair = || {
+                let (ours, its) = std::os::unix::net::UnixStream::pair()?;
+                ours.set_nonblocking(true)?;
+                let its = std::process::Stdio::from(std::os::fd::OwnedFd::from(its));
+                std::io::Result::Ok((tokio::net::UnixStream::from_std(ours)?, its))
+            };
+            let ((stdin, its_in), (stdout, its_out)) = (pair()?, pair()?);
+            command.stdin(its_in).stdout(its_out);
+            Ok(Self { stdin, stdout })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+            Ok(Self {})
+        }
+    }
+}
+
 impl Child {
-    /// Of a process whose three streams are pipes.
-    fn of(mut child: tokio::process::Child) -> Self {
+    /// Of a process that was given the other ends of these. Its command has to be gone, which holds them too.
+    #[cfg_attr(target_os = "linux", allow(unused_mut))]
+    fn of(mut child: tokio::process::Child, ends: Ends) -> Self {
+        #[cfg(target_os = "linux")]
+        let Ends { stdin, stdout } = ends;
+        #[cfg(not(target_os = "linux"))]
+        let (Ends {}, stdin, stdout) = (ends, child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
         Self {
             pid: child.id().unwrap_or_default(),
-            stdin: Box::new(child.stdin.take().expect("piped")),
-            stdout: Box::new(child.stdout.take().expect("piped")),
+            stdin: Box::new(stdin),
+            stdout: Box::new(stdout),
             stderr: Box::new(child.stderr.take().expect("piped")),
             proc: Proc::Own(child),
         }

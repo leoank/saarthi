@@ -181,3 +181,6 @@ Between nodes a session still moves as it did: a fork has an id of its own and i
 **Decided by the owner on 2026-12-25**: a session does not answer the requests of those it started, as that goes round the person (5); at most 8 live at once, 3 deep (5).
 
 **What the owner might decide otherwise**, and was not asked: that a session has its socket only when its start asks for it, and not always; that an app's sessions may be prompted by its owner, which they may here.
+
+**Amended 2026-12-28**, by [[EXP-20261228-4pekn0]]: on Linux the stdin and stdout that the node holds of a session are sockets, on the host and in a sandbox. By `/proc/<pid>/fd` a command of the session's could open the pipes that they were, read the node's answers and write its own: Pi was put back into `bypassPermissions`, Claude Code into `acceptEdits`, by a command that had been allowed once.
+Where `kernel.yama.ptrace_scope` is 0 a program of the same user may still take them. macOS has no such way, and pipes.

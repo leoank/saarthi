@@ -1,9 +1,8 @@
 //! No box: the user's own login shell, with all that the user may.
 
 use std::path::PathBuf;
-use std::process::Stdio;
 
-use super::{Child, Containment, Prepared};
+use super::{Child, Containment, Ends, Prepared};
 
 /// What of its own environment a node hands a session on the host: whose it is, where, and how they are reached on this machine.
 /// All else is the login shell's to set, as in a terminal: what the node, or the app that it is embedded in, was started
@@ -61,15 +60,10 @@ impl Containment for Host {
             command.args(["-l", "-c", r#"export PATH="$0:$PATH"; exec "$@""#]);
             command.arg(at.path.join(":")).arg(program)
         };
-        let child = run
-            .args(args)
-            .current_dir(&at.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("starting {}: {e}", self.shell.display()))?;
-        Ok(Child::of(child))
+        let failed = |e| format!("starting {}: {e}", self.shell.display());
+        let ends = Ends::of(run.args(args).current_dir(&at.cwd)).map_err(failed)?;
+        let child = command.spawn().map_err(failed)?;
+        Ok(Child::of(child, ends))
     }
 }
 

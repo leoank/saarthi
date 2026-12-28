@@ -985,7 +985,8 @@ they were told with what claude read and with what the record says; `apps.rs` cu
 
 A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, `seatbelt` on macOS, through mxc with a profile of ours, or
 `bubblewrap` on Linux, by `bwrap` alone (ADR-0105). What a session may do is worked out once, as a list of rules on paths, an environment and
-a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. The node registers its profiles, and a client names one in a
+a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. On Linux a session's stdin and stdout are sockets, on
+the host too: a pipe can be opened by whatever runs as the same user (ADR-0110, [[EXP-20261228-4pekn0]]). The node registers its profiles, and a client names one in a
 spawn. One that asks for what the node cannot do is refused by its name, at a resume too, and never started with less.
 
 What holds everywhere: **no account's token of the hub's is in a session's reach**, only the dummy, for every
