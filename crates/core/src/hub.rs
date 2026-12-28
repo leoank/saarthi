@@ -25,6 +25,7 @@ use super::types::{
     SessionFilter, SessionInfo, ShellInfo, StatsInfo, TaskOutput, account, draft, grouping, history_item, named, node,
     notebooks, pending, session, stats,
 };
+use super::types::{ForkWith, StartWith};
 
 /// How long a hub that was reached may take to say who it is.
 const HELLO_IN: Duration = Duration::from_secs(12);
@@ -363,20 +364,9 @@ impl Hub {
     /// empty for the node's own login (ADR-0039). `harness` names the agent, empty for the node's first. `request_id` as for
     /// [`Hub::prompt`].
     #[allow(clippy::too_many_arguments)]
-    pub async fn spawn(
-        &self,
-        node_id: String,
-        cwd: String,
-        prompt: String,
-        model: String,
-        create: bool,
-        permission_mode: String,
-        profile: String,
-        claude_token: Option<String>,
-        labels: HashMap<String, String>,
-        harness: String,
-        request_id: String,
-    ) -> Result<String, CoreError> {
+    pub async fn spawn(&self, with: StartWith) -> Result<String, CoreError> {
+        let StartWith { node_id, cwd, prompt, model, create, .. } = with;
+        let StartWith { permission_mode, profile, claude_token, labels, harness, request_id, .. } = with;
         let mut start = self.hub.start(On::node(node_id).dir(cwd)).prompt(prompt).model(model);
         start = start.mode(permission_mode).profile(profile).labels(labels).harness(harness);
         start = start.account(claude_token.map(named).unwrap_or_default());
@@ -416,17 +406,8 @@ impl Hub {
     /// project memory carried, starting with `prompt` (empty: idle). `claude_token` as for
     /// `resume`; `labels` beside its parent's. The new session's id, and the note of what was carried.
     #[allow(clippy::too_many_arguments)]
-    pub async fn fork(
-        &self,
-        session_id: String,
-        to_node_id: String,
-        cwd: String,
-        create: bool,
-        prompt: String,
-        model: String,
-        claude_token: Option<String>,
-        labels: HashMap<String, String>,
-    ) -> Result<Resumed, CoreError> {
+    pub async fn fork(&self, with: ForkWith) -> Result<Resumed, CoreError> {
+        let ForkWith { session_id, to_node_id, cwd, create, prompt, model, claude_token, labels } = with;
         let mut fork = self.hub.session(session_id).fork().on(On::node(to_node_id).dir(cwd));
         fork = fork.prompt(prompt).model(model).account(claude_token.map(named).unwrap_or_default()).labels(labels);
         if create {

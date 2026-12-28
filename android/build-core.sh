@@ -29,3 +29,11 @@ install -m 644 "$ANEK_DEVANAGARI" android/ui/src/main/res/font/anek_devanagari.t
 cargo run --quiet -p uniffi-bindgen -- generate \
   --library target/aarch64-linux-android/release/libsaarthi_core.so \
   --language kotlin --no-format --out-dir android/core/build/generated/uniffi
+# On arm64 eight arguments go into registers, and for those that do not JNA's libffi keeps too little room beside the
+# copies of what is passed by value: one lies over another, and the call ends the app. No call has more, into the core
+# or back from it; what needs more takes a record (`StartWith`).
+if tr '\n' ' ' < android/core/build/generated/uniffi/uniffi/saarthi_core/saarthi_core.kt | grep -oE '(external fun \w+|fun callback)\([^)]*\)' |
+  awk '{ n = gsub(/`:/, "&"); if (n > 8) { print n " arguments: " $0; bad = 1 } } END { exit !bad }'; then
+  echo "a call between the app and the core has more than 8 arguments, its handle among them" >&2
+  exit 1
+fi

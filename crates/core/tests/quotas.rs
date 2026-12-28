@@ -61,11 +61,16 @@ impl Rig {
             }
         };
         let cwd = work.to_string_lossy().into_owned();
-        let none = String::new;
         let labels = [("project".to_string(), "demo".to_string())].into();
-        let work_ = Some("work".to_string());
         let session = hub
-            .spawn(at, cwd, "first".into(), none(), false, none(), none(), work_, labels, none(), none())
+            .spawn(saarthi_core::StartWith {
+                node_id: at,
+                cwd,
+                prompt: "first".into(),
+                claude_token: Some("work".into()),
+                labels,
+                ..Default::default()
+            })
             .await
             .unwrap();
         let q = v2::Quota {

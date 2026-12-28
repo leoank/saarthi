@@ -49,6 +49,7 @@ import uniffi.saarthi_core.filterToJson
 import uniffi.saarthi_core.modeWord
 import uniffi.saarthi_core.SessionCounts
 import uniffi.saarthi_core.SessionFilter
+import uniffi.saarthi_core.ForkWith
 
 /** A prompt the hub took from this phone, until the transcript echoes it. */
 data class Sent(
@@ -753,7 +754,7 @@ class AgentsModel(val conn: Connection) {
      *  memory carried; `token` null for the account it last ran under. */
     fun fork(s: SessionInfo, toNodeId: String, cwd: String, prompt: String, model: String, create: Boolean, token: String?, labels: Map<String, String>, taken: (Boolean) -> Unit, opened: (String) -> Unit) =
         conn.withHub(taken) {
-            val r = it.fork(s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token, labels)
+            val r = it.fork(ForkWith(s.id, toNodeId, cwd.trim(), create, prompt.trim(), model, token, labels))
             conn.done(r.note, "Forked")
             opened(r.sessionId)
         }

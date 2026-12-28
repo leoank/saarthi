@@ -54,6 +54,7 @@ pub use types::{
     SearchHit, SendWhen, SessionAbout, SessionCounts, SessionFilter, SessionInfo, ShellInfo, StatsGroupInfo, StatsInfo,
     StatsSplitInfo, TaskOutput,
 };
+pub use types::{ForkWith, StartWith};
 
 uniffi::setup_scaffolding!();
 

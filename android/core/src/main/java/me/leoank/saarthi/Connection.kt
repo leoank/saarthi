@@ -35,6 +35,7 @@ import uniffi.saarthi_core.WeekInfo
 import uniffi.saarthi_core.StateListener
 import uniffi.saarthi_core.demo as recordedDemo
 import uniffi.saarthi_core.shownName
+import uniffi.saarthi_core.StartWith
 
 /** How long a dropped link goes unmentioned while nothing waits on it. */
 const val QUIET_RECONNECT_MS = 4_000L
@@ -400,7 +401,7 @@ class Connection(val app: Application, val scope: CoroutineScope) {
     fun spawn(nodeId: String, cwd: String, prompt: String, model: String, create: Boolean, mode: String, profile: String, claudeToken: String?, labels: Map<String, String> = emptyMap(), harness: String = "", taken: (Boolean) -> Unit = {}, opened: (String) -> Unit) =
         withHub(taken) { h ->
             val what = listOf("start", nodeId, cwd, prompt, model, mode, profile, claudeToken, labels, harness).joinToString("\n")
-            opened(once(what) { id -> h.spawn(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id) })
+            opened(once(what) { id -> h.spawn(StartWith(nodeId, cwd.trim(), prompt.trim(), model, create, mode, profile, claudeToken, labels, harness, id)) })
         }
 
     /** Sets a token's expiry by hand; 0 goes back to a year after the hub first saw it. */
