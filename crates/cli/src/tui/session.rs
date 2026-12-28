@@ -164,7 +164,7 @@ fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
         };
         (0..high).map(row).collect()
     };
-    let across = || Line::from("─".repeat(width)).ink(t::edge());
+    let across = || Line::from("─".repeat(width)).ink(t::rule());
     let mut out = Vec::new();
     if let Some(columns) = table_columns(of.clone(), width as u32, GAP as u32) {
         let row = |cells: &[markdown::TableCell], base: Style| {
@@ -220,7 +220,7 @@ fn markdown(text: &str, width: usize) -> Vec<Line<'static>> {
                 Span::styled("│ ", t::edge()),
             )),
             BlockKind::Table => out.extend(b.table.iter().flat_map(|of| table(of, width))),
-            BlockKind::Rule => out.push(Line::from("─".repeat(width)).ink(t::edge())),
+            BlockKind::Rule => out.push(Line::from("─".repeat(width)).ink(t::rule())),
             BlockKind::Code => {
                 // On its own ground as wide as the text's, a cell in from its edge.
                 for l in b.text.lines() {
