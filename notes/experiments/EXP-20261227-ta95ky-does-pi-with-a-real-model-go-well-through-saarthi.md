@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Does Pi with a real model go well through saarthi
 asks: "Pi was only ever tried with a stand-in for a model: does a real one hold, refuse, stop, resume, fork and count through a released hub and node?"                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "yes (draft): held, refused, stopped, resumed, forked and counted as built; not in a sandbox, where neither the provider nor its address is known"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-eza01j]
 created: 2026-12-27
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -40,5 +41,13 @@ Sessions, a folder and a label (`trial=pi`) of its own; each session is ended by
 P1 to P5 hold: Pi can be offered to the owner for work. P8 failing in the predicted way is a gap to be closed by a decision, and not a fault.
 
 ## Runs
+[[RUN-20261228-006wpr]], with what each step gave.
 
 ## Conclusion
+*A draft, for the owner to approve.* P1 to P5 hold, so Pi can be offered for work on the host with a model of one's own. P2's doubt did not come true: the model tried nothing else. P6 holds. P7: `medium` was never asked for; the session ran at `high`, and says so.
+
+P8 holds in that it does not work, and fails in the words: what is said is Pi's own, of providers and a login, and nobody would think of the sandbox. Behind it is a second wall, the machine's own address, that no list may open.
+
+Two things follow:
+- **A model of one's own has to be an account of the hub's** to be there in a sandbox and on every machine: the relay is the way out that a sandbox has. ADR-0108 has Anthropic, OpenAI and Google; it needs a fourth kind, a server that speaks OpenAI's completions at an address that the owner gives (E4). Until then a start of Pi in a sandbox should say why it cannot be.
+- **A session whose model has not answered for a while should say so**, whichever agent it is.
