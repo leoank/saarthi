@@ -292,6 +292,16 @@ fn scene(name: &str, now: i64) -> (State, Option<Arc<saarthi_core::opened::Opene
         return (s, None);
     }
     let o = talk(now);
+    if name == "code" {
+        let text = "What is left goes out the oldest first:\n\n```rust\n/// What is left to send, the oldest first.\nfn next(&self, now: u64) -> Option<Job> {\n    let job = self.jobs.iter().find(|j| j.tried + 60 <= now)?;\n    log::info!(\"again {} at {}\", job.name, job.sent); // from where it stopped\n    Some(job.clone())\n}\n```";
+        let diff = "=== src/queue.rs\n@@ -41,4 +41,5 @@\n     fn left(&self) -> Result<usize> {\n-        let left = self.pending.len();\n+        let left = self.on_disk()?.len(); // these go on where they stopped\n+        self.say(\"retry\", left, 12)?;\n         Ok(left)\n     }";
+        o.view().push(vec![
+            item(now, 20, Role::Assistant, text),
+            call(now, 21, ToolKind::Read, "Read", "/home/maya/work/parcel/src/days.py", said("     1\t# One line for each day, the last at the foot.\n     2\tdef days(path, most=30):\n     3\t    return \"\\n\".join(rows[-most:])")),
+            call(now, 22, ToolKind::Shell, "Bash", "cd ~/quill && cargo test -p quill upload -- --nocapture 2>&1 | tail -40", said("test result: ok. 12 passed")),
+            call(now, 23, ToolKind::Edit, "Edit", "/home/maya/work/parcel/src/queue.rs", Some(ToolResult { text: "ok".into(), diff: Some(diff.into()), ..Default::default() })),
+        ]);
+    }
     if name == "table" {
         let text = "Three ways, each with what it costs:\n\n| Way | Written | Read again | Lost at worst |\n|---|---|---|---|\n| a log, synced at each part | 4 ms | 90 ms | nothing |\n| a log, synced every second | 0.1 ms | 90 ms | a second of parts |\n| the list, written whole | 60 ms | **12 ms** | nothing |";
         o.view().push(vec![item(now, 20, Role::Assistant, text)]);
@@ -315,6 +325,25 @@ fn scene(name: &str, now: i64) -> (State, Option<Arc<saarthi_core::opened::Opene
                 tool_name: "AskUserQuestion".into(),
                 question: true,
                 questions: vec![q],
+                created_ms: now - M,
+                ..Default::default()
+            },
+        });
+    }
+    if name.starts_with("allow") {
+        let edit = "- let mut left = self.pending.len();\n+ let mut left = self.on_disk()?.len();\n+ self.say(\"retry\", left, 12)?; // these go on where they stopped";
+        let sh = "set -euo pipefail\nexport RELEASE=2.4\nfor t in aarch64-apple-darwin x86_64-unknown-linux-gnu; do\n  tar -C \"target/$t/release\" -czf \"dist/quill-$t.tgz\" quill\ndone\ncurl -fsS -T dist/quill.tgz \"https://files.example.org/$RELEASE/\" # the last step\nsudo rm -rf /srv/quill/old";
+        let is_edit = name == "allowedit";
+        s.apply(Change::PendingOpened {
+            pending: PendingInfo {
+                node_id: "h".into(),
+                id: "p3".into(),
+                session_id: "s1".into(),
+                kind: if is_edit { ToolKind::Edit } else { ToolKind::Shell },
+                tool_name: if is_edit { "Edit" } else { "Bash" }.into(),
+                summary: if is_edit { "/home/maya/work/parcel/src/queue.rs" } else { sh }.into(),
+                change: is_edit.then(|| edit.into()),
+                about: "Build and publish 2.4".into(),
                 created_ms: now - M,
                 ..Default::default()
             },
@@ -477,6 +506,9 @@ fn write_the_cells() {
         "models",
         "models-typed",
         "table",
+        "code",
+        "allow",
+        "allowedit",
     ] {
         all.extend(SIZES.map(|(w, h)| (n.to_string(), w, h)));
     }
@@ -491,7 +523,23 @@ fn write_the_cells() {
     ] {
         all.push((n.into(), w, h));
     }
-    for (name, w, h) in all {
+    let depth = |d| move || theme::Look::of(Some("dusk"), true, d, told).unwrap();
+    let day = |d| move || theme::Look::of(Some("day"), true, d, told).unwrap();
+    let (full, few, none) = (theme::Depth::Full, theme::Depth::Sixteen, theme::Depth::None);
+    let looks: [(&str, Box<dyn Fn() -> theme::Look>); 6] = [
+        ("-dusk", Box::new(depth(full))),
+        ("-day", Box::new(day(full))),
+        ("16-dusk_101010", Box::new(depth(few))),
+        ("16-day_ffffff", Box::new(day(few))),
+        ("none-dusk_101010", Box::new(depth(none))),
+        ("none-day_ffffff", Box::new(day(none))),
+    ];
+    // Code in each look, all else in one.
+    let all = all.into_iter().map(|a| (a, 0)).chain(
+        (1..looks.len()).flat_map(|n| ["code", "allow", "allowedit"].map(|name| ((name.to_string(), 120, 40), n))),
+    );
+    for ((name, w, h), n) in all {
+        theme::set(looks[n].1());
         let (of, way) = match name.rsplit_once('-') {
             Some((of, "rows")) => (of, crate::tui::prompt::Way::Rows),
             Some((of, "block")) => (of, crate::tui::prompt::Way::Block),
@@ -503,6 +551,7 @@ fn write_the_cells() {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
         for _ in 0..2 {
             t.draw(|f| draw(f, &s, talk.as_deref(), None, now)).unwrap();
+            crate::tui::code::read_all();
         }
         let buf = t.backend().buffer();
         let rows: Vec<Vec<serde_json::Value>> = (0..h)
@@ -516,7 +565,7 @@ fn write_the_cells() {
             })
             .collect();
         std::fs::write(
-            format!("{dir}/{name}-dusk-{w}x{h}.json"),
+            format!("{dir}/{name}{}-{w}x{h}.json", looks[n].0),
             serde_json::to_string(&serde_json::json!({ "w": w, "h": h, "rows": rows })).unwrap(),
         )
         .unwrap();
