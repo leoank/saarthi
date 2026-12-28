@@ -1,6 +1,7 @@
 //! Who is at the other end of a connection to the hook port (ADR-0115): only this user's programs may post there, and no web
 //! page in their browser. The system says whose program has the other end ([[EXP-20261226-sazn08]]), so no hook has a word in it.
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
@@ -24,8 +25,11 @@ pub async fn serve(listener: TcpListener, app: Router) -> std::io::Result<()> {
     serve_by(listener, app, look).await
 }
 
-/// Says whose program has the first end of a connection to the second.
-type Look = fn(SocketAddr, SocketAddr) -> Caller;
+/// The two ends of a connection, that of its caller first.
+type Between = (SocketAddr, SocketAddr);
+
+/// Says of each connection whose program has its first end.
+type Look = fn(&[Between]) -> Vec<Caller>;
 
 async fn serve_by(listener: TcpListener, app: Router, look: Look) -> std::io::Result<()> {
     let listener = listener.into_std()?;
@@ -46,42 +50,53 @@ async fn take(
     look: Look,
 ) {
     let Ok(mut listener) = TcpListener::from_std(listener) else { return };
+    let over = taken.clone();
     let tells = can_be_told().await;
     if !tells {
         tracing::warn!("the system does not say whose a connection is: every user of this machine can post hooks here");
     }
     #[cfg(target_os = "macos")]
     if tells {
-        tokio::spawn(others_are_told(look));
+        tokio::spawn(others_are_told(system::users));
     }
-    loop {
-        let (stream, from) = tokio::select! {
-            () = taken.closed() => return,
-            // As axum's own: what cannot be taken now is tried again.
-            next = Listener::accept(&mut listener) => next,
-        };
-        let taken = taken.clone();
-        let pass = move || {
-            // Its own address here, which the listener's need not name.
-            let caller = match stream.local_addr() {
-                Ok(at) if tells => match look(from, at) {
-                    // One that was broken off while it was looked for has left its port to anybody.
-                    _ if stream.peer_addr().is_err() => Caller::Untold,
-                    caller => caller,
-                },
-                _ if tells => Caller::Untold,
-                _ => Caller::Ours,
-            };
+    let (waits, waiting) = std::sync::mpsc::channel::<(TcpStream, SocketAddr)>();
+    let answer = move |some: Vec<(TcpStream, SocketAddr)>| {
+        // Its own address here, which the listener's need not name.
+        let (some, ends): (Vec<_>, Vec<_>) = some
+            .into_iter()
+            .filter_map(|(stream, from)| Some(((from, stream.local_addr().ok()?), stream)))
+            .map(|(e, s)| (s, e))
+            .unzip();
+        let callers = if tells { look(&ends) } else { vec![Caller::Ours; ends.len()] };
+        for (stream, caller) in some.into_iter().zip(callers) {
+            // One that was broken off while it was looked for has left its port to anybody.
+            let caller = if tells && stream.peer_addr().is_err() { Caller::Untold } else { caller };
             if let Ok(stream) = stream.into_std() {
                 let _ = taken.send((stream, caller));
             }
+        }
+    };
+    // Linux forgets, and is asked for each alone as it is taken. A Mac forgets nothing, and its look takes longer than others who
+    // connect should wait: one thread does it, for all at once that came since it began with the last. So whoever makes many
+    // connections has one core busy, and keeps nobody waiting for longer than two looks.
+    if !cfg!(target_os = "linux") {
+        let answer = answer.clone();
+        tokio::task::spawn_blocking(move || {
+            while let Ok(first) = waiting.recv() {
+                answer(std::iter::once(first).chain(waiting.try_iter()).collect());
+            }
+        });
+    }
+    loop {
+        let next = tokio::select! {
+            () = over.closed() => return,
+            // As axum's own: what cannot be taken now is tried again.
+            next = Listener::accept(&mut listener) => next,
         };
-        // Linux forgets, and is asked for this one alone. A Mac forgets nothing, and its list takes longer than others who connect should
-        // wait.
         if cfg!(target_os = "linux") {
-            pass();
+            answer(vec![next]);
         } else {
-            tokio::task::spawn_blocking(pass);
+            let _ = waits.send(next);
         }
     }
 }
@@ -176,32 +191,73 @@ async fn can_be_told() -> bool {
         let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
         let at = listener.local_addr().ok()?;
         let from = TcpStream::connect(at).await.ok()?;
-        Some(look(from.local_addr().ok()?, at) == Caller::Ours)
+        Some(look(&[(from.local_addr().ok()?, at)]) == [Caller::Ours])
     };
     tried.await.unwrap_or(false)
 }
 
-/// Says in the log when the system tells this node of its own connections alone, as macOS 27 does to some programs: tried with a
-/// program that every Mac has. Nothing is opened by it, as a stranger could bring it about.
+/// What the system told of a connection that another program made.
 #[cfg(target_os = "macos")]
-async fn others_are_told(look: Look) {
-    let tried = async {
-        let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
-        let at = listener.local_addr().ok()?;
-        let mut other = tokio::process::Command::new("/usr/bin/curl");
-        other.args(["-s", "-m", "30", "--noproxy", "*", &format!("http://{at}/")]).kill_on_drop(true);
-        let _other = other.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn().ok()?;
-        let (_held, from) = tokio::time::timeout(Duration::from_secs(30), listener.accept()).await.ok()?.ok()?;
-        tokio::task::spawn_blocking(move || (look(from, at), system::user(from, at).is_some())).await.ok()
-    };
-    match tried.await {
-        Some((Caller::Untold, _)) => tracing::error!(
+#[derive(Debug, PartialEq)]
+enum Told {
+    Listed,
+    /// Its program names it, when it is asked.
+    Held,
+    Nothing,
+}
+
+/// Says in the log when the system tells this node of its own connections alone, as macOS 27 does to some programs: tried with a
+/// program that every Mac has. Nothing is opened by it, whatever comes of it.
+#[cfg(target_os = "macos")]
+async fn others_are_told(users: fn(&[Between]) -> Vec<Option<u32>>) {
+    match tried(users, |pid| system::sockets(pid).collect()).await {
+        Some(Told::Nothing) => tracing::error!(
             "the system does not tell this node whose the connections of other programs are: every hook is refused, so \
              sessions here ask nobody through saarthi and have no question tool"
         ),
-        Some((_, false)) => tracing::info!("the system lists no connection of another program: each program is asked"),
-        _ => {}
+        Some(Told::Held) => {
+            tracing::info!("the system lists no connection of another program: each program is asked")
+        }
+        Some(Told::Listed) | None => {}
     }
+}
+
+/// Of the very program that is started here: who else connects has no part in it. None when nothing could be tried.
+#[cfg(target_os = "macos")]
+async fn tried(users: fn(&[Between]) -> Vec<Option<u32>>, sockets: fn(i32) -> Vec<(End, End)>) -> Option<Told> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.ok()?;
+    let at = listener.local_addr().ok()?;
+    let mut other = tokio::process::Command::new("/usr/bin/curl");
+    // `-q` first: without what the person has in ~/.curlrc.
+    other.args(["-q", "-s", "-m", "60", "--noproxy", "*", &format!("http://{at}/")]).kill_on_drop(true);
+    let mut other = other.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn().ok()?;
+    let pid = other.id()? as i32;
+    // It is held by not being answered. Any may be its own of those that come.
+    let (mut came, mut held) = (Vec::new(), Vec::new());
+    let until = tokio::time::Instant::now() + Duration::from_secs(20);
+    while tokio::time::Instant::now() < until {
+        while let Ok(Ok((stream, from))) = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await {
+            came.push((from, at));
+            held.push(stream);
+            if came.len() > 100 {
+                return None;
+            }
+        }
+        let its = tokio::task::spawn_blocking(move || sockets(pid)).await.ok()?;
+        if let Some((from, _)) = its.into_iter().find(|(_, to)| *to == plain(at)) {
+            let listed = users(&[(from.into(), at)]) != [None];
+            return Some(if listed { Told::Listed } else { Told::Held });
+        }
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        if users(&came).contains(&Some(me)) {
+            return Some(Told::Listed);
+        }
+        if other.try_wait().ok()?.is_some() {
+            return None;
+        }
+    }
+    (!came.is_empty()).then_some(Told::Nothing)
 }
 
 /// Lets a request pass that a program of this user's sent. What cannot be told is refused: a stranger could post and go too.
@@ -222,24 +278,30 @@ async fn ours_only(ConnectInfo(caller): ConnectInfo<Caller>, request: Request, n
     StatusCode::FORBIDDEN.into_response()
 }
 
-/// Whose program has the end `from` of a connection to `at` on this machine.
-fn look(from: SocketAddr, at: SocketAddr) -> Caller {
-    whose(system::user(from, at), from, at)
+/// Whose programs have the callers' ends of these connections to this machine.
+fn look(all: &[Between]) -> Vec<Caller> {
+    whose(system::users(all), all)
 }
 
-/// By the user that the system named for it. Where it named none, one of this user's programs may be found to hold it.
-fn whose(user: Option<u32>, from: SocketAddr, at: SocketAddr) -> Caller {
+/// By the users that the system named for them. Where it named none, one of this user's programs may be found to hold it.
+fn whose(users: Vec<Option<u32>>, all: &[Between]) -> Vec<Caller> {
     // SAFETY: it takes nothing and cannot fail.
     let me = unsafe { libc::geteuid() };
-    match user {
+    // Of all of them at once, and only where it is wanted.
+    let held = if users.contains(&None) { system::held(me) } else { Default::default() };
+    let whose = |(user, (from, at)): (Option<u32>, &Between)| match user {
         Some(user) if user == me => Caller::Ours,
         Some(_) => Caller::Another,
-        None if system::holds(me, from, at) => Caller::Ours,
+        None if held.contains(&(plain(*from), plain(*at))) => Caller::Ours,
         None => Caller::Untold,
-    }
+    };
+    users.into_iter().zip(all).map(whose).collect()
 }
 
-fn plain(at: SocketAddr) -> (IpAddr, u16) {
+/// An address and a port, however it is written.
+type End = (IpAddr, u16);
+
+fn plain(at: SocketAddr) -> End {
     (at.ip().to_canonical(), at.port())
 }
 
@@ -249,17 +311,21 @@ mod system {
 
     use super::*;
 
-    /// The user of the socket with these ends, its own first. What is left of one whose program is gone has none once this side
-    /// has said that it knows, 40 ms later, and before Linux 6.17 at once: it says 0, for root, and has no inode.
-    pub fn user(from: SocketAddr, at: SocketAddr) -> Option<u32> {
-        let (from, at) = (plain(from), plain(at));
-        let (user, inode) = asked(from, at).or_else(|| (0..3).find_map(|_| listed(from, at)))?;
-        (user != 0 || inode != 0).then_some(user)
+    pub fn users(all: &[Between]) -> Vec<Option<u32>> {
+        all.iter().map(|(from, at)| user(*from, *at)).collect()
     }
 
     /// The system says it of every program alike.
-    pub fn holds(_: u32, _: SocketAddr, _: SocketAddr) -> bool {
-        false
+    pub fn held(_: u32) -> HashSet<(End, End)> {
+        HashSet::new()
+    }
+
+    /// The user of the socket with these ends, its own first. What is left of one whose program is gone has none once this side
+    /// has said that it knows, 40 ms later, and before Linux 6.17 at once: it says 0, for root, and has no inode.
+    fn user(from: SocketAddr, at: SocketAddr) -> Option<u32> {
+        let (from, at) = (plain(from), plain(at));
+        let (user, inode) = asked(from, at).or_else(|| (0..3).find_map(|_| listed(from, at)))?;
+        (user != 0 || inode != 0).then_some(user)
     }
 
     /// The user and the inode by a question for this one (`sock_diag(7)`): an `inet_diag_req_v2`, answered by an `inet_diag_msg`.
@@ -368,16 +434,16 @@ mod system {
     const ENDS: u32 = 0x10;
     const LISTED_ENDS: Ends = Ends { version: 44, own: (64, 18), theirs: (48, 16) };
 
-    pub fn user(from: SocketAddr, at: SocketAddr) -> Option<u32> {
-        ends(&list(), (plain(from), plain(at)))
+    pub fn users(all: &[Between]) -> Vec<Option<u32>> {
+        let listed = listed(&list());
+        all.iter().map(|(from, at)| listed.get(&(plain(*from), plain(*at))).copied()).collect()
     }
 
-    /// Whether a program of `user`'s has this end open, by `libproc.h`: each of them is asked for its sockets, 3 ms for 550
-    /// programs. The list knows those that are gone too, and so goes before it; macOS 27 gives some
+    /// The ends, its own first, of each socket that a program of `user`'s has open, by `libproc.h`: each of them is asked for its
+    /// sockets, 3 ms for 550 programs. The list knows those that are gone too, and so goes before it; macOS 27 gives some
     /// programs their own connections alone, by a rule that is not known ([[EXP-20261228-r1475x]]).
-    pub fn holds(user: u32, from: SocketAddr, at: SocketAddr) -> bool {
-        let wanted = (plain(from), plain(at));
-        programs(user).into_iter().any(|pid| sockets(pid).any(|socket| socket == wanted))
+    pub fn held(user: u32) -> HashSet<(End, End)> {
+        programs(user).into_iter().flat_map(sockets).collect()
     }
 
     const OF_A_USER: u32 = 4; // PROC_UID_ONLY
@@ -412,7 +478,7 @@ mod system {
     }
 
     /// The ends of a program's TCP sockets, its own first.
-    fn sockets(pid: i32) -> impl Iterator<Item = ((IpAddr, u16), (IpAddr, u16))> {
+    pub fn sockets(pid: i32) -> impl Iterator<Item = (End, End)> {
         // SAFETY: as above.
         let open = told::<libc::proc_fdinfo>(move |to, size| unsafe {
             libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, to, size)
@@ -438,7 +504,7 @@ mod system {
     }
 
     impl Ends {
-        fn of(&self, part: &[u8]) -> Option<((IpAddr, u16), (IpAddr, u16))> {
+        fn of(&self, part: &[u8]) -> Option<(End, End)> {
             let v4 = match part.get(self.version)? & 3 {
                 0 => return None,
                 version => version & 1 == 1,
@@ -470,33 +536,44 @@ mod system {
         all
     }
 
-    /// The user of the socket with these ends, its own first.
-    fn ends(all: &[u8], wanted: ((IpAddr, u16), (IpAddr, u16))) -> Option<u32> {
+    /// The user of each socket in the list, by its ends, its own first.
+    fn listed(all: &[u8]) -> HashMap<(End, End), u32> {
         let number = |at: usize| Some(u32::from_ne_bytes(all.get(at..at + 4)?.try_into().ok()?));
         let after = |at: usize, len: u32| at + (len as usize).next_multiple_of(8);
-        let mut at = after(0, number(0)?);
-        let mut found = false;
-        loop {
-            let (len, kind) = (number(at)?, number(at + 4)?);
-            let part = all.get(at..at + len as usize).filter(|p| p.len() >= 8)?;
-            match kind {
-                ENDS => found = LISTED_ENDS.of(part) == Some(wanted),
-                SOCKET if found => return number(at + USER),
-                _ => {}
+        let (mut users, mut ends) = (HashMap::new(), None);
+        let mut walk = || {
+            let mut at = after(0, number(0)?);
+            loop {
+                let (len, kind) = (number(at)?, number(at + 4)?);
+                let part = all.get(at..at + len as usize).filter(|p| p.len() >= 8)?;
+                match kind {
+                    ENDS => ends = LISTED_ENDS.of(part),
+                    SOCKET => {
+                        if let Some(ends) = ends.take() {
+                            users.entry(ends).or_insert(number(at + USER)?);
+                        }
+                    }
+                    _ => {}
+                }
+                at = after(at, len);
             }
-            at = after(at, len);
-        }
+        };
+        // It has no other end than that of the list.
+        let _: Option<()> = walk();
+        users
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod system {
-    pub fn user(_: super::SocketAddr, _: super::SocketAddr) -> Option<u32> {
-        None
+    use super::*;
+
+    pub fn users(all: &[Between]) -> Vec<Option<u32>> {
+        vec![None; all.len()]
     }
 
-    pub fn holds(_: u32, _: super::SocketAddr, _: super::SocketAddr) -> bool {
-        false
+    pub fn held(_: u32) -> HashSet<(End, End)> {
+        HashSet::new()
     }
 }
 
@@ -550,10 +627,53 @@ mod tests {
         assert!(heard.is_ok(), "{} of 200", sessions.snapshot().await.len());
     }
 
+    #[cfg(target_os = "macos")]
+    fn holds(user: u32, from: SocketAddr, at: SocketAddr) -> bool {
+        system::held(user).contains(&(plain(from), plain(at)))
+    }
+
+    /// Whoever makes many connections has one look done for all that wait, and not one for each beside the others.
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn one_look_is_done_at_a_time_for_all_that_wait() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        static AT_ONCE: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+        static LOOKS: AtomicUsize = AtomicUsize::new(0);
+        let slow: Look = |all| {
+            MOST.fetch_max(AT_ONCE.fetch_add(1, SeqCst) + 1, SeqCst);
+            LOOKS.fetch_add(1, SeqCst);
+            std::thread::sleep(Duration::from_millis(50));
+            AT_ONCE.fetch_sub(1, SeqCst);
+            vec![Caller::Ours; all.len()]
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let app = Router::new().route("/", axum::routing::get(|| async { "heard" }));
+        tokio::spawn(serve_by(listener, app, slow));
+        let mut all = tokio::task::JoinSet::new();
+        for _ in 0..100 {
+            all.spawn(async move { reqwest::get(format!("http://{at}/")).await.unwrap().text().await.unwrap() });
+        }
+        assert!(all.join_all().await.iter().all(|said| said == "heard"));
+        let (most, looks) = (MOST.load(SeqCst), LOOKS.load(SeqCst));
+        assert!(most == 1 && looks < 50, "{looks} looks, {most} at once");
+    }
+
+    /// The trial by another program says what is so, whoever connects beside it.
+    #[cfg(target_os = "macos")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_is_told_of_another_program_is_found_out() {
+        let sockets = |pid| system::sockets(pid).collect();
+        assert_eq!(tried(system::users, sockets).await, Some(Told::Listed));
+        assert_eq!(tried(|all| vec![None; all.len()], sockets).await, Some(Told::Held));
+        assert_eq!(tried(system::users, |_| Vec::new()).await, Some(Told::Listed));
+    }
+
     /// As on macOS 27, whose list may have no connection of another program for this one. That system is played here:
     /// nothing is ever found in the list.
     #[cfg(target_os = "macos")]
-    const HIDES: Look = |from, at| whose(None, from, at);
+    const HIDES: Look = |all| whose(vec![None; all.len()], all);
 
     #[cfg(target_os = "macos")]
     #[tokio::test(flavor = "multi_thread")]
@@ -587,16 +707,20 @@ mod tests {
             let to = format!("http://{}/", SocketAddr::from(plain(at)));
             let mut other = other.args(["-s", "-g", "-m", "60", &to]).kill_on_drop(true).spawn().unwrap();
             let (taken, from) = listener.accept().await.unwrap();
-            assert!(system::holds(me, from, at), "{here}");
-            assert_eq!(system::user(from, at), Some(me), "{here}: as the list says");
+            assert!(holds(me, from, at), "{here}");
+            assert_eq!(system::users(&[(from, at)]), [Some(me)], "{here}: as the list says");
             for stranger in [0, me + 1] {
-                assert!(!system::holds(stranger, from, at), "{here}");
+                assert!(!holds(stranger, from, at), "{here}");
             }
             let mut third = from;
             third.set_port(if from.port() == 1 { 2 } else { 1 });
-            assert_eq!((HIDES(third, at), HIDES(from, third)), (Caller::Untold, Caller::Untold), "{here}");
+            assert_eq!(
+                HIDES(&[(third, at), (from, at), (from, third)]),
+                [Caller::Untold, Caller::Ours, Caller::Untold],
+                "{here}"
+            );
             other.kill().await.unwrap();
-            assert!(!system::holds(me, from, at), "{here}: its program is gone");
+            assert!(!holds(me, from, at), "{here}: its program is gone");
             drop(taken);
         }
     }
@@ -619,7 +743,7 @@ mod tests {
             other.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
             let mut other = other.stderr(std::process::Stdio::null()).spawn().unwrap();
             let (taken, from) = listener.accept().unwrap();
-            assert!(system::holds(me, from, at), "{here}");
+            assert!(holds(me, from, at), "{here}");
             let hard = libc::linger { l_onoff: 1, l_linger: 0 };
             // SAFETY: `hard` is as long as is said.
             let set = unsafe {
@@ -632,7 +756,7 @@ mod tests {
             let mut said = String::new();
             std::io::BufReader::new(other.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
             assert_eq!(said, "x\n", "{here}: it has it open still");
-            assert!(!system::holds(me, from, at), "{here}");
+            assert!(!holds(me, from, at), "{here}");
             other.kill().unwrap();
             other.wait().unwrap();
         }
@@ -646,10 +770,14 @@ mod tests {
             let at = listener.local_addr().unwrap();
             let from = tokio::net::TcpStream::connect(at).await.unwrap();
             let (_taken, seen) = listener.accept().await.unwrap();
-            assert_eq!(look(seen, at), Caller::Ours, "{here}");
+            assert_eq!(look(&[(seen, at)]), [Caller::Ours], "{here}");
             let mut other = seen;
             other.set_port(if seen.port() == 1 { 2 } else { 1 });
-            assert_eq!((look(other, at), look(seen, other)), (Caller::Untold, Caller::Untold), "{here}");
+            assert_eq!(
+                look(&[(other, at), (seen, other), (seen, at)]),
+                [Caller::Untold, Caller::Untold, Caller::Ours],
+                "{here}"
+            );
             drop(from);
         }
     }
