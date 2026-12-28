@@ -13,6 +13,7 @@ mod go_on;
 mod history;
 mod input;
 mod machines;
+mod models;
 mod project;
 mod screen;
 mod select;
@@ -37,12 +38,13 @@ pub use agents::Row;
 use answer::{answer, answered};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
-pub use form::{Field, NewForm, form_account};
+pub use form::{Field, NewForm};
 use go_on::GoOn;
 pub use go_on::refused;
 pub use history::History;
 pub use input::Purpose;
 use input::input;
+pub use models::ModelsOf;
 pub use project::Projects;
 #[cfg(test)]
 pub use screen::SETTLES;
@@ -112,13 +114,14 @@ pub enum Mode {
     Agents {
         at: usize,
     },
-    /// The model an open session replies with, picked from [`State::session_choices`], and
+    /// The model an open session replies with, picked from [`State::session_models`] or typed, and
     /// its thinking effort from the efforts that model takes (item 29, ADR-0093).
     Model {
         node: String,
         session: String,
         at: usize,
         effort: usize,
+        typed: String,
     },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
     Account {
@@ -157,7 +160,7 @@ pub enum Mode {
         node: String,
         at: usize,
     },
-    /// An account's default model, from [`State::model_choices`] (ADR-0093).
+    /// An account's default model, from [`State::account_models`] (ADR-0093).
     AccountModel {
         name: String,
         at: usize,
@@ -281,6 +284,8 @@ pub struct State {
     /// What folders would run, as their machines last said, and the one that is looked at.
     pub folders: HashMap<Place, FolderInfo>,
     pub trust: Option<TrustView>,
+    /// The models that a form or a sheet asked for; nothing yet of those whose answer is on its way.
+    pub models: HashMap<ModelsOf, Option<saarthi_core::models::ModelList>>,
     /// The one that a form asked for last.
     pub form_looked: Option<Place>,
     /// Those that ran when their folder was trusted from here, with what they went without.
@@ -528,7 +533,7 @@ impl State {
             }
             Mode::New(form) => self.new_form(form, key),
             Mode::Agents { at } => self.team_key(at, key),
-            Mode::Model { node, session, at, effort } => self.model_key(node, session, at, effort, key),
+            Mode::Model { node, session, at, effort, typed } => self.model_key((node, session), at, effort, typed, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
             Mode::Trust => self.trust_key(key),
             Mode::GoOn(g) => self.go_on_key(g, key),

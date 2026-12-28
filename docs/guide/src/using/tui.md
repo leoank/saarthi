@@ -296,7 +296,7 @@ at once.
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
 | | (what cannot be done) | a key for something the session does not take from here, such as an interrupt, another mode or another model for a plain `claude`, says so |
-| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model its account can use) and its thinking effort (←→: those the model takes, of low, medium, high, xhigh, max) |
+| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model that its account, or its agent on that machine, has) and its thinking effort (←→: those the model takes). Where they cannot be listed it says why, and a line takes a model's name |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Ctrl-R | after a turn that was refused at a [quota](../setup/hub.md#quotas): ↑↓ how it goes on, ←→ to how much the quota is raised, Enter |
@@ -326,7 +326,7 @@ at once.
 | | `m` | the model its sessions start on |
 | Agents, an open session, a new one | `T`, Ctrl-S | what the folder's own settings would run, and to trust them |
 | anywhere | `1`–`5`, Tab, Shift-Tab | Agents, History, Machines, Accounts, Stats |
-| | `n` | start a session: machine, folder (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice |
+| | `n` | start a session: machine, folder (made if missing), prompt, model, permissions, account and project, and the sandbox of an [agent that needs one](../setup/node.md#codex); ←→ changes a choice. The models are those of the agent, the machine and the account that the form names, the default with the model that it is now; where nobody can list them, type a name |
 | | `r` | reload everything, in the background, a spinner on the status line until it comes |
 | | `?` | every key, for every screen, the one you are on first; ↑↓ PgUp PgDn scroll it, Esc closes it |
 | | `q` | quit (Ctrl-C from a session) |

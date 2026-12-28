@@ -100,7 +100,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 1;
             popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
-        Mode::Model { session, at, effort, .. } => model_overlay(f, s, session, *at, *effort),
+        Mode::Model { session, at, effort, typed, .. } => model_overlay(f, s, session, *at, *effort, typed),
         Mode::Account { at, .. } => {
             let lines = choices(s.live.accounts.iter().map(|a| a.name.clone()), *at, inside(f, 60));
             let h = lines.len() as u16 + 1;
@@ -151,7 +151,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         }
         Mode::AccountModel { name, at } => {
             let room = f.area().height.saturating_sub(6) as usize;
-            let lines = model_lines(&s.model_choices(name), *at, room, inside(f, 60));
+            let lines = model_lines(&s.account_models(name), *at, room, inside(f, 60));
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::MODEL), &format!("{name} starts on"), lines, 60, h);
         }
@@ -167,24 +167,43 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
 }
 
 /// An open session's model and thinking effort.
-fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize) {
-    let choices = s.session_choices(session);
-    let room = f.area().height.saturating_sub(8) as usize;
-    let mut lines = model_lines(&choices, at, room, inside(f, 60));
+fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize, typed: &str) {
+    let width = inside(f, 60);
+    let Some((choices, unlisted)) = s.session_models(session) else {
+        let lines = vec![Line::from("  asking which there are…").ink(t::dim())];
+        return popup(f, s, Some(t::MODEL), "reply with", lines, 60, 2);
+    };
+    let mut under = Vec::new();
+    let named = at >= choices.len();
+    if !unlisted.is_empty() {
+        let name = prompt::typed(typed, "a model's name", width.saturating_sub(3), 1);
+        for mut l in name {
+            l.spans.insert(0, Span::raw(" "));
+            if !named {
+                l.spans.retain(|s| s.content != t::CURSOR);
+            }
+            under.push(t::pick(named, l, width));
+        }
+        under.extend(crate::tui::session::wrap(&[(format!("  {unlisted}"), t::soft())], width, 2));
+    }
     // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
     // model takes (ADR-0093)
-    lines.push(Line::from(""));
-    let mut spans = vec![Span::styled("  effort ", t::dim())];
-    let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
-    if efforts.is_empty() {
-        spans.push(Span::styled(" none: this model does not think ", t::dim()));
+    if let Some(c) = choices.get(at) {
+        under.push(Line::from(""));
+        let mut spans = vec![Span::styled("  effort ", t::dim())];
+        if c.efforts.is_empty() {
+            spans.push(Span::styled(" none: this model does not think ", t::dim()));
+        }
+        for (k, e) in c.efforts.iter().enumerate() {
+            let on = k == effort;
+            spans.push(t::mark(on));
+            spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
+        }
+        under.push(Line::from(spans));
     }
-    for (k, e) in efforts.iter().enumerate() {
-        let on = k == effort;
-        spans.push(t::mark(on));
-        spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
-    }
-    lines.push(Line::from(spans));
+    let room = f.area().height.saturating_sub(6) as usize;
+    let mut lines = model_lines(choices, at.min(choices.len()), room.saturating_sub(under.len()), width);
+    lines.extend(under);
     let h = lines.len() as u16 + 1;
     popup(f, s, Some(t::MODEL), "reply with", lines, 60, h);
 }

@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 use super::CALL;
 use super::actions::{Did, done};
-use super::state::{Action, DraftKey, Place, Projects, State};
+use super::state::{Action, DraftKey, ModelsOf, Place, Projects, State};
 
 /// What a load run in the background brought back, for the loop to apply: the history's
 /// pages and searches, and the statistics, so the screen keeps answering keys while the hub
@@ -52,6 +52,11 @@ pub(super) enum Loaded {
         at: Place,
         got: Box<Result<(FolderInfo, bool), String>>,
         gave: Option<bool>,
+    },
+    /// Which models there are.
+    Models {
+        of: ModelsOf,
+        got: Result<saarthi_core::models::ModelList, String>,
     },
     /// What picking a project goes by.
     Projects(Projects),
@@ -109,6 +114,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
         Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
         Loaded::Folder { at, got, gave } => state.folder_arrived(at, *got, gave),
+        Loaded::Models { of, got } => state.models_arrived(of, got),
         Loaded::Projects(p) => state.projects = p,
         Loaded::Done { action, got } => done(state, action, got),
         Loaded::Kept { key, got } => {
@@ -144,6 +150,21 @@ pub(super) fn fetch_projects(hub: &Arc<Hub>, tx: &mpsc::UnboundedSender<Loaded>)
         let last = hub.history(String::new(), String::new(), RECENT, Default::default()).await;
         let recent = last.map(|page| page.items.into_iter().map(|h| h.session).collect()).unwrap_or_default();
         let _ = tx.send(Loaded::Projects(Projects { known, recent }));
+    });
+}
+
+/// Which models there are, which a machine may ask its agent for.
+pub(super) fn fetch_models(hub: &Arc<Hub>, of: ModelsOf, tx: &mpsc::UnboundedSender<Loaded>) {
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        let asked = async {
+            match of.clone() {
+                ModelsOf::Start { node, harness, account } => hub.models_for_start(node, harness, account).await,
+                ModelsOf::Session { id, harness } => hub.models_of_session(id, harness).await,
+            }
+        };
+        let got = in_time(tokio::time::timeout(CALL, asked).await);
+        let _ = tx.send(Loaded::Models { of, got });
     });
 }
 

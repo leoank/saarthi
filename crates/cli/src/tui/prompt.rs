@@ -87,6 +87,9 @@ pub struct Known {
     pub detail: Option<(String, Style)>,
     /// Its mode's sign and word; none for a harness that has no modes, and empty for one that did not say it yet.
     pub mode: Option<(String, String)>,
+    /// Its mode, and its model, can be changed from here.
+    pub modes: bool,
+    pub models: bool,
     /// How full its context is, in percent.
     pub context: Option<u64>,
     /// What it replies with, and with how much thinking.
@@ -206,9 +209,9 @@ impl Known {
             place = format!("{place}  {}", self.folder(room.saturating_sub(place.width() + 2)));
         }
         let mut rest: Vec<Spans> = Vec::new();
-        rest.extend(self.mode().map(|m| key(m, "shift+tab")));
+        rest.extend(self.mode().map(|m| if self.modes { key(m, "shift+tab") } else { m }));
         rest.push(self.context());
-        rest.push(key(self.model(), "ctrl-o"));
+        rest.push(if self.models { key(self.model(), "ctrl-o") } else { self.model() });
         rest.push(vec![Span::styled(place, t::soft())]);
         rest.extend(self.account());
         rest.extend(self.cost());

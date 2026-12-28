@@ -1,7 +1,6 @@
 //! The form that starts a session, or forks one.
 
 use saarthi_core::harnesses::{agents_offered, needs_sandbox, profile_for, profiles_offered, start_modes};
-use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::PermissionMode;
 use saarthi_core::{HarnessInfo, NodeInfo};
 
@@ -16,7 +15,8 @@ pub struct NewForm {
     pub profile: String,
     pub cwd: String,
     pub prompt: String,
-    pub model: usize,
+    /// As it is given to the agent: picked, or typed where they are not all listed. Another account may not have it.
+    pub model: String,
     /// Of the modes that its agent can be started in ([`State::form_modes`]).
     pub mode: usize,
     /// 0 the node's default, then each account, then the node's own login; for a fork,
@@ -54,16 +54,6 @@ pub enum Field {
     Project,
 }
 
-/// The account a new session's form starts it under, for its model list: the picked
-/// token, the node's default for "node default", none for the machine's own login.
-pub fn form_account(node: &NodeInfo, accounts: &[(String, Option<String>)], at: usize) -> String {
-    match accounts.get(at) {
-        Some((_, Some(name))) => name.clone(),
-        Some((_, None)) => node.default_claude_token.clone(),
-        None => String::new(),
-    }
-}
-
 impl State {
     /// Nodes a session can be started on.
     pub fn spawnable(&self) -> Vec<&NodeInfo> {
@@ -87,7 +77,7 @@ impl State {
             cwd: node.spawn_roots.first().cloned().unwrap_or_default(),
             // What was typed here or on another client and not sent (item 7).
             prompt: draft.text,
-            model: 0,
+            model: String::new(),
             mode: 0,
             account: 0,
             field: Field::Directory,
@@ -116,7 +106,7 @@ impl State {
             profile: String::new(),
             cwd,
             prompt: String::new(),
-            model: 0,
+            model: String::new(),
             mode: 0,
             account: 0,
             field: Field::Node,
@@ -198,18 +188,6 @@ impl State {
     }
 
     /// The account choices on the form: the node's default, each account, its own login.
-    /// A model picker's lines for sessions under `account` (ADR-0093): Claude Code's default,
-    /// the aliases and that account's models, else any account's, else the aliases alone.
-    pub fn model_choices(&self, account: &str) -> Vec<ModelChoice> {
-        let list = self
-            .live
-            .models
-            .get(account)
-            .filter(|l| !l.is_empty())
-            .or_else(|| self.live.models.values().find(|l| !l.is_empty()));
-        saarthi_core::models::model_choices(list.cloned().unwrap_or_default())
-    }
-
     pub fn account_choices(&self, node: &NodeInfo) -> Vec<(String, Option<String>)> {
         let default = if node.default_claude_token.is_empty() {
             "the machine's (own login)".to_string()
@@ -238,8 +216,8 @@ impl State {
         }
         let node = nodes[f.node.min(nodes.len() - 1)].clone();
         let accounts = self.form_accounts(&node, &f);
-        // Its models are its own to pick: those listed here are of the hub's accounts.
-        let its_own = self.form_agent(&node, &f).is_some_and(|h| h.own_login);
+        // Until they are known the default is what there is to pick.
+        let models = self.form_models(&node, &f).cloned().unwrap_or_default();
         let fields = self.form_fields(&node, &f);
         let at = fields.iter().position(|x| *x == f.field).unwrap_or(0);
         let cycle = |i: usize, n: usize, forward: bool| {
@@ -264,7 +242,8 @@ impl State {
                     }
                     Field::Agent => {
                         // What was picked of the one before may be nothing to this one.
-                        (f.model, f.mode, f.account) = (0, 0, 0);
+                        (f.mode, f.account) = (0, 0);
+                        f.model.clear();
                         f.profile.clear();
                         f.agent = cycle(f.agent, node.harnesses.len(), fwd);
                     }
@@ -274,11 +253,11 @@ impl State {
                         let to = all.iter().position(|p| p.name == now).map_or(0, |i| cycle(i, all.len(), fwd));
                         f.profile = all.get(to).map(|p| p.name.clone()).unwrap_or_default();
                     }
-                    Field::Model if its_own => {}
-                    Field::Model => {
-                        f.model =
-                            cycle(f.model, self.model_choices(&form_account(&node, &accounts, f.account)).len(), fwd)
+                    Field::Model if !models.choices.is_empty() => {
+                        let now = models.choices.iter().position(|c| c.value == f.model).unwrap_or(0);
+                        f.model = models.choices[cycle(now, models.choices.len(), fwd)].value.clone();
                     }
+                    Field::Model => {}
                     // A fork runs as its session ran.
                     Field::Permissions if f.fork.is_some() => {}
                     Field::Permissions => f.mode = cycle(f.mode, self.form_modes(&node, &f).len(), fwd),
@@ -304,12 +283,9 @@ impl State {
                     return (Mode::New(f), None);
                 }
                 let token = accounts.get(f.account).and_then(|(_, t)| t.clone());
-                let model = self
-                    .model_choices(&form_account(&node, &accounts, f.account))
-                    .get(f.model)
-                    .filter(|_| !its_own)
-                    .map(|c| c.value.clone())
-                    .unwrap_or_default();
+                let model = f.model.trim();
+                let there = !models.unlisted.is_empty() || models.choices.iter().any(|c| c.value == model);
+                let model = if there { model.to_string() } else { String::new() };
                 if let Some(of) = f.fork {
                     return (
                         Mode::Normal,
@@ -352,6 +328,12 @@ impl State {
             _ => match f.field {
                 Field::Directory => drop(typed(&mut f.cwd, key, false)),
                 Field::Prompt => drop(typed(&mut f.prompt, key, true)),
+                Field::Model if !models.unlisted.is_empty() => {
+                    if models.choices.iter().any(|c| c.value == f.model) {
+                        f.model.clear();
+                    }
+                    typed(&mut f.model, key, false);
+                }
                 Field::Project if f.fork.is_none() => {
                     let mut text = self.form_project(&node.id, &f);
                     if typed(&mut text, key, false) {

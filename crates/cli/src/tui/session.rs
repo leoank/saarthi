@@ -1108,6 +1108,8 @@ pub fn known(
         asks: state == SessionState::NeedsYou || waiting.is_empty() && sc.is_some_and(|sc| sc.open_question.is_some()),
         now,
         detail,
+        modes: session.is_some_and(|s| !s.caps.modes.is_empty()),
+        models: session.is_some_and(|s| s.caps.models),
         mode,
         context: sc.and_then(|sc| sc.context).filter(|c| c.1 > 0).map(|(used, max)| used * 100 / max),
         model: sc.and_then(|sc| sc.model.clone()),

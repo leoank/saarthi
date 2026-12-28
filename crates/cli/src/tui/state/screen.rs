@@ -4,7 +4,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
 
-use saarthi_core::models::ModelChoice;
 use saarthi_core::vocabulary::MODE_CYCLE;
 use saarthi_core::{Agent, Caps, Question};
 
@@ -258,25 +257,8 @@ impl State {
                 return (Mode::Normal, None);
             }
             Key::Ctrl('o') => {
-                // the model it replies with ("Opus 5.6"), else its line's alias
-                let current = sc.model.clone();
-                let choices = self.session_choices(&session);
-                let label = current.as_ref().map(|(l, _)| l.clone()).unwrap_or_default();
-                let at = choices
-                    .iter()
-                    .position(|c| c.label == label)
-                    .or_else(|| {
-                        choices.iter().position(|c| !label.is_empty() && label.to_lowercase().starts_with(&c.value))
-                    })
-                    .unwrap_or(0);
-                // the effort it replies with, else Claude Code's default, medium
-                let efforts = choices.get(at).map(|c| c.efforts.clone()).unwrap_or_default();
-                let effort = current
-                    .as_ref()
-                    .and_then(|(_, e)| efforts.iter().position(|x| x == e))
-                    .or_else(|| efforts.iter().position(|x| x == "medium"))
-                    .unwrap_or(0);
-                return (Mode::Model { node, session, at, effort }, None);
+                let (at, effort) = self.model_now(&session);
+                return (Mode::Model { node, session, at, effort, typed: String::new() }, None);
             }
             // The prompt in $EDITOR (item 7).
             Key::Ctrl('e') => Some(Action::EditDraft),
@@ -423,50 +405,6 @@ impl State {
             _ => None,
         };
         (Mode::Normal, action)
-    }
-
-    /// The models an open session can be switched to: its account's, without Claude Code's
-    /// default, which a running session cannot be sent back to.
-    pub fn session_choices(&self, session: &str) -> Vec<ModelChoice> {
-        let account = self.live.sessions.get(session).map(|s| s.claude_token.clone());
-        let mut c = self.model_choices(&account.unwrap_or_default());
-        c.remove(0);
-        c
-    }
-
-    /// A key in an open session's model picker.
-    pub(super) fn model_key(
-        &mut self,
-        node: String,
-        session: String,
-        at: usize,
-        effort: usize,
-        key: Key,
-    ) -> (Mode, Option<Action>) {
-        let choices = self.session_choices(&session);
-        let efforts = |at: usize| choices.get(at).map_or(0, |c| c.efforts.len());
-        match key {
-            Key::Up | Key::Char('k') => {
-                let at = at.saturating_sub(1);
-                (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Down | Key::Char('j') => {
-                let at = (at + 1).min(choices.len().saturating_sub(1));
-                (Mode::Model { node, session, at, effort: effort.min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Left | Key::Char('h') => (Mode::Model { node, session, at, effort: effort.saturating_sub(1) }, None),
-            Key::Right | Key::Char('l') => {
-                (Mode::Model { node, session, at, effort: (effort + 1).min(efforts(at).saturating_sub(1)) }, None)
-            }
-            Key::Enter => match choices.get(at) {
-                Some(c) => {
-                    let effort = c.efforts.get(effort).cloned().unwrap_or_default();
-                    (Mode::Normal, Some(Action::SetModel { node, session, model: c.value.clone(), effort }))
-                }
-                None => (Mode::Normal, None),
-            },
-            _ => (Mode::Normal, None),
-        }
     }
 
     /// The hub's accounts to move a running session to (ADR-0086), the one it runs under on

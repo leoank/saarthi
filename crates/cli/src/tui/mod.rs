@@ -32,7 +32,7 @@ use actions::{
     act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
     went,
 };
-use loads::{Loaded, apply_loaded, fetch_output, fetch_projects, output};
+use loads::{Loaded, apply_loaded, fetch_models, fetch_output, fetch_projects, output};
 use state::{Action, Key, State};
 use watch::{FromSession, Hear, Open, PreviewReady, cache_dir, cost, end_preview, preview_ready, sync_preview};
 
@@ -146,6 +146,9 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                 return Ok(());
             }
             sync_preview(&hub, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
+            if let Some(of) = state.models_to_ask() {
+                fetch_models(&hub, of, &loaded_tx);
+            }
             // The shells sheet's detail: what the shell under its cursor wrote (item 28).
             if let Some(key) = state.due_sheet(saarthi_node::outbox::now_ms()) {
                 let (hub, tx) = (hub.clone(), loaded_tx.clone());

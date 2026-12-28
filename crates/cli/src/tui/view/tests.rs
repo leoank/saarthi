@@ -3,7 +3,7 @@ use super::help::wrapped_rows;
 use super::shells::{fold, own_description};
 use super::*;
 
-use crate::tui::state::{Key, State};
+use crate::tui::state::{Key, ModelsOf, State};
 use saarthi_core::{BackgroundTask, Change, ClaudeTokenInfo, NodeInfo, PendingInfo, SessionInfo};
 
 fn text(s: &State, w: u16, h: u16) -> String {
@@ -146,7 +146,7 @@ fn another_agent_is_said_in_the_form_and_in_the_list() {
         "agent        pi",
         "folder       /home/ank/a-long-folder/",
         "ghost001's own login",
-        "model        pi's",
+        "model        (asking which there are)",
         "before every command and every change",
         "│   under",
     ] {
@@ -477,15 +477,60 @@ fn the_effort_stands_under_any_number_of_models() {
         display_name: format!("Claude Opus {i} with a million tokens of context and more of it"),
         line: "opus".into(),
         efforts: vec!["low".into(), "high".into()],
+        context: 0,
     });
-    s.live.models.insert("work".into(), models.collect());
+    let choices = saarthi_core::models::model_choices(models.collect());
+    let list = saarthi_core::models::ModelList { choices, ..Default::default() };
+    s.models.insert(ModelsOf::Session { id: "s2".into(), harness: String::new() }, Some(list));
     for (w, h) in [(80, 24), (60, 16)] {
         for at in [0, 15, 31] {
-            s.mode = Some(Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0 });
+            s.mode = Some(Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0, typed: String::new() });
             let said = shown(&s, Some(&o), w, h);
             assert!(said.contains(" effort "), "{w}x{h}, {at}:\n{said}");
         }
     }
+}
+
+/// Whose the models are is told, and why they are not listed; where nobody can say, a name is typed.
+#[test]
+fn a_list_of_models_says_what_the_default_is_and_why_there_is_none() {
+    use saarthi_core::models::{ModelChoice, ModelList};
+    let line = |value: &str, detail: &str| ModelChoice {
+        value: value.into(),
+        label: if value.is_empty() { "Default".into() } else { value.into() },
+        detail: detail.into(),
+        efforts: vec![],
+    };
+    let choices = vec![line("", "Pi's own: qwen3"), line("qwen3", "qwen3"), line("gemma4", "gemma4")];
+    let (mut s, o) = with_agents();
+    let sheet =
+        |at, typed: &str| Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0, typed: typed.into() };
+    s.mode = Some(sheet(0, ""));
+    assert!(shown(&s, Some(&o), 80, 24).contains("asking which there are"));
+    let of = s.models_to_ask().unwrap();
+    s.models_arrived(of.clone(), Ok(ModelList { choices: choices.clone(), ..Default::default() }));
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(said.contains("▐ qwen3") && said.contains("gemma4") && !said.contains("Default"), "{said}");
+    s.models_arrived(of, Err("the machine is of before saarthi 0.32, and cannot say which models it has".into()));
+    for (w, h) in SIZES {
+        s.mode = Some(sheet(99, "a/b:7"));
+        let said = shown(&s, Some(&o), w, h);
+        for want in ["❯ a/b:7█", "the machine is of before saarthi 0.32", "Opus (latest)"] {
+            assert!(said.contains(want), "{want:?} missing at {w}x{h}\n{said}");
+        }
+    }
+    s.key(Key::Esc);
+    s.screen = None;
+    s.key(Key::Char('n'));
+    let of = s.models_to_ask().unwrap();
+    s.models_arrived(of.clone(), Ok(ModelList { choices, ..Default::default() }));
+    assert!(text(&s, 80, 24).contains("model        Default · Pi's own: qwen3"), "{}", text(&s, 80, 24));
+    s.key(Key::Tab);
+    s.key(Key::Tab);
+    s.models_arrived(of, Err("nobody can say".into()));
+    "a/b".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    let said = text(&s, 80, 24);
+    assert!(said.contains("model        a/b█") && said.contains("nobody can say: type a name"), "{said}");
 }
 
 fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
