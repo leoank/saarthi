@@ -129,7 +129,9 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
             val said = c.prompt.text
             c.starting = true
             val under = conn.node(node)?.let { profileFor(it, agentOf(c, it), c.profile) } ?: c.profile
-            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, under, if (agentOf(c, conn.node(node))?.ownLogin == true) "" else c.token, c.labels(null), c.harness, taken = { c.starting = false }) { id ->
+            // Named unless it is Claude Code, which is what no name means.
+            val agent = agentOf(c, conn.node(node))
+            conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, under, if (agent?.ownLogin == true) "" else c.token, c.labels(null), agent?.let { if (it.isClaude()) "" else it.name } ?: c.harness, taken = { c.starting = false }) { id ->
                 // Started: the draft is used up (item 7).
                 model.draftTaken("", "", said)
                 c.started(said)
