@@ -12,6 +12,8 @@ status: done           # planned | in_progress | done | aborted
 created: 2026-12-28
 author: agent:claude
 script: spikes/50-pi-models/run.sh           # executable that re-creates this run, relative to the repo root
+commit: dbb3c27f8602bd59c4b2d261a66be176561db8ef
+host: rogue
 ---
 
 ## Notes
