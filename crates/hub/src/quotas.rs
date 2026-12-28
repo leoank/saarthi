@@ -847,6 +847,7 @@ impl Quotas {
                             row: Spent { id: (uuid::Uuid::new_v4().as_u128() >> 65) as i64, ..Default::default() },
                             reader: None,
                             costs: false,
+                            at_least: None,
                             over: false,
                         })));
                     }
@@ -923,6 +924,8 @@ pub struct Passing {
     reader: Option<Reader>,
     /// The API took the request, so it costs something.
     costs: bool,
+    /// What it took at the least, of one that may never come to say it.
+    at_least: Option<Usage>,
     over: bool,
 }
 
@@ -931,11 +934,22 @@ impl Passing {
         self.quotas.counted.lock().expect("not poisoned").get_mut(&self.account).map(f)
     }
 
+    /// The request is on its way to one that begins at once: this much it takes, should nothing be heard of it.
+    pub fn goes(&mut self, at_least: Usage) {
+        (self.costs, self.at_least, self.row.began_ms) = (true, Some(at_least), now_ms());
+    }
+
+    /// Nobody was there to take it.
+    pub fn never_went(&mut self) {
+        (self.costs, self.at_least) = (false, None);
+    }
+
     /// Its headers came.
     pub async fn head(&mut self, took: bool, of: impl Fn(&str) -> String, windows: Option<Windows>) {
         let (kind, encoding) = (of("content-type"), of("content-encoding"));
         self.row.request_id = of("request-id");
         (self.costs, self.reader) = (took, Some(Reader::new(&kind, &encoding)));
+        self.at_least.take_if(|_| !took);
         let has_windows = windows.is_some();
         let (id, sent_ms) = (self.id, self.sent_ms);
         let heard = self.with(|c| {
@@ -995,7 +1009,14 @@ impl Passing {
         if std::mem::replace(&mut self.over, true) {
             return;
         }
-        let usage = self.reader.as_mut().and_then(|r| r.end().cloned());
+        let mut usage = self.reader.as_mut().and_then(|r| r.end().cloned());
+        if let Some(mut least) = self.at_least.take()
+            && !self.reader.as_ref().is_some_and(|r| r.told)
+        {
+            let written = self.reader.as_ref().map_or(0, Reader::uncounted);
+            least.tokens[1] = usage.map_or(written, |u| u.tokens[1]);
+            usage = Some(least);
+        }
         self.row.unread = self.costs && usage.is_none();
         self.row.whole = !self.costs || self.reader.as_ref().is_some_and(|r| r.whole);
         self.row.usage = usage.unwrap_or_default();

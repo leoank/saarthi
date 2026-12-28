@@ -90,6 +90,9 @@ may be called so.
   `Harness.modes` that is none of `Caps.modes`, as `dontAsk`, is one to start in and not to switch to, and is kept over a
   resume. To take a session out of it, or to fork it in another, asks for `AllowTools`: its bounds hold little
   without. A sandboxed session is lent nothing yet.
+  *Mended 2026-12-28, by a review*: a fork or a resume that named no mode was asked about as if it had none, so one that had come to
+  `bypassPermissions` or `dontAsk` when more was allowed went on in it past a policy that forbids a start in it. The mode is worked out
+  first, and `Spawn` is asked with it, for a resume beside `Resume`. In the usual mode a resume asks for `Resume` alone, as ever.
 
 **7. One `Filter`** for `Sessions.List`, `Requests.List`, `Watch` and `Stats`: alive or ended, words, node,
 launcher (`me` for the caller), labels, labels it lacks, a directory with all under it, repository, one session. `List` is v1's

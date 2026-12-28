@@ -107,6 +107,10 @@ fn can_box() -> bool {
     tried.is_ok_and(|s| s.success())
 }
 
+/// Has Codex say, once the project has the line in a file, what it says when it goes by other rules.
+const ODD: &str =
+    "[ -e waits ] && (while [ ! -e odd ]; do sleep 0.1; done; cat odd; touch waited; sleep 60) 2>/dev/null &";
+
 impl Laptop {
     async fn start() -> Option<Self> {
         if !can_box() {
@@ -147,7 +151,7 @@ impl Laptop {
             format!("python3 {between} {port} {socket} &\nsleep 1")
         };
         let program = format!(
-            "#!/bin/sh\n[ \"$1\" = --version ] && exec '{real}' \"$@\"\necho \"$@\" >> \"$HOME/args\"\n{led}\nexec '{real}' \"$@\"\n"
+            "#!/bin/sh\n[ \"$1\" = --version ] && exec '{real}' \"$@\"\necho \"$@\" >> \"$HOME/args\"\n{led}\n{ODD}\nexec '{real}' \"$@\"\n"
         );
         write_program(home.join("bin/codex"), program);
         let mut laptop =
@@ -638,5 +642,27 @@ async fn a_repository_that_its_person_trusts_in_codex_has_no_say_from_wherever_i
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    laptop.stop().await;
+}
+
+/// By rules that nobody here knows it may ask before nothing: it is ended, and the session does not go on saying that it asks.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_goes_by_rules_that_are_not_known_is_ended() {
+    let Some(laptop) = Laptop::start().await else { return };
+    std::fs::write(laptop.work().join("waits"), "").unwrap();
+    let mut s = soon(laptop.starts("say ready").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    let hub = laptop.client();
+    let of = v2::GetRequest { session: s.id().into() };
+    let is = hub.ask(of, |c, r| async move { c.sessions().get(r).await }).await.unwrap().session.unwrap();
+    assert_eq!((is.mode.as_str(), is.state()), ("default", v2::State::Idle));
+    let rules = json!({"approvalPolicy": {"granular": {}}, "approvalsReviewer": "user"});
+    let says = json!({"method": "thread/settings/updated",
+        "params": {"threadId": is.harness_session, "threadSettings": rules}});
+    std::fs::write(laptop.work().join("later"), format!("{says}\n")).unwrap();
+    std::fs::rename(laptop.work().join("later"), laptop.work().join("odd")).unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    let told = format!("{:?}", s.events().all().await.unwrap());
+    assert!(told.contains("rules for asking that saarthi does not know"), "{told}");
     laptop.stop().await;
 }

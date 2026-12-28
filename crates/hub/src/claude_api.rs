@@ -15,7 +15,7 @@ use saarthi_proto::node::v2::{ClaudeApiHead, ClaudeApiRequest, ClaudeApiResponse
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Status, Streaming};
 
-use crate::accounts::Windows;
+use crate::accounts::{Credential, Windows};
 use crate::node_service::{Hub, now_ms};
 use crate::quotas::{Ask, Passing};
 use crate::who::Who;
@@ -260,7 +260,7 @@ impl Whose {
     async fn may_spend(&self, hub: &Hub, account: &str, session: &str) -> Result<(), ResponseStream> {
         let (on, none) = (crate::authz::Res::Account(account), || serde_json::json!({}));
         let person = Who::Person(self.person.clone());
-        let there = hub.accounts.get(account).is_some();
+        let there = hub.accounts.has(account);
         if there
             && hub.authz.check(&person, "UseAccount", on, none()).is_ok()
             && hub.authz.check_node(&self.node, "UseAccount", on, none()).is_ok()
@@ -322,13 +322,17 @@ async fn answer(
     say: tokio::sync::oneshot::Sender<String>,
 ) -> Result<ResponseStream, Status> {
     let (hub, node) = (&hub, node.as_str());
-    let server = hub.server_of(&head.account);
-    if let Some(words) = server.and_then(|s| s.refuses(method.as_str(), &head.path, &body)) {
-        tracing::warn!(%node, account = %head.account, "refused a request: {words}");
-        return Ok(refusal(&words, None));
-    }
-    let mut passing = match server.is_some() || costs(&method, &head.path) {
-        true => match enter(hub, &whose, &head, &body, say).await? {
+    // What it is judged as. Where it goes is read again with the secret, below.
+    let at = hub.server_of(&head.account);
+    let asked = match at.map(|s| s.takes(method.as_str(), &head.path, &body)).transpose() {
+        Ok(asked) => asked,
+        Err(words) => {
+            tracing::warn!(%node, account = %head.account, "refused a request: {words}");
+            return Ok(refusal(&words, None));
+        }
+    };
+    let mut passing = match asked.is_some() || costs(&method, &head.path) {
+        true => match enter(hub, &whose, &head, &body, asked.as_ref().map(|a| a.most), say).await? {
             Ok(passing) => passing,
             Err(refusal) => return Ok(refusal),
         },
@@ -350,12 +354,20 @@ async fn answer(
             headers.append(n, v);
         }
     }
-    let Some(token) = hub.accounts.get(&head.account) else {
-        return Err(Status::not_found(format!("the hub has no account named {}", head.account)));
+    let token = match (hub.accounts.credential(&head.account, &hub.servers), at, asked) {
+        (Some(Credential::Anthropic { token }), None, _) => token,
+        (Some(Credential::At { server, key }), Some(was), Some(asked)) if server.name == was.name => {
+            return at_a_server(hub, server, &head, &key, asked, passing).await;
+        }
+        (None, ..) => return Err(Status::not_found(format!("the hub has no account named {}", head.account))),
+        _ => {
+            let account = &head.account;
+            let words =
+                format!("saarthi: {account} became an account of another provider's while this waited: send it again");
+            tracing::warn!(%node, %account, "refused a request: {words}");
+            return Ok(refusal(&words, None));
+        }
     };
-    if let Some(server) = server {
-        return at_a_server(hub, server, &head, &token, body, passing).await;
-    }
     let bearer = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Status::internal("the account's token is not valid in a header"))?;
     headers.insert(reqwest::header::AUTHORIZATION, bearer);
@@ -431,12 +443,19 @@ async fn at_a_server(
     server: &crate::servers::Server,
     head: &ClaudeApiHead,
     key: &str,
-    body: Vec<u8>,
+    asked: crate::servers::Asked,
     mut passing: Option<Passing>,
 ) -> Result<ResponseStream, Status> {
     let headers = server.headers(&head.headers, key).map_err(|e| Status::internal(format!("{e:#}")))?;
-    let sent = hub.asks_servers.post(server.url()).headers(headers).body(body).send().await;
+    // From here on it costs something, though whoever asked may hang up before a word comes back.
+    if let Some(passing) = &mut passing {
+        passing.goes(asked.at_least);
+    }
+    let sent = hub.asks_servers.post(server.url()).headers(headers).body(asked.body).send().await;
     let resp = sent.map_err(|e| {
+        if let Some(passing) = passing.as_mut().filter(|_| e.is_connect()) {
+            passing.never_went();
+        }
         // By its address one would know the owner's network.
         tracing::warn!(server = %server.name, error = %e, "a server of one's own could not be reached");
         Status::internal(format!("the hub could not reach {}", server.name))
@@ -446,7 +465,7 @@ async fn at_a_server(
     let mut cover = crate::servers::Cover::new(key);
     let mut back = Vec::new();
     for (name, value) in resp.headers().iter().filter(|(n, _)| crate::servers::comes_back(n.as_str())) {
-        if !value.as_bytes().windows(key.len()).any(|w| w == key.as_bytes()) {
+        if !crate::servers::Cover::new(key).finds(value.as_bytes()) {
             back.push(HttpHeader { name: name.as_str().into(), value: value.as_bytes().to_vec() });
         }
     }
@@ -509,18 +528,25 @@ async fn enter(
     whose: &Whose,
     head: &ClaudeApiHead,
     body: &[u8],
+    most: Option<u64>,
     say: tokio::sync::oneshot::Sender<String>,
 ) -> Result<Result<Option<Passing>, ResponseStream>, Status> {
-    #[derive(serde::Deserialize, Default)]
+    #[derive(serde::Deserialize)]
     struct Asks {
-        #[serde(default, alias = "max_completion_tokens")]
-        max_tokens: u64,
+        max_tokens: Option<u64>,
     }
     let (account, session) = (head.account.as_str(), head.session.as_str());
     if !hub.quotas.counts(account) {
         return Ok(Ok(None));
     }
-    let most = serde_json::from_slice::<Asks>(body).unwrap_or_default().max_tokens;
+    let most = match most.map_or_else(|| serde_json::from_slice::<Asks>(body).map(|a| a.max_tokens.unwrap_or(0)), Ok) {
+        Ok(most) => most,
+        Err(e) => {
+            let words = format!("saarthi: {account} has a quota, and how much this may take of it cannot be read: {e}");
+            tracing::warn!(%session, "refused a Claude API request: {words}");
+            return Ok(Err(refusal(&words, None)));
+        }
+    };
     let waits = |stand: crate::quotas::Stand| {
         let _ = say.send(stand.waits_at_a_terminal());
         say_that_it_waits(hub, &whose.node, session, stand);

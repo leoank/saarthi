@@ -181,7 +181,6 @@ impl Containment for Bubblewrap {
     async fn spawn(&self, at: &Prepared, program: &str, args: &[String]) -> Result<Child, String> {
         use std::io::{Read, Write};
         use std::os::fd::AsRawFd;
-        use std::process::Stdio;
 
         let failed = |what: &'static str| move |e: std::io::Error| format!("starting the sandbox: {what}: {e}");
         let bwrap = on_the_path("bwrap").ok_or("bwrap is not on the node's PATH")?;
@@ -216,7 +215,7 @@ impl Containment for Bubblewrap {
         let mut command = tokio::process::Command::new(&bwrap);
         command.arg("--args").arg(given.as_raw_fd().to_string()).arg("--").arg(program).args(args);
         // The first process inside is bwrap's own, and what it was started with can be read there.
-        command.env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let ends = super::Ends::of(command.env_clear()).map_err(failed("its streams"))?;
         handed.push(given.as_raw_fd());
         // SAFETY: two system calls alone, which may be made between fork and exec.
         unsafe {
@@ -256,7 +255,7 @@ impl Containment for Bubblewrap {
             }
             go.write_all(b"1")
         });
-        let Err(e) = ready.await.map_err(|e| e.to_string())? else { return Ok(Child::of(child)) };
+        let Err(e) = ready.await.map_err(|e| e.to_string())? else { return Ok(Child::of(child, ends)) };
         let _ = child.start_kill();
         let mut said = String::new();
         if let Some(mut err) = child.stderr.take() {

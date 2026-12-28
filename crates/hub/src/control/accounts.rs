@@ -8,7 +8,7 @@ use serde_json::json;
 use tonic::Status;
 
 use super::internal;
-use crate::accounts::Account;
+use crate::accounts::{Account, Credential};
 use crate::authz::{Res, account_context};
 use crate::db::CLAUDE;
 use crate::node_service::{Hub, now_ms};
@@ -36,7 +36,7 @@ impl Hub {
     }
 
     pub(crate) fn has_account(&self, name: &str) -> Result<(), Status> {
-        self.accounts.get(name).map(|_| ()).ok_or_else(|| no_account(name))
+        self.accounts.has(name).then_some(()).ok_or_else(|| no_account(name))
     }
 
     /// An account that `client` may see; of another it is not told that it is there.
@@ -112,10 +112,10 @@ impl Hub {
             name
         };
         self.has_account(&name)?;
-        if let Some(server) = self.server_of(&name) {
-            return Ok((name.clone(), server.models()));
-        }
-        let token = self.accounts.get(&name).unwrap_or_default();
+        let token = match self.accounts.credential(&name, &self.servers).ok_or_else(|| no_account(&name))? {
+            Credential::At { server, .. } => return Ok((name, server.models())),
+            Credential::Anthropic { token } => token,
+        };
         let models = self.claude_api.models(&name, &token).await.map_err(|e| {
             tracing::warn!(account = %name, error = %format!("{e:#}"), "could not list an account's models");
             Status::unavailable(format!("the Models API could not be asked: {e:#}"))

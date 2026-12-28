@@ -124,7 +124,7 @@ kinds of one trait (`SessionControl`, `control.rs`): spawned, wrapped and bare.
 tools forbidden are kept on the session's row, as Claude Code keeps no tool's limit, and given to the node at every
 start: a resume by anybody, and a fork that is not given others. A session started in a mode that nothing
 switches to, `dontAsk`, goes on in it, since only there an allowed list is a limit; to take it out of that asks for
-`AllowTools`. Pi and Codex know no setting of their person's for it (`Harness::usual_mode`): theirs go on in the mode that they were in, and a switch to one that asks less than the usual is judged as a start in it would be. Codex takes other rules between two turns (`thread/settings/update`), and refuses while one is at work. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
+`AllowTools`. Pi and Codex know no setting of their person's for it (`Harness::usual_mode`): theirs go on in the mode that they were in, and a switch to one that asks less than the usual is judged as a start in it would be. Codex takes other rules between two turns (`thread/settings/update`), and refuses while one is at work; one that says it goes by rules we do not know is ended. Variables and MCP servers may hold secrets: the hub keeps their names, to say what a resume goes on
 without; the node writes the servers to a file of the user's alone (`lent/` in its state directory), which is gone when
 the session ends, or when the next node starts after one that was killed, and refuses both for a sandbox. Each part is
 an action of the policies.
@@ -485,7 +485,8 @@ claude ──HTTP over a unix socket──► node's proxy ──ClaudeApi──
 file of the hub's names with its address and its models (`--model-servers`, `servers.rs`); no page and no call can say where a
 key is sent. Of such a server the relay lets one call through, `POST /v1/chat/completions` for a model of the file's, with nothing
 of the session's headers but how the body is written; it answers in the hub's words where the server's are about the key, and
-covers the key elsewhere. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
+covers the key elsewhere. It writes the body anew from what it read: its use asked for, no address for the server to fetch.
+An account's secret is read with where it goes, as one (`accounts::Credential`), after any wait at a quota. A harness says what it takes (`Harness::takes`, by what a provider speaks): Claude Code Anthropic's, Pi a
 server's. The node hears the server's name and models with the start and Pi from our extension, which sends each request of a
 model over the session's socket whatever Pi's own `models.json` says ([[EXP-20261228-058fy4]]). A secret is sealed beside its
 provider's name, so a hub from before this, which would send it to Anthropic, cannot open it. The usual account of a machine
@@ -986,7 +987,8 @@ they were told with what claude read and with what the record says; `apps.rs` cu
 
 A launch profile (`--profiles`, ADR-0038) is a named way to start a session: `host`, `seatbelt` on macOS, through mxc with a profile of ours, or
 `bubblewrap` on Linux, by `bwrap` alone (ADR-0105). What a session may do is worked out once, as a list of rules on paths, an environment and
-a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. The node registers its profiles, and a client names one in a
+a kind of network (`containment/rules.rs`), and each backend behind the `Containment` trait makes it its own. On Linux a session's stdin and stdout are sockets, on
+the host too: a pipe can be opened by whatever runs as the same user (ADR-0110, [[EXP-20261228-4pekn0]]). The node registers its profiles, and a client names one in a
 spawn. One that asks for what the node cannot do is refused by its name, at a resume too, and never started with less.
 
 What holds everywhere: **no account's token of the hub's is in a session's reach**, only the dummy, for every

@@ -220,6 +220,14 @@ async fn setup(key: Option<&str>) -> Setup {
     Setup { dir, hub, origin, c, page }
 }
 
+/// The token of an account at Anthropic.
+fn token(accounts: &saarthi_hub::accounts::Accounts, name: &str) -> Option<String> {
+    match accounts.credential(name, &Default::default())? {
+        saarthi_hub::accounts::Credential::Anthropic { token } => Some(token),
+        _ => None,
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_passkey_enrolled_from_a_one_time_link_signs_the_owner_in_and_the_page_is_held_to_the_policies() {
     let Setup { dir: _dir, hub, origin, mut c, mut page } = setup(None).await;
@@ -534,10 +542,10 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
         let (status, why) = owner.post("/api/accounts", json!({"name": "other", "token": key, "person": "ana"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{why}");
         assert!(why.to_string().contains(&format!("a key of {whose}'s")) && !why.to_string().contains("0123"), "{why}");
-        assert_eq!(hub.accounts.get("other"), None);
+        assert!(!hub.accounts.has("other"));
     }
     owner.post("/api/accounts", json!({"name": "kept", "token": "sk-ant-oat01-kept", "person": "owner"})).await;
-    assert_eq!(hub.accounts.get("team").as_deref(), Some("sk-ant-oat01-team"));
+    assert_eq!(token(&hub.accounts, "team").as_deref(), Some("sk-ant-oat01-team"));
     let file = sqlx::SqlitePool::connect(&format!("sqlite://{}", dir.path().join("hub.db").display())).await.unwrap();
     let sealed: Vec<u8> =
         sqlx::query_scalar("SELECT sealed FROM accounts WHERE name = 'team'").fetch_one(&file).await.unwrap();
@@ -708,7 +716,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     assert_eq!(refused.code(), tonic::Code::Unauthenticated);
     assert_eq!(ana.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(hub.node_tokens.name_for(&format!("Bearer {new_mac}")), None);
-    assert_eq!(hub.accounts.get("team"), None);
+    assert!(!hub.accounts.has("team"));
     assert!(!hub.authz.is_person("ana"));
 
     // After a restart: the revoked file line stays revoked, the page's tokens and the kept
@@ -724,7 +732,7 @@ async fn people_onboarded_hold_their_own_tokens_and_offboarding_takes_everything
     let claude = Accounts::parse("").unwrap();
     claude.load(&hub.db, Some(&SecretsKey::parse(KEY).unwrap()), &hub.authz, &hub.servers).await.unwrap();
     assert_eq!(claude.names(), ["kept"]);
-    assert_eq!(claude.get("kept").as_deref(), Some("sk-ant-oat01-kept"));
+    assert_eq!(token(&claude, "kept").as_deref(), Some("sk-ant-oat01-kept"));
     // Under another key it does not open, and is left out.
     let other = Accounts::parse("").unwrap();
     other
@@ -871,7 +879,7 @@ async fn two_changes_of_who_may_what_at_once_leave_the_record_and_the_rule_as_on
         );
         let let_in = token.is_ok_and(|(_, t)| hub.client_tokens.name_for(&format!("Bearer {t}")).is_some());
         *wrong.entry("a token of somebody offboarded is let in").or_default() += u32::from(let_in);
-        let relayed = hub.accounts.get(&name).is_some();
+        let relayed = hub.accounts.has(&name);
         *wrong.entry("an account of somebody offboarded is relayed").or_default() += u32::from(relayed);
 
         // One token in place of another, twice at once.

@@ -72,6 +72,11 @@ pub struct Reader {
     pub whole: bool,
     /// The letters that were written since the last count.
     letters: u64,
+    /// Of OpenAI's completions since the last count: the bytes that were written, and in how many pieces.
+    bytes: u64,
+    pieces: u64,
+    /// It said a count.
+    pub told: bool,
 }
 
 /// An object longer than this is not held to be read.
@@ -92,6 +97,7 @@ impl Reader {
     /// Takes the next piece; whether the usage is known better than before.
     pub fn take(&mut self, piece: &[u8]) -> bool {
         if self.strange {
+            self.bytes += piece.len() as u64;
             return false;
         }
         let Some(packed) = &mut self.packed else { return self.read(piece) };
@@ -135,7 +141,7 @@ impl Reader {
             Some("message_start") => {
                 let mut usage = Usage { model: text(&v["message"]["model"]), ..Default::default() };
                 usage.take(&v["message"]["usage"]);
-                self.usage = Some(usage);
+                (self.usage, self.told) = (Some(usage), true);
                 true
             }
             Some("message_delta") => {
@@ -153,39 +159,57 @@ impl Reader {
         }
     }
 
-    /// A piece as OpenAI's completions have it, whose last says the use.
+    /// A piece as OpenAI's completions have it. The last one says the use and has no more of the answer; some servers say it
+    /// with each, so far.
     fn completions(&mut self, v: &Value) -> bool {
-        // So that one that is broken off is known by its letters.
-        let usage = self.usage.get_or_insert_with(|| Usage { model: text(&v["model"]), ..Default::default() });
-        for c in v["choices"].as_array().into_iter().flatten() {
-            let of = |v: &Value| v.as_str().map_or(0, |t| t.chars().count() as u64);
-            let calls = c["delta"]["tool_calls"].as_array().into_iter().flatten();
-            let said = ["content", "reasoning", "reasoning_content"].iter().map(|k| of(&c["delta"][k])).sum::<u64>();
-            self.letters += said + calls.map(|t| of(&t["function"]["arguments"])).sum::<u64>();
+        fn written(v: &Value) -> u64 {
+            match v {
+                Value::String(s) => s.len() as u64,
+                Value::Array(all) => all.iter().map(written).sum(),
+                Value::Object(all) => all.values().map(written).sum(),
+                _ => 0,
+            }
         }
-        if !v["usage"].is_object() {
+        // So that one that is broken off is known by what came.
+        let usage = self.usage.get_or_insert_with(|| Usage { model: text(&v["model"]), ..Default::default() });
+        let choices = v["choices"].as_array().map(Vec::as_slice).unwrap_or_default();
+        for c in choices {
+            self.bytes += written(&c["delta"]);
+            self.pieces += 1;
+        }
+        if !v["usage"]["prompt_tokens"].is_u64() {
             return false;
         }
         usage.take_completions(&v["usage"]);
-        (self.whole, self.letters) = (true, 0);
+        (self.told, self.whole, self.bytes, self.pieces) = (true, choices.is_empty(), 0, 0);
         true
+    }
+
+    /// The tokens of what was written in OpenAI's shape and not counted, by the higher of two readings: one is seldom less than
+    /// three bytes, and each piece has one at least.
+    pub fn uncounted(&self) -> u64 {
+        self.bytes.div_ceil(3).max(self.pieces)
     }
 
     /// No more comes. One that was broken off has written a token for about every four letters that came.
     pub fn end(&mut self) -> Option<&Usage> {
         if !self.events {
-            let v: Value = serde_json::from_slice(&std::mem::take(&mut self.part)).unwrap_or_default();
-            if v["usage"].is_object() {
+            let part = std::mem::take(&mut self.part);
+            let v: Value = serde_json::from_slice(&part).unwrap_or_default();
+            if !v["usage"].is_object() {
+                self.bytes += part.len() as u64;
+            } else {
                 let mut usage = Usage { model: text(&v["model"]), ..Default::default() };
                 match v["choices"].is_array() {
                     true => usage.take_completions(&v["usage"]),
                     false => usage.take(&v["usage"]),
                 }
-                (self.usage, self.whole) = (Some(usage), true);
+                (self.usage, self.whole, self.told) = (Some(usage), true, true);
             }
         }
         if let Some(usage) = &mut self.usage {
-            usage.tokens[1] += std::mem::take(&mut self.letters).div_ceil(4);
+            usage.tokens[1] += std::mem::take(&mut self.letters).div_ceil(4) + self.bytes.div_ceil(3).max(self.pieces);
+            (self.bytes, self.pieces) = (0, 0);
         }
         self.usage.as_ref()
     }
@@ -356,10 +380,31 @@ mod tests {
             assert!(r.whole);
             assert_eq!((r.end().unwrap().tokens, r.end().unwrap().worth()), ([100, 7, 30, 0, 0], 0.0));
         }
-        // One that is cut has its letters alone.
+        // One that is cut has what was written alone: 9, 12 and 8 bytes. Of pieces that are nearly empty each is a token.
         let mut r = Reader::new("text/event-stream", "");
         r.take(said.concat().as_bytes());
-        assert_eq!((r.whole, r.end().unwrap().tokens), (false, [0, 5, 0, 0, 0]));
+        assert_eq!((r.whole, r.told, r.end().unwrap().tokens), (false, false, [0, 10, 0, 0, 0]));
+        let mut r = Reader::new("text/event-stream", "");
+        r.take(piece(r#"{"content":"a"}"#).repeat(20).as_bytes());
+        assert_eq!(r.end().unwrap().tokens, [0, 20, 0, 0, 0]);
+        // One that says its use with each piece is not over with the first, and what comes after its last word counts too.
+        let so_far = |n: u64| {
+            format!(
+                "data: {{\"model\":\"m\",\"choices\":[{{\"delta\":{{\"content\":\"abcdef\"}}}}],\"usage\":{{\"prompt_tokens\":9,\"completion_tokens\":{n}}}}}\n\n"
+            )
+        };
+        let mut r = Reader::new("text/event-stream", "");
+        r.take(so_far(1).as_bytes());
+        assert!(r.told && !r.whole);
+        r.take((so_far(50) + &piece(r#"{"content":"abcdef"}"#)).as_bytes());
+        assert_eq!(r.end().unwrap().tokens, [9, 52, 0, 0, 0]);
+        // As one object that does not say it, and in a way that is not known here.
+        for encoding in ["", "br"] {
+            let mut r = Reader::new("application/json", encoding);
+            r.take(&[b'x'; 30]);
+            assert_eq!(r.end(), None);
+            assert_eq!(r.uncounted(), 10, "{encoding}");
+        }
         // Whole, as one object.
         let mut r = Reader::new("application/json", "");
         r.take(br#"{"model":"m","choices":[{}],"usage":{"prompt_tokens":3,"completion_tokens":4}}"#);

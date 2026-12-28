@@ -1070,6 +1070,17 @@ async fn what_a_session_is_held_to_holds_through_a_resume_and_what_it_is_lent_is
     admin.set_policy(req(SetPolicyRequest { id: "no-servers".into(), text })).await.unwrap();
     let e = c.start(req(start)).await.unwrap_err();
     assert!(matches!(why(&e), Some(Why::Refused(r)) if r.action == "LendServers"), "{e:?}");
+    // A mode that it is kept in is asked about as a start in it is, by whoever forks it or goes on with it and names none.
+    let text =
+        r#"forbid (principal, action == Saarthi::Action::"Spawn", resource) when { context.mode == "dontAsk" };"#;
+    admin.set_policy(req(SetPolicyRequest { id: "asks".into(), text: text.into() })).await.unwrap();
+    let not_so = |e: tonic::Status| assert!(matches!(why(&e), Some(Why::Refused(r)) if r.action == "Spawn"), "{e:?}");
+    not_so(c.start(req(fork(""))).await.unwrap_err());
+    c.kill(req(KillRequest { session: id.clone() })).await.unwrap();
+    until(&mut c, &id, |s| s.state() == State::Ended).await;
+    let on = ResumeRequest { session: id.clone(), prompt: "go on".into(), ..Default::default() };
+    not_so(c.resume(req(on)).await.unwrap_err());
+    c.start(req(fork("plan"))).await.unwrap();
     // Nowhere in the hub's record, but for its names.
     m.hub.unwrap().stop();
     let at = m.dir.path().canonicalize().unwrap();

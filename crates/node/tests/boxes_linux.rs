@@ -207,3 +207,45 @@ fn a_machine_that_cannot_make_a_box_says_what_to_do_and_starts_nothing() {
     assert!(refused.contains(&why), "{refused}");
     assert!(!world.state.join("box").exists());
 }
+
+/// What a command writes into the stdin of the session's process it would hear as the node's word, and what it read there the
+/// session would not (EXP-20261228-4pekn0).
+#[test]
+fn no_command_opens_the_streams_of_its_session() {
+    use saarthi_node::containment::{Containment, Host, Prepared};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Some(world) = World::new() else { return };
+    let look = |pid: &str| {
+        format!(
+            "for n in 0 1; do readlink /proc/{pid}/fd/$n; (: < /proc/{pid}/fd/$n) 2>/dev/null && echo READS; \
+             (: > /proc/{pid}/fd/$n) 2>/dev/null && echo WRITES; done"
+        )
+    };
+    let shut = |said: &str| {
+        let all: Vec<&str> = said.split_whitespace().collect();
+        assert!(all.len() == 2 && all.iter().all(|l| l.starts_with("socket:")), "{said}");
+    };
+    // On the host: it hears and is heard, its input ends with the node's, and it is seen to end.
+    let said = world.rt.block_on(async {
+        let at = Prepared { cwd: "/".into(), ..Default::default() };
+        let run = format!("{}; read line; echo \"heard $line\" >&2; read more || exit 0; sleep 60", look("$$"));
+        let mut child = Host { shell: "/bin/sh".into() }.spawn(&at, "sh", &["-c".into(), run]).await.unwrap();
+        child.stdin.write_all(b"this\n").await.unwrap();
+        drop(child.stdin);
+        let (mut said, mut heard) = (String::new(), String::new());
+        let reads = async {
+            child.stdout.read_to_string(&mut said).await.unwrap();
+            child.stderr.read_to_string(&mut heard).await.unwrap();
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), reads).await.expect("its end is seen");
+        assert!(heard.contains("heard this"), "{heard}");
+        said
+    });
+    shut(&said);
+    // In a box, of the process that the session is.
+    let node = world.node(&world.profile("box", ""), "");
+    let session = Session::start(&world, &node, "box", "app");
+    let (_, is) = session.run("tr '\\0' ' ' < /proc/$PPID/cmdline");
+    assert!(is.contains("--session-id"), "the session's own process: {is}");
+    shut(&session.run(&look("$PPID")).1);
+}

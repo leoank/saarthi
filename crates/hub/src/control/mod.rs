@@ -45,7 +45,7 @@ use crate::who::Who;
 
 pub(crate) use admin::Caller;
 pub(crate) use ask::Asked;
-pub(crate) use beside::{Beside, goes_on_in, leaves, only_plans, runs_in};
+pub(crate) use beside::{Beside, as_a_start_names, goes_on_in, leaves, only_plans, runs_in};
 pub use once::Once;
 pub(crate) use once::{Attempt, Came, Hash};
 use requests::Decision;

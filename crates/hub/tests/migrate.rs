@@ -350,7 +350,7 @@ async fn what_a_thinned_session_was_counted_for_stays_its_own() {
 /// page under the hub's key, and what was revoked stays so; and what ran under which, and what each machine's is.
 #[tokio::test]
 async fn the_accounts_come_along() {
-    use saarthi_hub::accounts::{Accounts, Windows};
+    use saarthi_hub::accounts::{Accounts, Credential, Windows};
     use saarthi_hub::people::SecretsKey;
     const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let dir = tempfile::tempdir().unwrap();
@@ -393,7 +393,10 @@ async fn the_accounts_come_along() {
     accounts.load(&db, Some(&key), &authz, &Default::default()).await.unwrap();
     // Not the one that was stopped, but the one the file has back after it was revoked on the page.
     assert_eq!(accounts.names(), ["back", "renewed", "team", "work"]);
-    assert!(accounts.get("team").is_some_and(|t| t == "tok-team"), "it opens under the key");
+    let servers = Default::default();
+    let opened =
+        matches!(accounts.credential("team", &servers), Some(Credential::Anthropic { token }) if token == "tok-team");
+    assert!(opened, "it opens under the key");
     let kept = db.accounts(&["work".into(), "team".into()]).await.unwrap();
     let windows = Windows {
         time_ms: 8,

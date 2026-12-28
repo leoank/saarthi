@@ -20,7 +20,7 @@ use crate::db::Db;
 use crate::node_service::{Hub, now_ms};
 use crate::people::{SecretsKey, active_person, conflict, internal};
 use crate::quotas::{Quota, Whom};
-use crate::servers::{ANTHROPIC, Servers};
+use crate::servers::{ANTHROPIC, Server, Servers};
 
 /// A year, the life of a `setup-token` token, from when the hub first reads it.
 pub const LIFETIME_MS: i64 = 365 * 24 * 3600 * 1000;
@@ -41,6 +41,13 @@ struct Held {
     provider: String,
     /// It is from the file.
     file: bool,
+}
+
+/// An account's secret with where it goes, read as one: it may be given another of another provider under the same name, and a
+/// secret alone would be sent to wherever the last one belonged.
+pub enum Credential<'a> {
+    Anthropic { token: String },
+    At { server: &'a Server, key: String },
 }
 
 /// What an account of `provider` is, as the table has it.
@@ -153,7 +160,7 @@ impl Accounts {
         for r in &rows {
             let (name, print): (String, String) = (r.get("name"), r.get("fingerprint"));
             let revoked = r.get::<Option<i64>, _>("revoked_ms").is_some();
-            if let Some(token) = self.get(&name) {
+            if let Some(token) = self.secret(&name) {
                 if r.get::<Option<i64>, _>("added_ms").is_some() {
                     db.is_the_files(&name).await?;
                 } else if revoked && fingerprint(&token) == print {
@@ -190,8 +197,21 @@ impl Accounts {
         tell(db, authz, "").await
     }
 
-    pub fn get(&self, name: &str) -> Option<String> {
+    fn secret(&self, name: &str) -> Option<String> {
         self.0.read().unwrap().get(name).map(|h| h.secret.clone())
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.0.read().unwrap().contains_key(name)
+    }
+
+    /// None too for one of a provider that is not known, whose secret goes nowhere.
+    pub fn credential<'a>(&self, name: &str, servers: &'a Servers) -> Option<Credential<'a>> {
+        let Held { secret, provider, .. } = self.0.read().unwrap().get(name)?.clone();
+        if provider == ANTHROPIC {
+            return Some(Credential::Anthropic { token: secret });
+        }
+        servers.get(&provider).map(|server| Credential::At { server, key: secret })
     }
 
     pub fn provider(&self, name: &str) -> Option<String> {
@@ -568,7 +588,7 @@ pub async fn add(hub: &Hub, name: &str, provider: &str, token: &str, person: &st
     if !active_person(hub, person).await? {
         return Err(Status::not_found(format!("no person {person}")));
     }
-    if hub.accounts.get(name).is_some() {
+    if hub.accounts.has(name) {
         return Err(conflict(format!("the hub has an account named {name}")));
     }
     let (nonce, sealed) = key.seal(&beside(name, provider), token);
@@ -600,7 +620,7 @@ pub async fn add(hub: &Hub, name: &str, provider: &str, token: &str, person: &st
 /// revoked until the file has another token under the name.
 pub async fn revoke(hub: &Hub, name: &str, by: &str) -> Result<(), Status> {
     let _changing = hub.changing.lock().await;
-    if hub.accounts.get(name).is_none() {
+    if !hub.accounts.has(name) {
         return Err(Status::not_found(format!("no account named {name}")));
     }
     sqlx::query("UPDATE accounts SET revoked_ms = ?2, revoked_by = ?3, nonce = NULL, sealed = NULL WHERE name = ?1")
@@ -630,11 +650,11 @@ pub async fn list(hub: &Hub) -> Result<Vec<Value>, Status> {
         .await
         .map_err(internal)?;
     let there = |r: &&SqliteRow| {
-        hub.accounts.get(&r.get::<String, _>("name")).is_some() || r.get::<Option<i64>, _>("revoked_ms").is_some()
+        hub.accounts.has(&r.get::<String, _>("name")) || r.get::<Option<i64>, _>("revoked_ms").is_some()
     };
     let one = |r: &SqliteRow| {
         let a = account(r);
-        let live = hub.accounts.get(&a.name).is_some();
+        let live = hub.accounts.has(&a.name);
         let file =
             if live { hub.accounts.is_the_files(&a.name) } else { r.get::<Option<i64>, _>("added_ms").is_none() };
         json!({
@@ -655,7 +675,7 @@ mod tests {
     #[test]
     fn parses_names_and_refuses_what_would_be_ambiguous() {
         let t = Accounts::parse("# accounts\nwork  sk-a\n\npersonal sk-b\n").unwrap();
-        assert_eq!(t.get("work").as_deref(), Some("sk-a"));
+        assert_eq!(t.secret("work").as_deref(), Some("sk-a"));
         assert_eq!(t.names(), ["personal", "work"]);
         assert_eq!(fingerprint("sk-a").len(), 16);
         assert_ne!(fingerprint("sk-a"), fingerprint("sk-b"));

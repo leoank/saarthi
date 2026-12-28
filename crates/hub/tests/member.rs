@@ -255,19 +255,32 @@ fn failed(e: &Status) -> String {
 
 /// What a stream says in a moment.
 async fn heard<T: std::fmt::Debug>(r: Result<Response<Streaming<T>>, Status>) -> String {
+    heard_from(r, "").await
+}
+
+/// What a watch says until it is ready, however long a busy machine takes over it, and in the moment after.
+async fn watched(r: Result<Response<Streaming<Update>>, Status>) -> String {
+    let said = heard_from(r, "Ready(Ready").await;
+    assert!(said.contains("Ready(Ready") || said.contains("fails: "), "a watch that never was ready: {said}");
+    said
+}
+
+/// What a stream says until `mark` is in it, and in the moment after.
+async fn heard_from<T: std::fmt::Debug>(r: Result<Response<Streaming<T>>, Status>, mark: &str) -> String {
     let mut stream = match r {
         Ok(r) => r.into_inner(),
         Err(e) => return failed(&e),
     };
     let mut all = String::new();
-    while let Ok(next) = tokio::time::timeout(Duration::from_millis(250), stream.message()).await {
+    loop {
+        let quiet = if all.contains(mark) { Duration::from_millis(250) } else { Duration::from_secs(30) };
+        let Ok(next) = tokio::time::timeout(quiet, stream.message()).await else { return all };
         match next {
             Ok(Some(m)) => all += &format!("{m:?}\n"),
             Ok(None) => return all + "over",
             Err(e) => return all + &failed(&e),
         }
     }
-    all
 }
 
 /// The names of things that a call is made with.
@@ -336,7 +349,7 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
             said.insert(format!("Stats.Query by {name}"), told(c.stats().query(ask).await));
             said.insert(
                 format!("Watch.Watch by {name}"),
-                heard(c.watch().watch(WatchRequest { filter: filter(f), ..Default::default() }).await).await,
+                watched(c.watch().watch(WatchRequest { filter: filter(f), ..Default::default() }).await).await,
             );
         }
     }
@@ -403,9 +416,10 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
     let answers = Some(resolve_request::Decision::Answers(Answers::default()));
     say!("Requests.Resolve session", c.requests().resolve(ResolveRequest { which, decision: answers }));
 
-    hear!("Watch.Watch", c.watch().watch(WatchRequest::default()));
+    said.insert("Watch.Watch".into(), watched(c.watch().watch(WatchRequest::default()).await).await);
     let known = vec![s()];
-    hear!("Watch.Watch known", c.watch().watch(WatchRequest { known, since: "0".into(), ..Default::default() }));
+    let known = WatchRequest { known, since: "0".into(), ..Default::default() };
+    said.insert("Watch.Watch known".into(), watched(c.watch().watch(known).await).await);
 
     let node = || of.node.clone();
     say!("Nodes.List", c.nodes().list(ListNodesRequest {}));

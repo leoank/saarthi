@@ -210,7 +210,8 @@ What to know:
 - **Only a model that is in the file is asked for**, and only by the one call that Pi makes. The server's word about the key is not passed on, and a key that it would show is covered.
 - **It goes through the hub**, also when the model is on the session's own machine. With the hub away its sessions wait; on the host `--own-login` with your own `~/.pi` is the way then.
 - The machine has to be of 0.32. A program that a session runs can reach the model through it, as it can Claude under a hub account, and never sees the key.
-- It has no windows and no price: statistics have its tokens, and a [quota](#quotas) on it is in tokens.
+- It has no windows and no price: statistics have its tokens, and a [quota](#quotas) on it is in tokens. Of an answer that you interrupt the server never says what it used, so the quota counts the whole request by its length, which is more than it was where the server had most of it in its cache.
+- **Pictures go in the request itself**, for a model with `images`. A request that names an address for the server to fetch is refused, as it may reach what the session does not.
 - A running session can move to another account at the same server, and to one elsewhere only by being resumed under it.
 - Keys of Anthropic's, OpenAI's and Google's are not offered: nobody has tried one with saarthi yet.
 
@@ -331,7 +332,7 @@ Every call a client makes is checked by the hub against
 [Cedar](https://www.cedarpolicy.com) policies (ADR-0081): who is asking, what they ask
 (`Prompt`, `Kill`, `Spawn`, `ViewSession`, …), on what (a session, a node, a Claude
 account) and how (a spawn's launch profile and account). A call that does two things is asked for both: words that come with
-an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. A list or the live updates show
+an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
 only what the asker may read.
 
 The hub starts knowing one person, you, as its admin, called `owner` unless you start it with `--owner`: every client in the

@@ -464,7 +464,7 @@ pub enum Signal {
     Free(String),
     /// Something about the session for its person to read, that no record of the harness's has.
     Note(String),
-    /// It came up as it must not be used, and why: nothing was asked of it.
+    /// It came up as it must not be used, or became so, and why: it is ended.
     Unfit(String),
     /// How it goes with the model.
     Model(Answering),
