@@ -893,8 +893,8 @@ the app and the TUI:
 - `asked.rs`: what is to be allowed, line by line and written out, and in one line with what that lacks, so that the app and the TUI show the same
   of a call and neither lets it be allowed before its end was in view. From a hub before revision 3 it takes the inputs as they are.
 - `lists.rs`, `markdown.rs`, `models.rs`: the order of the live sessions (`arrange`: what needs a person, the longest waiting first, then families under the one that
-  began them), the session filter and history by day, Markdown as
-  blocks and runs, the model picker's choices.
+  began them), the session filter and history by day, Markdown (CommonMark and
+  GitHub's tables, by `pulldown-cmark`) as blocks and runs, how wide a table's columns are or that it has no room for them, the model picker's choices.
 - `projects.rs`: the project a session is of (its `project` label), the likely one for a folder and the ones to
   pick from, told from the last 200 sessions and the hub's statistics by project. The TUI asks by it.
 - `format.rs`, `vocabulary.rs`: amounts, spans, ages and paths as a person reads them; the words and
