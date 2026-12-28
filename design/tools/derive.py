@@ -28,6 +28,11 @@ def seals(light=False, chroma=1.0):
     }
 
 
+# The parts of code: three hues that mean nothing else, (hue, chroma), quiet and of one weight. What needs you and what failed are not
+# among them. Their contrast is against the lightest ground that code has at night, a fence's.
+CODE = {"code-word": (292, 0.062), "code-text": (238, 0.055), "code-value": (112, 0.058)}
+
+
 def night(ground, shade, leaves, text=(84, 0.022), dim=(120, 0.010), rule=(75, 0.006), corner=None):
     """`shade`: (hue, chroma) of the strip at head and foot. `leaves`: seven of (ratio, hue, chroma)."""
 
@@ -64,6 +69,7 @@ def night(ground, shade, leaves, text=(84, 0.022), dim=(120, 0.010), rule=(75, 0
         "bad-wash": up(1.20, 352, 0.026),
     }
     roles.update({f"leaf-{i + 1}": up(ratio, hue, chroma) for i, (ratio, hue, chroma) in enumerate(leaves)})
+    roles.update({name: at_contrast(roles["surface"], 8.4, chroma, hue) for name, (hue, chroma) in CODE.items()})
     return roles
 
 
@@ -105,6 +111,8 @@ def day():
         "bad-wash": down(1.13, 0.030, 355),
     }
     roles.update({f"leaf-{i + 1}": c for i, c in enumerate((teal, blue, teal, green, teal, green, blue))})
+    # By day an added line's ground is the darkest that code has, and a hue is seen only with more of it.
+    roles.update({name: at_contrast(roles["run-wash"], 6.4, 1.35 * chroma, hue, lighter=False) for name, (hue, chroma) in CODE.items()})
     return roles
 
 

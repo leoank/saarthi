@@ -390,6 +390,13 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   it, set its mode, model and effort, stop a background shell, read its output and tell how
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
   documented by Anthropic.
+- **The end of a background shell** ([[EXP-20261228-39sbs7]]). Its exit code stands at the end of the words of its notification, and
+  in a last line that Claude Code writes into the shell's file; one that was stopped has none, and where nobody says one it is
+  absent. How each goes on (`Sessions.Tasks`: when it last wrote, its last line, the first that begins as an error) the node reads
+  as it is asked, by 8 KB at the end of each file (`tasks::look`), and of one that failed by the whole when that is a MiB or less.
+  Its output is read from a place on (`TaskOutput.from`): the file's own number and how far it was read, so that a file that began
+  anew says so. A program's text is read as a terminal would show it by one reader for the node and the clients
+  (`saarthi_proto::written`; `written.rs` in the core).
 - **Questions.** `AskUserQuestion` is held like a permission and answered with `updatedInput`
   ([[EXP-20261016-rq1404]]). Once the hold has ended, a client finds it open in the transcript,
   and at a wrapped terminal the node types the answer (ADR-0091). `-p` has no such tool, so the

@@ -88,6 +88,7 @@ message BackgroundTask {
   string command = 5;           // what it runs; empty until a `Stop` hook names it
   int64 started_ms = 6;
   int64 ended_ms = 7;           // 0 while it runs, or when its end was not reported
+  optional int32 exit_code = 8; // as Claude Code says it of one that ended; none of one that was stopped
 }
 
 // A way a node can start a session (`--profiles`, ADR-0038), as the app offers it.

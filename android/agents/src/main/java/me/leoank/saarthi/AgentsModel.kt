@@ -38,7 +38,6 @@ import uniffi.saarthi_core.SessionInfo
 import uniffi.saarthi_core.SessionsFilter
 import uniffi.saarthi_core.StatsGroupInfo
 import uniffi.saarthi_core.StatsInfo
-import uniffi.saarthi_core.TaskOutput
 import uniffi.saarthi_core.Unfollowed
 import uniffi.saarthi_core.filterFromJson
 import uniffi.saarthi_core.filterFromScope
@@ -612,18 +611,6 @@ class AgentsModel(val conn: Connection) {
      *  its next request, an ended one from its next resume. */
     fun switchAccount(s: SessionInfo, name: String) = conn.withHub {
         conn.done(it.switchAccount(s.id, name), "Account: $name")
-    }
-
-    /** What a background shell wrote, as last fetched for the shells' sheet; null while it
-     *  comes (phase PHS-20261209-gmam6v item 17). */
-    var taskOutput by mutableStateOf<TaskOutput?>(null)
-        private set
-
-    /** What a background shell wrote; `again` keeps what is shown until the new answer comes,
-     *  for a running shell followed as it writes. */
-    fun loadTaskOutput(s: SessionInfo, taskId: String, again: Boolean = false) {
-        if (!again) taskOutput = null
-        conn.withHub { taskOutput = it.taskOutput(s.id, taskId) }
     }
 
     /** Stops a background shell: a spawned session's at once, another's by asking Claude to. */

@@ -9,8 +9,8 @@ use saarthi_proto::control::v2::{Bounds, Cursor, Extras, Refused, State, Unsuppo
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
 use saarthi_proto::failure::fail;
 use saarthi_proto::node::v2::{
-    self as node, Attachment, CommandResult, Interrupt, Kill, Prompt, Resume, SetModel, SetPermissionMode, Spawn,
-    StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
+    self as node, Attachment, CommandResult, Interrupt, Kill, LookAtTasks, Prompt, Resume, SetModel, SetPermissionMode,
+    Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
 };
 use serde_json::json;
 use tonic::Status;
@@ -496,9 +496,20 @@ impl Hub {
         node: &str,
         id: &str,
         task_id: String,
+        from: String,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "TaskOutput", node, id, json!({})).await?;
-        self.ask(node, id, Action::TaskOutput(TaskOutput { task_id })).await
+        self.ask(node, id, Action::TaskOutput(TaskOutput { task_id, from })).await
+    }
+
+    /// How a session's background shells go on, by what they wrote; none from a machine that cannot say.
+    pub(crate) async fn look_at_tasks(&self, client: &Who, node: &str, id: &str) -> Result<CommandResult, Status> {
+        self.may_session(client, "TaskOutput", node, id, json!({})).await?;
+        let row = self.db.node(node).await.map_err(internal)?;
+        if row.is_none_or(|n| !super::accounts::knows_servers(&n.version)) {
+            return Ok(CommandResult { ok: true, ..Default::default() });
+        }
+        self.ask(node, id, Action::LookAtTasks(LookAtTasks {})).await
     }
 
     pub(crate) async fn end_task(

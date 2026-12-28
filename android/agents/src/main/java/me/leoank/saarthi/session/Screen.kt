@@ -156,7 +156,7 @@ fun SessionScreen(
     val openAgent = { id: String -> if (wide) model.showStepsBeside(true); agent = id }
     // Hidden, the pane takes with it what it held.
     LaunchedEffect(beside) { if (wide && !beside) { agent = null; team = false } }
-    BackHandler(enabled = agent != null || beside && team) { if (agent != null) agent = null else team = false }
+    BackHandler(enabled = agent != null || beside && (team || showShells)) { if (agent != null) agent = null else if (showShells) showShells = false else team = false }
     val turn = reading.turn
 
     CompositionLocalProvider(LocalWays provides reading.ways, LocalTeam provides Team(v.agents, s.cwd, open = openAgent)) {
@@ -276,6 +276,7 @@ fun SessionScreen(
             Box(Modifier.weight(1f)) { Half {
                 val of = agent
                 if (of != null) key(of) { AgentPage(model, v, s, of, beside, back = { agent = null }, open = openAgent) }
+                else if (showShells) Column { ShellsList(model, s, Modifier.fillMaxSize(), steps = { showShells = false }) }
                 else if (team) AgentsList(v.agents, openAgent, Modifier.fillMaxSize(), steps = { team = false })
                 else if (turn != null) StepsList(model, v, turn, s.busy && !ended, place, Modifier.fillMaxSize(), team = if (v.agents.isEmpty()) null else ({ team = true }))
             } }
@@ -346,7 +347,7 @@ fun SessionScreen(
 
     if (showStarted) StartedSheet(model, started, dismiss = { showStarted = false }) { showStarted = false; openKin(it) }
 
-    if (showShells) {
+    if (showShells && !beside) {
         ShellsSheet(model, s, dismiss = { showShells = false })
     }
 

@@ -499,7 +499,7 @@ and [ART-20261227-q7q1mc](../../notes/artifacts/ART-20261227-q7q1mc-the-one-mark
 
 ## After 0.31 in use
 
-Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../../notes/artifacts/ART-20261228-3np7mz-the-earlier-sessions-the-agents-table-and-the-terminal-s-pro.md). The background shells and colour in code are drawn and wait.
+Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../../notes/artifacts/ART-20261228-3np7mz-the-earlier-sessions-the-agents-table-and-the-terminal-s-pro.md). The background shells and colour in code were drawn after them, and answered on 2026-12-28: [ART-20261228-4em4vz](../../notes/artifacts/ART-20261228-4em4vz-background-shells-and-colour-in-code-drawn.md).
 
 - **The owner**, on 2026-12-27, having used 0.31: *"On the hub phone's view, In most sections there is wasted white space in the left column. In the webview of the hub, scrolling long content results in things going under the ornate border which
   looks ugly. For the saarthi tui, please redesign the prompt, it doesn't look nice. something is off. Also, the agent bar is the session page is too feels too small on a full width terminal. In the app, the earlier sessions page feels off when
@@ -524,8 +524,8 @@ Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../.
 - **Tables.** **The owner**, the same day: *"i think markdown rendereing is broken in the app. especially tables are not rendered and narrow screen the ascii tables are always mangled up"*. A table was shown as code and its strokes wrapped. It has columns
   while their words have room, else each row stands by itself, a line for each column; with large letters the column's name stands over it. One that is drawn with letters keeps its lines, whatever *wrap long lines* says.
 - **The background shells.** **The owner**, the same day: *"Also, work on the background shells sheet. Selecting a single shell, doesn't really show much, also the unwrapped button there is i think not working. redesign it properly"*. The button stood
-  outside of what it switches. The sheet is drawn anew, two answers, and waits for the owner.
-- **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone and with three quiet colours, and waits for the owner.
+  outside of what it switches. The sheet was drawn anew: A, a list and a page for each, and B, all on one page. **The owner**: *"go with your picks"*. So A, with the command folded under what it wrote, and a shell that has been quiet said so in plain words.
+- **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone, A, and with three quiet colours, B. **The owner**: *"go with your picks"*. So B, the same before one allows a call, with its programs strong, and in a diff.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## Rejected, and why

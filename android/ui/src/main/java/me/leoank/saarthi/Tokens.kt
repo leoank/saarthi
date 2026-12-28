@@ -190,6 +190,12 @@ data class Palette(
     val plan: Color,
     /** The dots in its cells. */
     val planDot: Color,
+    /** In code: the language's own words, and in a command its programs, which are strong. */
+    val codeWord: Color,
+    /** In code: what is in quotes. */
+    val codeText: Color,
+    /** In code: numbers, options, variables. */
+    val codeValue: Color,
     /** The seven leaves of a border, in their order. */
     val leaves: List<Color>,
     /** The seals' stones by name. */
@@ -250,6 +256,9 @@ object Palettes {
         badWash = Color(0xFF2E1E25),
         plan = Color(0xFF1B2929),
         planDot = Color(0xFF324242),
+        codeWord = Color(0xFFB7B0DC),
+        codeText = Color(0xFF95BBD4),
+        codeValue = Color(0xFFB6B98F),
         leaves = listOf(Color(0xFF1F2928), Color(0xFF45272A), Color(0xFF1F2928), Color(0xFF1E272E), Color(0xFF1F2928), Color(0xFF242B26), Color(0xFF1E272E)),
         stones = night,
     )
@@ -283,6 +292,9 @@ object Palettes {
         badWash = Color(0xFF2D1E25),
         plan = Color(0xFF1B2828),
         planDot = Color(0xFF324141),
+        codeWord = Color(0xFFB7B0DC),
+        codeText = Color(0xFF95BBD4),
+        codeValue = Color(0xFFB5B98E),
         leaves = listOf(Color(0xFF1F2828), Color(0xFF1D272E), Color(0xFF1F2828), Color(0xFF242C26), Color(0xFF1F2828), Color(0xFF242C26), Color(0xFF1D272E)),
         stones = night,
     )
@@ -316,6 +328,9 @@ object Palettes {
         badWash = Color(0xFF2E1E25),
         plan = Color(0xFF302426),
         planDot = Color(0xFF4B3C3E),
+        codeWord = Color(0xFFB7B0DC),
+        codeText = Color(0xFF95BBD4),
+        codeValue = Color(0xFFB6B98F),
         leaves = listOf(Color(0xFF302525), Color(0xFF2C2327), Color(0xFF302525), Color(0xFF222A2A), Color(0xFF302525), Color(0xFF2C2327), Color(0xFF302525)),
         stones = night,
     )
@@ -349,6 +364,9 @@ object Palettes {
         badWash = Color(0xFFF0D7DF),
         plan = Color(0xFFBCD9CE),
         planDot = Color(0xFFA0C2B5),
+        codeWord = Color(0xFF4F4478),
+        codeText = Color(0xFF1C506F),
+        codeValue = Color(0xFF4C4E15),
         leaves = listOf(Color(0xFFCADED2), Color(0xFFC6DBE4), Color(0xFFCADED2), Color(0xFFCADAC7), Color(0xFFCADED2), Color(0xFFCADAC7), Color(0xFFC6DBE4)),
         stones = day,
     )

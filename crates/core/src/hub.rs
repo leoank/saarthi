@@ -20,10 +20,10 @@ use crate::tailnet::{self, TailnetLogin};
 use super::error::{CoreError, error_chain};
 use super::streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
 use super::types::{
-    ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelValue, MetricValue, NodeInfo,
-    NotebookInfo, PendingInfo, Photo, PromptSent, Resumed, SearchHit, SendWhen, SessionAbout, SessionCounts,
-    SessionFilter, SessionInfo, ShellInfo, StatsInfo, TaskOutput, account, draft, grouping, history_item, named, node,
-    notebooks, pending, session, stats,
+    BackgroundTask, ClaudeTokenInfo, DraftInfo, HeaderInfo, HealthPoint, HistoryItem, HistoryPage, LabelValue,
+    MetricValue, NodeInfo, NotebookInfo, PendingInfo, Photo, PromptSent, Resumed, SearchHit, SendWhen, SessionAbout,
+    SessionCounts, SessionFilter, SessionInfo, ShellInfo, StatsInfo, TaskOutput, account, draft, grouping,
+    history_item, named, node, notebooks, pending, session, stats, task,
 };
 use super::types::{ForkWith, StartWith};
 
@@ -240,9 +240,25 @@ impl Hub {
     /// What a background shell of a session has written: its end (phase PHS-20261209-gmam6v
     /// item 17).
     pub async fn task_output(&self, session_id: String, task_id: String) -> Result<TaskOutput, CoreError> {
-        let req = v2::TaskOutputRequest { session: session_id, task: task_id };
+        self.task_output_since(session_id, task_id, String::new()).await
+    }
+
+    /// What came into it since a place, [`TaskOutput::next`] of the last; with none its end. [`written::Written`] reads it.
+    pub async fn task_output_since(
+        &self,
+        session_id: String,
+        task_id: String,
+        from: String,
+    ) -> Result<TaskOutput, CoreError> {
+        let req = v2::TaskOutputRequest { session: session_id, task: task_id, from };
         let got = self.ask(req, |c, r| async move { c.sessions().task_output(r).await }).await?;
-        Ok(TaskOutput { output: got.output, truncated: got.truncated })
+        Ok(TaskOutput { output: got.output, truncated: got.truncated, next: got.next, anew: got.anew })
+    }
+
+    /// The background shells of a session, each with how it goes on now. Asked as their list is looked at; a hub or a
+    /// machine before 0.32 has them without that.
+    pub async fn tasks(&self, session_id: String) -> Result<Vec<BackgroundTask>, CoreError> {
+        Ok(self.hub.session(session_id).tasks().await?.into_iter().map(task).collect())
     }
 
     /// Stops a background shell of a session: a spawned session's at once, another's by asking

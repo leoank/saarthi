@@ -175,8 +175,9 @@ private fun Program(of: FolderProgram) {
     Column(Modifier.fillMaxHeight(0.92f)) {
         Lines(foot = 11.dp, hang = true) { Line(Modifier.step(34.dp), sign = { GlyphSign("read", paint.text) }) { Words(shownName(of.path), strong = true, lines = 3) } }
         val list = rememberLazyListState()
-        LazyColumn(Modifier.weight(1f).place(list), list) { 
-            itemsIndexed(lines) { i, l -> AskedLineOf(l, lines.getOrNull(i - 1), lines, digits) }
+        val code = codeOfAsked(lines, of.path)
+        LazyColumn(Modifier.weight(1f).place(list), list) {
+            itemsIndexed(lines) { i, l -> AskedLineOf(l, code[i], lines.getOrNull(i - 1), lines, digits) }
             item { Lines(foot = 26.dp) { Line(Modifier.step(26.dp)) { Words(programEnds(of), color = paint.textDim, lines = 3) } } }
         }
     }

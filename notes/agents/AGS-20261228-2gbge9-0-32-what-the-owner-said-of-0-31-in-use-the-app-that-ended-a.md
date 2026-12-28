@@ -42,4 +42,6 @@ something looked torn as the machines came.
   Each animal's tone is up to two thousand dots, cut by its outline, and all were drawn anew in every frame, as were the borders' two hundred paths. What looked torn was not seen as such on the film: no frame had two pages, none, or a chart of
   another size. But the numbers and lines of the machines changed in frames of their own while the page's light still moved, and most of those frames were late.
 - **What is left**: the first frame of a page is still 25 to 45 ms of composing, compiled. On the owner's phone nothing was measured after the mend yet.
-
+- **Then built**, as the owner chose from the drawings: the earlier sessions, a list and a page for each background shell, three colours for the parts of code; and beside that tables, the models that belong to a machine, an agent and an account, and that a model does
+  not answer. What an agent stood in for: Claude Code (a script of ours), and the server behind Pi. Pi itself was real and got no prompt.
+- **Not known yet**: how any of it runs on the owner's phone since the fourteenth build, and whether what looked torn is gone for their eye.

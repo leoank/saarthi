@@ -425,7 +425,7 @@ pub struct Command {
     pub for_session: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27, 28"
     )]
     pub action: ::core::option::Option<command::Action>,
 }
@@ -477,6 +477,8 @@ pub mod command {
         TrustFolder(super::TrustFolder),
         #[prost(message, tag = "27")]
         ListModels(super::ListModels),
+        #[prost(message, tag = "28")]
+        LookAtTasks(super::LookAtTasks),
     }
 }
 /// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
@@ -522,7 +524,13 @@ pub struct AnswerQuestion {
 pub struct TaskOutput {
     #[prost(string, tag = "1")]
     pub task_id: ::prost::alloc::string::String,
+    /// `CommandResult.next` of the last; a node before 0.32 does not read it, and says no next
+    #[prost(string, tag = "2")]
+    pub from: ::prost::alloc::string::String,
 }
+/// How each task in the background of the session goes on: in `CommandResult.tasks`. A node before 0.32 has no such command.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookAtTasks {}
 /// Stops a background shell of the session: a spawned session's by the SDK's `stop_task`;
 /// another's by a prompt asking Claude to stop it, as there is no request for it at a terminal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -893,6 +901,14 @@ pub struct CommandResult {
     /// ListModels only
     #[prost(message, optional, tag = "21")]
     pub models: ::core::option::Option<super::super::control::v2::ModelsResponse>,
+    /// LookAtTasks only: each by its id, with what was looked for
+    #[prost(message, repeated, tag = "22")]
+    pub tasks: ::prost::alloc::vec::Vec<super::super::control::v2::Task>,
+    /// TaskOutput only, and whether it is the end of a file that began anew
+    #[prost(string, tag = "23")]
+    pub next: ::prost::alloc::string::String,
+    #[prost(bool, tag = "24")]
+    pub anew: bool,
 }
 /// Generated client implementations.
 pub mod node_service_client {

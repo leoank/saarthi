@@ -23,6 +23,8 @@ service Sessions {
   rpc SetMode(SetModeRequest) returns (SetModeResponse);
   rpc SetAccount(SetAccountRequest) returns (SetAccountResponse);
   rpc TaskOutput(TaskOutputRequest) returns (TaskOutputResponse);
+  // The session's tasks in the background, each with how it goes on. A hub before 0.32 has no such call.
+  rpc Tasks(TasksRequest) returns (TasksResponse);
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
 
   rpc Get(GetRequest) returns (GetResponse);
@@ -170,6 +172,14 @@ message Task {
   string command = 5;
   int64 started_ms = 6;
   int64 ended_ms = 7;           // 0 while it runs, or when nobody said
+  // Absent: nobody said one. One that a signal ended has the code that its harness makes of that.
+  optional int32 exit_code = 8;
+  // From here on in `Sessions.Tasks` alone: they are read as it is asked.
+  int64 wrote_ms = 9;           // when it last wrote; 0 of one that is over, of which nobody says
+  string last_line = 10;        // that has something in it, as a terminal shows it, at most 200 letters
+  // Of one that failed: the first line that begins as programs begin one with an error. Empty where there is none, which
+  // says nothing, and where it wrote more than a MiB.
+  string first_error = 11;
 }
 
 enum TaskState {
@@ -357,11 +367,22 @@ message SetAccountResponse {
 message TaskOutputRequest {
   string session = 1;
   string task = 2;
+  string from = 3;              // `TaskOutputResponse.next` of the last: what came since. Empty: the end of what there is
 }
 
 message TaskOutputResponse {
-  string output = 1;            // the end of it
-  bool truncated = 2;
+  string output = 1;            // the end of it, or what came since `from`
+  bool truncated = 2;           // more came before it, and since `from` more than this
+  string next = 3;              // to go on from; empty where that cannot be, as on a machine before 0.32
+  bool anew = 4;                // `from` is a place in it no more, as it was begun anew: this is the end of what there is now
+}
+
+message TasksRequest {
+  string session = 1;
+}
+
+message TasksResponse {
+  repeated Task tasks = 1;
 }
 
 message StopTaskRequest {

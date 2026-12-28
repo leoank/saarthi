@@ -645,6 +645,19 @@ impl Sessions {
         path.await.ok().flatten().map(PathBuf::from).filter(may)
     }
 
+    /// How each background shell of the session goes on, by what is in its file.
+    pub async fn look_at_tasks(&self, id: &str) -> Vec<saarthi_proto::control::v2::Task> {
+        let all = self.entries.lock().await.get(id).map(|e| e.session.background_tasks.clone()).unwrap_or_default();
+        let mut files = Vec::new();
+        for t in all {
+            if let Some(path) = self.task_output_file(id, &t.id).await {
+                files.push((t, path));
+            }
+        }
+        let look = move || files.iter().filter_map(|(t, path)| crate::tasks::look(t, path)).collect();
+        tokio::task::spawn_blocking(look).await.unwrap_or_default()
+    }
+
     /// Records the next prompt a spawned session's stream suggests, or clears it ("").
     pub async fn set_suggestion(&self, id: &str, text: &str) {
         let text = text.trim();
