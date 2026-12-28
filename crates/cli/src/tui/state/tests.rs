@@ -462,6 +462,44 @@ fn stats_load_on_first_showing_and_change_grouping_and_period_and_labels_are_typ
     assert!(!s.no_preview);
 }
 
+/// What a choice in the history's filter would give is the hub's number, and none where it did not say it.
+#[test]
+fn the_history_s_filter_says_what_each_choice_would_give() {
+    let mut s = state();
+    s.key(Key::Char('2'));
+    let kept = |s: &State, field, value: &str| s.history_kept(field, value);
+    assert_eq!(kept(&s, 0, "a"), None, "a hub that does not count");
+    let of = |value: &str, sessions| saarthi_core::LabelValue { value: value.into(), sessions };
+    let projects = saarthi_core::LabelCounts { key: "project".into(), values: vec![of("quill", 4)], without: 3 };
+    s.history.counts = Some(saarthi_core::SessionCounts {
+        total: 7,
+        nodes: vec![of("a", 7), of("b", 2)],
+        launchers: vec![of("client:phone", 4), of("client:desk", 2), of("node:a", 1)],
+        labels: vec![projects],
+        ..Default::default()
+    });
+    let said =
+        [(0, "", 9), (0, "b", 2), (0, "gone", 0), (1, "", 7), (1, "client:", 6), (3, "", 7), (3, "project=quill", 4)];
+    for (field, value, n) in said {
+        assert_eq!(kept(&s, field, value), Some(n), "{field} {value}");
+    }
+    assert_eq!(kept(&s, 2, "quill"), None, "the hub knows no repository as it is kept here");
+    assert_eq!(kept(&s, 3, "job=1"), None, "a key that was not asked for");
+    // Another label would take this one's place, and the hub counted with it.
+    s.history.filter.labels = [("job".to_string(), "1".to_string())].into();
+    assert_eq!(kept(&s, 3, "project=quill"), None);
+    s.history.filter = SessionsFilter { repo: "quill".into(), ..Default::default() };
+    assert_eq!(kept(&s, 0, "a"), None, "what is kept here alone is counted by nobody");
+    // One that would leave nothing is not set.
+    s.history.filter = SessionsFilter::default();
+    s.history.counts.as_mut().unwrap().nodes = vec![];
+    s.key(Key::Char('f'));
+    s.key(Key::Enter);
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Enter), None);
+    assert!(s.history.filter.node_id.is_empty());
+}
+
 #[test]
 fn history_lists_by_day_searches_pages_and_resumes_or_deletes_an_ended_session() {
     let mut s = state();

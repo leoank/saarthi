@@ -620,9 +620,7 @@ impl sessions_server::Sessions for Hub {
         let client = self.client(&request)?;
         let r = request.into_inner();
         let limit = if r.limit > 0 { r.limit.min(200) } else { 50 };
-        let mut filter = r.filter.unwrap_or_default();
-        let text = std::mem::take(&mut filter.text);
-        let filter: Kept = self.filter_of(&client, Some(filter)).await?;
+        let (filter, text): (Kept, String) = self.listed_by(&client, r.filter).await?;
         let bad = || Status::invalid_argument("not a page of this list");
         let asking = self.asking().await?;
         // One more than the page has, which says whether there are more. What the caller may not see is as if it were
@@ -656,7 +654,15 @@ impl sessions_server::Sessions for Hub {
         } else {
             // The best of all are found anew for each page, so a page may shift with what is said meanwhile.
             let from: usize = if r.page.is_empty() { 0 } else { r.page.parse().map_err(|_| bad())? };
-            let keeps = |s: &saarthi_proto::event::v1::Session| filter.matches(s) && self.wants(&client, &filter, s);
+            let there = match filter.remote.is_empty() {
+                true => None,
+                false => Some(self.db.sessions_in(&filter.remote).await.map_err(internal)?),
+            };
+            let keeps = |s: &saarthi_proto::event::v1::Session| {
+                filter.matches(s)
+                    && there.as_ref().is_none_or(|ids| ids.contains(&s.id))
+                    && self.wants(&client, &filter, s)
+            };
             let hits = self.db.search(&text, from.saturating_add(most), now_ms(), keeps).await.map_err(internal)?;
             let mut hits = hits.into_iter().skip(from).collect::<Vec<_>>();
             if hits.len() == most {
@@ -678,6 +684,12 @@ impl sessions_server::Sessions for Hub {
             all.push(Found { session: Some(self.session_for(&client, k, asked)), spent, snippet, at });
         }
         Ok(Response::new(ListResponse { found: all, next: next.unwrap_or_default() }))
+    }
+
+    async fn count(&self, request: Request<CountRequest>) -> Result<Response<CountResponse>, Status> {
+        let client = self.client(&request)?;
+        let r = request.into_inner();
+        self.counted(&client, r).await.map(Response::new)
     }
 
     type EventsStream = Stream_<Event>;

@@ -41,6 +41,9 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
             state.history.loading = true;
             state.history.asked_gen += 1;
             let asked_gen = state.history.asked_gen;
+            if !more {
+                count(&hub, state, node.clone(), String::new(), filter.clone(), loaded);
+            }
             let from = if more { state.history.next.clone() } else { String::new() };
             let tx = loaded.clone();
             tokio::spawn(async move {
@@ -77,6 +80,7 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
             }
             state.history.loading = true;
             let asked_gen = state.history.asked_gen;
+            count(&hub, state, node.clone(), query.clone(), filter.clone(), loaded);
             let tx = loaded.clone();
             tokio::spawn(async move {
                 let hits = in_time(tokio::time::timeout(CALL, hub.search(query, node, filter)).await);
@@ -102,6 +106,31 @@ pub(super) fn load(hub: &Arc<Hub>, state: &mut State, action: Action, loaded: &m
         }
         _ => {}
     }
+}
+
+/// How many sessions the history's filter has at the hub, and each other choice in it.
+fn count(
+    hub: &Arc<Hub>,
+    state: &mut State,
+    node: String,
+    query: String,
+    filter: saarthi_core::SessionFilter,
+    loaded: &mpsc::UnboundedSender<Loaded>,
+) {
+    let h = &mut state.history;
+    h.counts = None;
+    let of = h.filter.clone();
+    let carried = h.items.iter().flat_map(|i| i.session.labels.keys().cloned());
+    let keys: std::collections::BTreeSet<String> = of.labels.keys().cloned().chain(carried).collect();
+    let project = saarthi_core::projects::PROJECT;
+    let keys = std::iter::once(project.to_string()).chain(keys.into_iter().filter(|k| k != project)).take(16).collect();
+    let (hub, tx) = (hub.clone(), loaded.clone());
+    tokio::spawn(async move {
+        let asked = tokio::time::timeout(CALL, hub.count_sessions(node, query.clone(), None, filter, keys)).await;
+        if let Ok(Some(counts)) = in_time(asked) {
+            let _ = tx.send(Loaded::Counted { of, query, counts });
+        }
+    });
 }
 
 pub(super) fn session_action(a: &Action) -> bool {
@@ -334,11 +363,33 @@ pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc:
                 }
                 Action::Spawn { node, cwd, prompt, model, mode, token, project, harness, profile } => {
                     let labels = [(PROJECT.to_string(), project)].into_iter().filter(|(_, p)| !p.is_empty()).collect();
-                    let started = hub.spawn(node, cwd, prompt, model, true, mode, profile, token, labels, harness, id);
+                    let started = hub.spawn(saarthi_core::StartWith {
+                        node_id: node,
+                        cwd,
+                        prompt,
+                        model,
+                        create: true,
+                        permission_mode: mode,
+                        profile,
+                        claude_token: token,
+                        labels,
+                        harness,
+                        request_id: id,
+                    });
                     format!("started {}", short(&started.await?))
                 }
                 Action::Fork { session, to, cwd, prompt, model, token, .. } => {
-                    let r = hub.fork(session, to, cwd, true, prompt, model, token, HashMap::new()).await?;
+                    let with = saarthi_core::ForkWith {
+                        session_id: session,
+                        to_node_id: to,
+                        cwd,
+                        create: true,
+                        prompt,
+                        model,
+                        claude_token: token,
+                        labels: HashMap::new(),
+                    };
+                    let r = hub.fork(with).await?;
                     noted(&format!("forked as {}", short(&r.session_id)), r.note)
                 }
                 _ => String::new(),

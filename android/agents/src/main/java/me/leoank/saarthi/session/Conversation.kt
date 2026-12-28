@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -267,7 +268,9 @@ internal fun Conversation(
             for ((k, turn) in turns.withIndex()) {
                 val at = turn.row.toInt()
                 val end = turns.getOrNull(k + 1)?.row?.toInt() ?: rows.size
-                stickyHeader(key = turn.key, contentType = "line") { line(at, turn.prompt) }
+                // It holds a place also while its row is not known: a list that is sent somewhere meanwhile ends the app over a header
+                // in which nothing is.
+                stickyHeader(key = turn.key, contentType = "line") { Box(Modifier.fillMaxWidth()) { line(at, turn.prompt) } }
                 items(end - at - 1, key = { i -> rows.getOrNull(at + 1 + i)?.key ?: "not here ${at + 1 + i}" }) { i -> row(at + 1 + i) }
             }
             // Its last turn was refused at a quota: how it can go on.

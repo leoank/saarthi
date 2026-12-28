@@ -35,6 +35,9 @@ service Sessions {
 
   // From here on the hub's alone: a node that answers for itself refuses them.
   rpc SetLabels(SetLabelsRequest) returns (SetLabelsResponse);
+  // How many sessions `List` has for a filter, and how many it would have with another choice in it. A hub before
+  // 0.32 has no such call.
+  rpc Count(CountRequest) returns (CountResponse);
   // Deletes one that has ended from the record, for good (ADR-0065).
   rpc Delete(DeleteRequest) returns (DeleteResponse);
   // The prompt typed and not sent, the same on every client (ADR-0089). The last write wins.
@@ -408,6 +411,38 @@ message ListRequest {
 message ListResponse {
   repeated Found found = 1;
   string next = 2;              // empty: there are no more
+}
+
+message CountRequest {
+  Filter filter = 1;            // as `List` takes it, words and repository too
+  repeated string labels = 2;   // the keys to count by, at most 16; none: `project`
+}
+
+// Of the sessions that the caller may see. Each list is counted with its own part of the filter left out and all the
+// others on, so a count is what `List` would have with that value chosen in place of the one that is, if any. No part of
+// a filter takes two values: labels of several keys are all to be there, and each key is a part of its own. The most
+// first; a value that is not there has none.
+message CountResponse {
+  uint32 total = 1;             // with the whole filter
+  repeated Count nodes = 2;     // by id
+  // As a session has it, `client:phone`. A kind, `client:`, has the sum of those that begin with it.
+  repeated Count launchers = 3;
+  repeated Count persons = 4;
+  repeated Count remotes = 5;   // a session whose repository nobody knows is in none
+  uint32 live = 6;
+  uint32 ended = 7;             // with `live`, what both have
+  repeated LabelCount labels = 8; // as they were asked for
+}
+
+message Count {
+  string value = 1;
+  uint32 sessions = 2;
+}
+
+message LabelCount {
+  string key = 1;
+  repeated Count values = 2;
+  uint32 without = 3;           // with no such label, as `Filter.without` has it
 }
 
 message Found {

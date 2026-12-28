@@ -220,13 +220,20 @@ fn filter_overlay(f: &mut Frame, s: &State, field: usize, history: bool, pick: O
             lines.extend(typed(&p.query));
             let start = p.at.saturating_sub(crate::tui::state::PICK_ROWS - 1);
             for (k, c) in choices.iter().enumerate().skip(start).take(crate::tui::state::PICK_ROWS) {
-                let style = if k == p.at { t::strong() } else { t::text() };
+                let nothing = c.2 == Some(0);
+                let style = if nothing {
+                    t::dim()
+                } else if k == p.at {
+                    t::strong()
+                } else {
+                    t::text()
+                };
                 let mut spans = vec![Span::styled(format!(" {}", c.1), style)];
                 if c.1 != c.0 && !c.0.is_empty() && c.0 != saarthi_core::lists::YOU {
                     spans.push(Span::styled(format!("  {}", c.0), t::dim()));
                 }
                 if let Some(n) = c.2 {
-                    spans.push(Span::styled(format!("  {n}"), t::dim()));
+                    spans.push(Span::styled(if nothing { "  none".to_string() } else { format!("  {n}") }, t::dim()));
                 }
                 lines.push(t::pick(k == p.at, Line::from(spans), width));
             }
@@ -329,8 +336,11 @@ fn model_lines(
         .skip(start)
         .take(room)
         .map(|(k, c)| {
-            let label = Span::styled(format!(" {:<18}", c.label), if k == at { t::strong() } else { t::text() });
-            t::pick(k == at, Line::from(vec![label, Span::styled(c.detail.clone(), t::dim())]), width)
+            // One line each: one that went on under itself pushed the effort out of the sheet.
+            let label = format!(" {:<18}", t::cut(&c.label, width.saturating_sub(3)));
+            let detail = t::cut(&format!(" {}", c.detail), width.saturating_sub(label.chars().count() + 1).max(1));
+            let label = Span::styled(label, if k == at { t::strong() } else { t::text() });
+            t::pick(k == at, Line::from(vec![label, Span::styled(detail, t::dim())]), width)
         })
         .collect()
 }

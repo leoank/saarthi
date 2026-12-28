@@ -66,7 +66,7 @@ seconds, so the accounts stay in sight.
 - **History**: every session the hub holds, newest first under the day it started, a
   resumed or forked copy under the session it continues, each with how long it ran and what
   it cost. `f` filters it as the Agents tab is filtered, by machine, launcher, repository
-and label (the heading's right end says what is shown); `m` shows one machine, then the
+and label (the heading's right end says what is shown), and says beside each choice how many sessions it would give, where the hub counts them (from 0.32 on); `m` shows one machine, then the
 next, then all again. The list stays while the hub answers, and keys work meanwhile; `/` searches what was
   typed and replied in every session, and its titles and folders (Esc goes back to the
   list). Enter reads a session in full; `R` resumes an ended one under the account it last

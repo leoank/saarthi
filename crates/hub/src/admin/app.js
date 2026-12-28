@@ -1806,8 +1806,10 @@ const toProject = (name) => `#/projects/${encodeURIComponent(name)}`;
 // turns the words round it; one that would look like nothing has marks round it. `whole` for a place that takes text alone.
 // What joins two letters of a script that has such joins, or two signs into one, is a part of what is seen, and stays.
 const JOINS = "\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Arabic}";
+const SIGN = "\\p{Extended_Pictographic}[\\ufe0f\\u{1f3fb}-\\u{1f3ff}]?";
 const UNSEEN = new RegExp([
-  `(?<=[${JOINS}])[\\u200c\\u200d](?=[${JOINS}])`, "(?<=\\p{Extended_Pictographic})\\ufe0f", "(?<=\\p{Extended_Pictographic}\\ufe0f?)\\u200d(?=\\p{Extended_Pictographic})",
+  // With what stands before it, as Safari looks back wrongly at a sign of two halves.
+  `[${JOINS}][\\u200c\\u200d](?=[${JOINS}])`, `${SIGN}(?:\\u200d${SIGN})*`,
   "(?<gone>[\\p{C}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]|[^\\S ])",
 ].join("|"), "gu");
 const plainly = (text) => {

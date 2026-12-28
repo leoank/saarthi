@@ -674,6 +674,11 @@ The answers to a question or a request are no buttons but its list, *1 allow*, *
 fit, under each other: in `bad` where it cannot be undone, on a ground of `rule` while it is pressed, in `text-dim` where it is not possible. An act in the middle of a
 list of others keeps the form it had: icon, word, a quiet note.
 
+**What stands under a list in a sheet stands still**, and the list scrolls over it: the effort under the models, a line to write on under the folders and the projects. So a long list hides neither that there is a second part nor what it is set to, and its place is
+the same whatever is picked. A model that takes no effort says so there.
+
+**A number beside a filter's choice** is what one would get with it in place of the one that is on, the others kept, over all sessions that there are. None is dim and cannot be touched. What is not known for all of them has no number.
+
 **A sheet** has the same two borders and corners, and is a part of the page: its upper border comes from where that of the pane under it stands, and goes back there. The page behind it is dimmed
 to 28%. A drag down, a touch beside it and *back* let it go. One that opens from another takes its place. The chosen item in a sheet has the crimson leaf.
 
@@ -722,7 +727,8 @@ code is underlined, and the signs say the rest.
 The page is wide, so the width is used for air and not for more panes. Drawn at 1280 by 728.
 
 - **One frame** round the page, 16 px from the edge: borders on all four sides, a tile at each
-  corner. It is the only ornament on the page.
+  corner. It is the only ornament on the page. **Nothing goes under it**: from the window's edge to a little inside the leaves there is ground over what
+  scrolls, on all four sides, and a dialog ends before it and scrolls in itself. `nix run .#design -- frame` holds it, at five widths, with a row open and words that have no end.
 - There is no head. The mark stands over the list, and the page's first headline is at its height, on 46.
 - **The list has one mark for each page**: the Hindi word, 21.6 px, and its own headline going on over the
   English in the same weight, 1.8 px. A choice in settings has the Hindi at the open page alone; with the
@@ -775,7 +781,8 @@ every badge and button. The owner chose its list, its buttons and its settings i
 - **Narrower**: under 1160 px the list loses its Hindi and the charts of a row their lines, the numbers
   stay; under 760 px the frame is the phone's, the mark stands over the page, and a line over the lower
   border says where one is and opens the list, with who is here at its foot. A machine's load is then in
-  its opened row.
+  its opened row. **What opens under a row begins on the page's edge there**, under the badge: beside its whole height the badge's column was empty.
+  Refusals are rows of their own, what and when, then who, then on what and why. Folded, an account's dial leaves its room to the name.
 - **Badges** are kept in the browser, by the rule and in the hub's order at the first look, as the phone
   keeps its own. So the two can differ: see *What is not settled*, 5.
 

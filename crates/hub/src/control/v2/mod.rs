@@ -2,6 +2,7 @@
 //! failures are statuses that say why, also those that a node gave.
 
 mod admin;
+mod count;
 mod hub;
 mod nodes;
 mod requests;
@@ -13,6 +14,7 @@ use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Filter, Life, Unsupported};
 use saarthi_proto::failure::{fail, of};
 use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::repository;
 use tonic::Status;
 
 use super::{check_labels, internal};
@@ -72,14 +74,31 @@ impl Hub {
         Ok(picked)
     }
 
+    /// The filter of a list, and the words to find.
+    async fn listed_by(&self, client: &Who, f: Option<Filter>) -> Result<(db::Filter, String), Status> {
+        let mut f = f.unwrap_or_default();
+        let (text, remote) = (std::mem::take(&mut f.text), std::mem::take(&mut f.remote));
+        let remote = match remote.is_empty() {
+            true => remote,
+            // A host alone, which a rule may be for, is no repository.
+            false => repository::meant(&remote)
+                .filter(|name| name.contains('/'))
+                .ok_or_else(|| Status::invalid_argument("a repository is as github.com/some/app"))?,
+        };
+        Ok((db::Filter { remote, ..self.filter_of(client, Some(f)).await? }, text))
+    }
+
     /// A filter as the record has its words. What the hub cannot judge is refused and never passed over.
     async fn filter_of(&self, client: &Who, f: Option<Filter>) -> Result<db::Filter, Status> {
         let f = f.unwrap_or_default();
         if !f.remote.is_empty() {
-            return Err(unsupported("filter.remote", "this hub does not know which repository a session is in"));
+            return Err(unsupported(
+                "filter.remote",
+                "sessions are found by their repository by Sessions.List and Count alone",
+            ));
         }
         if !f.text.is_empty() {
-            return Err(unsupported("filter.text", "words are looked for by Sessions.List alone"));
+            return Err(unsupported("filter.text", "words are looked for by Sessions.List and Count alone"));
         }
         if !f.cwd.is_empty() && !f.cwd.starts_with('/') {
             return Err(Status::invalid_argument("the directory of a filter is a whole path"));
@@ -93,6 +112,7 @@ impl Hub {
             without: f.without,
             cwd: f.cwd,
             session: f.session,
+            remote: String::new(),
             person: if f.person == "me" { client.person().into() } else { f.person },
             ended: match Life::try_from(f.life).unwrap_or_default() {
                 Life::Live => Some(false),

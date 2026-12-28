@@ -464,6 +464,26 @@ fn a_session_with_no_project_says_so_and_the_box_asks_which() {
 
 /// The story of the design's page: one agent reported and was asked again, one works and started another, one
 /// met a limit, and Claude's own turn is over.
+/// However many models there are and however long their names, the effort is in view.
+#[test]
+fn the_effort_stands_under_any_number_of_models() {
+    let (mut s, o) = with_agents();
+    let models = (0..30).map(|i| saarthi_core::models::ModelInfo {
+        id: format!("claude-opus-{i}-20261201"),
+        display_name: format!("Claude Opus {i} with a million tokens of context and more of it"),
+        line: "opus".into(),
+        efforts: vec!["low".into(), "high".into()],
+    });
+    s.live.models.insert("work".into(), models.collect());
+    for (w, h) in [(80, 24), (60, 16)] {
+        for at in [0, 15, 31] {
+            s.mode = Some(Mode::Model { node: "r".into(), session: "s2".into(), at, effort: 0 });
+            let said = shown(&s, Some(&o), w, h);
+            assert!(said.contains(" effort "), "{w}x{h}, {at}:\n{said}");
+        }
+    }
+}
+
 fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
     use saarthi_core::{Agent, AgentState::*, Item, Message, Role, Sender, ToolKind};
     let mut s = sample();

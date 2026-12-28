@@ -61,12 +61,22 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     // What a filter leaves out is neither open nor chosen.
     LaunchedEffect(hubSide) { if (projects.filter != hubSide) { projects.filter = hubSide; open.clear(); chosen.clear(); choosing = false } }
     LaunchedEffect(conn.link) { if (conn.link == Link.Connected) projects.load() }
+    // What a filter has, and what another choice in it would have, is the hub's to say.
+    LaunchedEffect(hubSide, conn.link, conn.sessions.size, projects.known) { if (conn.link == Link.Connected) model.count() }
+    val counted = model.counts?.labels?.firstOrNull { it.key == PROJECT }
+    val filtered = model.filter.count(withRepo = false) > 0
+    /** How many sessions a project, or none (empty), has with the filter; null where the hub does not count. */
+    fun many(name: String): Int? = when {
+        counted != null -> if (name.isEmpty()) counted.without.toInt() else counted.values.firstOrNull { it.value == name }?.sessions?.toInt() ?: 0
+        filtered -> null
+        else -> if (name.isEmpty()) projects.without else projects.known[name]
+    }
     fun toggle(name: String) { if (open.remove(name) == null) open[name] = ProjectPast(model, name.removePrefix(OF_APP), app = name.startsWith(OF_APP)).also { it.load() } else if (name.isEmpty()) { choosing = false; chosen.clear() } }
     // What an app began stands under its name, after the person's.
     val apps = conn.nodes.map { it.appName }.filter { it.isNotEmpty() }.distinct().sorted()
     val live = conn.sessions.groupingBy { s -> conn.appOf(s).let { if (it.isEmpty()) projects.of(s) else OF_APP + it } }.eachCount()
     // Those one works on now first, then the largest.
-    val names = projects.names().sortedByDescending { projects.known[it] ?: 0 }.sortedByDescending { live[it] ?: 0 > 0 }
+    val names = projects.names().sortedByDescending { many(it) ?: projects.known[it] ?: 0 }.sortedByDescending { many(it) != 0 && live[it] ?: 0 > 0 }
 
     @Composable
     fun Past(s: SessionInfo, title: String, cost: Double, continued: Boolean) {
@@ -90,7 +100,7 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
             Lines(Modifier.press(if (past != null) "Fold it" else "Show its sessions") { toggle(name) }, foot = 19.dp) {
                 Line(
                     Modifier.step(29.dp), sign = { GlyphSign(if (past != null) "down" else "next", p.textDim) },
-                    end = { Words(listOfNotNull(live[name]?.let { "$it live" }, count?.let { "$it" }).joinToString(", "), color = p.textDim) },
+                    end = { Words(listOfNotNull(live[name]?.takeIf { !filtered }?.let { "$it live" }, count?.let { "$it" }).joinToString(", "), color = p.textDim) },
                 ) { Words(title, strong = name.isNotEmpty() && !name.startsWith(OF_APP), color = if (name.isEmpty()) p.attention else if (name.startsWith(OF_APP)) p.textSoft else p.text) }
             }
         }
@@ -123,7 +133,6 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
     Column(Modifier.fillMaxSize()) {
         PageHead("history", Pane.History, back)
         Box {
-            val filtered = model.filter.count(withRepo = false) > 0
             Lines(Modifier.press("Choose what is shown") { filtering = true }, foot = 19.dp) {
                 Line(Modifier.step(29.dp), sign = { GlyphSign("sift", p.textDim) }, end = if (filtered) null else ({ Glyph("down", p.textDim, Modifier.padding(end = Guide.Bearing).beside()) })) {
                     Words(if (filtered) filterSummary(model, withRepo = false).joinToString(", ") else "all sessions", color = if (filtered) p.text else p.textSoft)
@@ -133,8 +142,11 @@ fun HistoryScreen(model: AgentsModel, snackbar: SnackbarHostState, back: () -> U
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(state = projects.list, contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.fillMaxSize()) {
-                if (projects.without != 0) project("", "without a project", projects.without)
-                for (n in names) project(n, n, projects.known[n])
+                if (many("") != 0) project("", "without a project", many(""))
+                for (n in names) if (many(n) != 0) project(n, n, many(n))
+                // They lead nowhere, and are said.
+                val none = names.filter { many(it) == 0 }
+                if (none.isNotEmpty()) item(key = "nowhere") { Lines(foot = 13.dp, hang = true) { Line(Modifier.step(29.dp)) { Words("none in ${none.joinToString(", ")}", color = p.textDim, lines = 3) } } }
                 if (apps.isNotEmpty()) item(key = "apps") { Hairline(Modifier.padding(top = 8.dp, bottom = 5.dp)) }
                 for (a in apps) project(OF_APP + a, "begun by $a", null)
                 if (names.isEmpty()) item(key = "none") {

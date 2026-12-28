@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -483,7 +485,7 @@ private val MODES = listOf(
 internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, dismiss: () -> Unit, pick: (String) -> Unit) = Sheet(dismiss) {
     val p = paint
     Headline(Pane.Mode, Modifier.padding(top = 34.dp, bottom = 16.dp))
-    for ((mode, what) in MODES) {
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { for ((mode, what) in MODES) {
         val on = mode == now
         if (!on && !can(mode)) continue
         Lines(Modifier.press("Switch to it", enabled = !on) { dismiss(); pick(mode) }, foot = 17.dp, hang = true) {
@@ -493,7 +495,7 @@ internal fun ModeSheet(now: String, can: (String) -> Boolean = { true }, dismiss
             }
             Line(Modifier.step(20.dp)) { Words(what, color = p.textDim) }
         }
-    }
+    } }
     Spacer(Modifier.height(16.dp))
 }
 
@@ -502,7 +504,7 @@ internal const val LATEST = " (latest)"
 
 /** Picks a model and an effort for the session: a tap switches it, from the next reply on. The
  *  models are the aliases and the session's account's list ([choices], ADR-0093), then Claude
- *  Code's default; the efforts those the model takes. Under them what is left to think with. */
+ *  Code's default; the efforts those the model takes. Under them what is left to think with. The efforts and that stand still. */
 @Composable
 internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: ClaudeTokenInfo?, dismiss: () -> Unit, pick: (String, String) -> Unit) = Sheet(dismiss) {
     val p = paint
@@ -512,43 +514,49 @@ internal fun ModelSheet(now: ModelInUse?, choices: List<ModelChoice>, account: C
     val nowValue = rows.firstOrNull { it.label == nowLabel }?.value
         ?: nowLabel.substringBefore(' ').lowercase().takeIf { a -> rows.any { it.value == a } }.orEmpty()
     val efforts = rows.firstOrNull { it.value == nowValue }?.efforts ?: EFFORTS
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
+    // The models scroll, and the effort stands at the foot, so that a long list hides neither that there is one nor which.
+    val list = rememberScrollState()
+    val row = with(LocalDensity.current) { 48.dp.toPx() * grown }
+    LaunchedEffect(Unit) { list.scrollTo(((rows.indexOfFirst { it.value == nowValue } - 1) * row).roundToInt().coerceAtLeast(0)) }
+    Headline(Pane.Model, Modifier.padding(top = 34.dp, bottom = 10.dp))
+    Column(Modifier.weight(1f, fill = false).verticalScroll(list)) {
         for (c in rows) {
             val on = c.value == nowValue
             Lines(Modifier.press("Switch to it", enabled = !on) { pick(c.value, "") }, foot = 19.dp, hang = true) {
-                Line(Modifier.step(29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { Words(listOf(if (c.label.endsWith(LATEST)) "latest" else "", c.detail).filter { it.isNotEmpty() }.joinToString(", "), color = p.textDim) }) {
+                Line(Modifier.step(29.dp), sign = if (on) ({ SignMark(Sign.Here) }) else null, end = { Words(listOf(if (c.label.endsWith(LATEST)) "latest" else "", if (enlarged) "" else c.detail).filter { it.isNotEmpty() }.joinToString(", "), Modifier.widthIn(max = LocalPage.current * 0.38f), color = p.textDim) }) {
                     Words(c.label.removeSuffix(LATEST), color = if (on) p.text else p.textSoft, strong = on)
                 }
             }
         }
-        Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty())
-        val chosen = efforts.indexOf(now?.effort.orEmpty())
-        if (efforts.isEmpty()) Lines { Line(Modifier.step(35.dp)) { Words("This model takes no effort.", color = p.textDim) } }
-        Row(Modifier.padding(start = Guide.Margin, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            efforts.forEachIndexed { i, e ->
-                Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
-                        Box(Modifier.fillMaxWidth().height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
-                    }
-                    Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
-                }
-            }
-        }
-        val used = account?.fiveHourPct
-        if (account != null && used != null) {
-            Headline(Pane.Window, Modifier.padding(top = 35.dp), note = account.name)
-            Lines(foot = 23.dp) {
-                Line(Modifier.step(35.dp), broad = true, sign = { Dial((used / 100).toFloat(), 32.dp) }, end = account.fiveHourResetsS?.let { { Words("back " + backIn(it), color = p.textDim) } }) {
-                    Row {
-                        Words("${used.roundToInt()}%", strong = true)
-                        Words(" used", color = p.textDim)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
     }
+    val chosen = efforts.indexOf(now?.effort.orEmpty())
+    Headline(Pane.Effort, Modifier.padding(top = 16.dp), note = now?.effort.orEmpty().takeIf { chosen >= 0 }.orEmpty())
+    // As high without an effort as with one: nothing moves as another model is picked.
+    Row(Modifier.fillMaxWidth().height(60.dp + 28.dp * grown).padding(start = Guide.Margin, end = Guide.Right, top = 15.dp), horizontalArrangement = Arrangement.spacedBy(if (enlarged) 0.dp else 8.dp)) {
+        if (efforts.isEmpty()) Words("This model takes no effort.", Modifier.align(Alignment.CenterVertically), color = p.textDim)
+        efforts.forEachIndexed { i, e ->
+            Column(Modifier.weight(1f).press("Switch to it") { pick("", e) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = if (enlarged) 1.dp else 0.dp).height((8 + 7 * i).dp).background(if (i == chosen) p.textSoft else if (i < chosen) p.ruleStrong else p.rule))
+                }
+                Words(if (e == "medium") "med" else e, Modifier.padding(top = 9.dp), color = if (i == chosen) p.text else p.textDim, strong = i == chosen)
+            }
+        }
+    }
+    val used = account?.fiveHourPct
+    // What is left to think with is on the accounts' page too: with little height it leaves the room to the models.
+    if (account != null && used != null && !low()) {
+        Headline(Pane.Window, Modifier.padding(top = 23.dp), note = account.name)
+        Lines(foot = 11.dp) {
+            Line(Modifier.step(35.dp), broad = true, sign = { Dial((used / 100).toFloat(), 32.dp) }, end = account.fiveHourResetsS?.let { { Words("back " + backIn(it), color = p.textDim) } }) {
+                Row {
+                    Words("${used.roundToInt()}%", strong = true)
+                    Words(" used", color = p.textDim)
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 /** "in 2h 09m". */

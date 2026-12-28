@@ -213,6 +213,9 @@ And it showed three things the servers lack, for C2 and D3: a node gives its ref
 - `account_label` and `title_source` go from a session: nothing reads them. `killed` and `stopped` of a background task are one.
 - Until C8 the hub files by a directory alone, for everybody, and knows neither who set a label nor a session's
   repository: a rule or a filter that asks for more is refused as `Unsupported`, and `Label.set` is not said.
+- Since C8 `Sessions.List` finds by repository, and `Sessions.Count` (2026-12-27) says how many sessions a filter has and would have
+  with another value in one part of it. A client had only what it had loaded to count by. It is one call and not a field of `List`, as a
+  page further on needs no numbers; `Watch`, `Requests.List` and `Stats` refuse the repository still.
 - Not in it: effort at a start, structured output (phase PHS-20261126-f3e51h item 12), a page of history from a chosen
   date. Each is a field to add when somebody needs it.
 

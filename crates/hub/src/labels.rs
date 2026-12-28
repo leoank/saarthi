@@ -594,6 +594,15 @@ impl Db {
         Ok(rows.into_iter().collect())
     }
 
+    /// The sessions that began in a repository.
+    pub(crate) async fn sessions_in(&self, remote: &str) -> Result<HashSet<String>> {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT session_id FROM session_places WHERE remote = ?1")
+            .bind(remote)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// Of each session on which its own person changed a label, what those who decide have in its place.
     pub(crate) async fn held_labels(&self) -> Result<HashMap<String, HashMap<String, Option<String>>>> {
         // Read as every other reading is, so that what a hub of 0.31 changed since is held no more. One that is deleted has its

@@ -346,6 +346,51 @@ pub struct TaskOutput {
     pub truncated: bool,
 }
 
+/// What a session is started with. One record, as a call into the core takes eight arguments at most: JNA's libffi keeps too
+/// little room on arm64 for more, and one of them lies over another (`android/build-core.sh` holds it).
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct StartWith {
+    pub node_id: String,
+    pub cwd: String,
+    /// Empty starts it idle.
+    #[uniffi(default = "")]
+    pub prompt: String,
+    #[uniffi(default = "")]
+    pub model: String,
+    #[uniffi(default = false)]
+    pub create: bool,
+    #[uniffi(default = "")]
+    pub permission_mode: String,
+    #[uniffi(default = "")]
+    pub profile: String,
+    #[uniffi(default = None)]
+    pub claude_token: Option<String>,
+    #[uniffi(default)]
+    pub labels: HashMap<String, String>,
+    #[uniffi(default = "")]
+    pub harness: String,
+    #[uniffi(default = "")]
+    pub request_id: String,
+}
+
+/// What a session is forked with, in one record as [`StartWith`].
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct ForkWith {
+    pub session_id: String,
+    pub to_node_id: String,
+    pub cwd: String,
+    #[uniffi(default = false)]
+    pub create: bool,
+    #[uniffi(default = "")]
+    pub prompt: String,
+    #[uniffi(default = "")]
+    pub model: String,
+    #[uniffi(default = None)]
+    pub claude_token: Option<String>,
+    #[uniffi(default)]
+    pub labels: HashMap<String, String>,
+}
+
 /// Which sessions the history or a search returns (phase PHS-20261126-f3e51h item 6): those
 /// `launched_by` names exactly, or, ending in `:`, every launcher of that kind (`node:`,
 /// `client:`); empty for any. And those with every one of `labels`.
@@ -359,9 +404,36 @@ pub struct SessionFilter {
     /// Whose, by name; one's own, `me`.
     #[uniffi(default = "")]
     pub person: String,
+    /// In this repository, `github.com/some/app`. A hub before 0.32 refuses it.
+    #[uniffi(default = "")]
+    pub remote: String,
 }
 
-/// What a label is set to, on how many sessions.
+/// How many sessions there are for a filter, and how many there would be with another choice in it: each list is
+/// counted without its own part of the filter and with all the others. The most first; what is not there has none.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct SessionCounts {
+    pub total: u32,
+    /// By id.
+    pub nodes: Vec<LabelValue>,
+    /// As a session has it; [`counted_by`](crate::counted_by) says it of a kind.
+    pub launchers: Vec<LabelValue>,
+    pub persons: Vec<LabelValue>,
+    pub remotes: Vec<LabelValue>,
+    pub live: u32,
+    pub ended: u32,
+    pub labels: Vec<LabelCounts>,
+}
+
+/// The values of one label, and how many sessions have none.
+#[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
+pub struct LabelCounts {
+    pub key: String,
+    pub values: Vec<LabelValue>,
+    pub without: u32,
+}
+
+/// What a label, or another part of a filter, is set to, on how many sessions.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct LabelValue {
     pub value: String,
@@ -540,11 +612,30 @@ fn unless(own: &str, name: String) -> String {
     if name == own { String::new() } else { name }
 }
 
+impl From<v2::CountResponse> for SessionCounts {
+    fn from(c: v2::CountResponse) -> Self {
+        let list = |all: Vec<v2::Count>| {
+            all.into_iter().map(|c| LabelValue { value: c.value, sessions: c.sessions }).collect::<Vec<_>>()
+        };
+        let label = |l: v2::LabelCount| LabelCounts { key: l.key, values: list(l.values), without: l.without };
+        Self {
+            total: c.total,
+            nodes: list(c.nodes),
+            launchers: list(c.launchers),
+            persons: list(c.persons),
+            remotes: list(c.remotes),
+            live: c.live,
+            ended: c.ended,
+            labels: c.labels.into_iter().map(label).collect(),
+        }
+    }
+}
+
 impl SessionFilter {
     /// The hub's filter, on one node or (empty) every one.
     pub(super) fn on(self, node: String) -> v2::Filter {
-        let Self { launched_by, labels, without, person } = self;
-        v2::Filter { node, launched_by, labels, without, person, ..Default::default() }
+        let Self { launched_by, labels, without, person, remote } = self;
+        v2::Filter { node, launched_by, labels, without, person, remote, ..Default::default() }
     }
 }
 

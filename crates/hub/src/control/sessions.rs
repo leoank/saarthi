@@ -213,7 +213,10 @@ impl Hub {
         };
         if session.harness_session.is_empty() {
             let resume = Why::Unsupported(Unsupported { what: "resume".into() });
-            return Err(fail("the session was lost with its machine's daemon: there is nothing to go on with", resume));
+            return Err(fail(
+                "the hub does not know what its harness calls the session: there is nothing to go on with",
+                resume,
+            ));
         }
         // Asked again, it may run by now for having been asked.
         if session.ended_ms.is_none() && !by.again {

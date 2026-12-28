@@ -442,13 +442,13 @@ fun Fill(name: String, value: TextFieldValue, onValue: (TextFieldValue) -> Unit,
     }
 }
 
-/** One of several in a sheet: the chosen one has the crimson leaf. */
+/** One of several in a sheet: the chosen one has the crimson leaf. One that would give nothing, not [there], is dim and cannot be touched. */
 @Composable
-fun OneOf(name: String, note: String, chosen: Boolean, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun OneOf(name: String, note: String, chosen: Boolean, there: Boolean = true, end: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val p = paint
-    Lines(Modifier.press("Choose it", enabled = !chosen, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp, hang = true) {
+    Lines(Modifier.press("Choose it", enabled = !chosen && there, onClick = onClick), foot = if (note.isEmpty()) 19.dp else 13.dp, hang = true) {
         Line(Modifier.step(if (note.isEmpty()) 29.dp else 23.dp), sign = if (chosen) ({ SignMark(Sign.Here) }) else null, end = end) {
-            Words(shownName(name), color = if (chosen) p.text else p.textSoft, strong = chosen)
+            Words(shownName(name), color = if (chosen) p.text else if (there) p.textSoft else p.textDim, strong = chosen)
         }
         if (note.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(shownText(note), color = p.textDim, lines = 3) }
     }

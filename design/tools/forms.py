@@ -12,8 +12,8 @@ from chrome import OUT
 
 # A name or a title is anybody's: what cannot be seen in it is written out, and what belongs to a script or a sign stays.
 SHOWN = {
-    "parcel": "parcel", "क्षेत्र": "क्षेत्र", "क्\u200dष": "क्\u200dष", "می\u200cخواهم": "می\u200cخواهم", "❤\ufe0f": "❤\ufe0f", "👩\u200d💻": "👩\u200d💻",
-    "a\u3164b": "a‹3164›b", "a\u2800b": "a‹2800›b", "a\u034fb": "a‹034F›b", "a\ufe0fb": "a‹FE0F›b", "a\u200db": "a‹200D›b", "evil\u202egpj": "evil‹202E›gpj",
+    "parcel": "parcel", "क्षेत्र": "क्षेत्र", "क्\u200dष": "क्\u200dष", "می\u200cخواهم": "می\u200cخواهم", "❤\ufe0f": "❤\ufe0f", "👩\u200d💻": "👩\u200d💻", "👩🏽\u200d❤\ufe0f\u200d👩": "👩🏽\u200d❤\ufe0f\u200d👩",
+    "a\u3164b": "a‹3164›b", "a\u2800b": "a‹2800›b", "a\u034fb": "a‹034F›b", "a\ufe0fb": "a‹FE0F›b", "a\u200db": "a‹200D›b", "👩\u200d": "👩‹200D›", "evil\u202egpj": "evil‹202E›gpj",
     "a\nb": "a‹000A›b", "   ": '"   "', "\u3164": "‹3164›",
 }  # fmt: skip
 # Of ninety sessions eighty are shown and one of the last is chosen, as the page asks again by itself; then that one is gone. And
