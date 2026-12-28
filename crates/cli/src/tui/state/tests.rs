@@ -233,7 +233,14 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     assert!(s.screen.as_ref().unwrap().follow, "sending goes back to the end");
     // the model, picked from a list starting at the one in use
     s.screen.as_mut().unwrap().model = Some(("Sonnet 5.5".into(), "high".into()));
-    let sheet = |at, effort| Mode::Model { node: "a".into(), session: "s2".into(), at, effort, typed: String::new() };
+    let sheet = |at, effort| Mode::Model {
+        node: "a".into(),
+        session: "s2".into(),
+        at,
+        effort,
+        typed: String::new(),
+        modes: None,
+    };
     s.key(Key::Ctrl('o'));
     models_come(&mut s, Vec::new());
     assert_eq!(s.mode(), &sheet(2, 2));
@@ -308,29 +315,55 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         s.key(Key::BackTab),
         Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() })
     );
-    // ctrl-z: each that it can be switched to; bypass, where it can, is asked for once more, and shift+tab leaves it out
-    s.key(Key::Ctrl('z'));
-    let sheet = |at, sure| Mode::Permission { node: "a".into(), session: "s2".into(), at, sure };
-    assert_eq!(s.mode(), &sheet(2, false), "at the one that it has");
+    // ctrl-o has under the models each mode that it can be switched to; bypass, where it can, is asked for once more, and
+    // shift+tab leaves it out
+    assert_eq!(s.models_to_ask(), None);
+    s.key(Key::Ctrl('o'));
+    models_come(&mut s, Vec::new());
+    let modes = |s: &State| match s.mode() {
+        Mode::Model { modes, .. } => *modes,
+        m => panic!("{m:?}"),
+    };
+    assert_eq!(modes(&s), None, "at the model");
+    for _ in 0..9 {
+        s.key(Key::Down);
+    }
+    assert!(modes(&s).is_some_and(|m| m.0 > 0));
+    for _ in 0..9 {
+        s.key(Key::Up);
+    }
+    assert_eq!(modes(&s), None);
     s.key(Key::Esc);
     let before = s.live("s2").caps.modes.clone();
     s.live("s2").caps.modes = ["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec();
-    s.live("s2").permission_mode = "default".into();
-    s.key(Key::Ctrl('z'));
-    s.key(Key::Down);
-    s.key(Key::Down);
-    assert_eq!(s.key(Key::Enter), None);
-    assert_eq!(s.mode(), &sheet(2, true));
-    s.key(Key::Enter);
-    assert_eq!(s.mode(), &sheet(2, false), "an enter too many does nothing");
-    s.key(Key::Enter);
     let bypass = "bypassPermissions".to_string();
-    let set = Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: bypass.clone() };
-    assert_eq!(s.key(Key::Char('y')), Some(set));
-    s.live("s2").permission_mode = bypass;
+    s.live("s2").permission_mode = bypass.clone();
     assert_eq!(s.key(Key::BackTab), None);
-    assert_eq!(s.mode(), &sheet(2, false), "from bypass one picks where to");
+    assert_eq!(modes(&s), Some((2, false)), "from bypass one picks where to");
+    assert_eq!(s.key(Key::Enter), None);
+    assert_eq!(modes(&s), Some((2, true)));
+    s.key(Key::Enter);
+    assert_eq!(modes(&s), Some((2, false)), "an enter too many does nothing");
+    s.key(Key::Enter);
+    let set = |mode: &str| Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: mode.into() };
+    assert_eq!(s.key(Key::Char('y')), Some(set(&bypass)));
+    s.key(Key::BackTab);
+    s.key(Key::Up);
+    assert_eq!(s.key(Key::Enter), Some(set("acceptEdits")));
+    // Where only the mode can be changed the sheet is of that; where neither can, it says so.
+    s.live("s2").caps.models = false;
+    s.key(Key::Ctrl('o'));
+    assert!(modes(&s).is_some());
+    assert_eq!(s.models_to_ask(), None);
     s.key(Key::Esc);
+    s.live("s2").caps.modes.clear();
+    s.key(Key::Ctrl('o'));
+    assert_eq!(s.mode(), &Mode::Normal);
+    s.live("s2").caps.models = true;
+    for key in ['d', 'z'] {
+        assert_eq!(s.key(Key::Ctrl(key)), None, "nothing in a session");
+        assert_eq!(s.mode(), &Mode::Normal);
+    }
     s.live("s2").caps.modes = before;
     s.live("s2").permission_mode = "plan".into();
     // ctrl-b: its background shells, one's output fetched and shown, a running one stopped
@@ -344,89 +377,21 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     };
     s.live("s2").background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
     s.key(Key::Ctrl('b'));
-    // the running one first (item 8)
+    // the running one first (item 8); it is stopped after a y alone
     let (a, s2, b2) = ("a".to_string(), "s2".to_string(), "b2".to_string());
+    s.key(Key::Char('s'));
+    assert!(matches!(s.mode(), Mode::StopShell { .. }));
+    assert_eq!(s.key(Key::Enter), None);
+    let list = |at| Mode::Tasks { node: "a".into(), session: "s2".into(), at };
+    assert_eq!(s.mode(), &list(0));
+    s.key(Key::Char('s'));
     assert_eq!(
-        s.key(Key::Char('s')),
+        s.key(Key::Char('y')),
         Some(Action::StopTask { node: a.clone(), session: s2.clone(), task: b2.clone() })
     );
     s.key(Key::Down);
-    assert_eq!(s.key(Key::Char('s')), None, "an ended one is not stopped");
-    s.key(Key::Up);
-    // what the shell under the cursor wrote, for the detail pane (item 28): asked once it
-    // is reached, one at a time, again after three seconds while it runs
-    let key = (a.clone(), s2.clone(), b2.clone());
-    assert_eq!(s.due_sheet(1_000), Some(key.clone()));
-    assert_eq!(s.due_sheet(9_000), None, "one in flight");
-    s.sheet_arrived(key.clone(), Ok(("tick 1".into(), false)));
-    assert_eq!(s.due_sheet(2_000), None, "just fetched");
-    assert_eq!(s.due_sheet(4_000), Some(key), "it runs: followed");
-    s.sheet_arrived((a.clone(), s2.clone(), b2.clone()), Ok(("tick 2".into(), false)));
-    // its detail pane: → gives it the keys, ← takes them back; y copies the command and V
-    // selects from the detail, anywhere in the sheet
-    s.live("s2").background_tasks[1].command = "make all".into();
-    s.key(Key::Right);
-    assert!(s.sheet_focus);
-    s.key(Key::Down);
-    assert!(matches!(s.mode(), Mode::Tasks { at: 0, .. }), "↓ scrolls the detail, not the list");
-    assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "make all".into(), what: "its command".into() }));
-    s.key(Key::Left);
-    assert!(!s.sheet_focus);
-    assert_eq!(s.key(Key::Char('V')), None);
-    assert!(matches!(s.mode(), Mode::Select { lines, at: 0, .. } if lines[0] == "make all"), "{:?}", s.mode());
-    s.key(Key::Esc);
-    assert!(matches!(s.mode(), Mode::Tasks { .. }));
-    assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
-    s.show_output(a.clone(), s2.clone(), b2.clone(), "tick 1\ntick 2\n".into(), false);
-    s.key(Key::Up);
-    assert!(matches!(s.mode(), Mode::Output { back: 1, .. }));
-    assert_eq!(
-        s.key(Key::Char('r')),
-        Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
-    );
-    // it follows a running shell: asked again after three seconds, its scroll kept
-    let fetched = s.output_fetched_ms;
-    assert_eq!(s.due_output(fetched + 1_000), None);
-    assert_eq!(
-        s.due_output(fetched + 3_000),
-        Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() })
-    );
-    // fetched in the background (item 10): one at a time, its answer moving the output
-    s.asked_output(&a, &s2, &b2);
-    assert_eq!(s.due_output(s.output_fetched_ms + 10_000), None, "one in flight");
-    s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("tick 1\ntick 2\ntick 3\n".into(), false)));
-    assert!(matches!(s.mode(), Mode::Output { back: 1, text, .. } if text.ends_with("tick 3\n")));
-    s.key(Key::Esc);
-    assert_eq!(s.mode(), &Mode::Tasks { node: a.clone(), session: s2.clone(), at: 0 });
-    // copied (item 13): all of it with y; V selects lines, ↑ extends, y copies them
-    assert_eq!(s.key(Key::Enter), Some(Action::TaskOutput { node: a.clone(), session: s2.clone(), task: b2.clone() }));
-    s.show_output(a.clone(), s2.clone(), b2.clone(), "one\ntwo\nthree".into(), false);
-    assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "one\ntwo\nthree".into(), what: "its output".into() }));
-    assert_eq!(s.key(Key::Char('V')), None);
-    assert!(matches!(s.mode(), Mode::Select { at: 2, anchor: 2, .. }), "{:?}", s.mode());
-    s.key(Key::Up);
-    assert_eq!(s.key(Key::Char('y')), Some(Action::Copy { text: "two\nthree".into(), what: "2 lines".into() }));
-    assert!(matches!(s.mode(), Mode::Output { .. }), "back over the output");
-    s.key(Key::Char('V'));
-    s.key(Key::Esc);
-    assert!(matches!(s.mode(), Mode::Output { .. }), "esc cancels the selection");
-    s.key(Key::Esc);
-    // the latest asked for wins: an earlier answer still on its way is dropped (T15)
-    s.asked_output(&a, &s2, "b1");
-    s.asked_output(&a, &s2, &b2);
-    s.output_arrived(a.clone(), s2.clone(), "b1".into(), Ok(("old".into(), false)));
-    assert!(matches!(s.mode(), Mode::Tasks { .. }), "not b1's");
-    s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("new".into(), false)));
-    assert!(matches!(s.mode(), Mode::Output { task, .. } if task == &b2));
-    s.key(Key::Esc);
-    // an answer that comes after esc left the sheet opens nothing
-    s.asked_output(&a, &s2, &b2);
-    s.key(Key::Esc);
-    s.output_arrived(a.clone(), s2.clone(), b2.clone(), Ok(("late".into(), false)));
-    assert_eq!(s.mode(), &Mode::Normal);
-    assert_eq!(s.output_asked, None);
-    s.key(Key::Ctrl('b'));
-    assert_eq!(s.mode(), &Mode::Tasks { node: a, session: s2, at: 0 });
+    s.key(Key::Char('s'));
+    assert_eq!(s.mode(), &list(1), "an ended one is not stopped");
     s.key(Key::Esc);
     // ctrl-l clears what is typed; esc goes back with it kept, sent to the hub at once
     s.key(Key::Char('z'));
@@ -873,6 +838,140 @@ fn the_new_session_form_starts_on_a_spawnable_node_under_a_chosen_account() {
             profile: String::new(),
         })
     );
+}
+
+/// A session with two shells, of which one runs, and the page of that open.
+fn shells_open() -> State {
+    let mut s = state();
+    let shell = |id: &str, status: &str| BackgroundTask {
+        id: id.into(),
+        status: status.into(),
+        command: format!("make {id}"),
+        ..Default::default()
+    };
+    s.live("s2").background_tasks = vec![shell("b1", "completed"), shell("b2", "running")];
+    s.open("a", "s2", 0);
+    s.key(Key::Ctrl('b'));
+    s.key(Key::Enter);
+    assert!(matches!(s.mode(), Mode::Shell { task, .. } if task == "b2"), "{:?}", s.mode());
+    s
+}
+
+fn wrote(output: &str, next: &str) -> Result<saarthi_core::TaskOutput, String> {
+    Ok(saarthi_core::TaskOutput { output: output.into(), truncated: false, next: next.into(), anew: false })
+}
+
+fn lines_of(s: &State) -> Vec<String> {
+    let line = |l: &&Wrote| if l.times > 1 { format!("{} x{}", l.text, l.times) } else { l.text.clone() };
+    s.shell.as_ref().unwrap().shown().iter().map(line).collect()
+}
+
+#[test]
+fn what_a_shell_writes_is_asked_for_since_the_last_and_only_while_somebody_looks() {
+    let mut s = shells_open();
+    let list = ShellsAsk::List { session: "s2".into() };
+    let since = |from: &str| ShellsAsk::Wrote { session: "s2".into(), task: "b2".into(), from: from.into() };
+    assert_eq!(s.shells_to_ask(10_000), [list.clone(), since("")]);
+    assert_eq!(s.shells_to_ask(20_000), [], "one of each at a time");
+    s.shell_wrote("s2", "b2", wrote("one\n10%", "7"));
+    s.shell_wrote("s2", "b1", wrote("another's", "9"));
+    let told = |status: &str| BackgroundTask {
+        id: "b2".into(),
+        status: status.into(),
+        last_line: "10%".into(),
+        ..Default::default()
+    };
+    s.shells_told(Ok(vec![told("running")]));
+    assert_eq!((&*s.tasks("s2")[0].last_line, &*s.tasks("s2")[0].command), ("10%", "make b2"));
+    assert_eq!(s.shells_to_ask(11_000), [], "it was just asked");
+    assert_eq!(s.shells_to_ask(12_000), [since("7")]);
+    s.shell_wrote("s2", "b2", wrote("\r100%\nbeat\nbeat\nbeat\n", "30"));
+    assert_eq!(lines_of(&s), ["one", "100%", "beat x3"]);
+    assert_eq!(s.shells_to_ask(13_000), [list]);
+    s.shells_told(Err("the machine does not answer".into()));
+    // It ends: what the list said of it is older than that. It is read once more, and no more.
+    s.live("s2").background_tasks[1].status = "failed".into();
+    assert_eq!(s.tasks("s2").iter().find(|t| t.id == "b2").unwrap().last_line, "");
+    assert_eq!(s.shells_to_ask(13_100), [since("30")]);
+    s.shell_wrote("s2", "b2", Err("cut off".into()));
+    assert_eq!(s.shell.as_ref().unwrap().error.as_deref(), Some("cut off"));
+    assert_eq!(lines_of(&s).len(), 3, "what was read stays");
+    assert_eq!(s.shells_to_ask(15_500), []);
+    s.key(Key::Char('r'));
+    assert_eq!(s.shells_to_ask(15_600), [since("30")], "but when it is asked for");
+    // It began anew.
+    let anew = saarthi_core::TaskOutput { output: "again".into(), truncated: false, next: "5".into(), anew: true };
+    s.shell_wrote("s2", "b2", Ok(anew));
+    assert_eq!(lines_of(&s), ["again"]);
+    // Nobody looks.
+    s.key(Key::Esc);
+    s.key(Key::Esc);
+    assert_eq!(s.mode(), &Mode::Normal);
+    assert_eq!(s.shells_to_ask(60_000), []);
+    s.shell_wrote("s2", "b2", wrote("late", "9"));
+    assert!(s.shell.is_none() && s.told.is_empty());
+}
+
+#[test]
+fn a_shell_s_page_finds_copies_and_goes_to_the_next() {
+    let mut s = shells_open();
+    s.shells_to_ask(1);
+    s.shell_wrote("s2", "b2", wrote("one\ntwo\nerror: three\nTwo more", "1"));
+    s.key(Key::Char('/'));
+    "tWo".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    assert_eq!(lines_of(&s), ["two", "Two more"]);
+    s.key(Key::Enter);
+    let copy = |text: &str, what: &str| Some(Action::Copy { text: text.into(), what: what.into() });
+    assert_eq!(s.key(Key::Char('y')), copy("one\ntwo\nerror: three\nTwo more", "its 4 lines"));
+    s.key(Key::Esc);
+    assert_eq!(lines_of(&s).len(), 4, "first what is looked for goes");
+    assert_eq!(s.key(Key::Char('Y')), copy("make b2", "its command"));
+    s.key(Key::Char('!'));
+    assert_eq!(s.shell.as_ref().unwrap().top.get(), Some(1), "with the line before it");
+    s.key(Key::End);
+    assert_eq!(s.shell.as_ref().unwrap().top.get(), None);
+    s.shell.as_ref().unwrap().drawn.set((2, 2));
+    s.key(Key::Char('V'));
+    assert!(matches!(s.mode(), Mode::Select { at: 3, .. }), "{:?}", s.mode());
+    s.key(Key::Up);
+    assert_eq!(s.shells_to_ask(90_000), [], "what is selected from stands still");
+    assert_eq!(s.key(Key::Enter), copy("error: three\nTwo more", "2 lines"));
+    assert!(matches!(s.mode(), Mode::Shell { .. }) && s.shell.is_some());
+    s.key(Key::Char(']'));
+    assert!(matches!(s.mode(), Mode::Shell { task, .. } if task == "b1"));
+    assert!(s.shell.as_ref().unwrap().lines.is_none());
+    assert_eq!(s.key(Key::Char('s')), None);
+    assert!(matches!(s.mode(), Mode::Shell { .. }), "one that ended is not stopped");
+    s.key(Key::Char(']'));
+    s.key(Key::Char('s'));
+    assert!(matches!(s.mode(), Mode::StopShell { .. }));
+    let stop = Action::StopTask { node: "a".into(), session: "s2".into(), task: "b2".into() };
+    assert_eq!(s.key(Key::Char('y')), Some(stop));
+    s.key(Key::Esc);
+    assert_eq!(s.mode(), &Mode::Tasks { node: "a".into(), session: "s2".into(), at: 0 });
+}
+
+#[test]
+fn a_shell_s_words_say_no_more_than_is_known() {
+    let m = 60_000;
+    let of = |status: &str, exit_code, ended_ms, wrote_ms| BackgroundTask {
+        status: status.into(),
+        started_ms: m,
+        ended_ms,
+        exit_code,
+        wrote_ms,
+        ..Default::default()
+    };
+    let says = |t: &BackgroundTask| shell_says(t, 42 * m);
+    assert_eq!(says(&of("running", None, 0, 0)), "running 41m");
+    assert_eq!(says(&of("running", None, 0, 42 * m - 5_000)), "running 41m, writes");
+    assert_eq!(says(&of("running", None, 0, 30 * m)), "running 41m, quiet for 12m");
+    assert_eq!(says(&of("completed", Some(0), 3 * m, 0)), "ended well after 2m");
+    assert_eq!(says(&of("completed", None, 3 * m, 0)), "ended after 2m");
+    assert_eq!(says(&of("failed", Some(101), 7 * m, 0)), "failed with 101 after 6m");
+    assert_eq!(says(&of("failed", None, 7 * m, 0)), "failed after 6m");
+    assert_eq!(says(&of("stopped", None, 3 * m, 0)), "stopped after 2m");
+    assert_eq!(says(&of("ended", None, 0, 0)), "ended, nobody said how");
 }
 
 /// The list that a form or a sheet asks for has come.

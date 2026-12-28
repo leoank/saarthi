@@ -5,8 +5,8 @@ use super::draw;
 use crate::tui::state::{Key, State};
 use crate::tui::theme;
 use saarthi_core::{
-    Agent, AgentState, Change, Item, Message, NodeInfo, PendingInfo, QuotaInfo, Role, Sender, SessionInfo, ToolKind,
-    ToolResult,
+    Agent, AgentState, BackgroundTask, Change, Item, Message, NodeInfo, PendingInfo, QuotaInfo, Role, Sender,
+    SessionInfo, ToolKind, ToolResult,
 };
 use std::sync::Arc;
 
@@ -442,13 +442,95 @@ fn hex(c: ratatui::style::Color) -> String {
     }
 }
 
+/// The five shells of the round's page.
+fn shells(name: &str, s: &mut State, now: i64) {
+    let shell = |id: &str, status: &str, what: &str, command: &str, began: i64| BackgroundTask {
+        id: id.into(),
+        status: status.into(),
+        description: what.into(),
+        command: command.into(),
+        started_ms: now - began,
+        ..Default::default()
+    };
+    let all = vec![
+        BackgroundTask {
+            wrote_ms: now - 1_000,
+            last_line: "   Compiling quill v0.4.0  212/388: syn, tokio, serde_json".into(),
+            ..shell(
+                "b1",
+                "running",
+                "Build it for the other machine",
+                "cargo build --release --target aarch64-unknown-linux-gnu",
+                6 * M,
+            )
+        },
+        BackgroundTask {
+            wrote_ms: now - 12 * M,
+            last_line: "16:04:52 [vite] hmr update /src/app.css".into(),
+            ..shell(
+                "b2",
+                "running",
+                "The preview",
+                "cd web &&\nPORT=5173 npm run dev -- --port $PORT --host | tee /tmp/preview.log",
+                41 * M,
+            )
+        },
+        shell("b3", "running", "Wait for the station", "until ping -c 1 station.example; do sleep 5; done", 3 * M),
+        BackgroundTask {
+            exit_code: Some(101),
+            ended_ms: now - 20 * M,
+            last_line: "error: could not compile `quill`".into(),
+            first_error: "error[E0308]: mismatched types".into(),
+            ..shell("b4", "failed", "All the tests", "cargo test --workspace", 26 * M)
+        },
+        BackgroundTask {
+            exit_code: Some(0),
+            ended_ms: now - 50 * M,
+            last_line: "done in 41s".into(),
+            ..shell("b5", "completed", "The guide's pages", "mdbook build docs", 51 * M)
+        },
+    ];
+    s.told = all.iter().map(|t| (t.id.clone(), t.clone())).collect();
+    s.live.sessions.get_mut("s1").unwrap().background_tasks = all;
+    s.key(Key::Ctrl('b'));
+    let (id, output) = match name {
+        "shells" => return,
+        "shellruns" => ("b1", (180..=212).map(|n| format!("\u{1b}[1;32m   Compiling\u{1b}[0m crate-{n} v1.{n}.0\n")).collect::<String>() + "\u{1b}[1;36m    Building\u{1b}[0m [=======>    ] 211/388: syn\r\u{1b}[1;36m    Building\u{1b}[0m [========>   ] 212/388: syn, tokio, serde_json"),
+        "shellserver" | "shellfind" => ("b2", "\u{1b}[32m\u{1b}[1mVITE\u{1b}[22m v7.1.2\u{1b}[39m  \u{1b}[2mready in \u{1b}[0m\u{1b}[1m412\u{1b}[22m ms\n\n  \u{1b}[32m➜\u{1b}[39m  Local:   \u{1b}[36mhttp://localhost:5173/\u{1b}[39m\n  \u{1b}[32m➜\u{1b}[39m  Network: \u{1b}[36mhttp://192.168.1.20:5173/\u{1b}[39m\n16:04:51 [vite] hmr update /src/app.css\n16:04:52 [vite] hmr update /src/app.css\n16:04:52 [vite] hmr update /src/app.css\n16:04:52 [vite] hmr update /src/app.css".into()),
+        "shellsilent" => ("b3", String::new()),
+        _ => ("b4", (1..=30).map(|n| format!("test queue::t{n} ... ok\n")).collect::<String>() + "\u{1b}[1;31merror[E0308]\u{1b}[0m\u{1b}[1m: mismatched types\u{1b}[0m\n  --> src/upload/queue.rs:41:18\n   |\n41 |     let left: u32 = self.on_disk()?.len();\n   |               ---   ^^^^^^^^^^^^^^^^^^^^^ expected `u32`, found `usize`\n\n\u{1b}[1;33mwarning\u{1b}[0m: unused variable: `now`\n\u{1b}[1;31merror\u{1b}[0m: could not compile `quill`\n"),
+    };
+    for _ in s.tasks("s1").iter().take_while(|t| t.id != id) {
+        s.key(Key::Down);
+    }
+    s.key(Key::Enter);
+    let task = s.shell.as_ref().unwrap().task.clone();
+    let got = saarthi_core::TaskOutput { output, truncated: name == "shellruns", next: "1".into(), anew: false };
+    s.shell_wrote("s1", &task, Ok(got));
+    if name == "shellfind" {
+        s.key(Key::Char('/'));
+        "hmr".chars().for_each(|c| drop(s.key(Key::Char(c))));
+    }
+    if name == "shellserver" {
+        s.key(Key::Char('e'));
+    }
+}
+
 /// The sheets over an open session.
 fn sheets(name: &str, s: &mut State) {
+    if name.starts_with("shell") {
+        return shells(name, s, now());
+    }
     use saarthi_core::models::{ModelChoice, ModelList};
     if name == "modes" {
         let modes = ["default", "acceptEdits", "bypassPermissions"].map(String::from);
         s.live.sessions.get_mut("s1").unwrap().caps.modes = modes.to_vec();
-        s.key(Key::Ctrl('z'));
+        s.live.sessions.get_mut("s1").unwrap().caps.models = true;
+        s.live.sessions.get_mut("s1").unwrap().permission_mode = "bypassPermissions".into();
+        s.key(Key::BackTab);
+        let of = s.models_to_ask().unwrap();
+        let choices = saarthi_core::models::model_choices(Vec::new());
+        s.models_arrived(of, Ok(ModelList { choices, ..Default::default() }));
     }
     if name.starts_with("models") {
         s.live.sessions.get_mut("s1").unwrap().caps.models = true;
@@ -509,6 +591,12 @@ fn write_the_cells() {
         "code",
         "allow",
         "allowedit",
+        "shells",
+        "shellruns",
+        "shellserver",
+        "shellfind",
+        "shellsilent",
+        "shellfailed",
     ] {
         all.extend(SIZES.map(|(w, h)| (n.to_string(), w, h)));
     }
@@ -535,9 +623,9 @@ fn write_the_cells() {
         ("none-day_ffffff", Box::new(day(none))),
     ];
     // Code in each look, all else in one.
-    let all = all.into_iter().map(|a| (a, 0)).chain(
-        (1..looks.len()).flat_map(|n| ["code", "allow", "allowedit"].map(|name| ((name.to_string(), 120, 40), n))),
-    );
+    let all = all.into_iter().map(|a| (a, 0)).chain((1..looks.len()).flat_map(|n| {
+        ["code", "allow", "allowedit", "shells", "shellfailed"].map(|name| ((name.to_string(), 120, 40), n))
+    }));
     for ((name, w, h), n) in all {
         theme::set(looks[n].1());
         let (of, way) = match name.rsplit_once('-') {

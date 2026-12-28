@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 use super::CALL;
 use super::actions::{Did, done};
-use super::state::{Action, DraftKey, ModelsOf, Place, Projects, State};
+use super::state::{Action, DraftKey, ModelsOf, Place, Projects, ShellsAsk, State};
 
 /// What a load run in the background brought back, for the loop to apply: the history's
 /// pages and searches, and the statistics, so the screen keeps answering keys while the hub
@@ -36,16 +36,12 @@ pub(super) enum Loaded {
         asked_gen: u64,
         data: Result<Box<saarthi_core::StatsInfo>, String>,
     },
-    Output {
-        node: String,
+    /// How a session's background shells go on, and what one of them wrote since.
+    Shells(Result<Vec<saarthi_core::BackgroundTask>, String>),
+    Wrote {
         session: String,
         task: String,
-        got: Result<(String, bool), String>,
-    },
-    /// The output of the shell under the sheet's cursor, for its detail pane (item 28).
-    Sheet {
-        key: (String, String, String),
-        got: Result<(String, bool), String>,
+        got: Result<saarthi_core::TaskOutput, String>,
     },
     /// What a folder would run, whether that is another than what was to be trusted; and with `gave` that it was trusted, or no more.
     Folder {
@@ -111,8 +107,8 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
             }
         }
         Loaded::Accounts(why) => state.no_accounts = why,
-        Loaded::Output { node, session, task, got } => state.output_arrived(node, session, task, got),
-        Loaded::Sheet { key, got } => state.sheet_arrived(key, got),
+        Loaded::Shells(got) => state.shells_told(got),
+        Loaded::Wrote { session, task, got } => state.shell_wrote(&session, &task, got),
         Loaded::Folder { at, got, gave } => state.folder_arrived(at, *got, gave),
         Loaded::Models { of, got } => state.models_arrived(of, got),
         Loaded::Projects(p) => state.projects = p,
@@ -168,29 +164,18 @@ pub(super) fn fetch_models(hub: &Arc<Hub>, of: ModelsOf, tx: &mpsc::UnboundedSen
     });
 }
 
-/// The end of what a background shell wrote, and whether more came before it.
-pub(super) async fn output(hub: &Hub, session: &str, task: &str) -> Result<(String, bool), String> {
-    let got = in_time(tokio::time::timeout(CALL, hub.task_output(session.into(), task.into())).await)?;
-    Ok((got.output, got.truncated))
-}
-
-/// What a background shell wrote, fetched off the event loop (item 10): a slow node, or a
-/// session that is slow to answer, never stops keys being read. Its answer opens over the
-/// session, rather than as a line, if the person still waits for it.
-pub(super) fn fetch_output(
-    hub: &Arc<Hub>,
-    state: &mut State,
-    node: String,
-    session: String,
-    task: String,
-    tx: &mpsc::UnboundedSender<Loaded>,
-) {
-    // The latest asked for wins: an earlier one still on its way is dropped when it comes
-    // (pre-review T15). Following asks again only once the last has come (`due_output`).
-    state.asked_output(&node, &session, &task);
+/// How the shells go on that somebody looks at, asked off the event loop: a slow node never stops keys being read.
+pub(super) fn fetch_shells(hub: &Arc<Hub>, ask: ShellsAsk, tx: &mpsc::UnboundedSender<Loaded>) {
     let (hub, tx) = (hub.clone(), tx.clone());
     tokio::spawn(async move {
-        let got = output(&hub, &session, &task).await;
-        let _ = tx.send(Loaded::Output { node, session, task, got });
+        let _ = tx.send(match ask {
+            ShellsAsk::List { session } => {
+                Loaded::Shells(in_time(tokio::time::timeout(CALL, hub.tasks(session)).await))
+            }
+            ShellsAsk::Wrote { session, task, from } => {
+                let asked = hub.task_output_since(session.clone(), task.clone(), from);
+                Loaded::Wrote { got: in_time(tokio::time::timeout(CALL, asked).await), session, task }
+            }
+        });
     });
 }

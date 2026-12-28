@@ -154,8 +154,8 @@ left, each fact always on its own line, and your words are beside it:
 First how it stands and for how long; then what it does, or what is the matter: that the model does not answer, a quota nearly
 used up; its permission mode; how full its context is; the model and effort it replies with; its machine; its folder and branch; in a
 high window also its account and what it has cost. In a smaller window the same facts are in a row under your words, and those that matter least
-are left out: `p` in the list shows them all. **Ctrl-D** changes between the two, and once more goes back to *by the window's size*;
-what you chose is kept for the next start (in `~/.cache/saarthi/tui`).
+are left out: `p` in the list shows them all. There Tab says where they stand in the session itself, whatever the window: *beside your words*, *under your
+words*, or *by the window's size*; what you chose is kept for the next start (in `~/.cache/saarthi/tui`).
 
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
 box empty, Enter folds or opens the row under the cursor. While a request of the session's
@@ -172,6 +172,13 @@ While Claude runs shells in the background, the session is listed with the worki
 their count stays in view, as in Claude Code:
 under your words (*⊕ 2 shells ctrl-b*), on the session's card in
 Agents, and in total on the line above the list.
+
+**Ctrl-B** lists them, those that run first, each with how it goes on, *running 41m, quiet for 12m*, or how it ended, *failed with 101 after 6m*, and
+its last line, or of one that failed the first that says why. Enter opens the page of one: what it wrote takes the room, in its own colours, and is
+followed until you scroll up; End follows it again. A line that a program writes over stands there once, and lines that only repeat are one. A
+line that begins as an error has a ground of its own, and `!` goes to the first. `/` keeps only the lines with what you type. What runs stands
+under it, folded until `e`. `y` copies all that it wrote, `Y` the command, `[` and `]` go to the shell before and after, and `s` stops it,
+after a question. The last five thousand lines are kept. How it goes on, and its colours, need the hub and the machine at 0.32.
 
 **Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
 *waits*, `◦` *reported*, `×` *failed* or *limit reached*, `■` *stopped*. What an agent sends Claude is after
@@ -254,7 +261,7 @@ terminal's clipboard (OSC 52), which reaches the clipboard of the machine you si
 ssh too:
 
 - In the preview (after →), `y` copies Claude's latest reply; over a shell's output
-  (Ctrl-B, Enter), `y` copies all of it. In an open session, where letters go into the
+  (Ctrl-B, Enter), `y` copies all of it and `Y` its command. In an open session, where letters go into the
   prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
   (Markdown), or a tool call with what it returned.
 - `V` in the preview or over a shell's output, Ctrl-V in an open session, shows its text
@@ -275,7 +282,7 @@ at once.
 | Agents | ↑↓ | move between requests and sessions |
 | | Enter | open the session (a request: its session, where the box asks it) |
 | | `a`, `d` | allow or answer, or deny, the request (on a session, its first); one that its row has not all of is opened, to be read |
-| | `p` | send the session a prompt; one that was not taken is there again, with the reason, and so are the forms of a new session (`n`), a resume and a fork |
+| | `p` | send the session a prompt (Tab: where its state stands in the session itself); one that was not taken is there again, with the reason, and so are the forms of a new session (`n`), a resume and a fork |
 | | `i` | interrupt its turn (a terminal session needs `saarthi run`) |
 | | `x` | end it, after a `y` |
 | | `P` | the project the session is of (see *Projects*) |
@@ -297,16 +304,14 @@ at once.
 | | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
 | | (what cannot be done) | a key for something the session does not take from here, such as an interrupt, another mode or another model for a plain `claude`, says so |
-| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model that its account, or its agent on that machine, has) and its thinking effort (←→: those the model takes). Where they cannot be listed it says why, and a line takes a model's name |
+| | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model that its account, or its agent on that machine, has) and its thinking effort (←→: those the model takes). Where they cannot be listed it says why, and a line takes a model's name. Under them is every permission mode that the session can be switched to while it runs, with *bypass* where that is one of them: it asks once more before every tool runs unasked |
 | | Ctrl-T | move it to another of the hub's accounts, from its next request, without a restart |
 | | Ctrl-F | fork it onto a machine, this or another, in a directory there, with its paths moved and its project memory |
 | | Ctrl-R | after a turn that was refused at a [quota](../setup/hub.md#quotas): ↑↓ how it goes on, ←→ to how much the quota is raised, Enter |
 | | Ctrl-G | the project it is of (see *Projects*) |
-| | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask |
-| | Ctrl-Z | every mode that the session can be switched to while it runs, with *bypass* where that is one of them: it asks once more before every tool runs unasked |
-| | Ctrl-D | how the session stands beside your words or under them, or by the window's size |
+| | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask. *bypass* is not among them; from it the key opens the modes under Ctrl-O |
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
-| | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |
+| | Ctrl-B | the shells that Claude runs in the background: ↑↓ pick, Enter the page of one, `s` stop it after a `y`, `Y` copy its command, Esc back. On a page: ↑↓ PgUp PgDn Home End scroll, `/` find, `!` the first error, `y` copy, `V` select lines, `e` the whole command, `[` `]` the shell before and after, `r` ask again where it could not be read |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
 | | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude); while there is more of it than the box has, PgDn and PgUp read it, and Yes waits for its end |
 | | `?` (box empty) | the keys; typed into the box when it has text |

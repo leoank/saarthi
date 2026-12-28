@@ -93,7 +93,7 @@ impl Asked {
 impl State {
     /// Whether something can be done with a session from here (`Session.caps`). One that is not among the
     /// live ones is asked for all the same, and its node says.
-    pub(super) fn can(&self, session: &str, what: impl Fn(&Caps) -> bool) -> bool {
+    pub fn can(&self, session: &str, what: impl Fn(&Caps) -> bool) -> bool {
         let s = self.live.sessions.get(session);
         s.is_none_or(|s| what(&s.caps))
     }
@@ -236,6 +236,7 @@ impl State {
         let suggestion = self.live.sessions.get(&session).map(|s| s.prompt_suggestion.clone()).unwrap_or_default();
         let live = self.live.sessions.contains_key(&session);
         let models = self.can(&session, |c| c.models);
+        let fixed = !models && self.session_modes(&session).is_empty();
         let sc = self.screen.as_mut().unwrap();
         // The prompt being typed, in the box at the bottom (as in Claude Code).
         let draft = &mut self.drafts.entry((node.clone(), session.clone())).or_default().text;
@@ -252,14 +253,11 @@ impl State {
             Key::Char('?') if draft.is_empty() => return (Mode::Help { scroll: 0 }, None),
             Key::Ctrl('c') => return (Mode::Normal, self.interrupt(node, session)),
             Key::Ctrl('x') => return (Mode::ConfirmKill { node, session }, None),
-            Key::Ctrl('o') if !models => {
-                self.say("its model can only be changed at its terminal", true);
+            Key::Ctrl('o') if fixed => {
+                self.say("its model and its mode can only be changed at its terminal", true);
                 return (Mode::Normal, None);
             }
-            Key::Ctrl('o') => {
-                let (at, effort) = self.model_now(&session);
-                return (Mode::Model { node, session, at, effort, typed: String::new() }, None);
-            }
+            Key::Ctrl('o') => return (self.reply_with(node, session, !models), None),
             // The prompt in $EDITOR (item 7).
             Key::Ctrl('e') => Some(Action::EditDraft),
             // Letters go into the box, so copying takes Ctrl (item 13).
@@ -276,12 +274,6 @@ impl State {
             Key::Ctrl('r') => return (self.go_on(), None),
             Key::Ctrl('s') => return self.trust_of(node, &session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
-            // The block beside the words, the rows under them, or whichever has room.
-            Key::Ctrl('d') => {
-                self.prompt_way = self.prompt_way.next(self.window.get());
-                self.say(self.prompt_way.says(), false);
-                return (Mode::Normal, Some(Action::PromptWay));
-            }
             Key::Ctrl('a') if sc.agents.is_empty() => {
                 self.say("Claude started no agents in it", false);
                 return (Mode::Normal, None);
@@ -293,8 +285,6 @@ impl State {
                     self.say("Claude runs no shells in the background for it", false);
                     return (Mode::Normal, None);
                 }
-                self.sheet_focus = false;
-                self.sheet_scroll.set(0);
                 return (Mode::Tasks { node, session, at: 0 }, None);
             }
             Key::Ctrl('u') | Key::Ctrl('k') => match sc.queued.first() {
@@ -324,10 +314,9 @@ impl State {
                         None
                     }
                     // Out of the cycle, as in bypass.
-                    None => return self.modes_of(node, session),
+                    None => return (self.reply_with(node, session, true), None),
                 }
             }
-            Key::Ctrl('z') => return self.modes_of(node, session),
             Key::Ctrl('p') => Some(Action::JumpPrompt { forward: false }),
             Key::Ctrl('n') => Some(Action::JumpPrompt { forward: true }),
             Key::Backspace | Key::Char(_) | Key::Pasted(_) | Key::Ctrl('j') => {
@@ -412,40 +401,45 @@ impl State {
         MODES.iter().filter(|m| can.iter().any(|c| c == m.value)).collect()
     }
 
-    /// All of them to pick from, with the one that Shift+Tab leaves out.
-    fn modes_of(&mut self, node: String, session: String) -> (Mode, Option<Action>) {
-        let modes = self.session_modes(&session);
-        if modes.is_empty() {
-            self.say("its mode can only be changed at its terminal", true);
-            return (Mode::Normal, None);
-        }
+    /// The sheet of what it replies with and of what it may do unasked, the cursor at the first, or `at_modes`.
+    fn reply_with(&self, node: String, session: String, at_modes: bool) -> Mode {
+        let (at, effort) = self.model_now(&session);
         let now = self.live.sessions.get(&session).map(|s| s.permission_mode.as_str());
-        let at = modes.iter().position(|m| Some(m.value) == now).unwrap_or(0);
-        (Mode::Permission { node, session, at, sure: false }, None)
+        let mode = self.session_modes(&session).iter().position(|m| Some(m.value) == now).unwrap_or(0);
+        let modes = at_modes.then_some((mode, false));
+        Mode::Model { node, session, at, effort, typed: String::new(), modes }
     }
 
-    /// A key in the sheet of modes. One in which nothing is asked any more is asked for once itself.
+    /// A key at the modes in that sheet: all of them, with the one that Shift+Tab leaves out. One in which nothing is asked any
+    /// more is asked for once itself.
     pub(super) fn mode_key(
         &mut self,
         (node, session): (String, String),
-        at: usize,
-        sure: bool,
+        (model, effort, typed): (usize, usize, String),
+        (at, sure): (usize, bool),
         key: Key,
     ) -> (Mode, Option<Action>) {
         let modes = self.session_modes(&session);
+        let models = self.can(&session, |c| c.models);
+        let last = modes.len().saturating_sub(1);
+        let to = |modes| {
+            let (node, session, typed) = (node.clone(), session.clone(), typed.clone());
+            (Mode::Model { node, session, at: model, effort, typed, modes }, None)
+        };
         let set = |m: &PermissionMode| {
             let (node, session) = (node.clone(), session.clone());
             (Mode::Normal, Some(Action::SetPermissionMode { node, session, mode: m.value.into() }))
         };
-        let to = |at, sure| (Mode::Permission { node: node.clone(), session: session.clone(), at, sure }, None);
         match (key, modes.get(at)) {
             (Key::Char('y'), Some(m)) if sure => set(m),
-            _ if sure => to(at, false),
-            (Key::Up | Key::Char('k'), _) => to(at.saturating_sub(1), false),
-            (Key::Down | Key::Char('j'), _) => to((at + 1).min(modes.len().saturating_sub(1)), false),
-            (Key::Enter, Some(m)) if m.value == "bypassPermissions" => to(at, true),
+            _ if sure => to(Some((at, false))),
+            (Key::Up | Key::Char('k'), _) if at == 0 && models => to(None),
+            (Key::Up | Key::Char('k'), _) => to(Some((at.saturating_sub(1), false))),
+            (Key::Down | Key::Char('j'), _) => to(Some(((at + 1).min(last), false))),
+            (Key::Enter, Some(m)) if m.value == "bypassPermissions" => to(Some((at, true))),
             (Key::Enter, Some(m)) => set(m),
-            _ => (Mode::Normal, None),
+            (Key::Esc, _) => (Mode::Normal, None),
+            _ => to(Some((at, false))),
         }
     }
 

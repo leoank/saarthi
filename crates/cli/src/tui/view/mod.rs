@@ -42,7 +42,6 @@ pub fn draw(
     now_ms: i64,
 ) {
     let area = f.area();
-    s.window.set((area.width, area.height));
     let foot = Rect { y: area.bottom().saturating_sub(1), height: 1.min(area.height), ..area };
     t::ground(f.buffer_mut(), Rect { height: 1.min(area.height), ..area }, foot);
     page(f, s, open, previewed, now_ms);
@@ -198,11 +197,6 @@ fn block() -> Block<'static> {
     Block::bordered().border_type(BorderType::Rounded).border_style(t::edge()).style(t::page())
 }
 
-/// A drawn line's text, without its styles.
-pub fn line_text(l: &Line) -> String {
-    l.spans.iter().map(|s| s.content.as_ref()).collect()
-}
-
 /// Why there are none to show: the hub has none, or they could not be read.
 fn no_accounts(s: &State) -> &str {
     s.no_accounts.as_deref().unwrap_or("No Claude accounts on the hub")
@@ -302,6 +296,8 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
             Tab::Stats => vec![("g", "group by"), ("t", "period"), ("r", "reload"), TABS, ("q", "quit"), KEYS],
         },
         Mode::Input { .. } => vec![("⏎", "send"), ("ctrl-j", "new line"), ("esc", "leave it")],
+        Mode::Model { modes: Some((_, true)), .. } => vec![("y", "switch it"), ("any other", "leave it")],
+        Mode::Model { modes: Some(_), .. } => vec![("↑↓", "mode, model"), ("⏎", "switch"), ("esc", "leave it")],
         Mode::Model { .. } => vec![("↑↓", "model"), ("←→", "effort"), ("⏎", "switch"), ("esc", "leave it")],
         Mode::Account { .. } => {
             vec![("↑↓", "pick"), ("⏎", "move it there, from its next request"), ("esc", "leave it")]
@@ -316,18 +312,13 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
             }
         },
         Mode::GoOn(_) => vec![("↑↓", "pick"), ("←→", "to how much"), ("⏎", "do it"), ("esc", "leave it")],
-        Mode::Tasks { .. } if s.sheet_focus => {
-            vec![("↑↓", "scroll"), ("←", "the list"), ("y", "copy the command"), ("V", "select"), ("esc", "back")]
+        Mode::Tasks { session, at, .. } => {
+            let runs = s.tasks(session).get(*at).is_some_and(|t| t.running());
+            let mut keys = vec![("⏎", "what it wrote"), ("↑↓", "pick")];
+            keys.extend(runs.then_some(("s", "stop it")));
+            keys.extend([("Y", "copy its command"), ("esc", "back")]);
+            keys
         }
-        Mode::Tasks { .. } => vec![
-            ("⏎", "its output"),
-            ("s", "stop it"),
-            ("→", "its detail"),
-            ("e", "whole command"),
-            ("y", "copy it"),
-            ("V", "select"),
-            ("esc", "back"),
-        ],
         Mode::Agents { .. } => vec![("↑↓", "pick"), ("⏎", "its conversation"), ("esc", "back")],
         Mode::Resume { .. } => vec![("⏎", "resume"), ("←→", "account"), ("esc", "leave it")],
         Mode::ConfirmDelete { .. } => vec![("y", "delete it"), ("any other", "keep it")],
@@ -343,18 +334,20 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
         Mode::Filter { .. } => {
             vec![("⏎", "its values"), ("↑↓", "field"), ("⌫", "any"), ("c", "clear all"), ("esc", "done")]
         }
-        Mode::Output { .. } => vec![
-            ("↑↓", "scroll"),
-            ("s", "stop it"),
-            ("r", "again"),
-            ("e", "whole command"),
-            ("y", "copy"),
-            ("V", "select"),
-            ("esc", "back"),
-        ],
+        Mode::Shell { .. } if s.shell.as_ref().is_some_and(|p| p.typing) => {
+            vec![("type", "to find"), ("⏎", "keep it"), ("esc", "all lines")]
+        }
+        Mode::Shell { session, task, .. } => {
+            let tasks = s.tasks(session);
+            let mut keys = vec![("esc", "the shells"), ("↑↓", "scroll"), ("/", "find"), ("y", "copy")];
+            keys.extend((tasks.len() > 1).then_some(("[ ]", "the shell before, after")));
+            keys.extend([("e", "whole command"), ("Y", "copy the command"), ("V", "select")]);
+            // The last of them stays where there is little room.
+            keys.extend(tasks.iter().any(|t| t.id == *task && t.running()).then_some(("s", "stop it")));
+            keys
+        }
+        Mode::StopShell { .. } => vec![("y", "stop it"), ("any other", "let it run")],
         Mode::Select { .. } => vec![("⏎", "copy"), ("↑↓", "extend"), ("Home End", "to its ends"), ("esc", "leave it")],
-        Mode::Permission { sure: true, .. } => vec![("y", "switch it"), ("any other", "leave it")],
-        Mode::Permission { .. } => vec![("↑↓", "mode"), ("⏎", "switch"), ("esc", "leave it")],
         Mode::ConfirmKill { .. } => vec![("y", "end it"), ("any other", "keep it")],
         Mode::Answer { .. } => vec![
             ("⏎", "next, or send"),

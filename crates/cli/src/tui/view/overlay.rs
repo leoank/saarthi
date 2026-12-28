@@ -4,11 +4,12 @@ use ratatui::Frame;
 use ratatui::text::{Line, Span};
 use saarthi_core::format::short_path;
 use saarthi_core::quotas::quota_of_session;
+use saarthi_core::vocabulary::mode_word;
 
 use super::form::form_overlay;
 use super::help::help;
 use super::popup;
-use super::shells::{output_overlay, tasks_overlay};
+use super::shells::{name_of, shell_overlay, tasks_overlay};
 use crate::tui::state::{Mode, Pick, Purpose, State};
 use crate::tui::theme::{self as t, Ink};
 use crate::tui::{prompt, session};
@@ -67,6 +68,12 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 lines.extend(not_taken(s, node, session, inside(f, 70)));
                 lines.push(Line::from(""));
                 lines.extend(about(s, node, session, inside(f, 70), now_ms));
+                // How it stands where one types in the session itself, which one chooses once.
+                lines.push(Line::from(vec![
+                    Span::styled("  in the session this stands  ", t::dim()),
+                    Span::styled(s.prompt_way.says(), t::soft()),
+                    Span::styled("  tab", t::dim()),
+                ]));
             }
             if let Purpose::Labels { node, session } = purpose {
                 let have = s.labels_of(node, session);
@@ -100,31 +107,8 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let height = lines.len() as u16 + 1;
             popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
-        Mode::Model { session, at, effort, typed, .. } => model_overlay(f, s, session, *at, *effort, typed),
-        Mode::Permission { session, at, sure, .. } => {
-            let width = inside(f, 60);
-            let modes = s.session_modes(session);
-            let mut lines: Vec<Line> = modes
-                .iter()
-                .enumerate()
-                .map(|(k, m)| {
-                    let means = match m.value {
-                        "default" => "asks before each change",
-                        "acceptEdits" => "edits go ahead, the rest asks",
-                        "plan" => "reads and plans, changes nothing",
-                        "auto" => "the agent decides what is safe",
-                        _ => "every tool runs without asking",
-                    };
-                    let word = Span::styled(format!(" {:<14}", m.word), if k == *at { t::strong() } else { t::text() });
-                    t::pick(k == *at, Line::from(vec![word, Span::styled(means, t::dim())]), width)
-                })
-                .collect();
-            if *sure {
-                lines.push(Line::from(""));
-                lines.push(Line::from("  Every tool runs without asking, from now on: y if so.").ink(t::bad()));
-            }
-            let h = lines.len() as u16 + 1;
-            popup(f, s, Some(t::PERMISSION), "permission mode", lines, 60, h);
+        Mode::Model { session, at, effort, typed, modes, .. } => {
+            model_overlay(f, s, session, (*at, *effort, typed), *modes)
         }
         Mode::Account { at, .. } => {
             let lines = choices(s.live.accounts.iter().map(|a| a.name.clone()), *at, inside(f, 60));
@@ -176,61 +160,130 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         }
         Mode::AccountModel { name, at } => {
             let room = f.area().height.saturating_sub(6) as usize;
-            let lines = model_lines(&s.account_models(name), *at, room, inside(f, 60));
+            let lines = model_lines(&s.account_models(name), *at, *at, room, inside(f, 60));
             let h = lines.len() as u16 + 1;
             popup(f, s, Some(t::MODEL), &format!("{name} starts on"), lines, 60, h);
         }
         // Over the talk, which the session draws.
         Mode::Agents { .. } => {}
-        Mode::Tasks { node, session, at } => tasks_overlay(f, s, node, session, *at, now_ms),
+        Mode::Tasks { session, at, .. } => tasks_overlay(f, s, session, *at, now_ms),
         Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, s, title, lines, *anchor, *at),
-        Mode::Output { session, task, text, truncated, back, .. } => {
-            output_overlay(f, s, (session, task), text, *truncated, *back, now_ms)
+        Mode::Shell { session, task, .. } => shell_overlay(f, s, session, task, now_ms),
+        Mode::StopShell { session, task, .. } => {
+            let name = s.tasks(session).iter().find(|t| t.id == *task).map(name_of).unwrap_or_default();
+            let lines = vec![
+                Line::from(name).ink(t::strong()),
+                Line::from(""),
+                Line::from("It ends where it is; the session goes on.").ink(t::soft()),
+            ];
+            popup(f, s, None, "stop this shell?", lines, 66, 4);
         }
         Mode::New(form) => form_overlay(f, s, form),
     }
 }
 
 /// An open session's model and thinking effort.
-fn model_overlay(f: &mut Frame, s: &State, session: &str, at: usize, effort: usize, typed: &str) {
+fn model_overlay(
+    f: &mut Frame,
+    s: &State,
+    session: &str,
+    (at, effort, typed): (usize, usize, &str),
+    modes: Option<(usize, bool)>,
+) {
     let width = inside(f, 60);
-    let Some((choices, unlisted)) = s.session_models(session) else {
-        let lines = vec![Line::from("  asking which there are…").ink(t::dim())];
-        return popup(f, s, Some(t::MODEL), "reply with", lines, 60, 2);
-    };
-    let mut under = Vec::new();
-    let named = at >= choices.len();
-    if !unlisted.is_empty() {
-        let name = prompt::typed(typed, "a model's name", width.saturating_sub(3), 1);
-        for mut l in name {
-            l.spans.insert(0, Span::raw(" "));
-            if !named {
-                l.spans.retain(|s| s.content != t::CURSOR);
-            }
-            under.push(t::pick(named, l, width));
-        }
-        under.extend(crate::tui::session::wrap(&[(format!("  {unlisted}"), t::soft())], width, 2));
-    }
-    // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
-    // model takes (ADR-0093)
-    if let Some(c) = choices.get(at) {
-        under.push(Line::from(""));
-        let mut spans = vec![Span::styled("  effort ", t::dim())];
-        if c.efforts.is_empty() {
-            spans.push(Span::styled(" none: this model does not think ", t::dim()));
-        }
-        for (k, e) in c.efforts.iter().enumerate() {
-            let on = k == effort;
-            spans.push(t::mark(on));
-            spans.push(Span::styled(format!("{e} "), if on { t::strong().patch(t::chosen()) } else { t::soft() }));
-        }
-        under.push(Line::from(spans));
-    }
     let room = f.area().height.saturating_sub(6) as usize;
-    let mut lines = model_lines(choices, at.min(choices.len()), room.saturating_sub(under.len()), width);
-    lines.extend(under);
+    let mut lines = Vec::new();
+    let asked = modes.is_some_and(|(_, sure)| sure);
+    let of_modes = mode_lines(s, session, modes, width);
+    if s.can(session, |c| c.models) {
+        let here = modes.is_none();
+        let (choices, unlisted) = s.session_models(session).unwrap_or_default();
+        let mut under = Vec::new();
+        let named = here && at >= choices.len();
+        if s.session_models(session).is_none() {
+            under.push(Line::from("  asking which there are…").ink(t::dim()));
+        }
+        if !unlisted.is_empty() {
+            for mut l in prompt::typed(typed, "a model's name", width.saturating_sub(3), 1) {
+                l.spans.insert(0, Span::raw(" "));
+                if !named {
+                    l.spans.retain(|s| s.content != t::CURSOR);
+                }
+                under.push(t::pick(named, l, width));
+            }
+            under.extend(crate::tui::session::wrap(&[(format!("  {unlisted}"), t::soft())], width, 2));
+        }
+        // the thinking effort, as Claude Code's /effort sets it (item 29), of those the
+        // model takes (ADR-0093)
+        if let Some(c) = choices.get(at) {
+            under.push(Line::from(""));
+            let mut spans = vec![Span::styled("  effort ", t::dim())];
+            if c.efforts.is_empty() {
+                spans.push(Span::styled(" none: this model does not think ", t::dim()));
+            }
+            for (k, e) in c.efforts.iter().enumerate() {
+                let on = k == effort;
+                spans.push(if here { t::mark(on) } else { Span::raw(" ") });
+                let ink = if on { t::strong().patch(if here { t::chosen() } else { t::text() }) } else { t::soft() };
+                spans.push(Span::styled(format!("{e} "), ink));
+            }
+            under.push(Line::from(spans));
+        }
+        // Where both have no room, the one that the cursor is not in is a line, or steps aside.
+        let least = under.len() + choices.len().min(5);
+        let fit = least + of_modes.len() <= room;
+        let rest = room.saturating_sub(under.len() + if fit { of_modes.len() } else { 2 });
+        if fit || here {
+            let on = if here { at.min(choices.len()) } else { usize::MAX };
+            lines = model_lines(choices, on, at, rest, width);
+            lines.extend(under);
+        }
+        if !fit && here && !of_modes.is_empty() {
+            let now = s.live.sessions.get(session).map(|x| mode_word(&x.permission_mode)).unwrap_or_default();
+            lines.push(Line::from(""));
+            lines.push(Line::from(format!("  permission mode  {now} ↓")).ink(t::dim()));
+        }
+        if fit || !here {
+            lines.extend(of_modes);
+        }
+    } else {
+        lines = of_modes;
+    }
+    if asked {
+        lines.push(Line::from("  Every tool runs without asking, from now on: y if so.").ink(t::bad()));
+    }
     let h = lines.len() as u16 + 1;
     popup(f, s, Some(t::MODEL), "reply with", lines, 60, h);
+}
+
+/// The modes that a session can be switched to, under a heading of their own; the one that it has is said where the cursor
+/// is not among them.
+fn mode_lines(s: &State, session: &str, at: Option<(usize, bool)>, width: usize) -> Vec<Line<'static>> {
+    let modes = s.session_modes(session);
+    if modes.is_empty() {
+        return Vec::new();
+    }
+    let now = s.live.sessions.get(session).map(|x| x.permission_mode.clone()).unwrap_or_default();
+    let head = t::heading(t::PERMISSION, None, Span::raw(""), t::soft(), t::edge(), width);
+    let mut lines = vec![Line::from(""), head];
+    lines.extend(t::hangs().then(|| Line::from("")));
+    for (k, m) in modes.iter().enumerate() {
+        let means = match m.value {
+            "default" => "asks before each change",
+            "acceptEdits" => "edits go ahead, the rest asks",
+            "plan" => "reads and plans, changes nothing",
+            "auto" => "the agent decides what is safe",
+            _ => "every tool runs without asking",
+        };
+        let on = at.is_some_and(|(at, _)| at == k);
+        let word = Span::styled(format!(" {:<14}", m.word), if on { t::strong() } else { t::text() });
+        let mut line = vec![word, Span::styled(means, t::dim())];
+        if m.value == now {
+            line.push(Span::styled("  now", t::works()));
+        }
+        lines.push(t::pick(on, Line::from(line), width));
+    }
+    lines
 }
 
 /// What a list is filtered by, or a field's values.
@@ -364,6 +417,7 @@ fn select_overlay(f: &mut Frame, s: &State, title: &str, lines: &[String], ancho
 /// names; at most `room`, a window around the cursor when there are more.
 fn model_lines(
     choices: &[saarthi_core::models::ModelChoice],
+    on: usize,
     at: usize,
     room: usize,
     width: usize,
@@ -379,8 +433,8 @@ fn model_lines(
             // One line each: one that went on under itself pushed the effort out of the sheet.
             let label = format!(" {:<18}", t::cut(&c.label, width.saturating_sub(3)));
             let detail = t::cut(&format!(" {}", c.detail), width.saturating_sub(label.chars().count() + 1).max(1));
-            let label = Span::styled(label, if k == at { t::strong() } else { t::text() });
-            t::pick(k == at, Line::from(vec![label, Span::styled(detail, t::dim())]), width)
+            let label = Span::styled(label, if k == on { t::strong() } else { t::text() });
+            t::pick(k == on, Line::from(vec![label, Span::styled(detail, t::dim())]), width)
         })
         .collect()
 }
