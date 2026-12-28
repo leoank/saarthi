@@ -23,6 +23,7 @@ pub mod projects;
 pub mod quotas;
 pub mod rows;
 pub mod sharing;
+pub mod shell;
 mod streams;
 pub mod tailnet;
 mod types;
