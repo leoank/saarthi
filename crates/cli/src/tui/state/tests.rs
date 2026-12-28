@@ -308,6 +308,31 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
         s.key(Key::BackTab),
         Some(Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: "auto".into() })
     );
+    // ctrl-z: each that it can be switched to; bypass, where it can, is asked for once more, and shift+tab leaves it out
+    s.key(Key::Ctrl('z'));
+    let sheet = |at, sure| Mode::Permission { node: "a".into(), session: "s2".into(), at, sure };
+    assert_eq!(s.mode(), &sheet(2, false), "at the one that it has");
+    s.key(Key::Esc);
+    let before = s.live("s2").caps.modes.clone();
+    s.live("s2").caps.modes = ["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec();
+    s.live("s2").permission_mode = "default".into();
+    s.key(Key::Ctrl('z'));
+    s.key(Key::Down);
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Enter), None);
+    assert_eq!(s.mode(), &sheet(2, true));
+    s.key(Key::Enter);
+    assert_eq!(s.mode(), &sheet(2, false), "an enter too many does nothing");
+    s.key(Key::Enter);
+    let bypass = "bypassPermissions".to_string();
+    let set = Action::SetPermissionMode { node: "a".into(), session: "s2".into(), mode: bypass.clone() };
+    assert_eq!(s.key(Key::Char('y')), Some(set));
+    s.live("s2").permission_mode = bypass;
+    assert_eq!(s.key(Key::BackTab), None);
+    assert_eq!(s.mode(), &sheet(2, false), "from bypass one picks where to");
+    s.key(Key::Esc);
+    s.live("s2").caps.modes = before;
+    s.live("s2").permission_mode = "plan".into();
     // ctrl-b: its background shells, one's output fetched and shown, a running one stopped
     assert_eq!(s.key(Key::Ctrl('b')), None, "none");
     assert_eq!(s.mode(), &Mode::Normal);

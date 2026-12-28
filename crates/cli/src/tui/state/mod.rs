@@ -123,6 +123,13 @@ pub enum Mode {
         effort: usize,
         typed: String,
     },
+    /// The permission mode of an open session, of those that it can be switched to; `sure` once bypass was asked for.
+    Permission {
+        node: String,
+        session: String,
+        at: usize,
+        sure: bool,
+    },
     /// The hub's account an open session runs under, picked from its tokens (ADR-0086).
     Account {
         node: String,
@@ -534,6 +541,7 @@ impl State {
             Mode::New(form) => self.new_form(form, key),
             Mode::Agents { at } => self.team_key(at, key),
             Mode::Model { node, session, at, effort, typed } => self.model_key((node, session), at, effort, typed, key),
+            Mode::Permission { node, session, at, sure } => self.mode_key((node, session), at, sure, key),
             Mode::Account { node, session, at } => self.account_pick(node, session, at, key),
             Mode::Trust => self.trust_key(key),
             Mode::GoOn(g) => self.go_on_key(g, key),

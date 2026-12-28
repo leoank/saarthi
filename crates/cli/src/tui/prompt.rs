@@ -151,11 +151,16 @@ impl Known {
             .concat()
     }
 
-    fn model(&self) -> Spans {
-        match &self.model {
-            Some((label, effort)) => [vec![Span::styled(label.clone(), t::soft())], stairs(effort)].concat(),
-            None => vec![Span::styled("no model yet", t::dim())],
+    /// Where a long name has no room beside the effort, that is told by its word alone.
+    fn model(&self, room: usize) -> Spans {
+        let Some((label, effort)) = &self.model else { return vec![Span::styled("no model yet", t::dim())] };
+        let name = |name: String| Span::styled(name, t::soft());
+        let whole = [vec![name(label.clone())], stairs(effort)].concat();
+        if effort.is_empty() || whole.iter().map(Span::width).sum::<usize>() <= room {
+            return whole;
         }
+        let left = room.saturating_sub(effort.width() + 1);
+        vec![name(t::cut(label, left)), Span::styled(format!(" {effort}"), t::soft())]
     }
 
     /// The folder with its branch. Where that has no room it is the folder's own name, and as much of the branch as there is.
@@ -184,7 +189,7 @@ impl Known {
         out.extend(if low { detail } else { Some(detail.unwrap_or_default()) });
         out.extend(self.mode());
         out.push(self.context());
-        out.push(self.model());
+        out.push(self.model(room));
         out.push(vec![Span::styled(self.machine.clone(), t::soft())]);
         out.extend((!self.folder.is_empty()).then(|| vec![Span::styled(self.folder(room), t::soft())]));
         out.extend(self.account());
@@ -211,7 +216,7 @@ impl Known {
         let mut rest: Vec<Spans> = Vec::new();
         rest.extend(self.mode().map(|m| if self.modes { key(m, "shift+tab") } else { m }));
         rest.push(self.context());
-        rest.push(if self.models { key(self.model(), "ctrl-o") } else { self.model() });
+        rest.push(if self.models { key(self.model(room), "ctrl-o") } else { self.model(room) });
         rest.push(vec![Span::styled(place, t::soft())]);
         rest.extend(self.account());
         rest.extend(self.cost());

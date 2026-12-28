@@ -302,6 +302,7 @@ at once.
 | | Ctrl-R | after a turn that was refused at a [quota](../setup/hub.md#quotas): ↑↓ how it goes on, ←→ to how much the quota is raised, Enter |
 | | Ctrl-G | the project it is of (see *Projects*) |
 | | Shift+Tab | the next permission mode, as in Claude Code: accept edits, plan, auto, ask |
+| | Ctrl-Z | every mode that the session can be switched to while it runs, with *bypass* where that is one of them: it asks once more before every tool runs unasked |
 | | Ctrl-D | how the session stands beside your words or under them, or by the window's size |
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
 | | Ctrl-B | the shells Claude runs in the background, running first, the one under the cursor shown beside them (what Claude said it does, its command folded to two lines, its state and how long it ran, and the end of what it wrote, followed every three seconds while it runs): ↑↓ pick, Enter what it wrote (followed every three seconds while it runs, fetched in the background so keys keep working; ↑↓ PgUp PgDn scroll it, `r` fetch it again), → or `l` its detail, to scroll a long command (← back), `y` copy the command and `V` select from it (over its output, the output's), `e` the whole command, here and over its output, `s` stop it, Esc back |

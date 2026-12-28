@@ -353,6 +353,8 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
             ("esc", "back"),
         ],
         Mode::Select { .. } => vec![("⏎", "copy"), ("↑↓", "extend"), ("Home End", "to its ends"), ("esc", "leave it")],
+        Mode::Permission { sure: true, .. } => vec![("y", "switch it"), ("any other", "leave it")],
+        Mode::Permission { .. } => vec![("↑↓", "mode"), ("⏎", "switch"), ("esc", "leave it")],
         Mode::ConfirmKill { .. } => vec![("y", "end it"), ("any other", "keep it")],
         Mode::Answer { .. } => vec![
             ("⏎", "next, or send"),

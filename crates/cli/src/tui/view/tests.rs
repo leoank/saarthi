@@ -533,6 +533,23 @@ fn a_list_of_models_says_what_the_default_is_and_why_there_is_none() {
     assert!(said.contains("model        a/b█") && said.contains("nobody can say: type a name"), "{said}");
 }
 
+#[test]
+fn the_modes_say_what_they_let_go_unasked_and_the_last_one_asks_first() {
+    let (mut s, o) = at_the_prompt();
+    s.live.sessions.get_mut("s2").unwrap().caps.modes =
+        ["default", "acceptEdits", "bypassPermissions"].map(String::from).to_vec();
+    s.key(Key::Ctrl('z'));
+    for (w, h) in SIZES {
+        let said = shown(&s, Some(&o), w, h);
+        assert!(said.contains("▐ accept edits  edits go ahead") && said.contains("  bypass "), "{w}x{h}\n{said}");
+        assert!(!said.contains("reads and plans"), "it cannot be switched to plan\n{said}");
+    }
+    s.key(Key::Down);
+    s.key(Key::Enter);
+    let said = shown(&s, Some(&o), 80, 24);
+    assert!(said.contains("from now on: y if so") && said.contains("y switch it"), "{said}");
+}
+
 fn with_agents() -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
     use saarthi_core::{Agent, AgentState::*, Item, Message, Role, Sender, ToolKind};
     let mut s = sample();
@@ -716,6 +733,19 @@ fn the_session_stands_where_one_types_and_the_head_has_its_name_alone() {
         let prompt = prompt.trim_end().rsplit_once('\n').unwrap().0;
         let far = |l: &str| l.char_indices().skip(80).any(|(_, c)| !matches!(c, ' ' | '─'));
         assert!(w <= 80 || !prompt.lines().any(far), "{w}x{h}\n{screen}");
+    }
+}
+
+#[test]
+fn a_long_name_of_a_model_leaves_its_effort_in_view() {
+    let (mut s, o) = at_the_prompt();
+    for (name, want) in [
+        ("qwen/qwen4-35b-a3b", "qwen/qwen4-35b-a3b medium "),
+        ("server/a-model-with-a-name-of-its-own", "server/a-model-with-a-… medium "),
+    ] {
+        s.screen.as_mut().unwrap().model = Some((name.into(), "medium".into()));
+        let screen = shown(&s, Some(&o), 120, 40);
+        assert!(screen.contains(want), "{screen}");
     }
 }
 

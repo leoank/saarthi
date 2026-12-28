@@ -357,7 +357,7 @@ const fn word(hindi: &'static str, half: u16, english: &'static str) -> Word {
     Word { hindi, half, english }
 }
 
-pub const WORDS: [Word; 13] = [
+pub const WORDS: [Word; 14] = [
     word("आज्ञा", 4, "needs you"),
     word("कार्यरत", 5, "working"),
     word("परिणाम", 5, "ready"),
@@ -371,6 +371,7 @@ pub const WORDS: [Word; 13] = [
     word("टर्मिनल", 5, "background shells"),
     word("बुद्धि", 4, "model and effort"),
     word("विश्राम", 5, "all quiet"),
+    word("अनुमति", 5, "permission mode"),
 ];
 pub const NEEDS_YOU: usize = 0;
 pub const WORKING: usize = 1;
@@ -385,6 +386,7 @@ pub const NEW_SESSION: usize = 9;
 pub const SHELLS: usize = 10;
 pub const MODEL: usize = 11;
 pub const QUIET: usize = 12;
+pub const PERMISSION: usize = 13;
 
 /// Where a word is to hang: a character of nobody's, found again in what was drawn.
 const HOOK: u32 = 0xE1A0;

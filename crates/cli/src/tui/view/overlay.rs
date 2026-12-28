@@ -101,6 +101,31 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
         }
         Mode::Model { session, at, effort, typed, .. } => model_overlay(f, s, session, *at, *effort, typed),
+        Mode::Permission { session, at, sure, .. } => {
+            let width = inside(f, 60);
+            let modes = s.session_modes(session);
+            let mut lines: Vec<Line> = modes
+                .iter()
+                .enumerate()
+                .map(|(k, m)| {
+                    let means = match m.value {
+                        "default" => "asks before each change",
+                        "acceptEdits" => "edits go ahead, the rest asks",
+                        "plan" => "reads and plans, changes nothing",
+                        "auto" => "the agent decides what is safe",
+                        _ => "every tool runs without asking",
+                    };
+                    let word = Span::styled(format!(" {:<14}", m.word), if k == *at { t::strong() } else { t::text() });
+                    t::pick(k == *at, Line::from(vec![word, Span::styled(means, t::dim())]), width)
+                })
+                .collect();
+            if *sure {
+                lines.push(Line::from(""));
+                lines.push(Line::from("  Every tool runs without asking, from now on: y if so.").ink(t::bad()));
+            }
+            let h = lines.len() as u16 + 1;
+            popup(f, s, Some(t::PERMISSION), "permission mode", lines, 60, h);
+        }
         Mode::Account { at, .. } => {
             let lines = choices(s.live.accounts.iter().map(|a| a.name.clone()), *at, inside(f, 60));
             let h = lines.len() as u16 + 1;
