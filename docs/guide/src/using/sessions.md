@@ -347,11 +347,17 @@ When Claude runs a command in the background (a dev server, a long build, a watc
 command moved there after its two minutes), the session counts as working on Home while it
 runs, and a line over the prompt's names the one running longest, what it does and for
 how long, and how many more run: *Run the test suite, 4m +1*. Tap it
-for the list, running shells first: each with what Claude said it does, its whole command,
-the wheel while it runs, an open leaf when it is done and a cross when it failed, and how long it runs or
-ran. Tap one for its command, which you can select and copy, and the end
-of what it wrote (the last 64 KB), followed every three seconds while it runs; *unwrapped*, a tap away from
-*wrapped*, shows long lines as a terminal does, and *stop it* asks first and stops it. A session started from the app stops it at
+for the list, running shells first: each with what Claude said it does, how it goes on or how it ended (*running 41m, quiet for
+12m*, *failed with 101 after 6m*), and the last line it wrote, or of one that failed the first line that begins as an error. Unfolded, the
+list stands beside the conversation.
+
+Tap one for what it wrote, the end of it first. It is followed every two seconds while the shell runs, until you scroll up;
+*follow it* goes back to the end, *to the first of 3 errors* to where it went wrong. It is shown as a terminal has it at the end:
+a line that writes over itself is one line, and lines that only repeat are one with how many times. The last 5,000 lines are kept.
+The arrows go to the next shell. Under it is the command, folded: touch it for all of it, and to copy it. *find* keeps the lines that
+have your words, *copy* and *share* take what is there, at most the last 200,000 letters. An address that another machine can
+reach stands over it, whole, and is opened in the browser once you say so. A quiet shell need not be a stuck one: a server is
+quiet for hours. *stop it* asks first. A session started from the app stops it at
 once; any other is sent a prompt asking Claude to stop it, as Claude Code offers no other way
 in from outside its terminal, so it stops at Claude's next turn. The list keeps the running
 shells and the latest ten that ended; one of a terminal session shows *ended* when its node

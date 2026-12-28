@@ -608,6 +608,12 @@ seen*. A call that fits, as `ls`, has none of this.
 - While one writes why not, *allow* steps aside.
 - **A notification** has *Allow* only when its one line is all of the call, and never without its sandbox. Else, and before Android 12, it has *See all* and *Deny*. On a locked phone *Allow* asks to unlock it, and *Deny* does not.
 
+**Background shells.** A list and a page for each, in a sheet, or beside the talk where there is room. A row says in words how the shell goes on
+or how it ended, and no more than is known, then its last line, or its first error. On the page what it wrote takes the room, on `surface` from edge to
+edge, the end first and followed until a finger moves it; a line that begins as an error lies on `bad-wash`. Under it the way to the first
+error and back to the end, the command folded, then the acts. That a shell is quiet is said in plain words and has no colour: a server is quiet for hours.
+A program's own sixteen colours are roles of the theme here; one of its own is kept where it can be read at 4.5.
+
 **Quotas** are met where they matter, in the words *demo has used 26% of work, may use 30%*. Never a percent of the quota beside percents of the account's window.
 
 - **The agent** has a line under the machine where that has more than Claude, and says itself where there is one that is not. With one that takes no account of the hub's that line says so and cannot be touched, and what is different is one sentence under it. In the lists the word stands where the account does; Claude's sessions have no mark.
@@ -951,8 +957,8 @@ Left open, and the builder must ask or decide, and write down which:
 6. **Which sessions have *failed*.** Nothing the hub says of a session tells it, so the section is
    drawn and never shown. The ages, too: the app has when a session started and when a request came,
    not when it was last heard of.
-7. **Screens nobody drew**: a failed turn; the Claude accounts, the filter, the switcher and the shells in the
-   background are built of the parts above and have not been before the owner; *about a session* is built
+7. **Screens nobody drew**: a failed turn; the Claude accounts, the filter and the switcher
+   are built of the parts above and have not been before the owner; *about a session* is built
    without its drawn time line.
 8. **The TUI** in a window of Ghostty, WezTerm or Terminal.app: nobody has looked.
 
