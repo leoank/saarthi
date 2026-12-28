@@ -26,7 +26,8 @@ use std::time::Duration;
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{
-    Answer, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel, Signal,
+    Answer, Boxed, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel,
+    Signal,
 };
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
@@ -51,6 +52,7 @@ use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
 use crate::trust::{Stands, Trust};
+use crate::unanswered::{self, Watch};
 
 pub use given::Given;
 use given::Private;
@@ -149,6 +151,8 @@ pub struct Contained {
     pub state_dir: PathBuf,
     /// `saarthi-node`, by whose `reach` ssh in a sandbox goes through its proxy.
     pub reach: Option<PathBuf>,
+    /// After how long it is said that a session's model does not answer.
+    pub quiet: unanswered::Limits,
 }
 
 /// Looks through a folder where that holds up nobody: it takes a part of a second in a big one, and of one that was made to take long
@@ -451,6 +455,11 @@ impl Spawner {
             now: &jiff::Timestamp::now().to_string(),
             login: &login.map(read).unwrap_or_default(),
             project: &project.unwrap_or_default(),
+            boxed: contained.as_ref().map(|(p, _)| Boxed {
+                profile: &p.name,
+                files: p.files(&*harness),
+                reach: p.reach(),
+            }),
         };
         if resume {
             self.tell_anew(&harness, &harness.added(&launch), &config, &cwd, id).await?;
@@ -513,7 +522,9 @@ impl Spawner {
             if let Err(why) = tokio::time::timeout(START_WAIT, greeted).await.unwrap_or_else(|_| late()) {
                 child.kill(pid);
                 child.wait().await;
-                return Err(format!("{name} did not start: {why}{}", words.all().await).into());
+                let words = words.all().await;
+                let told = harness.failed_to_start(words.trim(), &launch);
+                return Err(format!("{name} did not start: {}", told.unwrap_or(why + &words)).into());
             }
         }
         let profile_name = profile.map(|p| p.name.as_str()).unwrap_or("");
@@ -543,6 +554,10 @@ impl Spawner {
 
         if let Some(folder) = &folder {
             self.sessions.outbox().said(id, not_followed(folder, resume)).await;
+        }
+        // A run that was killed, or whose node died, left it as it was.
+        if resume {
+            self.sessions.outbox().said(id, vec![unanswered::none()]).await;
         }
         // The person's own word stands, and a refusal that nobody hears of would be a riddle.
         if held::are_off(&person) {
@@ -576,6 +591,7 @@ impl Spawner {
             let mut gates = tokio::task::JoinSet::new();
             let reader = async {
                 let mut said = early;
+                let mut watch = Watch::new(this.contained.quiet);
                 loop {
                     for signal in said {
                         match signal {
@@ -602,9 +618,20 @@ impl Spawner {
                             Signal::Note(text) => this.sessions.outbox().said(&sid, vec![notice(text)]).await,
                             // One that names its own sessions waits for v2's two ids.
                             Signal::Ready { .. } | Signal::Unfit(_) => {}
+                            Signal::Model(is) => {
+                                if let Some(over) = watch.hears(is) {
+                                    this.sessions.outbox().said(&sid, vec![over]).await;
+                                }
+                            }
                         }
                     }
-                    let Ok(Some(line)) = out.next_line().await else { break };
+                    let line = loop {
+                        tokio::select! {
+                            line = out.next_line() => break line,
+                            quiet = watch.due() => this.sessions.outbox().said(&sid, vec![quiet]).await,
+                        }
+                    };
+                    let Ok(Some(line)) = line else { break };
                     said = driver.lock().unwrap().decode(&line);
                 }
             };

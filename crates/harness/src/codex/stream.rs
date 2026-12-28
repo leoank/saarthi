@@ -1,12 +1,12 @@
 //! `codex app-server`: requests and answers of JSON-RPC a line each, both ways, and what happens told beside them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
 use super::{MODES, TRIED};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Control, Decision, Driver, Gate, Launch, Sent, Signal};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Launch, Sent, Signal};
 
 /// What an answer is to be read as.
 enum Asked {
@@ -44,6 +44,8 @@ pub(super) struct Server {
     changes: HashMap<String, Value>,
     /// The last words of the agent's in the turn.
     last: Option<String>,
+    /// What it had done and is not over: commands, changes, calls.
+    running: HashSet<String>,
 }
 
 fn fact(body: Body) -> Signal {
@@ -61,6 +63,11 @@ pub(super) fn error(e: &Value) -> String {
     let said = e["message"].as_str().unwrap_or("Codex says no more than that it failed");
     let body = serde_json::from_str::<Value>(said).ok();
     body.and_then(|b| b["error"]["message"].as_str().map(str::to_string)).unwrap_or_else(|| said.trim().into())
+}
+
+/// Why it tries again: *Reconnecting… 1/5*, and behind it what happened, where it says that.
+fn retried(e: &Value) -> String {
+    e["additionalDetails"].as_str().map_or_else(|| error(e), str::to_string)
 }
 
 /// The key in the file of Codex's login, or why that login is none for here. No file is no login.
@@ -116,6 +123,7 @@ impl Server {
             gates: HashMap::new(),
             changes: HashMap::new(),
             last: None,
+            running: HashSet::new(),
         }
     }
 
@@ -284,7 +292,8 @@ impl Server {
         match method {
             "turn/started" => {
                 let turn = p["turn"]["id"].as_str().unwrap_or_default().to_string();
-                let mut out = vec![fact(Body::Status(Status::Busy))];
+                self.running.clear();
+                let mut out = vec![fact(Body::Status(Status::Busy)), Signal::Model(Answering::Asked)];
                 (self.starting, self.last) = (false, None);
                 self.turn = Some(turn.clone());
                 if std::mem::take(&mut self.interrupted) {
@@ -294,10 +303,12 @@ impl Server {
                 out.extend(self.sent(waited));
                 out
             }
-            "item/completed" if item["type"] == "agentMessage" => {
-                self.last = item["text"].as_str().map(str::to_string);
-                Vec::new()
+            "item/started" | "item/completed" => self.item(method == "item/completed", item),
+            // A piece of what the model says or thinks; what a command prints is not its.
+            _ if method.starts_with("item/") && method.to_lowercase().ends_with("delta") && self.running.is_empty() => {
+                vec![Signal::Model(Answering::Heard)]
             }
+            "error" if p["willRetry"] == true => vec![Signal::Model(Answering::Refused(retried(&p["error"])))],
             "thread/tokenUsage/updated" => {
                 let u = &p["tokenUsage"];
                 let (Some(used), Some(max)) = (u["last"]["totalTokens"].as_u64(), u["modelContextWindow"].as_u64())
@@ -317,10 +328,34 @@ impl Server {
                     _ => (Reason::Error, Some(error(&turn["error"]))),
                 };
                 let end = Mark::End { reason, reply, duration_ms: turn["durationMs"].as_u64() };
-                vec![fact(Body::Mark(end)), fact(Body::Status(Status::Idle))]
+                vec![Signal::Model(Answering::Rests), fact(Body::Mark(end)), fact(Body::Status(Status::Idle))]
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Something of a turn that begins or is there whole: the model's own words, or what it had done, after which it is its turn
+    /// again.
+    fn item(&mut self, over: bool, item: &Value) -> Vec<Signal> {
+        let id = item["id"].as_str().unwrap_or_default().to_string();
+        let answering = match item["type"].as_str() {
+            Some("userMessage") => return Vec::new(),
+            Some(kind @ ("agentMessage" | "reasoning" | "plan")) => {
+                if over && kind == "agentMessage" {
+                    self.last = item["text"].as_str().map(str::to_string);
+                }
+                Answering::Heard
+            }
+            _ if !over => {
+                self.running.insert(id);
+                Answering::Rests
+            }
+            _ => {
+                self.running.remove(&id);
+                if self.running.is_empty() { Answering::Asked } else { Answering::Rests }
+            }
+        };
+        vec![Signal::Model(answering)]
     }
 }
 
@@ -445,6 +480,35 @@ mod tests {
     }
 
     const KEY: &str = r#"{"OPENAI_API_KEY": "k-1"}"#;
+
+    #[test]
+    fn how_it_goes_with_the_model_is_told() {
+        let (mut d, ..) =
+            shaken(KEY, TRIED, json!({"account": {"type": "apiKey"}, "requiresOpenaiAuth": true}), "untrusted");
+        let mut is = |method: &str, more: Value| {
+            let mut params = json!({"threadId": "t"});
+            params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            let said = d.decode(&json!({"method": method, "params": params}).to_string()).into_iter();
+            said.filter_map(|s| if let Signal::Model(is) = s { Some(is) } else { None }).collect::<Vec<_>>()
+        };
+        let item = |kind: &str, id: &str| json!({"item": {"type": kind, "id": id}});
+        assert_eq!(is("turn/started", json!({"turn": {"id": "u"}})), [Answering::Asked]);
+        assert_eq!(is("item/completed", item("userMessage", "0")), []);
+        let error = json!({"message": "Reconnecting... 1/5", "additionalDetails": "stream disconnected"});
+        let said = is("error", json!({"error": error, "willRetry": true}));
+        assert_eq!(said, [Answering::Refused("stream disconnected".into())]);
+        assert_eq!(is("error", json!({"error": error, "willRetry": false})), [], "the turn ends with it");
+        assert_eq!(is("item/started", item("reasoning", "1")), [Answering::Heard]);
+        assert_eq!(is("item/agentMessage/delta", json!({})), [Answering::Heard]);
+        // Two commands at once: it is the model's turn when both are over.
+        for id in ["2", "3"] {
+            assert_eq!(is("item/started", item("commandExecution", id)), [Answering::Rests]);
+        }
+        assert_eq!(is("item/commandExecution/outputDelta", json!({})), []);
+        assert_eq!(is("item/completed", item("commandExecution", "2")), [Answering::Rests]);
+        assert_eq!(is("item/completed", item("commandExecution", "3")), [Answering::Asked]);
+        assert_eq!(is("turn/completed", json!({"turn": {"status": "completed"}})), [Answering::Rests]);
+    }
 
     #[test]
     fn no_prompt_goes_out_before_the_thread_is_as_it_was_asked_for() {

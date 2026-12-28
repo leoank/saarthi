@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use saarthi_client::facts::{ToolStatus, fact::Body};
 use saarthi_client::{Change, Failure, Hub, On, Session, Waited, new_id, question, v2};
+use saarthi_core::Unanswered;
 use saarthi_core::format::{ago, amount, date, span};
+use saarthi_core::quotas::unanswered_says;
 use saarthi_node::outbox::now_ms;
 use tonic::transport::Uri;
 
@@ -1199,6 +1201,10 @@ fn about_text(a: &forms::About) -> String {
     let can = s.can.join(" ");
     let end = s.last_turn.as_ref().and_then(|t| t.error.clone().or(t.end.clone()));
     let pid = a.pid.map(|p| p.to_string());
+    let quiet = s.unanswered.as_ref().map(|u| {
+        let u = Unanswered { since_ms: u.since_ms.unwrap_or_default(), why: u.why.clone().unwrap_or_default() };
+        unanswered_says(&u, now_ms())
+    });
     for (what, is) in [
         ("account", s.account.as_deref()),
         ("model", s.model.as_deref()),
@@ -1210,6 +1216,7 @@ fn about_text(a: &forms::About) -> String {
         ("last turn", end.as_deref()),
         ("transcript", a.transcript.as_deref()),
         ("pid", pid.as_deref()),
+        ("the model", quiet.as_deref()),
         ("you may", Some(can.as_str())),
     ] {
         if let Some(is) = is.filter(|v| !v.is_empty()) {

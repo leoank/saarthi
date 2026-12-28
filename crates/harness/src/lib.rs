@@ -112,6 +112,11 @@ pub trait Harness: Send + Sync + 'static {
     /// The arguments and environment of a session the node starts.
     fn invocation(&self, launch: &Launch) -> Invocation;
 
+    /// What to tell a person of a start that failed, where the harness's own words, `said`, would send them the wrong way.
+    fn failed_to_start(&self, _said: &str, _launch: &Launch) -> Option<String> {
+        None
+    }
+
     /// What to ask the agent for, in a session with no request that stops a background task.
     fn stop_task_prompt(&self, task: &str) -> Option<String>;
 
@@ -292,6 +297,17 @@ pub struct Launch<'a> {
     /// The text of [`Harness::login`]'s file and of [`Harness::project_file`]'s; empty for none.
     pub login: &'a str,
     pub project: &'a str,
+    pub boxed: Option<Boxed<'a>>,
+}
+
+/// The sandbox that a session runs in, as far as what fails there is told by it.
+#[derive(Debug, Clone, Copy)]
+pub struct Boxed<'a> {
+    pub profile: &'a str,
+    /// What of the person's own of the harness is there, by its names in the harness's directory.
+    pub files: &'a [String],
+    /// How far it reaches, for a person: `reaches no host at all`.
+    pub reach: &'static str,
 }
 
 /// A server of somebody's own that speaks [`COMPLETIONS`], and its models.
@@ -410,6 +426,22 @@ pub enum Signal {
     Note(String),
     /// It came up as it must not be used, and why: nothing was asked of it.
     Unfit(String),
+    /// How it goes with the model.
+    Model(Answering),
+}
+
+/// Whether the model answers, as far as a stream tells ([[EXP-20261228-0230a4]]). What is said of an agent's model within the
+/// session is not here: the session itself waits for a tool then.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answering {
+    /// It is the model's turn, and nothing came of it yet.
+    Asked,
+    /// Something came: a word, a thought, or that it goes on with either.
+    Heard,
+    /// The request failed, and the harness tries again; why, in the words of whoever answered.
+    Refused(String),
+    /// Nothing is asked of it: a tool runs, a person is waited for, or the turn is over.
+    Rests,
 }
 
 #[derive(Debug, Clone, PartialEq)]

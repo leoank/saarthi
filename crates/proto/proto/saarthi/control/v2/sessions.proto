@@ -126,6 +126,9 @@ message Session {
   // Absent when it follows its folder. `Nodes.LookAtFolder` has what that would run, and a start after `Nodes.TrustFolder`
   // follows it.
   saarthi.event.v2.Unfollowed unfollowed = 34;
+  // Absent unless its model does not answer now. `since_ms` is by the clock of whoever tells it, the hub or the machine's node:
+  // take it for how long that is, and for no time of day.
+  saarthi.event.v2.Unanswered unanswered = 35;
   Turns waits = 30;
   // Of one that a session started: what that one was called as this was told, empty where it is deleted or not this
   // caller's to see; and who launched the first of their line, `client:phone`, which is `launched_by` for any other.

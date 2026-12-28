@@ -65,6 +65,13 @@ struct Laptop {
     _tmp: tempfile::TempDir,
 }
 
+/// Soon enough for a test, and longer than any answer of the model that stands in takes to begin.
+const QUIET: saarthi_node::unanswered::Limits = saarthi_node::unanswered::Limits {
+    failed: Duration::from_millis(500),
+    nothing: Duration::from_secs(3),
+    begun: Duration::from_secs(60),
+};
+
 impl Laptop {
     async fn start() -> Self {
         let (tmp, home) = common::folder();
@@ -108,7 +115,12 @@ impl Laptop {
             hub: Some(saarthi_node::node::Hub::direct(format!("http://{}", self.addr), "t-node".to_string())),
             claude: home.join("claude").to_string_lossy().into_owned(),
             spawn_roots: vec![home.join("work")],
-            tuning: Tuning { shell: home.join("sh"), transcript_poll: Duration::from_millis(20), ..Default::default() },
+            tuning: Tuning {
+                shell: home.join("sh"),
+                transcript_poll: Duration::from_millis(20),
+                quiet: QUIET,
+                ..Default::default()
+            },
             machine: Some(Machine { pi: home.join("pi/pi").to_string_lossy().into_owned(), ..Machine::of(home) }),
             ..Options::new("test-node", home.join("state"))
         };
@@ -226,6 +238,56 @@ async fn a_turn_goes_from_a_client_to_pi_and_back_and_its_calls_by_a_person() {
 }
 
 /// A Pi that comes up without what holds its calls is not used, and whoever started it hears why.
+/// The model's server takes the request and says nothing, then goes, and is there again: what was seen of a real one
+/// ([[RUN-20261228-006wpr]]).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_model_does_not_answer_says_so_until_it_does() {
+    let laptop = Laptop::start().await;
+    let models = laptop.home.join("pi/agent/models.json");
+    let mut of: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&models).unwrap()).unwrap();
+    let url = of["providers"]["anthropic"]["baseUrl"].as_str().unwrap().to_string();
+    let real = url.strip_prefix("http://").unwrap().to_string();
+    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    of["providers"]["anthropic"]["baseUrl"] = format!("http://{}", door.local_addr().unwrap()).into();
+    std::fs::write(&models, of.to_string()).unwrap();
+    let (go, gone) = tokio::sync::oneshot::channel::<()>();
+    let door = tokio::spawn(async move {
+        let (first, _) = door.accept().await.unwrap();
+        gone.await.unwrap();
+        drop(first);
+        loop {
+            let (mut from, _) = door.accept().await.unwrap();
+            let mut to = tokio::net::TcpStream::connect(&real).await.unwrap();
+            tokio::spawn(async move { tokio::io::copy_bidirectional(&mut from, &mut to).await });
+        }
+    });
+    let mut s = soon(laptop.starts("do: slow 1 there it is").into_future()).await.unwrap();
+    let hub = laptop.client();
+    let unanswered = || async { hub.session(s.id()).get().await.unwrap().unanswered };
+    let quiet = soon(async {
+        loop {
+            if let Some(u) = unanswered().await {
+                break u;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(quiet.why.is_empty() && quiet.since_ms > 0, "{quiet:?}");
+    go.send(()).unwrap();
+    soon(async {
+        while !unanswered().await.is_some_and(|u| u.why.starts_with("Connection error")) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    let end = soon(s.wait()).await.unwrap();
+    assert!(end.end == Reason::Done && end.reply.starts_with("there it is"), "{end:?}");
+    assert_eq!(s.get().await.unwrap().unanswered, None);
+    door.abort();
+    laptop.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_asked_of_a_pi_that_our_extension_does_not_hold() {
     let laptop = Laptop::start().await;

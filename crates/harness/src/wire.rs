@@ -24,6 +24,25 @@ pub fn opening(text: &str, chars: usize) -> String {
     }
 }
 
+/// How much is told of why a model does not answer.
+const WHY_CHARS: usize = 120;
+
+/// Why a request failed, in one short line: the words of a provider, or of whoever is at that address. A body of JSON is told by
+/// its message, and what could be a key or the name of one request is left out.
+pub fn shortly(why: &str) -> String {
+    let (before, body) = why.split_at(why.find('{').unwrap_or(why.len()));
+    let body: Option<serde_json::Value> = serde_json::from_str(body).ok();
+    let message = body.as_ref().and_then(|b| b["error"]["message"].as_str().or(b["message"].as_str()));
+    let said = message.map_or_else(|| why.to_string(), |m| format!("{before}{m}"));
+    let secret = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let (digit, letter) = (|c: char| c.is_ascii_digit(), |c: char| c.is_ascii_alphabetic());
+        word.starts_with("sk-") || word.chars().count() >= 16 && word.contains(digit) && word.contains(letter)
+    };
+    let words = said.split_whitespace().map(|w| if secret(w) { "…" } else { w });
+    opening(&words.collect::<Vec<_>>().join(" "), WHY_CHARS)
+}
+
 /// What a record says, as the facts of one event. The same record gives the same facts again, so the
 /// hub can read it a second time and put them in the place of the first.
 pub fn of_record(record: &Record, facts: &[Fact]) -> Vec<v2::Fact> {
@@ -308,6 +327,19 @@ mod tests {
         let record = records.read(&raw, true).unwrap();
         let facts = records.facts(&record, &mut ParseState::default());
         of_record(&record, &facts).into_iter().filter_map(|f| f.body).collect()
+    }
+
+    #[test]
+    fn why_a_model_does_not_answer_is_one_short_line_with_no_key_in_it() {
+        assert_eq!(shortly(r#"429: {"type":"rate_limit_error","message":"slow\ndown"}"#), "429: slow down");
+        assert_eq!(shortly(r#"{"error":{"message":"no"}}"#), "no");
+        assert_eq!(
+            shortly("Connection error.: other side closed (UND_ERR_SOCKET)"),
+            "Connection error.: other side closed (UND_ERR_SOCKET)"
+        );
+        assert_eq!(shortly("bad key sk-abc, req_011CQxyz0123456789 (api.openai.com)"), "bad key … … (api.openai.com)");
+        assert_eq!(shortly(&"word ".repeat(99)).chars().count(), WHY_CHARS + 1);
+        assert_eq!(shortly("{ no json"), "{ no json");
     }
 
     #[test]

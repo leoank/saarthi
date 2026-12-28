@@ -115,9 +115,12 @@ impl Harness for Claude {
     fn invocation(&self, l: &Launch) -> Invocation {
         let how = if l.resume { "--resume" } else { "--session-id" };
         let mut args: Vec<String> =
-            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", how, l.id]
+            ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
                 .map(String::from)
                 .into();
+        // Without it nothing is said before a message is whole, and one that is long looks as one that never comes
+        // ([[EXP-20261228-0230a4]]).
+        args.extend([how, l.id, "--include-partial-messages"].map(String::from));
         let (mut env, mut servers, mut allowed) = (Vec::new(), serde_json::Map::new(), Vec::new());
         let mut add = |more: &[&str]| args.extend(more.iter().map(|a| a.to_string()));
         if let Some(settings) = l.settings {
@@ -332,7 +335,10 @@ mod tests {
     fn a_launch_becomes_arguments_and_environment() {
         let plain = Claude.invocation(&Launch { id: "s1", ..Default::default() });
         let stream = "-p --input-format stream-json --output-format stream-json --verbose";
-        assert_eq!((plain.args.join(" "), plain.env.len()), (format!("{stream} --session-id s1"), 0));
+        assert_eq!(
+            (plain.args.join(" "), plain.env.len()),
+            (format!("{stream} --session-id s1 --include-partial-messages"), 0)
+        );
         let ask =
             AskTool { url: "http://h/mcp", bearer: "b", server: "saarthi", tool: "ask", hold: Duration::from_secs(1) };
         let all = Claude.invocation(&Launch {
@@ -347,7 +353,9 @@ mod tests {
         });
         let args = all.args.join(" ");
         assert!(
-            args.starts_with(&format!("{stream} --resume s1 --settings {{}} --permission-mode auto --model haiku")),
+            args.starts_with(&format!(
+                "{stream} --resume s1 --include-partial-messages --settings {{}} --permission-mode auto --model haiku"
+            )),
             "{args}"
         );
         assert!(

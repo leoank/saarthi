@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use saarthi_proto::control::v2::{Bounds, Cursor, LastTurn};
 use saarthi_proto::event::v1::{HealthSample, Launch, Metric, PendingKind, PendingRequest, Session, SessionStatus};
-use saarthi_proto::event::v2::{self, Caps, CloseReason, RequestClosed, RequestKind, Spent, Unfollowed};
+use saarthi_proto::event::v2::{self, Caps, CloseReason, RequestClosed, RequestKind, Spent, Unanswered, Unfollowed};
 use saarthi_proto::ids::is_id;
 use saarthi_proto::prost::Message;
 use sqlx::Row;
@@ -1223,6 +1223,8 @@ pub struct Known {
     pub remote: String,
     /// What it does not follow of its folder.
     pub unfollowed: Option<Unfollowed>,
+    /// That its model does not answer, of the turn at work.
+    pub unanswered: Option<Unanswered>,
     /// The session that started it, where one did and is there still.
     pub starter: Option<Box<Session>>,
 }
@@ -1254,6 +1256,7 @@ pub struct Asked {
 }
 
 fn known_from(r: &SqliteRow) -> Known {
+    let state = v2::State::decode(r.get::<&[u8], _>("state")).unwrap_or_default();
     Known {
         session: session_from(r),
         first_prompt: r.get("first_prompt"),
@@ -1267,7 +1270,8 @@ fn known_from(r: &SqliteRow) -> Known {
             lent: serde_json::from_str(r.get("lent")).unwrap_or_default(),
         },
         spent: spent(r.get("usage")),
-        unfollowed: v2::State::decode(r.get::<&[u8], _>("state")).ok().and_then(|s| s.unfollowed),
+        unfollowed: state.unfollowed,
+        unanswered: state.unanswered,
         starter: None,
         sources: Default::default(),
         remote: String::new(),

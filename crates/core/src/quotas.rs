@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use saarthi_client::v2::{self, quota};
 
-use crate::format::amount;
+use crate::asked::visible;
+use crate::format::{amount, lasted};
 use crate::types::{ClaudeTokenInfo, SessionInfo};
 
 /// Over what a quota runs: the first two are the account's own windows, measured in their percent, the others in fresh
@@ -74,6 +75,26 @@ pub struct TurnWait {
     pub quota: String,
     pub account: String,
     pub since_ms: i64,
+}
+
+/// That a session's model does not answer: nothing comes of a request, or it fails and is tried again.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct Unanswered {
+    pub since_ms: i64,
+    /// What the last try came to, in the words of whoever answered; empty for nothing at all.
+    pub why: String,
+}
+
+/// The line of such a session, beside that it works. How long it is comes from two clocks, so it is no more than a day and no less
+/// than one minute.
+#[uniffi::export]
+pub fn unanswered_says(u: &Unanswered, now_ms: i64) -> String {
+    let quiet = lasted((now_ms - u.since_ms).clamp(60_000, 24 * 3_600_000));
+    let why = visible(&u.why.split_whitespace().collect::<Vec<_>>().join(" ")).0;
+    match why.as_str() {
+        "" => format!("no answer from the model for {quiet}"),
+        why => format!("no answer from the model for {quiet}, it is asked again: {why}"),
+    }
 }
 
 /// That a session's last turn was refused at a quota, or the account itself.
@@ -351,6 +372,18 @@ mod tests {
 
     fn labels(of: &[(&str, &str)]) -> HashMap<String, String> {
         of.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn a_model_that_does_not_answer_is_told_by_minutes_whatever_the_clocks_say() {
+        let says = |since_ms, why: &str| unanswered_says(&Unanswered { since_ms, why: why.into() }, 10 * 60_000);
+        assert_eq!(says(7 * 60_000, ""), "no answer from the model for 3 min");
+        assert_eq!(
+            says(8 * 60_000, "429: rate\nlimit \u{202e}x"),
+            "no answer from the model for 2 min, it is asked again: 429: rate limit \\u{202e}x"
+        );
+        assert_eq!(says(99 * 60_000, ""), "no answer from the model for 1 min", "a clock that is ahead");
+        assert_eq!(says(-400 * 24 * 3_600_000, ""), "no answer from the model for 24 h 0 min");
     }
 
     #[test]
