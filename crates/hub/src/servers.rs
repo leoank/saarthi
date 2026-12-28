@@ -201,10 +201,13 @@ impl Server {
         if (method, path) != ("POST", CALL) {
             return Err(format!("saarthi: {method} {path} is not relayed to {}, only POST {CALL}", self.name));
         }
-        let (Ok(Asks { model }), Ok(mut said)) = (serde_json::from_slice(body), serde_json::from_slice::<Value>(body))
-        else {
+        let unread = |e: serde_json::Error| format!("saarthi: the request cannot be read: {e}");
+        let whole = without_halves(body);
+        let mut said: Value = serde_json::from_slice(&whole).map_err(unread)?;
+        if !said["model"].is_string() {
             return Err("saarthi: the request names no model".into());
-        };
+        }
+        let Asks { model } = serde_json::from_slice(&whole).map_err(unread)?;
         let Some(served) = self.models.get(&model) else {
             return Err(format!("saarthi: {}", self.has_not(&model)));
         };
@@ -263,6 +266,34 @@ impl Server {
             )
         })
     }
+}
+
+/// A request without the halves of letters that JavaScript writes when it has cut one in two (`\ud83d` alone), which no JSON has and
+/// no server reads. Pi leaves them out itself where it looks for them.
+fn without_halves(body: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let half = |at: usize| {
+        let hex = body.get(at..at + 6).filter(|h| h.starts_with(b"\\u"))?;
+        u16::from_str_radix(std::str::from_utf8(&hex[2..]).ok()?, 16).ok().filter(|n| (0xd800..0xe000).contains(n))
+    };
+    let (mut out, mut from, mut at) = (Vec::new(), 0, 0);
+    while let Some(next) = body[at..].iter().position(|b| *b == b'\\') {
+        at += next;
+        match half(at) {
+            // What is escaped otherwise is two bytes at least, the second of which may be a stroke too.
+            None => at = (at + 2).min(body.len()),
+            Some(first) if first < 0xdc00 && half(at + 6).is_some_and(|n| n >= 0xdc00) => at += 12,
+            Some(_) => {
+                out.extend_from_slice(&body[from..at]);
+                at += 6;
+                from = at;
+            }
+        }
+    }
+    if from == 0 {
+        return body.into();
+    }
+    out.extend_from_slice(&body[from..]);
+    out.into()
 }
 
 /// Whether messages are words, and pictures that they bring themselves: an address in them would be fetched by the server, which
@@ -530,6 +561,17 @@ pub(crate) mod tests {
         }
         assert!(asks(&sees, json!({"messages": {"0": {}}})).is_err());
         assert!(asks(&sees, json!({"messages": [{"role": "user", "content": {"type": "x"}}]})).is_err());
+        // Of a letter that was cut in two what is left is no letter, and the rest goes on.
+        let halves = r#"{"model":"qwen4-35b-a3b","messages":[{"role":"user","content":"a \ud83d b \ude00\ud83d\ude00 \\ud83d \ud83d"}]}"#;
+        let one =
+            String::from_utf8(all.get("qwen").unwrap().takes("POST", CALL, halves.as_bytes()).unwrap().body).unwrap();
+        assert!(one.contains(r#""a  b 😀 \\ud83d ""#), "{one}");
+        for (odd, why) in
+            [(r#"{"model":"qwen4-35b-a3b""#, "cannot be read"), ("{}", "names no model"), ("[]", "names no model")]
+        {
+            let e = all.get("qwen").unwrap().takes("POST", CALL, odd.as_bytes()).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
         // Of two by one name the server is told of the one that was looked at.
         let twice = br#"{"model":"qwen4-35b-a3b","n":1,"n":64}"#;
         let one = all.get("qwen").unwrap().takes("POST", CALL, twice).unwrap();
