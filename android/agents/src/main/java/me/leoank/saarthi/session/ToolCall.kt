@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -48,12 +49,12 @@ import uniffi.saarthi_core.verb
 internal fun StepOpened(call: Item, headline: String, files: List<ChangedFile>) {
     val result = call.result
     when {
-        files.isNotEmpty() -> for (f in files) DiffBlock(f, named = files.size > 1)
+        files.isNotEmpty() -> for (f in files) DiffBlock(f, named = files.size > 1, lang = f.path.ifEmpty { headline })
         call.kind == ToolKind.SHELL && call.detail?.contains('\n') == true -> LongText(call.detail!!, headline)
         // Not what its line says already.
         call.detail != null && call.detail!!.trim() != headline.trim() -> CodeBlock(call.detail!!, Modifier.step(24.dp))
     }
-    if (result != null && files.isEmpty() && result.text.trim().let { '\n' in it || !result.error && it.length > 17 }) Output(result, open = true, gap = 24.dp)
+    if (result != null && files.isEmpty() && result.text.trim().let { '\n' in it || !result.error && it.length > 17 }) Output(result, open = true, gap = 24.dp, of = if (call.kind == ToolKind.READ) headline else "")
 }
 
 /** A call in a line's few words: a command by itself, any other tool by what it did or its name. */
@@ -79,13 +80,37 @@ internal fun outcome(result: ToolResult, kind: ToolKind): Pair<String, Color> {
     }
 }
 
-/** A tool's output: in a few words, or [open] as it was printed. */
+/** A tool's output: in a few words, or [open] as it was printed; [of] is the file that it is of. */
 @Composable
-internal fun Output(result: ToolResult, open: Boolean, gap: Dp) {
+internal fun Output(result: ToolResult, open: Boolean, gap: Dp, of: String = "") {
     val text = result.text.trim()
     val (few, color) = outcome(result, ToolKind.OTHER)
     if (!open || text.isEmpty()) Line(Modifier.step(gap)) { Words(few, color = color) }
-    else CodeBlock(text, Modifier.step(gap), color = if (result.error) paint.bad else paint.textSoft)
+    else if (of.isNotEmpty() && !result.error && numbered(text)) Numbered(text, of, Modifier.step(gap))
+    else CodeBlock(text, Modifier.step(gap), color = if (result.error) paint.bad else paint.textSoft, lang = if (result.error) "" else of)
+}
+
+private val NUMBER = Regex("^ *\\d+[\t→]")
+
+/** Whether these are a file's lines with their numbers, as Claude Code's Read says them. */
+private fun numbered(text: String): Boolean = text.lineSequence().take(3).all { NUMBER.containsMatchIn(it) }
+
+/** A file's lines behind their numbers, which are no part of the code. */
+@Composable
+private fun Numbered(text: String, file: String, modifier: Modifier) {
+    val parts = remember(text) { text.lines().map { l -> (NUMBER.find(l)?.value.orEmpty()).let { it to l.drop(it.length) } } }
+    val code = codeOf(remember(parts) { parts.joinToString("\n") { it.second } }, file).lined()
+    val dim = SpanStyle(paint.textDim)
+    val wide = parts.maxOf { it.first.length } - 1
+    Line(modifier.wash(paint.surface)) {
+        Words(found(buildAnnotatedString {
+            code.forEachIndexed { i, l ->
+                if (i > 0) append('\n')
+                withStyle(dim) { append(parts[i].first.dropLast(1).trim().padStart(wide.coerceAtMost(6)) + " ") }
+                append(l)
+            }
+        }), Modifier.scrollUnlessWrapped(LocalWrap.current.on), color = paint.textSoft, lines = MANY, wrap = LocalWrap.current.on)
+    }
 }
 
 /** A long command shown as the terminal does: the first lines; a tap shows it whole. */
@@ -94,9 +119,9 @@ private fun LongText(text: String, title: String) {
     var full by remember(text) { mutableStateOf(false) }
     val lines = remember(text) { text.lines() }
     val shown = if (lines.size <= SHORT_LINES) lines else lines.take(FIRST_LINES)
-    CodeBlock(shown.joinToString("\n"), Modifier.step(24.dp).press("Show it whole") { full = true })
+    CodeBlock(shown.joinToString("\n"), Modifier.step(24.dp).press("Show it whole") { full = true }, lang = COMMAND)
     if (shown.size < lines.size) MoreLines(lines.size - shown.size) { full = true }
-    if (full) FullScreen(title, lines.map { Changed(null, it) }, close = { full = false })
+    if (full) FullScreen(title, lines.map { Changed(null, it) }, COMMAND, close = { full = false })
 }
 
 /** A diff longer than this shows its first lines, the rest full screen. */
@@ -155,25 +180,26 @@ internal fun Count(added: Int, removed: Int) {
 
 /** A file's changed lines, the first of a long diff; a tap opens it whole, full screen. */
 @Composable
-private fun DiffBlock(f: ChangedFile, named: Boolean) {
+private fun DiffBlock(f: ChangedFile, named: Boolean, lang: String) {
     var full by remember(f) { mutableStateOf(false) }
     val shown = if (f.lines.size <= SHORT_LINES) f.lines else f.lines.take(FIRST_LINES)
     if (named) Line(Modifier.step(24.dp), end = { Count(f.added, f.removed) }) { Words(f.path, color = paint.textSoft) }
-    DiffLines(shown, Modifier.step(24.dp).press("Show it whole") { full = true })
+    DiffLines(shown, lang, Modifier.step(24.dp).press("Show it whole") { full = true })
     if (shown.size < f.lines.size) MoreLines(f.lines.size - shown.size) { full = true }
-    if (full) FullScreen(f.path.ifEmpty { "what changed" }, f.lines, close = { full = false })
+    if (full) FullScreen(f.path.ifEmpty { "what changed" }, f.lines, lang, close = { full = false })
 }
 
 /** Changed lines on their washes from [LocalGround] to the edge: `+` and `−` at the margin and the code
  *  behind them. Unwrapped, the code alone moves sideways. */
 @Composable
-private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
+private fun DiffLines(lines: List<Changed>, lang: String, modifier: Modifier = Modifier) {
+    val code = codeOf(lines, lang)
     val p = paint
     val wrap = LocalWrap.current.on
     val from = LocalGround.current.first
     fun wash(k: Char?) = when (k) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent }
     if (wrap) {
-        Column(modifier) { for (l in lines) DiffLine(l, Modifier.wash(wash(l.kind))) }
+        Column(modifier) { lines.forEachIndexed { i, l -> DiffLine(l, code[i], Modifier.wash(wash(l.kind))) } }
         return
     }
     // Every line is as high as the next, so the washes are drawn once behind them all.
@@ -185,16 +211,16 @@ private fun DiffLines(lines: List<Changed>, modifier: Modifier = Modifier) {
     ) {
         Column(Modifier.width(DiffSigns)) { for (l in lines) Box(Modifier.height(high)) { DiffSign(l.kind) } }
         Column(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
-            for (l in lines) Words(found(l.text), Modifier.height(high), color = inkOf(l.kind), wrap = false)
+            lines.forEachIndexed { i, l -> Words(found(code[i]), Modifier.height(high), color = inkOf(l.kind), wrap = false) }
         }
     }
 }
 
 @Composable
-internal fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier) {
+internal fun DiffLine(l: Changed, code: AnnotatedString, modifier: Modifier = Modifier) = Line(modifier) {
     Row {
         Box(Modifier.width(DiffSigns).alignByBaseline()) { DiffSign(l.kind) }
-        Words(found(l.text), Modifier.alignByBaseline(), color = inkOf(l.kind), lines = MANY)
+        Words(found(code), Modifier.alignByBaseline(), color = inkOf(l.kind), lines = MANY)
     }
 }
 
@@ -202,10 +228,30 @@ internal fun DiffLine(l: Changed, modifier: Modifier = Modifier) = Line(modifier
 private val DiffSigns = 17.dp
 
 @Composable
-private fun DiffSign(kind: Char?) = Words(when (kind) { '+' -> "+"; '-' -> "−"; else -> "" }, color = inkOf(kind))
+private fun DiffSign(kind: Char?) = Words(when (kind) { '+' -> "+"; '-' -> "−"; else -> "" }, color = when (kind) { '+' -> paint.runBright; '-' -> paint.bad; else -> paint.textDim })
 
+/** The ground and the sign say what came and what went; the code on it has its own colours. What only stands round it steps back. */
 @Composable
-private fun inkOf(kind: Char?): Color = when (kind) { '+' -> paint.runBright; '-' -> paint.bad; else -> paint.textDim }
+private fun inkOf(kind: Char?): Color = when (kind) { '+', '-' -> paint.text; '@' -> paint.textDim; else -> paint.textSoft }
+
+/** Each line's code in its colours: what is there now read as one text and what was there as another, as a line means what those over
+ *  it make of it. */
+@Composable
+internal fun codeOf(lines: List<Changed>, lang: String): List<AnnotatedString> {
+    fun side(not: Char) = lines.filter { it.kind != not && it.kind != '@' }.joinToString("\n") { it.text }
+    val gone = remember(lines) { lines.any { it.kind == '-' } }
+    val now = codeOf(remember(lines) { side('-') }, lang, clear = true).lined()
+    val was = if (gone) codeOf(remember(lines) { side('+') }, lang, clear = true).lined() else emptyList()
+    var (n, w) = 0 to 0
+    return lines.map { l ->
+        when (l.kind) {
+            '@' -> AnnotatedString(l.text)
+            '-' -> was[w++]
+            '+' -> now[n++]
+            else -> now[n++].also { w++ }
+        }
+    }
+}
 
 @Composable
 private fun MoreLines(n: Int, open: () -> Unit) =
@@ -214,8 +260,11 @@ private fun MoreLines(n: Int, open: () -> Unit) =
 /** A diff or a command whole, full screen, one list row per line so a long one scrolls
  *  smoothly; whether it wraps is chosen here too. */
 @Composable
-private fun FullScreen(title: String, lines: List<Changed>, close: () -> Unit) {
+private fun FullScreen(title: String, lines: List<Changed>, lang: String, close: () -> Unit) {
     val p = paint
+    val code = codeOf(lines, lang)
+    // A command is no change: all of it is as bright.
+    @Composable fun ink(l: Changed) = if (lang == COMMAND) p.text else inkOf(l.kind)
     val wrap = LocalWrap.current
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(p.ground).safeDrawingPadding()) {
@@ -226,15 +275,15 @@ private fun FullScreen(title: String, lines: List<Changed>, close: () -> Unit) {
             }
             Hairline()
             if (wrap.on) LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 12.dp)) {
-                items(lines) { DiffLine(it, Modifier.wash(when (it.kind) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent })) }
+                itemsIndexed(lines) { i, it -> DiffLine(it, code[i], Modifier.wash(when (it.kind) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent })) }
             } else Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 // As wide as its longest line, so that all move together.
                 val wide = with(LocalDensity.current) { (8.4.sp * (lines.maxOfOrNull { it.text.length } ?: 0)).toDp() } + Guide.Margin + DiffSigns + Guide.Right
                 LazyColumn(Modifier.width(wide).fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
-                    items(lines) {
+                    itemsIndexed(lines) { i, it ->
                         Row(Modifier.width(wide).background(when (it.kind) { '+' -> p.runWash; '-' -> p.badWash; else -> Color.Transparent })) {
                             Box(Modifier.padding(start = Guide.Margin - Guide.Bearing).width(DiffSigns)) { DiffSign(it.kind) }
-                            Words(found(it.text), color = inkOf(it.kind), wrap = false)
+                            Words(found(code[i]), color = ink(it), wrap = false)
                         }
                     }
                 }

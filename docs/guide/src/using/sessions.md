@@ -273,7 +273,7 @@ A table in a reply has its columns where they fit the screen. On a narrow one ea
 each column with its name before it. A table or a diagram that is drawn with letters keeps its lines, and scrolls sideways
 whatever is chosen for other code.
 
-Code, diffs and command output scroll sideways by default. *wrap long lines* in the session's
+Code, diffs and commands have their parts in three quiet colours, also in what waits for you to allow it, where each program that would run is strong. Code, diffs and command output scroll sideways by default. *wrap long lines* in the session's
 sheet (also in the full-screen viewer) wraps them to the screen instead. It is one setting
 for the whole app and is remembered.
 

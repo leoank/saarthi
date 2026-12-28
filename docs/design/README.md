@@ -143,6 +143,14 @@ The old roles (`bg`, `accent`, `ok` …) are still in the file with today's valu
 screens read them. Each one names in `becomes` what takes its place. `accent` becomes three things:
 `text` for what can be pressed, `place` for where you are, `run` for what works.
 
+**Code** has three colours of its own, which mean nothing else: `code-word`, a lilac, for the language's words and a command's programs;
+`code-text`, a blue, for what is in quotes; `code-value`, an olive, for numbers, options and variables. What code makes, a function or a type, and
+the programs are strong; a comment is `text-dim`; the rest is `text`. All three have one weight, 7.7 or more by night and 6.4 by day on each
+ground that code has, and add under 0.001 to a picture's chroma. On a changed line the ground and the sign say what came and went, and
+the code has its colours on it. Before one allows a call nothing in it is dim, a comment is `text-soft`, and what is coloured is what is
+shown, hidden signs written out. Colour comes when the core has read the text, off the thread that draws, and then no letter moves.
+What a program printed has no colours of ours.
+
 ## Type
 
 - **IBM Plex Mono**, 14 px on a line of 20, regular and semibold. A letter is 8.4 px wide, so a

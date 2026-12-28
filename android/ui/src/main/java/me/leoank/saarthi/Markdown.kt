@@ -83,7 +83,7 @@ fun Markdown(text: String, gap: Dp = 20.dp, color: Color = paint.text) {
         // What belongs to a list's item stands under its words.
         val under = Modifier.padding(start = if (block.kind == BlockKind.HEADING) 0.dp else (17 * block.level.toInt()).dp)
         when (block.kind) {
-            BlockKind.CODE -> CodeBlock(block.text, step, wrap = LocalWrap.current.on && !block.drawn)
+            BlockKind.CODE -> CodeBlock(block.text, step, wrap = LocalWrap.current.on && !block.drawn, lang = if (block.drawn) "" else block.lang)
             // One size on a screen: a heading is its weight and the air over it.
             BlockKind.HEADING -> Line(step) { Words(words, style = Type.Strong, color = color, lines = MANY) }
             BlockKind.LIST_ITEM -> Line(step) {
@@ -174,11 +174,11 @@ private const val GAP = 2
 const val MANY = Int.MAX_VALUE
 
 /** Text as it was typed or printed, on `surface` from edge to edge: code, a command, what a
- *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. */
+ *  tool wrote. It wraps or scrolls sideways, as the app-wide choice says. In a [lang] its parts have their colours. */
 @Composable
-fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on) {
+fun CodeBlock(text: String, modifier: Modifier = Modifier, color: Color = paint.text, wrap: Boolean = LocalWrap.current.on, lang: String = "") {
     Line(modifier.wash(paint.surface)) {
-        Words(found(text), Modifier.scrollUnlessWrapped(wrap), color = color, lines = MANY, wrap = wrap)
+        Words(found(codeOf(text, lang)), Modifier.scrollUnlessWrapped(wrap), color = color, lines = MANY, wrap = wrap)
     }
 }
 

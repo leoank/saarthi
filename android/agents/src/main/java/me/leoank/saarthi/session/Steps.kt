@@ -115,7 +115,7 @@ internal fun StepLine(call: Item, cwd: String, open: Boolean, gap: Dp = STEP, ov
                 result != null -> ({ outcome(result, call.kind).let { (few, color) -> Words(few, Modifier.widthIn(max = 134.dp), color = color) } })
                 else -> null
             },
-        ) { Words(found(if (call.kind == ToolKind.OTHER || call.kind == ToolKind.TODO || call.kind == ToolKind.AGENT) said(call, headline) else headline), color = ink, lines = if (open) MANY else 1) }
+        ) { Words(found(if (call.kind == ToolKind.OTHER || call.kind == ToolKind.TODO || call.kind == ToolKind.AGENT) AnnotatedString(said(call, headline)) else codeOf(headline, if (call.kind == ToolKind.SHELL) COMMAND else "")), color = ink, lines = if (open) MANY else 1) }
         // The line of it that has what is searched for.
         if (where != null) Line(Modifier.step(20.dp)) { Words(found(where), color = p.textDim) }
         if (failed) Line(Modifier.step(20.dp)) { Words(found(whyFailed(result!!)), color = p.bad, lines = if (open) MANY else 1) }

@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import uniffi.saarthi_core.AskedKind
@@ -38,13 +39,14 @@ import uniffi.saarthi_core.shownName
 internal fun AskedCall(p: PendingInfo, reply: Reply, niche: Boolean, modifier: Modifier) {
     val lines = remember(p) { asked(p) }
     val digits = remember(lines) { lines.maxOf { it.number.toInt() }.toString().length }
+    val code = codeOfAsked(lines, if (p.toolName == "Bash") COMMAND else "")
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val end by remember(list) { derivedStateOf { list.end() } }
     if (p.sandboxOff) SandboxOff()
     LazyColumn(modifier.place(list), list) {
         item { Column(Modifier.padding(bottom = if (niche) 7.dp else 0.dp)) { Asked("Allow ${shownName(p.toolName)}${if (p.sandboxOff) " without its sandbox" else ""}?", first = true, niche) } }
-        itemsIndexed(lines) { i, l -> AskedLineOf(l, lines.getOrNull(i - 1), lines, digits) }
+        itemsIndexed(lines) { i, l -> AskedLineOf(l, code[i], lines.getOrNull(i - 1), lines, digits) }
         // Its foot counts as seen where it is on the screen, also in a sheet that holds several calls and scrolls by itself.
         item { Box(Modifier.fillMaxWidth().onGloballyPositioned { if (it.boundsInWindow().height >= it.size.height - 1) reply.seen = true }.padding(bottom = 11.dp)) }
     }
@@ -66,8 +68,33 @@ private fun SandboxOff() = Lines(Modifier.padding(top = 7.dp).wash(paint.badWash
     Line(Modifier.step(22.dp), sign = { SignMark(Sign.Failed) }) { Words("its sandbox is off for this command", color = paint.bad, strong = true, lines = 2) }
 }
 
+/** The code of what is to be allowed in its colours, line by line, read from what is shown: a command's by the shell's reader, what is
+ *  written into a file by the file's name, else in [lang]. Nothing in it is dim. */
 @Composable
-internal fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>, digits: Int) {
+internal fun codeOfAsked(lines: List<AskedLine>, lang: String): List<AnnotatedString> {
+    val file = remember(lines) { lines.firstOrNull { it.kind == AskedKind.PATH }?.text.orEmpty() }
+    val what = remember(lines) { lines.filter { it.kind == AskedKind.WHAT } }
+    // A line that is only wrapped goes on in the one before it.
+    val text = remember(what) { buildString { what.forEachIndexed { i, l -> if (i > 0 && l.number > 0u) append('\n'); append(l.text) } } }
+    val whole = codeOf(text, file.ifEmpty { lang }, clear = true)
+    val changed = remember(lines) { lines.filter { it.kind == AskedKind.ADDED || it.kind == AskedKind.REMOVED }.map { Changed(if (it.kind == AskedKind.ADDED) '+' else '-', it.text) } }
+    val diff = codeOf(changed, file)
+    var (at, n, first) = Triple(0, 0, true)
+    return lines.map { l ->
+        when (l.kind) {
+            AskedKind.WHAT -> {
+                if (!first && l.number > 0u) at++
+                first = false
+                whole.subSequence(at, at + l.text.length).also { at += l.text.length }
+            }
+            AskedKind.ADDED, AskedKind.REMOVED -> diff[n++]
+            else -> AnnotatedString(l.text)
+        }
+    }
+}
+
+@Composable
+internal fun AskedLineOf(l: AskedLine, code: AnnotatedString, before: AskedLine?, all: List<AskedLine>, digits: Int) {
     val p = paint
     val begins = before?.kind != l.kind
     when (l.kind) {
@@ -75,7 +102,7 @@ internal fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>,
             Line { Row {
                 // A line that is only wrapped has no number, and is not taken for one of its own.
                 if (l.number > 0u) Words("${l.number}".padStart(digits) + " ", Modifier.alignByBaseline(), color = p.textDim)
-                Words(l.text, Modifier.alignByBaseline(), lines = MANY)
+                Words(code, Modifier.alignByBaseline(), lines = MANY)
             } }
         }
         AskedKind.PATH -> Lines(foot = 7.dp) {
@@ -87,7 +114,7 @@ internal fun AskedLineOf(l: AskedLine, before: AskedLine?, all: List<AskedLine>,
         }
         AskedKind.ADDED, AskedKind.REMOVED -> {
             val kind = if (l.kind == AskedKind.ADDED) '+' else '-'
-            DiffLine(Changed(kind, l.text), Modifier.wash(if (kind == '+') p.runWash else p.badWash))
+            DiffLine(Changed(kind, l.text), code, Modifier.wash(if (kind == '+') p.runWash else p.badWash))
         }
         AskedKind.INPUT -> {
             // A long one goes over the whole width, under its name.
