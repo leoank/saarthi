@@ -308,7 +308,7 @@ of yours the same way. What happens when you send depends on the session:
 
 Under the prompt's line stand, as in Claude Code's terminal, the
 permission mode in force at the left, and at the right the model the session replies with, its reasoning
-effort as five steps. Each half opens its sheet, where a tap switches it; what you switched is bright
+effort as five steps. Each half opens its sheet, where a tap switches it, and the effort stays in view under however many models; what you switched is bright
 until the next reply has taken it. *Stop* shows only while Claude is working, beside what it does.
 
 The model and effort come from the session's latest reply (or a `/model` or `/effort` it
