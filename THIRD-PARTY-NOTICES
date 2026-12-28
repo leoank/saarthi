@@ -231,6 +231,7 @@ proc-macro2 1.0.107  [MIT]  https://github.com/dtolnay/proc-macro2
 prost 0.14.4  [Apache-2.0]  https://github.com/tokio-rs/prost
 prost-derive 0.14.4  [Apache-2.0]  https://github.com/tokio-rs/prost
 psm 0.1.32  [MIT]  https://github.com/rust-lang/stacker/
+pulldown-cmark 0.13.4  [MIT]  https://github.com/raphlinus/pulldown-cmark
 qrcode 0.14.1  [MIT]  https://github.com/kennytm/qrcode-rust
 quote 1.0.47  [MIT]  https://github.com/dtolnay/quote
 rand 0.9.5  [MIT]  https://github.com/rust-random/rand
@@ -342,6 +343,7 @@ tracing-subscriber 0.3.23  [MIT]  https://github.com/tokio-rs/tracing
 try-lock 0.2.5  [MIT]  https://github.com/seanmonstar/try-lock
 typed-arena 2.0.2  [MIT]  https://github.com/SimonSapin/rust-typed-arena
 typenum 1.20.1  [MIT]  https://github.com/paholg/typenum
+unicase 2.10.0  [MIT]  https://github.com/seanmonstar/unicase
 unicode-general-category 1.1.0  [Apache-2.0]  https://github.com/yeslogic/unicode-general-category
 unicode-ident 1.0.27  [MIT AND Unicode-3.0]  https://github.com/dtolnay/unicode-ident
 unicode-normalization 0.1.26  [MIT AND Unicode-3.0]  https://github.com/unicode-rs/unicode-normalization
@@ -3072,7 +3074,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-hyper 1.12.0
+hyper 1.12.0, unicase 2.10.0
 
 Copyright (c) 2014-2026 Sean McArthur
 
@@ -4988,6 +4990,31 @@ NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPO
 NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----------------------------------------------------------------------------------------------------
+pulldown-cmark 0.13.4
+
+The MIT License
+
+Copyright 2015 Google Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
 qrcode 0.14.1
