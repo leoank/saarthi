@@ -164,7 +164,7 @@ fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
         };
         (0..high).map(row).collect()
     };
-    let across = || Line::from("─".repeat(width)).ink(t::rule());
+    let across = |width: usize| Line::from("─".repeat(width)).ink(t::rule());
     let mut out = Vec::new();
     if let Some(columns) = table_columns(of.clone(), width as u32, GAP as u32) {
         let row = |cells: &[markdown::TableCell], base: Style| {
@@ -172,7 +172,8 @@ fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
             beside(&of_each.map(|((c, w), right)| (pieces(&c.spans, base), *w as usize, *right)).collect::<Vec<_>>())
         };
         out.extend(row(&of.head, t::dim()));
-        out.push(across());
+        // As wide as the table is.
+        out.push(across(columns.iter().sum::<u32>() as usize + GAP * columns.len().saturating_sub(1)));
         of.rows.iter().for_each(|r| out.extend(row(&r.cells, t::text())));
         return out;
     }
@@ -180,7 +181,7 @@ fn table(of: &Table, width: usize) -> Vec<Line<'static>> {
     let longest = names.iter().map(|n| n.width()).max().unwrap_or(0).min(width / 3).max(1);
     for (n, r) in of.rows.iter().enumerate() {
         if n > 0 {
-            out.push(across());
+            out.push(across(width));
         }
         // What a row does not say of itself is left out.
         for (name, cell) in names.iter().zip(&r.cells).filter(|(_, c)| !c.spans.is_empty()) {
@@ -1636,7 +1637,7 @@ mod tests {
         let text = "| file | lines | what it does |\n|---|---:|---|\n| `queue.rs` | 412 | keeps the parts until they are **sent** |\n| old.rs | 9 | reads the old format |";
         let wide = [
             "file      lines  what it does",
-            &"─".repeat(60),
+            &"─".repeat(52),
             "queue.rs    412  keeps the parts until they are sent",
             "old.rs        9  reads the old format",
         ];
