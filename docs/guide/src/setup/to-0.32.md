@@ -9,6 +9,14 @@ then the machines one by one, then the command line and the app.
 - **On Linux, a command that you allowed could change what its session asks about.** Up to 0.31 a program that a session left running could reach the session's own streams through `/proc`, and for one switched Claude Code to *accept edits*. In a session that a node of 0.32 starts there is nothing to open. It holds from a session's next start or resume on, so resume those that go on. What a command did before is not undone by that, nor by a stricter mode.
 - **A hub of 0.31 takes any text for an id**, which matters once somebody else has a machine at it: see below.
 
+## 0.32.2
+
+Take this one in place of 0.32.0, on every Mac first of all. There is no 0.32.1 but for the app.
+
+- **On macOS 27 Claude Code's hooks are heard again.** That system tells some programs of their own connections alone, and a node of 0.31 or 0.32.0 then refuses every hook: sessions of Claude Code ask you nothing there and have no question tool, though they answer. Sessions that go on need nothing but the node's restart.
+- **An agent that you install is offered within five minutes**, and Claude Code only on a machine that has it.
+- **The Android app of 0.32.0 ends when the phone is folded or unfolded with a menu open.** That is mended.
+
 ## What you will notice
 
 - **A label says who set it**, and a [rule](../using/statistics.md#rules) that is changed or deleted takes back what it gave. A label that you have today counts as the rule's where that still gives it, and as set by hand where not.
