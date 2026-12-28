@@ -43,8 +43,9 @@ import uniffi.saarthi_core.shownName
 import uniffi.saarthi_core.tightestQuota
 
 /** Where and how a session will be started (ADR-0034): a node that allows spawning, a directory
- *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. */
-class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prompt: String) {
+ *  under one of its roots, made if it is missing, and its options. Kept while its sheet is closed. Without a [prompt] of its own, what
+ *  stands there is the person's draft. */
+class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prompt: String?) {
     var nodeId by mutableStateOf(nodeId)
     var cwd by mutableStateOf(cwd)
     var create by mutableStateOf(true)
@@ -61,7 +62,17 @@ class NewSessionChoice(val model: AgentsModel, nodeId: String, cwd: String, prom
     var token by mutableStateOf<String?>(null)
     /** What it belongs to; null for what its folder says. */
     var project by mutableStateOf<String?>(null)
-    var prompt by mutableStateOf(TextFieldValue(prompt, TextRange(prompt.length)))
+    private val drafted = prompt == null
+    private var written by mutableStateOf(prompt.orEmpty().let { TextFieldValue(it, TextRange(it.length)) })
+
+    /** A draft has one holder, the model: here is only where the cursor stands in it. The two each had the words once, and what was typed
+     *  while one was written into the other was lost. */
+    var prompt: TextFieldValue
+        get() = if (!drafted) written else model.draft("", "").text.let { if (it == written.text) written else TextFieldValue(it, TextRange(it.length)) }
+        set(to) {
+            written = to
+            if (drafted && model.draft("", "").text != to.text) model.type("", "", to.text)
+        }
 
     /** On its way to the machine: what was written stays until it is taken. */
     var starting by mutableStateOf(false)
@@ -106,14 +117,10 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
         val last = conn.prefs.getString("last_node", null)
         val node = spawnable.firstOrNull { it.id == last } ?: spawnable.first()
         val folder = conn.prefs.getString("last_folder", null)?.takeIf { f -> node.id == last && node.spawnRoots.any { f.startsWith(it) } }
-        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), model.draft("", "").text).also { it.harness = lastAgent(conn, node.id) }
+        NewSessionChoice(model, node.id, folder ?: model.spawnDirs(node).first(), null).also { it.harness = lastAgent(conn, node.id) }
     }
     val c = begun
     if (c == null || spawnable.isEmpty()) return Deed("session", Pane.NewSession, "", enabled = false, note = { Words("no machine", color = paint.textDim) }) {}
-    // The prompt is this person's draft, on the hub too (item 7).
-    val draft = model.draft("", "")
-    LaunchedEffect(c.prompt.text) { if (c.prompt.text != draft.text) model.type("", "", c.prompt.text) }
-    LaunchedEffect(draft.text) { if (c.prompt.text != draft.text) c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length)) }
     return Deed("session", Pane.NewSession, "Begin a session", note = { On(conn.node(c.nodeId)?.name.orEmpty()) }) { r ->
         LaunchedEffect(Unit) { model.loadDraft("", "") }
         NewSessionForm(c, spawnable, r.focus) {
@@ -125,7 +132,6 @@ fun newSession(model: AgentsModel, spawned: (nodeId: String, sessionId: String) 
             conn.spawn(node, c.cwd, said, c.llm, c.create, c.mode, under, if (agentOf(c, conn.node(node))?.ownLogin == true) "" else c.token, c.labels(null), c.harness, taken = { c.starting = false }) { id ->
                 // Started: the draft is used up (item 7).
                 model.draftTaken("", "", said)
-                c.prompt = TextFieldValue(draft.text, TextRange(draft.text.length))
                 c.started(said)
                 r.close()
                 spawned(node, id)
