@@ -102,3 +102,90 @@ async fn a_pipe_in_the_place_of_the_output_holds_nobody_up() {
     }
     stop.stop();
 }
+
+/// The real Claude Code that `CLAUDE` names, the program itself and not a wrapper: confined, with no host but loopback, and a stand-in for
+/// the model. `CLAUDE=… cargo test -p saarthi-hub --test tasks -- --ignored --nocapture`, on macOS.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "runs the claude that CLAUDE names"]
+async fn a_real_shell_is_stopped() {
+    use saarthi_client::v2::StopTaskRequest;
+    let real = std::env::var("CLAUDE").expect("it names the program");
+    let dir = tempfile::Builder::new().prefix("x").tempdir_in("/private/tmp").unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (root, config, claude) = (base.join("work"), base.join("config"), base.join("claude"));
+    for d in [&root, &config, &base.join("tmp")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let spikes = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/35-pi");
+    let log = base.join("model.jsonl");
+    let mut model =
+        std::process::Command::new("python3").args([&format!("{spikes}/model.py"), "0"]).arg(&log).spawn().unwrap();
+    let port = loop {
+        let port = std::fs::read_to_string(base.join("model.jsonl.port")).unwrap_or_default();
+        if !port.trim().is_empty() {
+            break port.trim().to_string();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let accepted = r#"{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}"#;
+    std::fs::write(config.join(".claude.json"), accepted).unwrap();
+    std::fs::copy(format!("{spikes}/confine.sb"), base.join("confine.sb")).unwrap();
+    let at = base.display();
+    common::write_program(
+        &claude,
+        format!(
+            "#!/bin/sh\nexport CLAUDE_CONFIG_DIR={at}/config CLAUDE_CODE_OAUTH_TOKEN=none ANTHROPIC_BASE_URL=http://127.0.0.1:{port} \
+             DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_TMPDIR={at}/tmp TMPDIR={at}/tmp HOME={at}\n\
+             exec /usr/bin/sandbox-exec -D ROOT={at} -f {at}/confine.sb {real} \"$@\"\n"
+        ),
+    );
+    let (stop, addr) = HubProc::start(&base.join("hub.db"), "127.0.0.1:0");
+    let (hold, roots) = (Duration::from_secs(30), std::slice::from_ref(&root));
+    let program = claude.to_string_lossy();
+    let _node = common::start_spawning_node(&addr, "t-node", &config, hold, &program, roots, Default::default()).await;
+    let hub = app(&addr);
+    common::linked(&hub).await;
+    // One that nothing else on the machine is called like, with a child of its own.
+    let word = format!("{}", 700_000 + std::process::id());
+    let running = || {
+        let out = std::process::Command::new("pgrep").args(["-f", &format!("sleep {word}")]).output().unwrap();
+        String::from_utf8(out.stdout).unwrap().lines().count()
+    };
+    let command = format!("echo TICK; sleep {word} & sleep {word}; echo never");
+    let call = serde_json::json!({"command": command, "description": "x", "run_in_background": true});
+    let on = saarthi_client::On::node("test-node").dir(root.to_string_lossy());
+    let start = hub.start(on).mode("bypassPermissions").prompt(format!("do: tool Bash {call} ;; say started"));
+    let mut s = start.await.unwrap();
+    println!("the turn: {:?}", s.wait().await.unwrap().reply);
+    common::until(&s, |s| s.tasks.len() == 1).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let task = s.get().await.unwrap().tasks[0].id.clone();
+    println!("runs: {} processes; {:?}", running(), s.tasks().await.unwrap());
+    let stops = async || {
+        let r = StopTaskRequest { session: s.id().into(), task: task.clone() };
+        hub.ask(r, |c, r| async move { c.sessions().stop_task(r).await }).await
+    };
+    let began = std::time::Instant::now();
+    println!("stopped: {:?}", stops().await);
+    while running() > 0 && began.elapsed() < Duration::from_secs(20) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    println!("{} processes after {:?}", running(), began.elapsed());
+    for wait in [0, 3] {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        println!("{wait} s on, the session: {:?}", s.get().await.unwrap().tasks);
+        println!("  the list: {:?}", s.tasks().await.unwrap());
+        let ask = TaskOutputRequest { session: s.id().into(), task: task.clone(), ..Default::default() };
+        let out = hub.ask(ask, |c, r| async move { c.sessions().task_output(r).await }).await;
+        println!("  its output: {:?}", out.map(|r| r.output));
+    }
+    println!("again: {:?}", stops().await);
+    s.send("do: say still here").await.unwrap();
+    println!("the next turn: {:?}", s.wait().await.unwrap().reply);
+    let is = s.get().await.unwrap().tasks[0].clone();
+    s.kill().await.unwrap();
+    model.kill().unwrap();
+    model.wait().unwrap();
+    assert_eq!((running(), is.state(), is.exit_code), (0, TaskState::Stopped, None));
+    stop.stop();
+}
