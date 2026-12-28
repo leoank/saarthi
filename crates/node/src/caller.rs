@@ -429,7 +429,8 @@ mod system {
     }
 
     /// Where a socket's two ends stand in what the system says of it: the address in sixteen bytes, of which an IPv4 one has
-    /// the last four, and the port in two.
+    /// the last four, and the port in two. One that is neither has no ends any more: it was reset, its program has it open still,
+    /// and an IPv6 one shows those that it had, which may be another's by now.
     struct Ends {
         version: usize,
         own: (usize, usize),
@@ -438,7 +439,10 @@ mod system {
 
     impl Ends {
         fn of(&self, part: &[u8]) -> Option<((IpAddr, u16), (IpAddr, u16))> {
-            let v4 = part.get(self.version)? & 1 == 1;
+            let v4 = match part.get(self.version)? & 3 {
+                0 => return None,
+                version => version & 1 == 1,
+            };
             let end = |(address, port): (usize, usize)| {
                 let ip: [u8; 16] = part.get(address..address + 16)?.try_into().ok()?;
                 let last: [u8; 4] = ip[12..].try_into().ok()?;
@@ -476,7 +480,7 @@ mod system {
             let (len, kind) = (number(at)?, number(at + 4)?);
             let part = all.get(at..at + len as usize).filter(|p| p.len() >= 8)?;
             match kind {
-                ENDS => found = LISTED_ENDS.of(part)? == wanted,
+                ENDS => found = LISTED_ENDS.of(part) == Some(wanted),
                 SOCKET if found => return number(at + USER),
                 _ => {}
             }
@@ -594,6 +598,43 @@ mod tests {
             other.kill().await.unwrap();
             assert!(!system::holds(me, from, at), "{here}: its program is gone");
             drop(taken);
+        }
+    }
+
+    /// A program that keeps a connection which was reset has nothing of whoever connects from its port after it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_connection_that_was_reset_is_held_by_nobody() {
+        use std::io::{BufRead, Write};
+        use std::os::fd::AsRawFd;
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        for here in ["127.0.0.1:0", "[::1]:0"] {
+            let listener = std::net::TcpListener::bind(here).unwrap();
+            let at = listener.local_addr().unwrap();
+            // Its port, and each time that it is told to go on, that it has.
+            let keeps = "exec 3<>/dev/tcp/$0/$1; read; read <&3; echo x; read";
+            let mut other = std::process::Command::new("/bin/bash");
+            other.args(["-c", keeps, &at.ip().to_string(), &at.port().to_string()]);
+            other.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
+            let mut other = other.stderr(std::process::Stdio::null()).spawn().unwrap();
+            let (taken, from) = listener.accept().unwrap();
+            assert!(system::holds(me, from, at), "{here}");
+            let hard = libc::linger { l_onoff: 1, l_linger: 0 };
+            // SAFETY: `hard` is as long as is said.
+            let set = unsafe {
+                let len = size_of::<libc::linger>() as u32;
+                libc::setsockopt(taken.as_raw_fd(), libc::SOL_SOCKET, libc::SO_LINGER, (&raw const hard).cast(), len)
+            };
+            assert_eq!(set, 0);
+            drop(taken);
+            other.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+            let mut said = String::new();
+            std::io::BufReader::new(other.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
+            assert_eq!(said, "x\n", "{here}: it has it open still");
+            assert!(!system::holds(me, from, at), "{here}");
+            other.kill().unwrap();
+            other.wait().unwrap();
         }
     }
 
