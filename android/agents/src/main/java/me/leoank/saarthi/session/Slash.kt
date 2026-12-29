@@ -134,7 +134,7 @@ internal fun SlashOver(menu: SlashMenu?, may: Boolean, pick: (String) -> Unit, l
         val row = (ROW * density * grown()).roundToInt()
         // Half a line more than there are whole ones says that it goes on; and some of the talk stays, unless there is no room for both.
         val left = c.maxHeight - under.height
-        val room = if (menu == null || !may) 0 else roomFor(left - (TALK * density).roundToInt(), row).takeIf { it > 0 } ?: roomFor(left, row)
+        val room = if (menu == null || !may) 0 else roomFor(left - (TALK * density).roundToInt(), row).takeIf { it > row } ?: roomFor(left, row)
         menu?.pane?.fits(room, row)
         val over = all.getOrNull(1)?.measure(Constraints.fixed(c.maxWidth, room))
         layout(c.maxWidth, room + under.height) {
@@ -172,6 +172,6 @@ private fun Command(c: CommandInfo, pick: () -> Unit) = Lines(Modifier.press("Pu
     if (c.description.isNotEmpty()) Line(Modifier.step(20.dp)) { Words(c.description, color = p.textSoft) }
 }
 
-/** A command's height, and what of the talk is still there over the menu, in dp. */
+/** A command's height, and the one line of the talk that is still there over the menu, in dp. */
 private const val ROW = 52
-private const val TALK = 44
+private const val TALK = 20

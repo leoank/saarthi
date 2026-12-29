@@ -146,8 +146,8 @@ fun SessionScreen(
     val open = remember(v.version, v.rows) { v.view.openQuestion() }
     // With little height a request takes what else is there.
     val tight = (asking != null || open.isNotEmpty()) && tight()
-    // And so does the menu at a slash.
-    val little = tight()
+    // And so does the menu at a slash, unfolded too.
+    val little = short()
     val tightly by remember(little, slash) { derivedStateOf { little && slash.open } }
     // A prompt that is to take the place of what is on the line.
     var instead by remember { mutableStateOf<String?>(null) }

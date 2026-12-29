@@ -198,6 +198,10 @@ internal fun low(): Boolean = height() < 640
 @Composable
 internal fun tight(): Boolean = height() < 450
 
+/** So little that a menu over the line has the head's room too: an unfolded phone with its keyboard. */
+@Composable
+internal fun short(): Boolean = height() < 560
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.PermissionForm(p: PendingInfo, reply: Reply, bounded: Boolean, niche: Boolean, act: (() -> Unit) -> Unit, allow: () -> Unit, deny: (String) -> Unit) {
