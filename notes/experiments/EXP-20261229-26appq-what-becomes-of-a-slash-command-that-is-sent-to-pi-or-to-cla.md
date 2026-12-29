@@ -69,3 +69,4 @@ Draft. [[RUN-20261229-2mnamh]].
 - **What the building rested on fell in one half**: Pi does not list its own commands. So the driver has their list, and a test holds it against the list that the installed Pi has.
 - Not foreseen: `/clear` in a headless Claude Code goes on as another session, of which saarthi hears nothing.
 - A review found what the first run did not ask: [[RUN-20261229-393mam]]. A command is also a way round a right, a compaction needs its place among the turns, and an extension's command can hang.
+- H11 to H13 held, by [[RUN-20261229-4zk24j]], but that a prompt which fails before it is a message was not tried. So our extension writes down what was typed for a template or a skill, by the time of its message.
