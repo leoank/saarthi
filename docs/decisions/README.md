@@ -100,7 +100,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0078](ADR-0078-shells-that-persist.md) | Shells that persist | accepted |
 | [ADR-0079](ADR-0079-a-default-model-per-claude-account.md) | A default model per Claude account | accepted; amended by ADR-0108 |
 | [ADR-0080](ADR-0080-the-node-as-a-library.md) | The node as a library | accepted; amended by ADR-0094, ADR-0110 |
-| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted; amended by ADR-0110, ADR-0113 |
+| [ADR-0081](ADR-0081-authorization-with-cedar.md) | Authorization with Cedar | accepted; amended by ADR-0110, ADR-0113, ADR-0120 |
 | [ADR-0082](ADR-0082-identity-and-secrets.md) | Identity and secrets | accepted; amended by ADR-0109, ADR-0110 |
 | [ADR-0083](ADR-0083-a-terminal-app-sharing-the-app-s-logic-through-the-core.md) | A terminal app with conversations, sharing the app's logic through the core | accepted |
 | [ADR-0084](ADR-0084-ssh-and-scp-through-the-hub.md) | ssh and scp through the hub: `saarthi connect` and `saarthi cp`, over the terminal relay and a new `Exec` relay | accepted |
@@ -138,6 +138,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0116](ADR-0116-codex-by-its-own-protocol-in-a-sandbox.md) | Codex runs by its own app-server and not over ACP, under a sandboxed profile alone, in a folder that is always untrusted, and asks before every command and every change; an API key is given on its stream; what a ChatGPT login at the hub would take is asked and not answered | proposed |
 | [ADR-0117](ADR-0117-a-label-says-who-set-it.md) | A label says who set it, a rule names a home or a repository and is somebody's, and no label takes a session out of a quota | proposed |
 | [ADR-0118](ADR-0118-what-one-touches-becomes-what-comes.md) | What one touches becomes what comes: a title, a pane's border and a row travel and nothing else; a sheet is a part of the page and no window of its own; a touch that sends is felt | proposed |
+| [ADR-0120](ADR-0120-a-command-that-is-the-persons-own-is-taken-from-them-alone.md) | A prompt that acts as the person themselves is taken from the person whose session it is, and from nobody else | proposed |
 
 Each record:
 
