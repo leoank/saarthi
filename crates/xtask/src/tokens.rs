@@ -2,6 +2,7 @@
 //! put into each surface's own language. The outputs are committed, so no build needs this;
 //! a test holds them to the file.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
@@ -214,7 +215,8 @@ fn kotlin(t: &Value) -> Result<String, String> {
     }
     let ext = &t["$extensions"][EXT];
     // Only what moves has these: none swings past its end (ADR-0118), so a spring is one number.
-    for (name, s) in ext["springs"].as_object().ok_or("no springs")? {
+    // In one order, whichever the build's JSON keeps.
+    for (name, s) in ext["springs"].as_object().ok_or("no springs")?.iter().collect::<BTreeMap<_, _>>() {
         writeln!(
             o,
             "        /** {} */\n        const val {} = {}f",
