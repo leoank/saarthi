@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use saarthi_core::opened::{OpenedSession, SentPrompt};
+use saarthi_core::opened::{OpenedSession, SentPrompt, as_typed};
 use saarthi_core::projects::PROJECT;
 use saarthi_core::rows::RowKind;
 use saarthi_core::{CoreError, DraftInfo, HealthPoint, Hub, SendWhen};
@@ -433,7 +433,7 @@ const CLOCKS_MS: i64 = 5_000;
 /// Whether the conversation has `text` as a prompt of the person's since `ms`, or as a command that the agent did.
 fn has(o: &OpenedSession, text: &str, ms: i64) -> bool {
     let view = o.view();
-    let mut at = view.prompts().into_iter().rev().filter(|p| p.text.trim() == text);
+    let mut at = view.prompts().into_iter().rev().filter(|p| as_typed(&p.text) == as_typed(text));
     let mut did = view.find(text.into()).into_iter().rev().filter_map(|f| view.item(f.index));
     at.any(|p| view.rows(p.row, 1).first().is_some_and(|r| r.item.time_ms >= ms - CLOCKS_MS))
         || did.any(|i| i.is_command() && i.text == text.trim() && i.time_ms >= ms - CLOCKS_MS)
@@ -443,7 +443,9 @@ fn has(o: &OpenedSession, text: &str, ms: i64) -> bool {
 pub(super) fn arrived(o: &OpenedSession, state: &mut State) {
     let Some(sc) = state.screen.as_ref().filter(|sc| sc.agent.is_none()) else { return };
     let Some(d) = state.drafts.get_mut(&(sc.node.clone(), sc.session.clone())) else { return };
-    if d.unsure().is_some_and(|(said, ms)| sc.queued.iter().any(|(_, q)| q.trim() == said) || has(o, said, ms)) {
+    if d.unsure()
+        .is_some_and(|(said, ms)| sc.queued.iter().any(|(_, q)| as_typed(q) == as_typed(said)) || has(o, said, ms))
+    {
         d.arrived();
         state.say("it had arrived", false);
     }

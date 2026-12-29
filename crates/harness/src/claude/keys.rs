@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{Claude, EFFORTS, defaults};
-use saarthi_proto::written::unseen;
+use saarthi_proto::written;
 
 use crate::{Edit, Intent, Invocation, Keep, Keys, Question, Step, Terminal, View};
 
@@ -78,31 +78,18 @@ impl Terminal for Claude {
     /// A control character is a key there: shift-tab changes the mode and ctrl-u empties the box. So is a carriage
     /// return, which sends what stands before it, and a tab, which completes a command and is else lost. A backslash at
     /// the end makes the Enter a new line.
+    /// Of some characters that nobody sees Claude Code asks to look the prompt over again: it then stands in its box, and the
+    /// next is typed behind it ([[RUN-20261229-4d9kmr]]).
     fn typed(&self, prompt: &str) -> Result<String, String> {
-        let prompt = prompt.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n").replace('\t', "    ");
-        if let Some(c) = prompt.chars().find(|c| c.is_control() && *c != '\n') {
-            return Err(format!(
+        let prompt = written::typed(prompt);
+        match prompt.chars().find(|c| c.is_control() && *c != '\n') {
+            None => Ok(prompt),
+            Some(c) => Err(format!(
                 "a prompt for a session at a terminal is typed there, and this one has a control character ({:#04x}), \
                  which is a key and no text: take it out",
                 u32::from(c)
-            ));
+            )),
         }
-        let mut out = String::with_capacity(prompt.len());
-        // Claude Code takes such a one out of its box, and of some of them asks to look the prompt over again: it then stands
-        // there, and the next is typed behind it ([[RUN-20261229-4d9kmr]]).
-        for c in prompt.chars() {
-            // What joins the parts of an emoji or the letters of a word stays.
-            let joins = matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0020}'..='\u{e007f}');
-            let to = out.chars().next_back();
-            let keycap = c == '\u{fe0f}' && to.is_some_and(|p| p.is_ascii_digit() || "#*".contains(p));
-            if !unseen(c) || joins && to.is_some_and(|p| !p.is_ascii()) || keycap {
-                out.push(c);
-            }
-        }
-        if out.ends_with('\\') {
-            out.push(' ');
-        }
-        Ok(out)
     }
 }
 

@@ -83,6 +83,27 @@ pub fn unseen(c: char) -> bool {
         | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
+/// A prompt as it is typed at a terminal, but for its control characters, which are for whoever types it to refuse: line ends and
+/// tabs made plain, without what nobody sees, and with no backslash at the end, which would make the Enter a new line. What is so
+/// already stays.
+pub fn typed(prompt: &str) -> String {
+    let prompt = prompt.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n").replace('\t', "    ");
+    let mut out = String::with_capacity(prompt.len());
+    for c in prompt.chars() {
+        // What joins the parts of an emoji or the letters of a word stays.
+        let joins = matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0020}'..='\u{e007f}');
+        let to = out.chars().next_back();
+        let keycap = c == '\u{fe0f}' && to.is_some_and(|p| p.is_ascii_digit() || "#*".contains(p));
+        if !unseen(c) || joins && to.is_some_and(|p| !p.is_ascii()) || keycap {
+            out.push(c);
+        }
+    }
+    if out.ends_with('\\') {
+        out.push(' ');
+    }
+    out
+}
+
 /// What nobody sees, and what a text shown to somebody goes without.
 fn dropped(c: char) -> bool {
     c.is_control()

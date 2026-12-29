@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use saarthi_client::v2::Cursor;
 use saarthi_proto::event::v2::{Event, fact::Body};
+use saarthi_proto::written::typed;
 use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
@@ -81,15 +82,22 @@ struct Inner {
     stream: Option<Reading>,
 }
 
+/// A prompt as it may stand in the conversation, to tell one that was sent from here: to a terminal it goes with its tabs, line ends
+/// and unseen characters made plain.
+pub fn as_typed(prompt: &str) -> String {
+    typed(prompt).trim().to_string()
+}
+
 impl Inner {
     /// A prompt of the person's arrived: the one sent from here it is, if any, is delivered. With photos
     /// the node added their paths after the text.
     fn echo(&mut self, items: &[Item]) -> bool {
         let mut any = false;
         for item in items.iter().filter(|i| i.is_prompt() || i.is_command()) {
+            let came = as_typed(&item.text);
             let is = |s: &SentPrompt| {
-                [s.text.as_str(), s.text.trim()].contains(&item.text.as_str())
-                    || s.photos > 0 && item.is_prompt() && item.text.starts_with(&s.text)
+                let sent = as_typed(&s.text);
+                came == sent || s.photos > 0 && item.is_prompt() && came.starts_with(&sent)
             };
             if let Some(k) = self.sending.iter().position(is) {
                 self.sending.remove(k);
@@ -483,6 +491,24 @@ mod tests {
         let (again, _) = open(Some(&path));
         assert_eq!(again.inner.lock().unwrap().last_seq, 7);
         assert_eq!(again.view.items_len(), 1);
+    }
+
+    /// What is typed at a terminal is not to the letter what was sent.
+    #[test]
+    fn a_prompt_that_was_made_plain_on_its_way_is_delivered_all_the_same() {
+        use saarthi_harness::Harness;
+        let claude = saarthi_harness::claude::Claude;
+        for text in ["if x:\n\treturn", "one\r\ntwo\n", "a\u{ad}b", "a path\\", " plain ", "क्\u{200d}ष"] {
+            let typed = claude.terminal().unwrap().typed(text).unwrap();
+            for came in [text, &typed, typed.trim_end()] {
+                let (s, feed) = open(None);
+                s.expect(SentPrompt { text: text.into(), time_ms: 1, note: None, photos: 0 });
+                feed.on_event(says(4, Role::User, "another"));
+                assert_eq!(s.sending().len(), 1);
+                feed.on_event(says(5, Role::User, came));
+                assert!(s.sending().is_empty(), "{text:?} as {came:?}");
+            }
+        }
     }
 
     /// What the agent did itself comes as a notice and no prompt.
