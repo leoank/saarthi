@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: What becomes of a slash command that is sent to Pi or to Claude Code
 asks: "what do Pi over RPC, Claude Code headless and Claude Code at a terminal do with a line that begins with a slash, and does the session end right?"
-found: null               # what came of it, written when it is concluded
+found: "Pi over RPC knows none of its own commands and says them to the model; Claude Code does its own, but a command that is no turn is waited for in vain and /clear headless loses the session (draft)"   # what came of it, written when it is concluded
 project: PRJ-0001
-status: planned           # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded         # planned | active | paused | concluded | abandoned
+outcome: positive          # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261225-eza01j, EXP-20261228-0230a4]
 created: 2026-12-29
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: []
@@ -54,3 +55,10 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
+Draft. [[RUN-20261229-2mnamh]].
+
+- **Held**: H1, H3, H5, H6, H8. H2: it breaks the running turn off.
+- **Wrong**: H4, as `/mcp` comes `handled`. H7 in part: an unknown command goes to the model with a reminder, and a path is a prompt. H9 in part: the registry does tell of an open dialog, so nothing is typed into it.
+- H10 held, and further than it said: a headless Claude Code does give a `result`, but no turn had begun that it could end.
+- **What the building rested on fell in one half**: Pi does not list its own commands. So the driver has their list, and a test holds it against the list that the installed Pi has.
+- Not foreseen: `/clear` in a headless Claude Code goes on as another session, of which saarthi hears nothing.
