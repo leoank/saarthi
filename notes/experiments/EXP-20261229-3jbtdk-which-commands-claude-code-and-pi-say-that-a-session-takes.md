@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Which commands Claude Code and Pi say that a session takes
 asks: Which commands Claude Code and Pi say that a session takes                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "both say them at any time without a change to the session: Claude Code with hints and whose they are, Pi without hints (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active            # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded            # planned | active | paused | concluded | abandoned
+outcome: positive             # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261229-26appq]
 created: 2026-12-29
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -61,4 +62,10 @@ Listed from each run's `asks:` and `found:`; metric runs also land in
 results.tsv. Notes on the runs as a whole go here.
 
 ## Conclusion
-Written when status becomes `concluded`; an agent's draft waits for a human to approve it.
+*A draft, for the owner to approve.* From [[RUN-20261229-3p6vz3]].
+
+- **Held**: H2, H3, H8, H9 but that Claude Code makes blanks of control characters, H11, H12, H13, H14. H1, but that it does say whose a command is.
+- **Wrong, for the better**: H4, it is answered at any time; H5, the list follows; H10, by itself. H7: `init` and `initialize` have the same commands, but for a server's prompt that has connected between them. H15: it was there all the time, by the other shape of its name, which my filter did not know.
+- H6 in part: the name in `initialize` is not the one that is typed.
+
+**What it means.** The list can be asked for when somebody opens the menu, and need not be kept. A name of the shape `server:prompt (MCP)` is to be written as it is called. A few of Claude's own are to be left out by name.
