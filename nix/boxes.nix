@@ -57,7 +57,7 @@ let
       -d "{\"hook_event_name\":\"UserPromptSubmit\",\"session_id\":\"$1\"}"
   '';
   goes = pkgs.writeShellScript "goes" ''
-    for i in $(seq 200); do
+    for i in $(seq ''${2:-200}); do
       ${pkgs.bash}/bin/bash -c '
         body="{\"hook_event_name\":\"SessionEnd\",\"session_id\":\"$0\"}"
         exec 3<>/dev/tcp/127.0.0.1/7790
@@ -184,10 +184,18 @@ pkgs.testers.runNixOSTest {
                 one.wait_until_succeeds("[ $(cut -d. -f1 /proc/loadavg) -ge 4 ]")
             stay = one.succeed(f"su -l tester -c '${pkgs.python3}/bin/python3 ${../spikes/45-hook-port/storm.py} 7790 1000 16 stay-{load}'")
             one.succeed(f"su -l tester -c '${goes} go-{load}'")
-            one.wait_until_succeeds(f"[ $(( $(grep -o '\"go-{load}-[0-9]*\"' /home/said | sort -u | wc -l) + $(grep -c 'lost a hook' /home/log) )) -ge 200 ]", timeout=60)
-            print(f"{load}: {stay.strip()}; of 200 that went {heard('go-' + load)} heard, lost so far {logged('lost a hook')}")
+            one.wait_until_succeeds(f"[ $(( $(grep -o '\"go-{load}-[0-9]*\"' /home/said | sort -u | wc -l) + $(grep -c 'refused a hook' /home/log) )) -ge 200 ]", timeout=60)
+            print(f"{load}: {stay.strip()}; of 200 that went {heard('go-' + load)} heard, lost so far {logged('refused a hook')}")
             if "{'200': 1000}" not in stay or heard(f"stay-{load}") != 1000 or heard(f"go-{load}") < 100:
                 failed.append(f"hooks of the user's own, {load}")
+        # One that is surely lost: its program is gone for a second before the node can ask.
+        lost = logged("refused a hook")
+        one.succeed("systemctl kill --signal=STOP hooks")
+        one.succeed("su -l tester -c '${goes} late 1'")
+        one.succeed("sleep 1; systemctl kill --signal=CONT hooks")
+        one.wait_until_succeeds(f"[ $(grep -c 'refused a hook' /home/log) -gt {lost} ]", timeout=60)
+        if heard("late"):
+            failed.append("a hook whose program was gone was heard")
         if logged("what another user") != 2 or logged("a web page"):
             failed.append("a program of the user's own was taken for another's")
         one.succeed("systemctl stop hooks load")
