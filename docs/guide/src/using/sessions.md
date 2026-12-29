@@ -328,7 +328,8 @@ of yours the same way. What happens when you send depends on the session:
 an interrupt loses neither, and `send --wait` waits for that very one unless others were queued before it. Claude Code keeps such a one itself, where nobody
 sees it, and a `--wait` for it ends with the turn that runs. An interrupt also lets go a command of Pi's that hangs, as `/mcp reconnect` with a server that does not answer.
 A prompt that comes while such a one waits goes behind it, and what still waits when the session ends stands in the conversation with its words.
-A command that switches the model or the mode [takes the right to that](../setup/hub.md#who-may-do-what). Anything else that only begins with a slash, such as `/etc/hosts is wrong`, is a prompt.
+A command that switches the model or the mode [takes the right to that](../setup/hub.md#who-may-do-what). `/config`, and under `saarthi run` a prompt that begins with `!` and so runs in the shell at once,
+are taken only from the person whose session it is. Anything else that only begins with a slash, such as `/etc/hosts is wrong`, is a prompt.
 
 Under the prompt's line stand, as in Claude Code's terminal, the
 permission mode in force at the left, and at the right the model the session replies with, its reasoning

@@ -110,9 +110,9 @@ pub trait Harness: Send + Sync + 'static {
     /// nothing else passes.
     fn accepts(&self, model: &str, effort: &str) -> bool;
 
-    /// What a prompt switches when it is a command of the harness's own, for whoever may prompt a session and not
-    /// switch that. Rather too much than too little: one who may do both notices nothing.
-    fn switches(&self, _prompt: &str) -> Vec<Switch> {
+    /// What a prompt does when it is a command of the harness's own, to a session that came to be so, for whoever may
+    /// prompt it and not do that. Rather too much than too little: one who may do both notices nothing.
+    fn switches(&self, _prompt: &str, _origin: Origin) -> Vec<Switch> {
         Vec::new()
     }
 
@@ -504,6 +504,8 @@ pub enum Switch {
     Model,
     /// Its permission mode, to this one.
     Mode(String),
+    /// None of it: it is done as the person themselves, past the session's mode and rules (ADR-0120). What it does.
+    Person(&'static str),
 }
 
 /// Whether a session takes a prompt.

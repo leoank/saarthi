@@ -334,8 +334,11 @@ Every call a client makes is checked by the hub against
 account) and how (a spawn's launch profile and account). A call that does two things is asked for both: words that come with
 an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. **A command that is sent as a prompt takes the right to what it switches**: `/model` and `/effort` of Claude
 Code's, `/model` and `/thinking` of Pi's take `SetModel`; `/plan` and `/config permissionMode=…`, which under `saarthi run` is the mode of that person's every later session, take
-`SetPermissionMode`. A new session or a fork does not begin with one: its start names the model and the mode. Whatever else is typed at a terminal does there what it does for the person at it: `!` and a command
-runs that command at once, without Claude, so give `Prompt` on a session under `saarthi run` only to whom you would let type there. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
+`SetPermissionMode`. A new session or a fork does not begin with one: its start names the model and the mode. 
+**Two things are taken from the person alone whose session it is** (`ActAsPerson`, ADR-0120), as they are done as that person, at once and past the session's mode and rules: under `saarthi run` a prompt that begins with `!`, which
+runs what follows in the shell, and anywhere `/config` or `/settings` of Claude Code's, which writes their settings. An admin may not send one to somebody else's session, nor an app or an agent to one that it started, whatever
+else they may prompt. A policy can give it to somebody by that name; if your hub has a `--policies` file of its own, take over what the default says of `ActAsPerson`, or its admins keep it and its members lack it. What stood in the queue goes when its turn comes, also if whoever sent it
+lost the right since. On a machine that you share, a session that somebody else starts is theirs and runs as you: `/config` from them writes your settings, unless it runs in a sandbox. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
 only what the asker may read.
 
 The hub starts knowing one person, you, as its admin, called `owner` unless you start it with `--owner`: every client in the

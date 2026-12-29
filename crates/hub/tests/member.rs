@@ -1401,6 +1401,88 @@ async fn a_session_may_no_more_than_whom_it_is_for() {
     h.stop().await;
 }
 
+/// What is done as the person themselves is taken from them alone (ADR-0120): not from an admin, who may prompt everybody's
+/// sessions, nor from an agent for one that it started.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_prompt_that_acts_as_the_person_is_taken_from_the_person_alone() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let h = Hub_::start().await;
+    let send = async |by: &saarthi_client::Hub, id: &str, text: &str, when: When| {
+        let r = SendRequest { session: id.into(), text: text.into(), when: when.into(), ..Default::default() };
+        h.asks(by, async |c| c.sessions().send(r).await).await.map(drop)
+    };
+    let hers = |e: Status| {
+        assert!(matches!(why(&e), Some(failure::Why::Refused(r)) if r.action == "ActAsPerson"), "{e:?}");
+        assert!(e.message().contains("only ana may send it"), "{e:?}");
+    };
+    use When::{Interrupt, Queued, Unspecified as Now};
+
+    // Headless.
+    for (text, when) in [("/config verbose=true", Now), ("/settings verbose=true", Queued), ("/config", Interrupt)] {
+        hers(send(&h.owner, &h.own, text, when).await.unwrap_err());
+    }
+    for (by, text) in [(&h.owner, "!ls"), (&h.owner, "/etc/hosts is wrong"), (&h.ana, "/config verbose=true")] {
+        send(by, &h.own, text, Now).await.unwrap();
+        h.over(&h.own).await;
+    }
+    let a = as_session(&h.addr, &h.node, &h.own).await;
+    let below = h.asks(&a, async |c| c.sessions().start(h.there("one")).await).await.unwrap().session;
+    h.over(&below).await;
+    send(&a, &below, "go on", Now).await.unwrap();
+    h.over(&below).await;
+    hers(send(&a, &below, "/config verbose=true", Now).await.unwrap_err());
+    let e = h.asks(&a, async |c| c.sessions().start(h.there("/config verbose=true")).await).await.unwrap_err();
+    assert!(e.message().contains("does not begin with a command"), "{e:?}");
+    h.ana.session(&below).kill().await.unwrap();
+    while h.ana.session(&below).get().await.unwrap().ended_ms == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let resume = ResumeRequest { session: below.clone(), prompt: "/config verbose=true".into(), ..Default::default() };
+    hers(h.asks(&h.owner, async |c| c.sessions().resume(resume).await).await.unwrap_err());
+
+    // At a terminal of hers, under `saarthi run`.
+    let home = h.dir.join("ana");
+    let me = std::process::id();
+    let mut wrapper = tokio::net::UnixStream::connect(home.join("wrap/node.sock")).await.unwrap();
+    wrapper.write_all(format!("{}\n", json!({"type": "hello", "pid": me})).as_bytes()).await.unwrap();
+    std::fs::create_dir_all(home.join("claude-home/sessions")).unwrap();
+    let id = "11111111-0000-4000-8000-000000000001";
+    let entry = json!({"pid": me, "sessionId": id, "cwd": home.join("work/app"), "startedAt": 1, "status": "idle", "kind": "interactive"});
+    std::fs::write(home.join(format!("claude-home/sessions/{me}.json")), entry.to_string()).unwrap();
+    let typed = async {
+        loop {
+            let all = h.asks(&h.ana, async |c| c.sessions().list(ListRequest::default()).await).await.unwrap();
+            if let Some(s) = all.found.into_iter().filter_map(|f| f.session).find(|s| s.origin() == Origin::Wrapped) {
+                break s.id;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let typed = tokio::time::timeout(Duration::from_secs(20), typed).await.unwrap();
+    for text in ["!ls", "\t!ls", "/config verbose=true", "/conf", "\u{feff}/config verbose=true"] {
+        hers(send(&h.owner, &typed, text, Now).await.unwrap_err());
+    }
+    let e = send(&h.ana, &typed, "abc\x15/plan", Now).await.unwrap_err();
+    assert!(e.message().contains("control character"), "{e:?}");
+    send(&h.owner, &typed, "what does ! do?", Now).await.unwrap();
+    send(&h.ana, &typed, "!ls", Now).await.unwrap();
+    let mut lines = BufReader::new(wrapper).lines();
+    let mut came = Vec::new();
+    while came.len() < 2 {
+        let line = tokio::time::timeout(Duration::from_secs(10), lines.next_line()).await.unwrap().unwrap().unwrap();
+        came.extend(serde_json::from_str::<Value>(&line).unwrap()["text"].as_str().map(str::to_string));
+    }
+    assert_eq!(came, ["what does ! do?", "!ls"]);
+
+    // An admin who is to have it is given it by name.
+    let text = r#"permit (principal == Saarthi::Person::"owner", action == Saarthi::Action::"ActAsPerson", resource);"#;
+    let text = text.replace("principal ==", "principal in");
+    let r = SetPolicyRequest { id: "for-ana".into(), text };
+    h.asks(&h.owner, async |c| c.admin().set_policy(r).await).await.unwrap();
+    send(&h.owner, &h.own, "/config verbose=true", Now).await.unwrap();
+    h.stop().await;
+}
+
 /// Who has the owner's account shared with them sees that it is there, whose, and how full, and the quotas that hold them. Of
 /// what else is done under it they learn nothing: not by whom, not in what, not what others are given of it.
 /// Labels and rules between an admin and a member (ADR-0117).

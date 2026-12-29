@@ -573,7 +573,9 @@ asks for itself, is a Cedar request against a schema (`saarthi.cedarschema`), a 
 an entity set that follows nodes, sessions, accounts and people.
 A prompt that is a command of its harness's own is asked for what that switches too, wherever a prompt comes in:
 `Harness::switches` says whether it is the model (`SetModel`) or the mode (`SetPermissionMode`, and what the switch to that
-mode asks), so the hub has no names of commands. A start or a fork that begins with one is refused ([[RUN-20261229-393mam]]).
+mode asks), so the hub has no names of commands. One that is done as
+the person themselves, `!` at a terminal and `/config`, takes `ActAsPerson`, which the default gives to the session's own person alone (ADR-0120).
+A start or a fork that begins with one is refused ([[RUN-20261229-393mam]]).
 
 - What a node calls a session, a request or a shell is an id (`saarthi_proto::ids`: letters, digits, `_` and `-`,
   no `-` first) or none, since people paste ids into a terminal. The hub gives a session another, leaves a request

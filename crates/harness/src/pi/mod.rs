@@ -132,7 +132,7 @@ impl Harness for Pi {
         model && (effort.is_empty() || EFFORTS.contains(&effort))
     }
 
-    fn switches(&self, prompt: &str) -> Vec<Switch> {
+    fn switches(&self, prompt: &str, _: Origin) -> Vec<Switch> {
         match prompt.split_whitespace().next() {
             Some("/model" | "/thinking") => vec![Switch::Model],
             _ => Vec::new(),

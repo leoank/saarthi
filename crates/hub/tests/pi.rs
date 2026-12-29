@@ -751,7 +751,7 @@ async fn a_command_asks_for_the_right_to_what_it_does() {
     let mut s = soon(laptop.starts("do: say ready").into_future()).await.unwrap();
     soon(s.wait()).await.unwrap();
     let e = soon(laptop.starts("/model anthropic/claude-opus-5").into_future()).await.err().unwrap();
-    assert!(e.to_string().contains("name them in the start"), "{e}");
+    assert!(e.to_string().contains("name the first three in the start"), "{e}");
     let text = r#"forbid (principal, action == Saarthi::Action::"SetModel", resource);"#;
     let forbid = v2::SetPolicyRequest { id: "m".into(), text: text.into() };
     hub.ask(forbid, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();

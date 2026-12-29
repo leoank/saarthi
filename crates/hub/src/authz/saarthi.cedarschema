@@ -66,6 +66,10 @@ namespace Saarthi {
   // No session is ever asked these, so no policy gives one its own request, or another's, to answer.
   action Resolve, SetModel, SetPermissionMode, DeleteSession, Ask in ["operate"]
     appliesTo { principal: [Person, Client, App], resource: [Session] };
+  // A prompt that its harness does not give to the model but does as the person themselves: it runs a command in the shell
+  // at once, or writes their settings (ADR-0120). In no group, so that a permit on `operate` is no more than it was.
+  action ActAsPerson
+    appliesTo { principal: [Person, Client, App, Session], resource: [Session] };
   action Resume in ["operate"]
     appliesTo { principal: [Person, Client, App, Session], resource: [Session], context: ResumeContext };
   // Moving a session to another Claude account (ADR-0086), the account it moves to.

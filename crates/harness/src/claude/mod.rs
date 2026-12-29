@@ -110,16 +110,22 @@ impl Harness for Claude {
         keys::accepts(model, effort)
     }
 
-    /// Typed at a terminal a space before a command is nothing, and `/config permissionMode=plan` is the mode of the
-    /// person's every session from then on; headless `/plan` is not there, and `/config` leaves the mode alone
-    /// ([[RUN-20261229-393mam]]).
-    fn switches(&self, prompt: &str) -> Vec<Switch> {
-        let (name, words) = prompt.trim().split_once(char::is_whitespace).unwrap_or((prompt.trim(), ""));
-        match name {
+    /// Typed at a terminal a space before a command is nothing, and its menu completes one that is begun. There
+    /// `/config permissionMode=plan` is the mode of the person's every session from then on; headless `/plan` is not
+    /// there, and `/config` leaves the mode alone ([[RUN-20261229-393mam]], [[RUN-20261229-4d9kmr]]). What comes by the
+    /// mailbox of a session that was started by hand is no command at all.
+    fn switches(&self, prompt: &str, origin: Origin) -> Vec<Switch> {
+        if origin == Origin::Bare {
+            return Vec::new();
+        }
+        let prompt: String = prompt.chars().filter(|c| !keys::unseen(*c)).collect();
+        let prompt = prompt.trim();
+        let (name, words) = prompt.split_once(char::is_whitespace).unwrap_or((prompt, ""));
+        let typed = origin == Origin::Wrapped;
+        // `/` alone is completed to whatever stands first.
+        let begins = |command: &str| typed && command.starts_with(&name.to_lowercase());
+        let mut out = match name {
             "/model" | "/effort" | "/fast" | "/advisor" => vec![Switch::Model],
-            "/plan" => vec![Switch::Mode("plan".into())],
-            // What its menu completes it to when it is typed, in any case.
-            _ if name.len() > 1 && "/plan".starts_with(&name.to_lowercase()) => vec![Switch::Mode("plan".into())],
             "/config" | "/settings" => {
                 let words = words.replace('=', " = ");
                 let words: Vec<_> = words.split_whitespace().collect();
@@ -130,8 +136,20 @@ impl Harness for Claude {
                 };
                 words.windows(3).filter_map(set).collect()
             }
+            _ if name.starts_with('/') && ["/model", "/effort", "/fast"].iter().any(|c| begins(c)) => {
+                vec![Switch::Model]
+            }
             _ => Vec::new(),
+        };
+        if name.starts_with('/') && (name == "/plan" || begins("/plan")) {
+            out.push(Switch::Mode("plan".into()));
         }
+        if typed && prompt.starts_with('!') {
+            out.push(Switch::Person("`!` runs what follows it in the shell at once, as whoever runs the session"));
+        } else if name.starts_with('/') && ["/config", "/settings"].iter().any(|c| name == *c || begins(c)) {
+            out.push(Switch::Person("`/config` writes the settings of whoever runs the session"));
+        }
+        out
     }
 
     fn probe_model(&self) -> Option<&'static str> {
@@ -425,25 +443,47 @@ mod tests {
         assert!(plan.args.join(" ").ends_with("--permission-mode plan"));
     }
 
-    /// By what each did at a terminal or headless ([[RUN-20261229-393mam]]).
+    /// By what each did at a terminal or headless ([[RUN-20261229-393mam]], [[RUN-20261229-4d9kmr]]).
     #[test]
-    fn what_a_prompt_switches_is_known_beforehand() {
-        let mode = |m: &str| vec![Switch::Mode(m.into())];
-        for (prompt, switches) in [
-            ("/model opus", vec![Switch::Model]),
-            (" /model\topus", vec![Switch::Model]),
-            ("/effort high", vec![Switch::Model]),
-            ("/config verbose=true model=opus", vec![Switch::Model]),
-            ("/config permissionMode=acceptEdits", mode("acceptEdits")),
-            ("/settings permissionMode=plan", mode("plan")),
-            ("/plan do it", mode("plan")),
-            ("/Pla", mode("plan")),
-            ("/config verbose=true", vec![]),
-            ("/etc/hosts is wrong", vec![]),
-            ("/", vec![]),
-            ("what does /model do?", vec![]),
+    fn what_a_prompt_does_is_known_beforehand() {
+        let does = |prompt: &str, origin| {
+            let of = |s| match s {
+                Switch::Model => "model".into(),
+                Switch::Mode(m) => m,
+                Switch::Person(_) => "person".into(),
+            };
+            Claude.switches(prompt, origin).into_iter().map(of).collect::<Vec<String>>().join(" ")
+        };
+        for (prompt, headless, typed) in [
+            ("/model opus", "model", "model"),
+            (" /model\topus", "model", "model"),
+            ("\u{feff}/model opus", "model", "model"),
+            ("/effort high", "model", "model"),
+            ("/config verbose=true model=opus", "model person", "model person"),
+            ("/config permissionMode=acceptEdits", "acceptEdits person", "acceptEdits person"),
+            ("/settings\u{a0}permissionMode=plan", "plan person", "plan person"),
+            ("/config verbose=true", "person", "person"),
+            ("/config", "person", "person"),
+            ("/plan do it", "plan", "plan"),
+            ("/pl\u{200b}an", "plan", "plan"),
+            ("/Pla", "", "plan"),
+            ("/Conf", "", "person"),
+            ("/set", "", "person"),
+            ("/mode", "", "model"),
+            ("/", "", "model plan person"),
+            ("!touch x", "", "person"),
+            ("\t!touch x", "", "person"),
+            ("/etc/hosts is wrong", "", ""),
+            ("what does /model do?", "", ""),
+            ("wow!", "", ""),
+            ("", "", ""),
         ] {
-            assert_eq!(Claude.switches(prompt), switches, "{prompt:?}");
+            assert_eq!(
+                (&*does(prompt, Origin::Spawned), &*does(prompt, Origin::Wrapped)),
+                (headless, typed),
+                "{prompt:?}"
+            );
+            assert_eq!(does(prompt, Origin::Bare), "", "{prompt:?}");
         }
     }
 }

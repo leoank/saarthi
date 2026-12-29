@@ -3,12 +3,12 @@
 
 use std::collections::HashMap;
 
-use saarthi_harness::Switch;
+use saarthi_harness::{Origin, Switch};
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Bounds, Cursor, Extras, Refused, State, Unsupported, WrongState};
 use saarthi_proto::event::v1::{Launch, Session, SessionStatus};
-use saarthi_proto::failure::fail;
+use saarthi_proto::failure::{fail, why};
 use saarthi_proto::node::v2::{
     self as node, Attachment, CommandResult, Interrupt, Kill, LookAtTasks, Prompt, Resume, SetModel, SetPermissionMode,
     Spawn, StopTask, SwitchAccount, TaskOutput, Unqueue, command::Action,
@@ -240,7 +240,7 @@ impl Hub {
         self.may_use_usual(client, &under)?;
         let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
         if !prompt.is_empty() {
-            self.may_prompt(client, node, id, &prompt).await?;
+            self.may_prompt(client, node, id, &prompt, true).await?;
         }
         self.goes_with(node, &session.harness, &under.name, &under.model).await?;
         let account_ = self.account(&under)?;
@@ -320,15 +320,36 @@ impl Hub {
         Ok(known.map(|k| k.held).unwrap_or_default())
     }
 
-    /// Whether a client may send this to a session. A command of the harness's own may switch what only another right
-    /// allows to.
-    async fn may_prompt(&self, client: &Who, node: &str, id: &str, text: &str) -> Result<(), Status> {
+    /// Whether a client may send this to a session. A command of the harness's own may do what only another right
+    /// allows to. One that goes on with it has it `headless`, however it came to be.
+    async fn may_prompt(&self, client: &Who, node: &str, id: &str, text: &str, headless: bool) -> Result<(), Status> {
         self.may_session(client, "Prompt", node, id, json!({})).await?;
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else { return Ok(()) };
-        for switch in saarthi_harness::named(&session.harness).map(|h| h.switches(text)).unwrap_or_default() {
+        let origin = match session.launch() {
+            _ if headless => Origin::Spawned,
+            // Taken for the one where more is a command.
+            Launch::Unspecified => Origin::Wrapped,
+            launch => saarthi_harness::wire::origin(launch),
+        };
+        let switches = saarthi_harness::named(&session.harness).map(|h| h.switches(text, origin));
+        for switch in switches.unwrap_or_default() {
             match switch {
                 Switch::Model => self.may_session(client, "SetModel", node, id, json!({})).await?,
                 Switch::Mode(mode) => self.may_set_mode(client, node, id, &mode).await?,
+                Switch::Person(does) => {
+                    let may = self.may_session(client, "ActAsPerson", node, id, json!({})).await;
+                    let whose = || self.authz.person_for(id, &session.launched_by);
+                    may.map_err(|e| match why(&e) {
+                        Some(why @ Why::Refused(_)) => fail(
+                            format!(
+                                "{does}: only {} may send it, whose session this is, and at a device of theirs",
+                                whose()
+                            ),
+                            why,
+                        ),
+                        _ => e,
+                    })?
+                }
             }
         }
         Ok(())
@@ -342,7 +363,7 @@ impl Hub {
         by: &Attempt,
         out: Outgoing,
     ) -> Result<CommandResult, Status> {
-        self.may_prompt(client, node, id, &out.text).await?;
+        self.may_prompt(client, node, id, &out.text, false).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
         let result = self.ask_by(client, by, node, id, action, COMMAND_TIMEOUT).await;
@@ -378,7 +399,7 @@ impl Hub {
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
         if let Some(text) = &then_prompt {
-            self.may_prompt(client, node, id, text).await?;
+            self.may_prompt(client, node, id, text, false).await?;
         }
         self.ask_by(client, by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
@@ -653,13 +674,14 @@ impl Hub {
     }
 }
 
-/// A start names its model and its mode itself, by which it is allowed or not: no first prompt switches them.
+/// A start names its model and its mode itself, by which it is allowed or not: no first prompt switches them, and none
+/// acts as the person whom the session is not yet of (ADR-0120).
 pub(crate) fn switches_nothing(harness: &str, prompt: &str) -> Result<(), Status> {
-    let switches = saarthi_harness::named(harness).is_some_and(|h| !h.switches(prompt).is_empty());
+    let switches = saarthi_harness::named(harness).is_some_and(|h| !h.switches(prompt, Origin::Spawned).is_empty());
     match switches {
         true => Err(Status::invalid_argument(
-            "a session does not begin with a command that switches its model, its effort or its mode: name them in the \
-             start, or send it once the session is there",
+            "a session does not begin with a command that switches its model, its effort or its mode, or writes settings: \
+             name the first three in the start, or send it once the session is there",
         )),
         false => Ok(()),
     }

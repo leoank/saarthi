@@ -2,9 +2,16 @@
 // the client-token file is a device of the owner, who is an admin, and every node and
 // Claude account is the owner's, so these allow what a client token always could.
 
-// An admin (and their devices) may do anything a person can.
+// An admin (and their devices) may do anything a person can, but act as another.
 @id("admin")
-permit (principal in Saarthi::Role::"admin", action, resource);
+permit (principal in Saarthi::Role::"admin", action, resource)
+unless { action == Saarthi::Action::"ActAsPerson" };
+
+// A prompt that runs in the shell at once or writes settings is taken from the person whose session it is: not from an admin
+// for somebody else's, from no app and from no agent (ADR-0120).
+@id("own-commands")
+permit (principal, action == Saarthi::Action::"ActAsPerson", resource is Saarthi::Session)
+when { principal in resource.owner };
 
 // Everyone's own: sessions they own, their nodes and the nodes shared with them, their
 // accounts and those shared with them. `principal in X` holds for a person and their devices.

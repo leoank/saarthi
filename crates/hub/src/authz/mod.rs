@@ -1242,6 +1242,35 @@ mod tests {
         assert!(a.check_node("n1", "Prompt", Res::Session { node: "n1", id: "s1" }, json!({})).is_err());
     }
 
+    /// What acts as the person is theirs alone, whoever may prompt (ADR-0120).
+    #[test]
+    fn nobody_acts_as_the_person_whose_session_it_is_but_they() {
+        let a = authz();
+        a.set_person("ana", "admin").unwrap();
+        a.set_client("anas", "ana", false).unwrap();
+        let on = Res::Session { node: "n1", id: "s1" };
+        let ana = Who::client("anas", "ana");
+        let session = Who::Session {
+            id: "s1".into(),
+            node: "n1".into(),
+            person: OWNER.into(),
+            app: None,
+            first: "client:phone".into(),
+        };
+        let may = |who: &Who| a.allows(who, "ActAsPerson", on, json!({}));
+        assert!(may(&who("phone")) && may(&Who::Person(OWNER.into())));
+        assert!(a.allows(&ana, "Prompt", on, json!({})) && !may(&ana) && !may(&session));
+        // A permit on all that is done with a session is no more than it was.
+        let all = |action: &str| {
+            let text = format!(r#"permit (principal in Saarthi::Person::"ana", action {action}, resource);"#);
+            a.set_stored(vec![("ana".into(), text)]).unwrap();
+        };
+        all(r#"in Saarthi::Action::"operate""#);
+        assert!(!may(&ana));
+        all(r#"== Saarthi::Action::"ActAsPerson""#);
+        assert!(may(&ana) && !may(&session));
+    }
+
     /// Said by what comes of it and not by a name: a policy of one's own may give the same, stored or in the file.
     #[test]
     fn a_policy_file_from_before_member_use_is_known_as_one() {
