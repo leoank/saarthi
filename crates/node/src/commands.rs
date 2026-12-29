@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use saarthi_proto::control::v2::Cursor;
 use saarthi_proto::node::v2::{Command, CommandResult, command};
 use tokio::sync::oneshot;
 use tokio::task::JoinSet;
@@ -25,6 +26,8 @@ const COMMAND_WAIT: Duration = Duration::from_secs(13);
 
 /// How long of that it may take itself, so that one that came with it still has a turn.
 const COMMAND_TAKES: Duration = Duration::from_secs(9);
+/// How long the turn of what runs may be on its way when a prompt has to wait for it.
+const TURN_COMES: Duration = Duration::from_millis(1500);
 
 /// The commands of a session one at a time.
 struct Line {
@@ -196,10 +199,19 @@ async fn done(
     labels: Option<&Labels>,
     asked: &Asked,
 ) -> CommandResult {
+    let heard = parts.sessions.outbox().heard();
+    let over = heard.cursor(&cmd.session_id, true);
     let result = in_time(cmd, came, parts, holder, labels).await;
     let asks = matches!(&cmd.action, Some(command::Action::Prompt(p)) if p.queue);
-    if !asks && !result.queued.is_empty() {
-        asked.moves(&cmd.id, parts.sessions.outbox().heard().before_a_prompt(&cmd.session_id, true));
+    // The hub finds the place itself for whoever asks it.
+    if labels.is_some() && !asks && !result.queued.is_empty() {
+        let until = Instant::now() + TURN_COMES;
+        let mut runs = heard.turn_after(&cmd.session_id, &over.turn);
+        while runs.is_none() && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            runs = heard.turn_after(&cmd.session_id, &over.turn);
+        }
+        asked.moves(&cmd.id, runs.map_or(over.clone(), |turn| Cursor { turn, ..over }));
     }
     result
 }

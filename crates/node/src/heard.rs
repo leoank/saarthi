@@ -128,6 +128,14 @@ impl Heard {
         Cursor { record: s.record.clone(), turn, ..Default::default() }
     }
 
+    /// The first turn that began after `turn`, or of all that are known here.
+    pub(crate) fn turn_after(&self, session: &str, turn: &str) -> Option<String> {
+        let sessions = self.sessions.lock().expect("not poisoned");
+        let turns = &sessions.get(session)?.turns;
+        let after = turns.iter().position(|(t, _)| t.id == turn).map_or(0, |at| at + 1);
+        turns.get(after).map(|(t, _)| t.id.clone())
+    }
+
     /// The first turn that ended of those that began after `turn`. One that is not known here is of before those
     /// that are.
     pub fn turn_end_after(&self, session: &str, turn: &str) -> Option<(Turn, i64)> {

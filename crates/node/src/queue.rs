@@ -30,6 +30,8 @@ pub struct Queued {
     pub id: String,
     pub text: String,
     pub time_ms: i64,
+    /// Whoever sent it asked for that; else it was to go at once, and could not.
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -51,20 +53,32 @@ impl Queue {
     }
 
     /// Holds `text` for session `id`; its queue id.
-    pub async fn push(&self, id: &str, text: &str) -> String {
-        self.hold(id, text, false).await
+    pub async fn push(&self, id: &str, text: &str, asked: bool) -> String {
+        self.hold(id, text, asked, false).await
+    }
+
+    /// Whether what it holds for a session goes before a prompt that comes now: it is about to go, or something in it was
+    /// to go at once itself. What was only queued is overtaken by one that joins the turn at work.
+    pub async fn goes_first(&self, id: &str) -> bool {
+        let idle = self.sessions.idle(id).await == Some(true);
+        self.lines
+            .lock()
+            .await
+            .get(id)
+            .is_some_and(|l| !l.items.is_empty() && (idle || l.items.iter().any(|q| !q.asked)))
     }
 
     /// The same before all that it holds.
     pub async fn push_first(&self, id: &str, text: &str) -> String {
-        self.hold(id, text, true).await
+        self.hold(id, text, false, true).await
     }
 
-    async fn hold(&self, id: &str, text: &str, first: bool) -> String {
+    async fn hold(&self, id: &str, text: &str, asked: bool, first: bool) -> String {
         let q = Queued {
             id: uuid::Uuid::new_v4().simple().to_string(),
             text: text.to_string(),
             time_ms: crate::outbox::now_ms(),
+            asked,
         };
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
@@ -103,10 +117,7 @@ impl Queue {
         for (id, line) in lines.iter_mut() {
             match self.sessions.idle(id).await {
                 None => {
-                    if !line.items.is_empty() {
-                        line.items.clear();
-                        self.report(id, &line.items).await;
-                    }
+                    self.lose(id, line, "the session ended before this went in").await;
                     gone.push(id.clone());
                 }
                 Some(false) => line.delivered = None,
@@ -125,6 +136,23 @@ impl Queue {
         }
         lines.retain(|id, l| !gone.contains(id) && (!l.items.is_empty() || l.delivered.is_some()));
         due
+    }
+
+    /// Lets go what a line holds, and says so where it was to be said.
+    async fn lose(&self, id: &str, line: &mut Line, why: &str) {
+        if line.items.is_empty() {
+            return;
+        }
+        let lost = line.items.drain(..).map(|q| crate::spawner::notice(format!("{why}: {}", q.text))).collect();
+        self.sessions.outbox().said(id, lost).await;
+        self.report(id, &line.items).await;
+    }
+
+    /// The node stops, and keeps none of it.
+    pub async fn stops(&self) {
+        for (id, line) in self.lines.lock().await.iter_mut() {
+            self.lose(id, line, "saarthi's node stopped before this went in").await;
+        }
     }
 
     /// Puts back a prompt whose delivery failed, at the front, for the person to see.
@@ -189,8 +217,8 @@ mod tests {
         let sessions = Arc::new(Sessions::new(dir.path().into(), outbox, Duration::from_secs(60), Vec::new()));
         sessions.apply_registry(&[record("s", "busy")]).await;
         let queue = Queue::new(sessions.clone());
-        queue.push("s", "one").await;
-        let two = queue.push("s", "two").await;
+        queue.push("s", "one", true).await;
+        let two = queue.push("s", "two", true).await;
         assert!(queue.due().await.is_empty(), "busy: nothing goes");
 
         sessions.apply_registry(&[record("s", "idle")]).await;
@@ -204,12 +232,12 @@ mod tests {
         assert_eq!(queue.due().await[0].1.id, two);
 
         // Taken off: sent now or discarded, and gone from the queue either way.
-        let three = queue.push("s", "three").await;
+        let three = queue.push("s", "three", true).await;
         assert_eq!(queue.take("s", &three).await.map(|q| q.text).as_deref(), Some("three"));
         assert_eq!(queue.take("s", &three).await, None);
 
         // A session that ends loses its queue.
-        queue.push("s", "four").await;
+        queue.push("s", "four", true).await;
         sessions.apply_registry(&[]).await;
         assert!(queue.due().await.is_empty());
         assert!(queue.lines.lock().await.get("s").is_none());

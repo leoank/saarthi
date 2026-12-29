@@ -527,6 +527,11 @@ pub trait Driver: Send {
     fn takes(&self, _prompt: &str) -> Takes {
         Takes::Now
     }
+    /// Whether something runs that is told of as a turn only when it is over or broken off, so that a prompt in its
+    /// place is not to go before that.
+    fn hidden(&self) -> bool {
+        false
+    }
     fn encode(&mut self, control: Control) -> Result<Sent, String>;
     fn decode(&mut self, line: &str) -> Vec<Signal>;
 }

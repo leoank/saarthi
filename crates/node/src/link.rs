@@ -682,10 +682,10 @@ pub(crate) async fn act(
                 Err(why) => Err(why),
                 Ok((text, takes)) => {
                     let waits = p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some());
-                    if takes == Takes::Now && !waits {
+                    if takes == Takes::Now && !waits && !queue.goes_first(id).await {
                         controls.of(id, by).await.prompt(&text).await
                     } else {
-                        queued = queue.push(id, &text).await;
+                        queued = queue.push(id, &text, p.queue).await;
                         Ok(String::new())
                     }
                 }
@@ -764,7 +764,7 @@ pub(crate) async fn act(
             match (&i.then_prompt, fits(sessions, spawner, id, i.then_prompt.as_deref().unwrap_or_default()).await) {
                 (None, _) => it.interrupt(None).await,
                 (_, Err(why)) => Err(why),
-                (_, Ok((then, Takes::Now))) => it.interrupt(Some(&then)).await,
+                (_, Ok((then, Takes::Now))) if !spawner.hidden(id).await => it.interrupt(Some(&then)).await,
                 // What is broken off is not over at once.
                 (_, Ok((then, _))) => {
                     let done = it.interrupt(None).await;

@@ -620,6 +620,11 @@ async fn a_command_of_pis_own_is_done_or_refused_and_never_said_to_the_model() {
     soon(s.send("/etc/hosts is wrong").into_future()).await.unwrap();
     soon(s.wait()).await.unwrap();
     assert!(laptop.asked().contains("/etc/hosts is wrong"));
+    // One that came while the hub knew of no turn yet is waited for and not what ran.
+    let mut s = soon(laptop.starts("/mcp").into_future()).await.unwrap();
+    if soon(s.send("/compact").into_future()).await.unwrap().queued.is_some() {
+        assert!(soon(s.wait()).await.unwrap().error.contains("Nothing to compact"));
+    }
     laptop.stop().await;
 }
 
@@ -670,6 +675,27 @@ async fn a_compaction_has_its_place_among_the_turns_of_a_session() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     soon(s.send("do: say in its place").after_interrupt().into_future()).await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "in its place");
+
+    // One that comes as it is just over goes behind those that wait, and what waits is not lost without a word.
+    soon(s.send("/compact SLOWLY").into_future()).await.unwrap();
+    says(&s, "/compact SLOWLY").await;
+    for n in 1..3 {
+        assert!(soon(s.clone().send(format!("do: say waited {n}")).into_future()).await.unwrap().queued.is_some());
+    }
+    soon(s.wait()).await.unwrap();
+    assert!(soon(s.clone().send("do: say came late").into_future()).await.unwrap().queued.is_some());
+    says(&s, "came late").await;
+    let items = s.items().all().await.unwrap();
+    let went = items.iter().filter(|i| i.text.starts_with("waited") || i.text == "came late").map(|i| &*i.text);
+    assert_eq!(went.collect::<Vec<_>>(), ["waited 1", "waited 2", "came late"]);
+    for n in 5..7 {
+        soon(s.send(long(n)).into_future()).await.unwrap();
+        soon(s.wait()).await.unwrap();
+    }
+    soon(s.send("/compact SLOWLY").into_future()).await.unwrap();
+    soon(s.clone().send("do: say never").into_future()).await.unwrap();
+    s.kill().await.unwrap();
+    says(&s, "the session ended before this went in: do: say never").await;
     laptop.stop().await;
 }
 
@@ -696,6 +722,23 @@ async fn a_command_holds_up_nothing() {
     common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
     soon(s.send("do: say still there").into_future()).await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "still there");
+
+    // One in the place of a command that hangs is waited for by itself.
+    soon(s.send("/mcp reconnect slow").into_future()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    soon(s.send("do: say in its place").after_interrupt().into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "in its place");
+    // While one hangs the session is at work, also after a turn beside it. A compaction waits for it, and goes once it is let go.
+    soon(s.send("/mcp reconnect slow").into_future()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    soon(s.send("do: say beside it").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "beside it");
+    assert_eq!(s.get().await.unwrap().state(), saarthi_client::v2::State::Busy);
+    assert!(soon(s.clone().send("/compact").into_future()).await.unwrap().queued.is_some());
+    soon(s.clone().send("do: say behind it").queued().into_future()).await.unwrap();
+    s.interrupt().await.unwrap();
+    says(&s, "behind it").await;
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
     laptop.stop().await;
 }
 

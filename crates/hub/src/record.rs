@@ -647,6 +647,18 @@ impl Db {
         Ok(turn.unwrap_or_default())
     }
 
+    /// The first turn that began after `turn`, or of all when that is empty.
+    pub async fn turn_after(&self, id: &str, turn: &str) -> Result<Option<String>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM turns t WHERE session = (SELECT n FROM sessions WHERE id = ?1) AND started > coalesce(
+             (SELECT started FROM turns WHERE session = t.session AND id = ?2), -1) ORDER BY started LIMIT 1",
+        )
+        .bind(id)
+        .bind(turn)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     /// The turn that began before the latest, by which that one is waited for; empty for none.
     pub async fn turn_before_the_last(&self, id: &str) -> Result<String> {
         let turn: Option<String> = sqlx::query_scalar(

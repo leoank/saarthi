@@ -239,6 +239,7 @@ pub struct Node {
     tasks: Vec<JoinHandle<()>>,
     outbox: Outbox,
     hub: Option<Arc<HubClient>>,
+    queue: Option<Arc<crate::queue::Queue>>,
     _lock: Lock,
 }
 
@@ -404,6 +405,7 @@ impl Node {
         let at_the_hub = hub.clone();
         let mut hold = None;
         let mut asking = None;
+        let mut queue = None;
         let link = match hub {
             Some(hub) => {
                 #[cfg(feature = "tailnet")]
@@ -449,6 +451,7 @@ impl Node {
                     uploads,
                 });
                 tasks.push(link::run_queue(&parts));
+                queue = Some(parts.queue.clone());
                 let commands = Arc::new(link::commands(&cfg, &parts));
                 // Of a machine that joined, or will. One with a token has no client that could be its own.
                 if joins {
@@ -508,7 +511,17 @@ impl Node {
             outbox.clone(),
         )));
 
-        Ok(Node { hook_addr, claude_dir, spawner, link, tasks, outbox: outbox.clone(), hub: at_the_hub, _lock: lock })
+        Ok(Node {
+            hook_addr,
+            claude_dir,
+            spawner,
+            link,
+            tasks,
+            outbox: outbox.clone(),
+            hub: at_the_hub,
+            queue,
+            _lock: lock,
+        })
     }
 
     /// The hook endpoint, with the port it was given.
@@ -566,6 +579,9 @@ impl Node {
     /// period are killed), then its tasks. Their transcripts stay in the state directory, so
     /// a node started again on it can resume them.
     pub async fn stop(self) {
+        if let Some(queue) = &self.queue {
+            queue.stops().await;
+        }
         self.spawner.end_all().await;
         // The sessions' ends reach the hub before the link goes, when it is up.
         tokio::time::sleep(Duration::from_millis(200)).await;

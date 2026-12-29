@@ -240,6 +240,19 @@ impl Hub {
         self.db.cursor(id, works && !breaks).await.map_err(internal)
     }
 
+    /// The place after the turn that ran, or was just to begin, when a prompt came that had to wait for it. `over` is where
+    /// the session stood before: what runs is the first turn since. A command has none until it is over.
+    async fn after_what_runs(&self, id: &str, over: Cursor) -> Result<Cursor, Status> {
+        let until = tokio::time::Instant::now() + TURN_COMES;
+        loop {
+            match self.db.turn_after(id, &over.turn).await.map_err(internal)? {
+                Some(turn) => return Ok(Cursor { turn, ..over }),
+                None if tokio::time::Instant::now() >= until => return Ok(over),
+                None => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+    }
+
     /// From where a wait with this cursor goes.
     async fn after(&self, id: &str, c: &Cursor) -> Result<After, Status> {
         let none = || Status::not_found("no such place");
@@ -511,6 +524,7 @@ impl sessions_server::Sessions for Hub {
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
             let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
+            let over = hub.db.cursor(&r.session, true).await.map_err(internal)?;
             let (node, id, asks) = (&k.session.node_id, &r.session, r.when() == When::Queued);
             let result = if r.when() == When::Interrupt {
                 hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
@@ -523,7 +537,7 @@ impl sessions_server::Sessions for Hub {
             // It waits for the end of what runs, though nobody asked for that: a wait for it is for what comes after.
             let later = !asks && !result.queued.is_empty() && !by.again;
             let cursor = match later {
-                true => hub.place(&by, hub.before_a_prompt(&k, true).await?).await?,
+                true => hub.place(&by, hub.after_what_runs(&r.session, over).await?).await?,
                 false => cursor,
             };
             hub.told(result.queued.is_empty()).await;

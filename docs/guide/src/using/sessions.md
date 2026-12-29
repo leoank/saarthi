@@ -327,6 +327,7 @@ of yours the same way. What happens when you send depends on the session:
 `/compact` sent while a turn runs waits for its end. With Pi it stands in the queue for that long, and so does a prompt that you send while Pi compacts:
 an interrupt loses neither, and `send --wait` waits for that very one unless others were queued before it. Claude Code keeps such a one itself, where nobody
 sees it, and a `--wait` for it ends with the turn that runs. An interrupt also lets go a command of Pi's that hangs, as `/mcp reconnect` with a server that does not answer.
+A prompt that comes while such a one waits goes behind it, and what still waits when the session ends stands in the conversation with its words.
 A command that switches the model or the mode [takes the right to that](../setup/hub.md#who-may-do-what). Anything else that only begins with a slash, such as `/etc/hosts is wrong`, is a prompt.
 
 Under the prompt's line stand, as in Claude Code's terminal, the
@@ -387,7 +388,7 @@ A queued prompt waits on the node, not in Claude Code, and shows as a line over 
 prompt's until the turn ends; then the node sends the oldest, one per turn. Each
 has *now*, which hands it to Claude straight away (Claude takes it at its next step,
 without stopping the turn), and a cross that drops it. The queue is the same on every
-device, and survives the app closing; a restart of the node loses it (ADR-0062).
+device, and survives the app closing; a restart of the node loses it, and says in the conversation what it lost (ADR-0062).
 
 A session in bypass-permissions mode holds socket messages for approval at its
 terminal. The app tells you when that has happened rather than pretending the prompt

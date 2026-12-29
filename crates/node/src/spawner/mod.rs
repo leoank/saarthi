@@ -888,8 +888,10 @@ impl Spawner {
             return Err(Refusal::invalid("the prompt is empty"));
         }
         self.sessions.set_suggestion(id, "").await;
-        if let Takes::Never(why) = self.takes(id, text).await {
-            return Err(Refusal::invalid(why));
+        match self.takes(id, text).await {
+            Takes::Now => {}
+            Takes::Never(why) => return Err(Refusal::invalid(why)),
+            Takes::Later => return Err(Refusal::state(State::Busy, "it cannot take this before what runs is over")),
         }
         // Before it is said, as what is no turn may be over at once.
         self.sessions.set_status(id, SessionStatus::Busy).await;
@@ -901,6 +903,12 @@ impl Spawner {
     pub async fn takes(&self, id: &str, text: &str) -> Takes {
         let process = self.procs.lock().await.get(id).map(|p| p.ends.clone());
         process.map_or(Takes::Now, |p| p.driver.lock().unwrap().takes(text))
+    }
+
+    /// Whether what runs in a session is told of as a turn only when it is over ([`saarthi_harness::Driver::hidden`]).
+    pub async fn hidden(&self, id: &str) -> bool {
+        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone());
+        process.is_some_and(|p| p.driver.lock().unwrap().hidden())
     }
 
     /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.
@@ -1109,7 +1117,7 @@ fn hooks_off(file: &Path) -> Fact {
 }
 
 /// Something for a session's person to read in it.
-fn notice(text: String) -> Fact {
+pub(crate) fn notice(text: String) -> Fact {
     let id = format!("note-{}", uuid::Uuid::new_v4().simple());
     let item = Item { id, role: Role::Notice.into(), text, ..Default::default() };
     Fact { body: Some(fact::Body::Item(item)) }

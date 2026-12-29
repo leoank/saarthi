@@ -87,6 +87,13 @@ enum Asked {
     Stats,
 }
 
+impl Asked {
+    /// A command of an extension's that is still at it: Pi answers when it is done, and says nothing of it before.
+    fn hangs(&self) -> bool {
+        matches!(self, Self::Prompt(said) if said.starts_with('/'))
+    }
+}
+
 pub(super) struct Rpc {
     /// The one whose models it has alone, of a session under an account at a server of somebody's own.
     server: Option<(String, Vec<ServedModel>)>,
@@ -342,7 +349,9 @@ impl Rpc {
         let stats = self.command(json!({"type": "get_session_stats"}), Some(Asked::Stats)).1;
         let end = Mark::End { reason, reply, duration_ms: None };
         let rests = Signal::Model(Answering::Rests);
-        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
+        // A command that still hangs beside it can be broken off: it is not at rest.
+        let is = if self.hidden() { Status::Busy } else { Status::Idle };
+        vec![rests, fact(Body::Mark(end)), fact(Body::Status(is)), Signal::Say(stats)]
     }
 }
 
@@ -377,6 +386,10 @@ impl Driver for Rpc {
         if later { Takes::Later } else { Takes::Now }
     }
 
+    fn hidden(&self) -> bool {
+        self.asked.values().any(Asked::hangs)
+    }
+
     fn encode(&mut self, control: Control) -> Result<Sent, String> {
         Ok(match control {
             Control::Prompt(text) => match self.takes(text) {
@@ -390,11 +403,7 @@ impl Driver for Rpc {
             },
             // What waits would begin the next turn.
             Control::Interrupt => {
-                let hangs = |(id, a): (&String, &Asked)| match a {
-                    Asked::Prompt(said) if said.starts_with('/') => Some(id.clone()),
-                    _ => None,
-                };
-                let hang = self.asked.iter().filter_map(hangs).collect();
+                let hang = self.asked.iter().filter(|(_, a)| a.hangs()).map(|(id, _)| id.clone()).collect();
                 let clear = self.command(json!({"type": "clear_queue"}), Some(Asked::Interrupt(hang))).1;
                 Sent { lines: vec![clear, self.command(json!({"type": "abort"}), None).1], reply: None }
             }
