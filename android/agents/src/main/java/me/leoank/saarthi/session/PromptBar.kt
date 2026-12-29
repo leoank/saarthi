@@ -251,7 +251,7 @@ internal fun PromptBar(
                         busy -> "and then?"
                         else -> "what next?"
                     },
-                    Modifier.focusRequester(focus).then(if (slash == null) Modifier else Modifier.onFocusChanged { slash.here = it.hasFocus }.onInterceptKeyBeforeSoftKeyboard { k ->
+                    Modifier.focusRequester(focus).then(if (slash == null) Modifier else Modifier.onFocusChanged { if (it.hasFocus) slash.begins() }.onInterceptKeyBeforeSoftKeyboard { k ->
                         // The menu goes before the keyboard does.
                         (slash.open && k.key == Key.Back).also { if (it && k.type == KeyEventType.KeyUp) slash.shut() }
                     }),

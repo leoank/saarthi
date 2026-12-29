@@ -35,7 +35,7 @@ class SlashTest {
             { of, t -> of.filter { it.name.startsWith(t.drop(1)) } },
             { "/" + it.name + if (it.hint.isEmpty()) "" else " " },
             Dispatchers.Unconfined,
-        ).also { it.here = true }
+        )
         val lines get() = menu.lines?.map { it.name }
 
         suspend fun type(t: String) { text = t; settle() }
@@ -43,8 +43,9 @@ class SlashTest {
         suspend fun follow() = menu.run({ text }, { may }, { opened += menu.lines?.size }) { asked++; told() }
     }
 
-    private fun box(told: suspend () -> CommandList? = { CommandList(all, "") }, what: suspend Box.() -> Unit) = runBlocking {
+    private fun box(told: suspend () -> CommandList? = { CommandList(all, "") }, writes: Boolean = true, what: suspend Box.() -> Unit) = runBlocking {
         val b = Box(told)
+        if (writes) b.menu.begins()
         val job = launch(start = CoroutineStart.UNDISPATCHED) { b.follow() }
         b.settle()
         b.what()
@@ -147,12 +148,11 @@ class SlashTest {
     }
 
     @Test
-    fun aSlashThatWasKeptWaitsUntilSomebodyWrites() = box {
-        menu.here = false
+    fun aSlashThatWasKeptWaitsUntilSomebodyWrites() = box(writes = false) {
         type("/co")
         assertFalse(menu.open)
         assertEquals(0, asked)
-        menu.here = true; settle()
+        menu.begins(); settle()
         assertTrue(menu.open)
     }
 

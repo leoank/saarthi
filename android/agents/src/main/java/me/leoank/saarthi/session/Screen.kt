@@ -146,6 +146,9 @@ fun SessionScreen(
     val open = remember(v.version, v.rows) { v.view.openQuestion() }
     // With little height a request takes what else is there.
     val tight = (asking != null || open.isNotEmpty()) && tight()
+    // And so does the menu at a slash.
+    val little = tight()
+    val tightly by remember(little, slash) { derivedStateOf { little && slash.open } }
     // A prompt that is to take the place of what is on the line.
     var instead by remember { mutableStateOf<String?>(null) }
 
@@ -178,7 +181,7 @@ fun SessionScreen(
                     ended -> "${s.where()} on $node, ended"
                     else -> "${s.where()} on $node"
                 },
-                node, others, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight,
+                node, others, off = ended || model.conn.node(nodeId)?.connected != true, back = back, more = { menu = true }, tight = tight || tightly,
                 quota = quota, lost = model.conn.lost(s), page = pageOf(nodeId, sessionId),
                 // What changes how one goes on is said without being asked for.
                 lines = listOfNotNull(

@@ -57,8 +57,9 @@ internal class SlashMenu(
     /** What words come after the name that stands on the line, until there are some. */
     var hint by mutableStateOf<Pair<String, String>?>(null)
         private set
-    /** Somebody writes there: a `/` that was kept from before brings no menu by itself. */
-    var here by mutableStateOf(false)
+    /** Somebody has begun to write there: a `/` that was kept from before brings no menu by itself. A phone that is folded takes the cursor away,
+     *  and not the menu. */
+    private var begun by mutableStateOf(false)
     /** Closed by hand, until another `/` begins a prompt. */
     private var shut by mutableStateOf(false)
     /** What the last picked one put on the line: with that there it is done. */
@@ -66,6 +67,7 @@ internal class SlashMenu(
     val list = LazyListState()
     val pane = Raises { if (open) lines?.size?.coerceAtLeast(1) ?: 0 else 0 }
 
+    fun begins() { begun = true }
     fun shut() { shut = true }
 
     fun pick(c: CommandInfo): String = picked(c).also {
@@ -77,7 +79,7 @@ internal class SlashMenu(
      *  [ask] has nothing where there is no list, and then there is no menu. */
     suspend fun run(text: () -> String, may: () -> Boolean, frame: suspend () -> Unit = { withFrameNanos { } }, ask: suspend () -> CommandList?) {
         snapshotFlow {
-            if (typed(text()) == null) null else here && !shut && put != text() && may()
+            if (typed(text()) == null) null else begun && !shut && put != text() && may()
         }.collectLatest { wanted ->
             if (wanted == null) {
                 shut = false
@@ -130,8 +132,9 @@ internal fun SlashOver(menu: SlashMenu?, may: Boolean, pick: (String) -> Unit, l
     }) { all, c ->
         val under = all[0].measure(c.copy(minHeight = 0))
         val row = (ROW * density * grown()).roundToInt()
-        // Half a line more than there are whole ones says that it goes on; and some of the talk stays.
-        val room = if (menu == null || !may) 0 else roomFor(c.maxHeight - under.height - (TALK * density).roundToInt(), row)
+        // Half a line more than there are whole ones says that it goes on; and some of the talk stays, unless there is no room for both.
+        val left = c.maxHeight - under.height
+        val room = if (menu == null || !may) 0 else roomFor(left - (TALK * density).roundToInt(), row).takeIf { it > 0 } ?: roomFor(left, row)
         menu?.pane?.fits(room, row)
         val over = all.getOrNull(1)?.measure(Constraints.fixed(c.maxWidth, room))
         layout(c.maxWidth, room + under.height) {
