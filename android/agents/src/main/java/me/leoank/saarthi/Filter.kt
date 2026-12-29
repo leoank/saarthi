@@ -2,7 +2,6 @@ package me.leoank.saarthi
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -67,7 +66,7 @@ fun FilterSheet(model: AgentsModel, up: () -> Boolean, dismiss: () -> Unit) = Sh
         } }) { set(to) }
     }
 
-    Column(Modifier.imePadding()) {
+    Column {
         Lines(foot = 11.dp) {
             Line(Modifier.step(34.dp), end = { Words(live(f)?.let { "$it of ${known.size}" }.orEmpty(), color = p.textDim) }) { Words("which sessions", strong = true) }
             // Which hub this list is of and how the phone reaches it (ADR-0076).
