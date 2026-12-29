@@ -896,4 +896,7 @@ pub trait Terminal: Send + Sync {
     fn set_up(&self) -> Option<Edit>;
 
     fn keys(&self, intent: Intent, now: &View) -> Result<Keys, String>;
+
+    /// A prompt as it can be typed there and be nothing but text, or why it cannot be.
+    fn typed(&self, prompt: &str) -> Result<String, String>;
 }

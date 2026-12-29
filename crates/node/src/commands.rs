@@ -458,11 +458,14 @@ mod tests {
         tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
         let typed = wrapped(&parts, &socket, 4246, "s1").await;
         parts.sessions.apply_registry(&[record(4246, "s1", "waiting")]).await;
-        let prompt = Prompt { text: "and then this".into(), queue: true, ..Default::default() };
-        let cmd =
-            Command { session_id: "s1".into(), action: Some(command::Action::Prompt(prompt)), ..Default::default() };
-        let r = in_time(&cmd, Instant::now(), &parts, None, None).await;
+        let r = carry_out(&parts, prompt("and then this", true)).await;
         assert!(r.ok && !r.queued.is_empty(), "{r:?}");
+        // One that would be keys there is refused at once, and not when its turn comes.
+        let r = carry_out(&parts, prompt("abc\x15/plan", true)).await;
+        assert!(!r.ok && r.error.contains("control character"), "{r:?}");
+        let keys = Some("\x1b[Z".to_string());
+        let interrupt = command::Action::Interrupt(saarthi_proto::node::v2::Interrupt { then_prompt: keys });
+        assert!(!carry_out(&parts, interrupt).await.ok);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert!(typed.lock().unwrap().is_empty());
     }

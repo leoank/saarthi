@@ -678,14 +678,16 @@ pub(crate) async fn act(
         Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, cmd, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(Refusal::invalid(e)),
-            Ok(text) => match spawner.takes(id, &text).await {
-                Takes::Never(why) => Err(Refusal::invalid(why)),
-                Takes::Now if !(p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some())) => {
-                    controls.of(id, by).await.prompt(&text).await
-                }
-                _ => {
-                    queued = queue.push(id, &text).await;
-                    Ok(String::new())
+            Ok(text) => match fits(sessions, spawner, id, &text).await {
+                Err(why) => Err(why),
+                Ok((text, takes)) => {
+                    let waits = p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some());
+                    if takes == Takes::Now && !waits {
+                        controls.of(id, by).await.prompt(&text).await
+                    } else {
+                        queued = queue.push(id, &text).await;
+                        Ok(String::new())
+                    }
                 }
             },
         },
@@ -758,15 +760,16 @@ pub(crate) async fn act(
             }
         },
         Some(command::Action::Interrupt(i)) => {
-            let (it, then) = (controls.of(id, by).await, i.then_prompt.as_deref());
-            match spawner.takes(id, then.unwrap_or_default()).await {
-                Takes::Never(why) => Err(Refusal::invalid(why)),
-                Takes::Now => it.interrupt(then).await,
+            let it = controls.of(id, by).await;
+            match (&i.then_prompt, fits(sessions, spawner, id, i.then_prompt.as_deref().unwrap_or_default()).await) {
+                (None, _) => it.interrupt(None).await,
+                (_, Err(why)) => Err(why),
+                (_, Ok((then, Takes::Now))) => it.interrupt(Some(&then)).await,
                 // What is broken off is not over at once.
-                Takes::Later => {
+                (_, Ok((then, _))) => {
                     let done = it.interrupt(None).await;
-                    if let (Ok(_), Some(text)) = (&done, then.filter(|t| !t.trim().is_empty())) {
-                        queued = queue.push_first(id, text).await;
+                    if done.is_ok() && !then.trim().is_empty() {
+                        queued = queue.push_first(id, &then).await;
                     }
                     done
                 }
@@ -935,6 +938,19 @@ async fn with_photos(
     tokio::task::spawn_blocking(move || crate::uploads::save(&dir, own.as_ref().map(|o| &*o.dir), &text, &photos, now))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// A prompt as a session can be given it, and whether it takes it now; or why it takes it never.
+async fn fits(sessions: &Sessions, spawner: &Spawner, id: &str, text: &str) -> Result<(String, Takes), Refusal> {
+    if sessions.origin(id).await == Origin::Wrapped {
+        let harness = sessions.harness_of(id).await;
+        let text = harness.terminal().map_or(Ok(text.into()), |t| t.typed(text)).map_err(Refusal::invalid)?;
+        return Ok((text, Takes::Now));
+    }
+    match spawner.takes(id, text).await {
+        Takes::Never(why) => Err(Refusal::invalid(why)),
+        takes => Ok((text.into(), takes)),
+    }
 }
 
 /// Starts delivering prompts queued while their sessions work, as each is next idle.

@@ -72,6 +72,42 @@ impl Terminal for Claude {
             },
         })
     }
+
+    /// A control character is a key there: shift-tab changes the mode and ctrl-u empties the box. So is a carriage
+    /// return, which sends what stands before it, and a tab, which completes a command and is else lost. A backslash at
+    /// the end makes the Enter a new line.
+    fn typed(&self, prompt: &str) -> Result<String, String> {
+        let prompt = prompt.replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+        if let Some(c) = prompt.chars().find(|c| c.is_control() && *c != '\n') {
+            return Err(format!(
+                "a prompt for a session at a terminal is typed there, and this one has a control character ({:#04x}), \
+                 which is a key and no text: take it out",
+                u32::from(c)
+            ));
+        }
+        let mut out = String::with_capacity(prompt.len());
+        for c in prompt.chars() {
+            // What joins the parts of an emoji or the letters of a word stays.
+            let joins = matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0020}'..='\u{e007f}');
+            let to = out.chars().next_back();
+            let keycap = c == '\u{fe0f}' && to.is_some_and(|p| p.is_ascii_digit() || "#*".contains(p));
+            if !unseen(c) || joins && to.is_some_and(|p| !p.is_ascii()) || keycap {
+                out.push(c);
+            }
+        }
+        if out.ends_with('\\') {
+            out.push(' ');
+        }
+        Ok(out)
+    }
+}
+
+/// Whether nobody sees that a character is there. Claude Code takes such a one out of its box, and of some of them
+/// asks to look the prompt over again: it then stands there, and the next is typed behind it ([[RUN-20261229-4d9kmr]]).
+pub(super) fn unseen(c: char) -> bool {
+    matches!(u32::from(c), 0xAD | 0x34F | 0x61C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
+        | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
 const MODEL: &str = "ANTHROPIC_MODEL";
@@ -243,6 +279,28 @@ mod tests {
         assert_eq!(read(half), Some(json!({"projects": {"/w": {}}, "hasCompletedOnboarding": true})));
         assert_eq!(read(r#"{"hasCompletedOnboarding": true}"#), None);
         assert_eq!(read("not json"), None);
+    }
+
+    /// What each did there ([[RUN-20261229-4d9kmr]]).
+    #[test]
+    fn a_prompt_is_typed_as_text_and_as_no_keys() {
+        for key in ["\x1b[Z", "abc\x15/plan", "a\x1b[201~\r!ls", "\x7f", "\u{85}/plan", "\u{9b}Z", "a\0"] {
+            assert!(Claude.typed(key).unwrap_err().contains("control character"), "{key:?}");
+        }
+        for (prompt, typed) in [
+            ("one\r\n\ttwo\rthree\n", "one\n    two\nthree\n"),
+            ("/conf\tverbose=true", "/conf    verbose=true"),
+            ("\u{feff}/pl\u{200b}an\u{202e}", "/plan"),
+            ("/\u{fe0f}pl\u{200d}an", "/plan"),
+            ("a path\\", "a path\\ "),
+            (
+                "👩\u{200d}👧 ❤\u{fe0f} 1\u{fe0f}\u{20e3} क्\u{200d}ष می\u{200c}خ",
+                "👩\u{200d}👧 ❤\u{fe0f} 1\u{fe0f}\u{20e3} क्\u{200d}ष می\u{200c}خ",
+            ),
+            ("🏴\u{e0067}\u{e0062}\u{e007f}", "🏴\u{e0067}\u{e0062}\u{e007f}"),
+        ] {
+            assert_eq!(Claude.typed(prompt).unwrap(), typed, "{prompt:?}");
+        }
     }
 
     #[test]

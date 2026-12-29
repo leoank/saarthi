@@ -305,7 +305,8 @@ have yet; sending the prompt empties it everywhere, and what you write after tha
 of yours the same way. What happens when you send depends on the session:
 
 - **Under `saarthi run`**: the prompt is typed into the session's terminal, exactly as if
-  you had typed it. While Claude waits there for a permission or an answer, a prompt sent at
+  you had typed it: a tab goes in as four spaces, characters that nobody sees are left out, and a
+  prompt with a control character in it, which would be a key there, is refused. While Claude waits there for a permission or an answer, a prompt sent at
   once is refused, as its keys could be taken for the answer: answer first, or queue it.
   Switching the model or the mode is refused there too.
 - **Started from the app**: the prompt goes to the process's input as your next turn.

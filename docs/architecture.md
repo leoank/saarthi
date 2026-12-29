@@ -173,7 +173,9 @@ node's memory and goes when the session is next idle, one per turn. The app queu
 and `ctl` send at once, and the TUI shows the queue and can send or drop its first. What a harness cannot take yet
 (`Driver::takes`), as a prompt while Pi compacts, waits there too though nobody asked for it; the hub then gives the place
 after the turn that runs to wait from. A command that is over before the node looks holds up nothing: the turn that ended
-since says that it was taken.
+since says that it was taken. **What is typed at a terminal**
+is text and no keys (`Terminal::typed`): a control character is refused, line ends and tabs are made plain, and what nobody
+sees is left out, as Claude Code would keep such a prompt in its box and take the next one behind it ([[RUN-20261229-4d9kmr]]).
 
 **Resume** (`Resume`, ADR-0036, 0099) continues an ended session under its own id, always
 headless, on the node it ran on, in the directory its transcript belongs to, whatever directory
