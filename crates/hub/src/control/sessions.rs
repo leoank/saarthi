@@ -325,12 +325,7 @@ impl Hub {
     async fn may_prompt(&self, client: &Who, node: &str, id: &str, text: &str, headless: bool) -> Result<(), Status> {
         self.may_session(client, "Prompt", node, id, json!({})).await?;
         let Some(session) = self.db.session(node, id).await.map_err(internal)? else { return Ok(()) };
-        let origin = match session.launch() {
-            _ if headless => Origin::Spawned,
-            // Taken for the one where more is a command.
-            Launch::Unspecified => Origin::Wrapped,
-            launch => saarthi_harness::wire::origin(launch),
-        };
+        let origin = if headless { Origin::Spawned } else { came_to_be(&session) };
         let switches = saarthi_harness::named(&session.harness).map(|h| h.switches(text, origin));
         for switch in switches.unwrap_or_default() {
             match switch {
@@ -355,15 +350,27 @@ impl Hub {
         Ok(())
     }
 
+    /// A prompt as it goes to a session: to one at a terminal as text that has no keys in it, or why it cannot. Its node
+    /// looks as well, but one of before 0.33 does not.
+    async fn as_text(&self, node: &str, id: &str, text: String) -> Result<String, Status> {
+        let Some(session) = self.db.session(node, id).await.map_err(internal)? else { return Ok(text) };
+        let terminal = saarthi_harness::named(&session.harness).and_then(|h| h.terminal());
+        match terminal.filter(|_| came_to_be(&session) == Origin::Wrapped) {
+            Some(terminal) => terminal.typed(&text).map_err(Status::invalid_argument),
+            None => Ok(text),
+        }
+    }
+
     pub(crate) async fn send_prompt(
         &self,
         client: &Who,
         node: &str,
         id: &str,
         by: &Attempt,
-        out: Outgoing,
+        mut out: Outgoing,
     ) -> Result<CommandResult, Status> {
         self.may_prompt(client, node, id, &out.text, false).await?;
+        out.text = self.as_text(node, id, out.text).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
         let result = self.ask_by(client, by, node, id, action, COMMAND_TIMEOUT).await;
@@ -395,11 +402,12 @@ impl Hub {
         node: &str,
         id: &str,
         by: &Attempt,
-        then_prompt: Option<String>,
+        mut then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
-        if let Some(text) = &then_prompt {
-            self.may_prompt(client, node, id, text, false).await?;
+        if let Some(text) = then_prompt.take() {
+            self.may_prompt(client, node, id, &text, false).await?;
+            then_prompt = Some(self.as_text(node, id, text).await?);
         }
         self.ask_by(client, by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
@@ -671,6 +679,14 @@ impl Hub {
         };
         self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
         Ok(draft)
+    }
+}
+
+/// How a session came to be. One that does not say is taken for the one where more is a command.
+fn came_to_be(session: &Session) -> Origin {
+    match session.launch() {
+        Launch::Unspecified => Origin::Wrapped,
+        launch => saarthi_harness::wire::origin(launch),
     }
 }
 

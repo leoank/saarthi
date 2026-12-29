@@ -1481,6 +1481,13 @@ async fn a_prompt_that_acts_as_the_person_is_taken_from_the_person_alone() {
     let r = SetPolicyRequest { id: "for-ana".into(), text };
     h.asks(&h.owner, async |c| c.admin().set_policy(r).await).await.unwrap();
     send(&h.owner, &h.own, "/config verbose=true", Now).await.unwrap();
+
+    // Its keys the hub refuses itself: a node of before 0.33 would type them.
+    let mut h = h;
+    h.nodes.pop().unwrap().stop().await;
+    let r = SendRequest { session: typed, text: "abc\x15/plan".into(), ..Default::default() };
+    let e = h.asks(&h.ana, async |c| c.sessions().send(r).await).await.unwrap_err();
+    assert!(e.message().contains("control character"), "{e:?}");
     h.stop().await;
 }
 
