@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use saarthi_client::v2::Cursor;
 use saarthi_proto::event::v2::{Event, fact::Body};
@@ -29,14 +29,13 @@ use crate::{CoreError, Hub};
 const TAIL: u32 = 300;
 /// Only the last items go to the cache on disk.
 const KEPT: usize = 2000;
-/// A first open's stored items show at once when the stream has been quiet this long, so a
-/// list lands at the end instead of scrolling through the history as it arrives.
-const QUIET: Duration = Duration::from_millis(150);
-/// What one that was held already missed since comes at once as well, when it has come: what was missed comes in thousands of events a
-/// second and what is said now in tens, so it is over after two looks with no more than so many each. After the last at the latest.
+/// What a stream brings as it begins, the stored lines of a first open or what one that was held missed, shows in one piece, so
+/// that a list lands at its end and nobody draws a thousand times. It comes in thousands of events a second and what is said now
+/// in tens, so it is all there after two looks with no more than so many each.
 const LOOK: Duration = Duration::from_millis(50);
 const RUSH: u64 = 10;
-const CATCHES_UP: Duration = Duration::from_millis(1500);
+/// At the latest it shows so long after its first event.
+const HOLDS: Duration = Duration::from_millis(1500);
 
 /// A prompt sent from this client, shown until it is in the session's events.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -110,14 +109,12 @@ struct Inner {
     pending: Vec<Item>,
     /// An older page, not yet in the view.
     older: Vec<Item>,
-    /// A first open gathering its stored items until the stream goes quiet.
+    /// A first open that has nothing to show yet.
     loading: bool,
-    /// One that was held gathers what it missed, for as long; what is there of it stays to be read, and older pages may come.
-    catching_up: bool,
+    /// What arrives waits until all of it is there that a stream begins with.
+    gathers: bool,
     /// What else is to be told, as it stands after all that was gathered.
     latest: Latest,
-    /// The stream has begun to come.
-    heard: bool,
     /// Something came that the client was not told of.
     untold: bool,
     older_before: Option<u64>,
@@ -193,21 +190,65 @@ impl Feed {
         }
         let heard = i.conversation.push(&e);
         i.last_seq = e.seq;
-        i.heard = true;
         if let Some(usage) = &heard.usage {
             i.usage.clone_from(usage);
         }
         i.echo(&heard.items);
         let new = !heard.items.is_empty() || !heard.agents.is_empty();
-        let gathers = i.loading || i.catching_up;
-        let changed = new && !gathers;
+        let changed = new && !i.gathers;
         i.untold |= new && !changed;
         i.agents.extend(heard.agents.into_iter().map(|a| (a.id.clone(), a)));
         i.pending.extend(heard.items);
         i.latest.then(Latest { usage: heard.usage, context: heard.context, queue: heard.queue, model: heard.model });
-        let latest = if gathers { Latest::default() } else { std::mem::take(&mut i.latest) };
+        let latest = if i.gathers { Latest::default() } else { std::mem::take(&mut i.latest) };
         drop(i);
         if changed {
+            self.listener.on_changed();
+        }
+        latest.tell(&*self.listener);
+    }
+}
+
+/// Whether a stream begins with this: the first time, as it goes on after a link that broke, or as the hub reads its records anew.
+fn begins(e: &Event) -> bool {
+    e.facts.iter().any(|f| matches!(f.body, Some(Body::Before(_))))
+}
+
+/// Looks after what a stream begins with, until all of it is there.
+struct Gathering {
+    since: Instant,
+    looked: Instant,
+    seq: u64,
+    calm: u32,
+}
+
+impl Gathering {
+    fn new(i: &mut Inner) -> Self {
+        i.gathers = true;
+        Self { since: Instant::now(), looked: Instant::now(), seq: i.last_seq, calm: 0 }
+    }
+
+    /// Whether it is over: looked at by the clock, however much comes.
+    fn is_over(&mut self, feed: &Feed) -> bool {
+        if self.looked.elapsed() < LOOK {
+            return false;
+        }
+        self.looked = Instant::now();
+        let seq = feed.inner.lock().unwrap().last_seq;
+        self.calm = if seq.saturating_sub(self.seq) <= RUSH { self.calm + 1 } else { 0 };
+        self.seq = seq;
+        self.calm == 2 || self.since.elapsed() >= HOLDS
+    }
+}
+
+impl Feed {
+    /// What was gathered is told, in one.
+    fn tells(&self) {
+        let mut i = self.inner.lock().unwrap();
+        (i.gathers, i.loading) = (false, false);
+        let (untold, latest) = (std::mem::take(&mut i.untold), std::mem::take(&mut i.latest));
+        drop(i);
+        if untold {
             self.listener.on_changed();
         }
         latest.tell(&*self.listener);
@@ -268,14 +309,14 @@ impl OpenedSession {
     pub fn apply(&self) -> u32 {
         let (outdated, older, pending) = {
             let mut i = self.inner.lock().unwrap();
-            let gathers = i.loading || i.catching_up;
-            let pending = if gathers { Vec::new() } else { std::mem::take(&mut i.pending) };
-            // What the view holds goes when there is something in its place.
-            let outdated = !gathers && std::mem::take(&mut i.outdated);
-            (outdated, std::mem::take(&mut i.older), pending)
+            let pending = if i.gathers { Vec::new() } else { std::mem::take(&mut i.pending) };
+            // What the view holds goes when there is something in its place, and an older page of the new reading waits for that too.
+            let older = if i.gathers && i.outdated { Vec::new() } else { std::mem::take(&mut i.older) };
+            let outdated = !i.gathers && std::mem::take(&mut i.outdated);
+            (outdated, older, pending)
         };
         if outdated {
-            return self.view.replace(pending);
+            return self.view.replace([older, pending].concat());
         }
         if !older.is_empty() {
             self.view.push(older);
@@ -294,58 +335,46 @@ impl OpenedSession {
             let mut i = self.inner.lock().unwrap();
             i.stream = None;
             i.loading = i.last_seq == 0;
-            i.catching_up = !i.loading;
-            i.heard = false;
+            i.gathers = true;
             if i.loading {
                 i.pending.clear();
             }
             Cursor { seq: i.last_seq, reading: i.reading, ..Default::default() }
         };
-        let (gathered, tells) = (self.inner.clone(), listener.clone());
-        let since = tokio::time::Instant::now();
-        tokio::spawn(async move {
-            let (mut seen, mut calm) = (usize::MAX, 0);
-            let mut at = at.seq;
-            loop {
-                tokio::time::sleep(if at == 0 { QUIET } else { LOOK }).await;
-                let mut i = gathered.lock().unwrap();
-                if !i.loading && !i.catching_up {
-                    return;
-                }
-                let over = if i.loading {
-                    i.pending.len() == seen
-                } else {
-                    calm = if i.heard && i.last_seq.saturating_sub(at) <= RUSH { calm + 1 } else { 0 };
-                    at = i.last_seq;
-                    calm == 2 || since.elapsed() >= CATCHES_UP
-                };
-                if over {
-                    let tell = i.loading || i.untold;
-                    (i.loading, i.catching_up, i.untold) = (false, false, false);
-                    let latest = std::mem::take(&mut i.latest);
-                    drop(i);
-                    if tell {
-                        tells.on_changed();
-                    }
-                    return latest.tell(&*tells);
-                }
-                seen = i.pending.len();
-            }
-        });
         let read = hub.client().session(&self.session_id).events().agent(&self.agent).last(TAIL).beginnings();
         let mut events = if at.seq > 0 { read.after(at) } else { read }.follow();
         // The session may be dropped while its stream waits for more.
         let inner = Arc::downgrade(&self.inner);
         let mut i = self.inner.lock().unwrap();
         let stream = tokio::spawn(async move {
-            while let Some(event) = events.next().await {
+            let mut gathering: Option<Gathering> = None;
+            loop {
+                let event = tokio::select! {
+                    event = events.next() => Some(event),
+                    () = tokio::time::sleep(LOOK), if gathering.is_some() => None,
+                };
                 let Some(inner) = inner.upgrade() else { return };
+                let feed = Feed { inner, listener: listener.clone() };
                 match event {
-                    Ok(event) => Feed { inner, listener: listener.clone() }.on_event(event),
-                    Err(e) => {
-                        inner.lock().unwrap().stream = None;
-                        return listener.on_error(e.to_string());
+                    Some(Some(Ok(event))) => {
+                        if gathering.is_none() && (begins(&event) || feed.inner.lock().unwrap().gathers) {
+                            gathering = Some(Gathering::new(&mut feed.inner.lock().unwrap()));
+                        }
+                        feed.on_event(event);
                     }
+                    Some(over) => {
+                        feed.tells();
+                        feed.inner.lock().unwrap().stream = None;
+                        if let Some(Err(e)) = over {
+                            listener.on_error(e.to_string());
+                        }
+                        return;
+                    }
+                    None => {}
+                }
+                if gathering.as_mut().is_some_and(|g| g.is_over(&feed)) {
+                    gathering = None;
+                    feed.tells();
                 }
             }
         });
@@ -356,7 +385,7 @@ impl OpenedSession {
     pub fn stop(&self) {
         let mut i = self.inner.lock().unwrap();
         i.stream = None;
-        (i.loading, i.catching_up) = (false, false);
+        (i.loading, i.gathers) = (false, false);
     }
 
     pub fn streaming(&self) -> bool {
@@ -377,10 +406,15 @@ impl OpenedSession {
             i.older_loading = true;
             Cursor { seq: before, reading: i.reading, ..Default::default() }
         };
+        let reading = at.reading;
         let page = hub.older(&self.session_id, &self.agent, at, TAIL).await;
         let mut i = self.inner.lock().unwrap();
         i.older_loading = false;
         let page = page?;
+        // The hub has read the records anew meanwhile: this is of what goes, and there is another place to go on from.
+        if i.reading != reading {
+            return Ok(false);
+        }
         let after = page.first().map_or(0, |e| e.seq);
         i.older_before = Some(after + 1);
         i.older_more = after > 0;
@@ -638,7 +672,7 @@ mod tests {
         feed.on_event(begins(0, 0));
         feed.on_event(says(1, Role::User, "one"));
         s.apply();
-        s.inner.lock().unwrap().catching_up = true;
+        s.inner.lock().unwrap().gathers = true;
         feed.on_event(begins(0, 1));
         for seq in 1..=9 {
             feed.on_event(says(seq, Role::Assistant, "anew"));
@@ -652,18 +686,36 @@ mod tests {
         }
         let told = s.inner.lock().unwrap().latest.usage.clone().unwrap();
         assert_eq!(told, s.usage(), "of all of it");
-        s.inner.lock().unwrap().catching_up = false;
+        s.inner.lock().unwrap().gathers = false;
         s.apply();
         assert_eq!(s.view.items_len(), 9);
+    }
+
+    /// Somebody scrolls up while the hub's new reading comes: the older page of it is not lost with what goes.
+    #[test]
+    fn an_older_page_waits_for_the_reading_that_it_is_of() {
+        let (s, feed) = open(None);
+        feed.on_event(begins(5, 0));
+        feed.on_event(says(6, Role::User, "as it was"));
+        s.apply();
+        s.inner.lock().unwrap().gathers = true;
+        feed.on_event(begins(5, 1));
+        feed.on_event(says(6, Role::User, "anew"));
+        s.inner.lock().unwrap().older = Conversation::default().push(&says(3, Role::User, "before it")).items;
+        s.apply();
+        assert_eq!(s.view.rows(0, 9).iter().map(|r| r.item.text.as_str()).collect::<Vec<_>>(), ["as it was"]);
+        s.inner.lock().unwrap().gathers = false;
+        s.apply();
+        assert_eq!(s.view.last_items(9).iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["before it", "anew"]);
     }
 
     #[test]
     fn a_page_of_older_items_goes_above_and_a_first_open_gathers_until_quiet() {
         let (s, feed) = open(None);
-        s.inner.lock().unwrap().loading = true;
+        s.inner.lock().unwrap().gathers = true;
         feed.on_event(says(10, Role::User, "late"));
         assert_eq!(s.apply(), 0, "a first open's items wait while it loads");
-        s.inner.lock().unwrap().loading = false;
+        s.inner.lock().unwrap().gathers = false;
         s.inner.lock().unwrap().older = Conversation::default().push(&says(1, Role::User, "early")).items;
         s.apply();
         assert_eq!(s.view.rows(0, 9).iter().map(|r| r.item.seq).collect::<Vec<_>>(), vec![1, 10]);
