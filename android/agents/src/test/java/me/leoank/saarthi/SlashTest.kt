@@ -136,6 +136,24 @@ class SlashTest {
         assertEquals("/compact " to "<what>", menu.hint)
     }
 
+    /** Their small letters are of another length than they are, or a letter of theirs is of several signs. */
+    @Test
+    fun aNameInAnyScriptIsPutOnTheLineAsItIs() {
+        val names = listOf("\u212a\u0130\u0130x", "\u0938\u093e\u0930\u0925\u0940", "\ud83d\ude80-ship", "same", "same").map { CommandInfo(it, "", "<what>", CommandOf.PERSON) }
+        box({ CommandList(names, "") }) {
+            type("/")
+            assertEquals(names.map { it.name }, lines)
+            for (c in names) {
+                type("/"); type("/" + c.name.take(1))
+                val put = menu.pick(c)
+                assertEquals("/${c.name} ", put)
+                type(put)
+                assertFalse(menu.open)
+                assertEquals(put to "<what>", menu.hint)
+            }
+        }
+    }
+
     @Test
     fun itGoesWhenSomethingNeedsThePersonAndDoesNotComeMeanwhile() = box {
         type("/")

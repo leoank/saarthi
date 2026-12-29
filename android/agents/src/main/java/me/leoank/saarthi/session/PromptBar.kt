@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
@@ -272,8 +273,9 @@ internal fun PromptBar(
                         }
                     },
                 ).also { slash?.hint?.takeIf { it.first == field.text }?.let { (name, what) ->
-                    // Behind the cursor, which has the cell after the name.
-                    Words(what, Modifier.padding(start = with(LocalDensity.current) { (LETTER * (name.length + 1)).sp.toDp() } + 4.dp), color = p.textDim)
+                    // Behind the cursor, which has the cell after the name. That is as wide as it is drawn: not each letter of every script has a cell.
+                    val wide = rememberTextMeasurer().measure(name, Type.Text, softWrap = false).size.width
+                    Words(what, Modifier.padding(start = with(LocalDensity.current) { wide.toDp() + LETTER.sp.toDp() } + 4.dp), color = p.textDim)
                 } }
             }
         }

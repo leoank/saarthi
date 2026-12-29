@@ -153,7 +153,8 @@ private fun Slashes(menu: SlashMenu, pick: (String) -> Unit) {
     val lines = menu.lines
     LazyColumn(Modifier.fillMaxSize().there { menu.open }, state = menu.list) {
         if (lines?.isEmpty() == true) item { Lines(Modifier.fillMaxWidth(), foot = 21.dp, hang = true) { Line(Modifier.step(31.dp)) { Words("No command has that in its name.", color = p.textDim) } } }
-        items(lines.orEmpty(), key = { it.of.name + it.name }) { c -> Command(c) { pick(menu.pick(c)) } }
+        // Without a key: two may be called the same, and a list ends the app over that.
+        items(lines.orEmpty()) { c -> Command(c) { pick(menu.pick(c)) } }
     }
 }
 
