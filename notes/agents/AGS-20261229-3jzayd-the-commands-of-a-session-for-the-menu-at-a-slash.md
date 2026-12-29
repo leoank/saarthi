@@ -18,5 +18,13 @@ author: agent:claude
 ---
 
 ## Task
+"Build the menu for the next version" (the owner): who types `/` in the box of the terminal or the app sees the commands that this session's agent takes. This is all of it below the screens; those come once the owner has picked how they look.
 
 ## What happened
+- [[EXP-20261229-3jbtdk]], three parts for Claude Code and one for Pi. The list is there for the asking at any time. H4, on which the building was to rest most, was wrong for the better.
+- Surprise: one session never had what was added, and I took the question for its cause. Two more tries say it was not that; why is not known.
+- Surprise: Claude Code lists a server's prompt by a name that does not work when it is typed.
+- ADR-0119, then `Sessions.Commands` from the driver to the client, then the menu's rules in the core.
+- A mistake, mended before it was committed: my test took the name of `crates/hub/tests/commands.rs`, which was there. It is `slash.rs`.
+- Tried through a hub and a node of my own with the real Claude Code, before a turn and in one, and the picked skill was run; with the real Pi in `pi.rs`.
+- Not tried: Linux, the app's build with the new calls, a plugin's commands of Claude Code (their `source` is a guess), a session in a sandbox.
