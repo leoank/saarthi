@@ -371,7 +371,7 @@ pub(super) fn preview(
             s.preview_max.set(0);
             // Until its conversation comes: the latest reply the hub knows.
             let mut lines = vec![
-                Line::from(if previewed.is_some() { "its conversation, coming…" } else { "Claude's latest reply" })
+                Line::from(if previewed.is_some() { "its conversation, coming…" } else { "its latest reply" })
                     .ink(t::dim()),
             ];
             lines.extend(sess.last_reply.lines().map(|l| Line::from(l.to_string())));

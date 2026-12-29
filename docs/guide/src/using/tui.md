@@ -60,7 +60,7 @@ seconds, so the accounts stay in sight.
   when, its account and the tokens it used under each account that served it, permission
   mode and labels, the requests it is waiting on, its running
   shells with their whole commands, then the end of its conversation as the open
-  session draws it, followed live while the cursor rests on it, and the prompt Claude
+  session draws it, followed live while the cursor rests on it, and the prompt it
   suggests next. → or `l` gives the preview the keys: ↑↓, PgUp PgDn, Home and End scroll the
   conversation, ← `h` or Esc go back to the list. The list keeps its own width beside it. `v` hides the preview and shows it again.
 - **History**: every session the hub holds, newest first under the day it started, a
@@ -159,8 +159,8 @@ words*, or *by the window's size*; what you chose is kept for the next start (in
 
 As in Claude Code you type straight into the box at the bottom and Enter sends; with the
 box empty, Enter folds or opens the row under the cursor. While a request of the session's
-waits, it is asked there instead: what Claude wants to do, with *1 Yes* and *2 No, and tell
-Claude what to do differently*; a question of Claude's shows every option with its
+waits, it is asked there instead: what the agent wants to do, with *1 Yes* and *2 No, and say
+what to do differently*; a question shows every option with its
 description and *Type your own answer* after them, as Claude Code asks it (↑↓ and Enter, or
 an option's number; type on the last line for your own words). A question still open after
 the node stopped holding it (nine minutes, a keystroke at its terminal, a restart) shows in
@@ -183,7 +183,7 @@ after a question. The last five thousand lines are kept. How it goes on, and its
 **Agents.** Where Claude starts an agent, the line says what for and how that agent stands: `⊕` *works* or
 *waits*, `◦` *reported*, `×` *failed* or *limit reached*, `■` *stopped*. What an agent sends Claude is after
 `←`, what Claude sends it after `→`, each with the agent's name and its first lines; Enter shows the rest.
-The arrows are the same in the agent's own conversation: *→ Claude asked*, *← Its report*. None of it is a
+The arrows are the same in the agent's own conversation: *→ The session asked*, *← Its report*. None of it is a
 prompt of yours. While any works, a table of them stands over the talk, those at work first, each with what it
 does or came to and for how long, and in a wider window its tokens, model and kind. What it has no room for is counted. Ctrl-A goes
 into the table, or shows it when all are done; there ↑↓ picks, and Enter on an agent, or on the line it was started at,
@@ -260,7 +260,7 @@ screen rows: the list beside the preview comes along. The keys copy without it, 
 terminal's clipboard (OSC 52), which reaches the clipboard of the machine you sit at over
 ssh too:
 
-- In the preview (after →), `y` copies Claude's latest reply; over a shell's output
+- In the preview (after →), `y` copies the latest reply; over a shell's output
   (Ctrl-B, Enter), `y` copies all of it and `Y` its command. In an open session, where letters go into the
   prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
   (Markdown), or a tool call with what it returned. On the line of a turn's time and tokens it is the
@@ -290,7 +290,7 @@ at once.
 | | `P` | the project the session is of (see *Projects*) |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
-| | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` opens it in your editor; ← `h` or Esc back to the list |
+| | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies the latest reply, `V` opens it in your editor; ← `h` or Esc back to the list |
 | | `t` | move the session to another of the hub's accounts, from its next request (Ctrl-T in it) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select. An answer that was not taken stands there again, and so does what you wrote to a denial |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, a pasted text goes in whole with its lines, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
@@ -303,7 +303,7 @@ at once.
 | | ↑↓ | a row; through a row taller than the window, a line; above the first row, older lines come in |
 | | PgUp PgDn, Home End | ten rows; the top, the end (following it again) |
 | | Ctrl-P, Ctrl-N | your previous or next prompt |
-| | Ctrl-C | interrupt Claude's turn (a terminal session needs `saarthi run`) |
+| | Ctrl-C | interrupt its turn (a terminal session needs `saarthi run`) |
 | | Ctrl-X | end the session, after a `y` |
 | | (what cannot be done) | a key for something the session does not take from here, such as an interrupt, another mode or another model for a plain `claude`, says so |
 | | Ctrl-O | switch the model it replies with (↑↓: a line's newest, or any model that its account, or its agent on that machine, has) and its thinking effort (←→: those the model takes). Where they cannot be listed it says why, and a line takes a model's name. Under them is every permission mode that the session can be switched to while it runs, with *bypass* where that is one of them: it asks once more before every tool runs unasked |
@@ -315,7 +315,7 @@ at once.
 | | Ctrl-A | its agents: ↑↓ pick, Enter one's conversation (`[` `]` the agent before or after, Esc back) |
 | | Ctrl-B | the shells that Claude runs in the background: ↑↓ pick, Enter the page of one, `s` stop it after a `y`, `Y` copy its command, Esc back. On a page: ↑↓ PgUp PgDn Home End scroll, `/` find, `!` the first error, `y` copy, `V` select lines, `e` the whole command, `[` `]` the shell before and after, `r` ask again where it could not be read |
 | | Ctrl-U, Ctrl-K | send the first queued prompt now, or drop it |
-| | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to tell Claude); while there is more of it than the box has, PgDn and PgUp read it, and Yes waits for its end |
+| | ↑↓ or 1 2, Enter | in a request's box: choose, decide (No asks what to do instead); while there is more of it than the box has, PgDn and PgUp read it, and Yes waits for its end |
 | | `?` (box empty) | the keys; typed into the box when it has text |
 | | Esc | back to the dashboard; Ctrl-Q quits |
 | History | ↑↓, PgUp PgDn | move; past the last loads older sessions |

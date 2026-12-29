@@ -199,7 +199,7 @@ fn block() -> Block<'static> {
 
 /// Why there are none to show: the hub has none, or they could not be read.
 fn no_accounts(s: &State) -> &str {
-    s.no_accounts.as_deref().unwrap_or("No Claude accounts on the hub")
+    s.no_accounts.as_deref().unwrap_or("No accounts on the hub")
 }
 
 /// The accounts' use; with little room when each window resets goes first, then the days its token has.

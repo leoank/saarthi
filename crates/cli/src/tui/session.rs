@@ -367,7 +367,7 @@ fn whose(i: &Item, agents: &[Agent], of: Option<&str>) -> (&'static str, String)
         (Sender::Agent, _) => ("← ", name(&m.agent)),
         (Sender::Parent, Some(own)) if m.agent == own => {
             let by = agents.iter().find(|a| a.id == own).and_then(|a| agents.iter().find(|b| b.id == a.parent));
-            ("→ ", by.map_or("Claude asked".into(), |b| format!("{} asked", b.name)))
+            ("→ ", by.map_or("The session asked".into(), |b| format!("{} asked", b.name)))
         }
         (Sender::Parent, _) => ("→ ", name(&m.agent)),
     }
@@ -940,7 +940,7 @@ fn asked_to_allow(p: &PendingInfo, width: usize) -> Vec<Line<'static>> {
             // A line that is only wrapped has no number, and so is not taken for one of its own.
             AskedKind::What if l.number > 0 => (format!("{:>digits$} ", l.number), t::dim()),
             AskedKind::Input => (format!("  {}: ", l.name), t::soft()),
-            AskedKind::About => ("  Claude: ".into(), t::dim()),
+            AskedKind::About => ("  it says: ".into(), t::dim()),
             _ => ("  ".into(), t::dim()),
         };
         let pieces = match l.kind {
@@ -1053,7 +1053,7 @@ fn words(
         let mut lines = read_to_allow(&sc.asked, &p.id, asked_to_allow(p, inner), inner, room);
         let seen = sc.asked.borrow().seen.is_some();
         lines.push(Line::from(""));
-        for (k, text) in ["Yes", "No, and tell Claude what to do differently"].iter().enumerate() {
+        for (k, text) in ["Yes", "No, and say what to do differently"].iter().enumerate() {
             let on = sc.choice.min(1) == k;
             let (text, ink) = match k == 0 && !seen {
                 true => ("Yes, once the rest was seen", t::dim()),
@@ -1665,7 +1665,7 @@ mod tests {
         let off = PendingInfo { sandbox_off: true, about: "Look".into(), ..bash("ls") };
         let off = asks(&off);
         assert!(off[0].contains("sandbox is off") && off[1] == "Allow Bash without its sandbox?", "{off:?}");
-        assert_eq!(off[3], "  Claude: “Look”");
+        assert_eq!(off[3], "  it says: “Look”");
         // One long line is as many of the pane, none of them with a number of its own.
         assert_eq!(asks(&bash(&"x".repeat(90))).concat().matches('x').count(), 90);
 

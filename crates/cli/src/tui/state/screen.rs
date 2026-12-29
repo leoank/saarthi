@@ -275,14 +275,14 @@ impl State {
             Key::Ctrl('s') => return self.trust_of(node, &session),
             Key::Ctrl('g') => return (self.ask_project(vec![(node, session)]), None),
             Key::Ctrl('a') if sc.agents.is_empty() => {
-                self.say("Claude started no agents in it", false);
+                self.say("it started no agents", false);
                 return (Mode::Normal, None);
             }
             Key::Ctrl('a') => return (Mode::Agents { at: 0 }, None),
             // Its background shells, as Claude Code lists them.
             Key::Ctrl('b') => {
                 if self.tasks(&session).is_empty() {
-                    self.say("Claude runs no shells in the background for it", false);
+                    self.say("it runs no shells in the background", false);
                     return (Mode::Normal, None);
                 }
                 return (Mode::Tasks { node, session, at: 0 }, None);

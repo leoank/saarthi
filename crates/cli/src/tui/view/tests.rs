@@ -947,7 +947,7 @@ fn each_state_of_a_session_is_told_at_the_prompt_at_every_size() {
                 };
                 s.apply(Change::PendingOpened { pending });
             },
-            &["needs you 1m 0s", "Allow Bash?", "2  No, and tell"],
+            &["needs you 1m 0s", "Allow Bash?", "2  No, and say"],
         ),
         (
             "a question",
@@ -960,7 +960,7 @@ fn each_state_of_a_session_is_told_at_the_prompt_at_every_size() {
                 };
                 s.screen.as_mut().unwrap().open_question = Some(vec![q]);
             },
-            &["Claude asks", "Which clock?", "2  Mine", "3  Type your own"],
+            &["a question", "Which clock?", "2  Mine", "3  Type your own"],
         ),
         (
             "a paste and a queue",
@@ -1055,7 +1055,7 @@ fn an_agent_s_conversation_is_read_and_the_next_is_a_key_away() {
     }
     assert!(!screen.contains("type a prompt"), "{screen}");
     // The arrows are the talk's: to the agent, and from it.
-    for want in ["→ Claude asked", "← It wrote", "← Its report"] {
+    for want in ["→ The session asked", "← It wrote", "← Its report"] {
         assert!(screen.contains(want), "{want:?} missing from\n{screen}");
     }
     assert_eq!(s.key(Key::Char('x')), None);
@@ -1168,14 +1168,14 @@ fn the_hindi_hangs_from_the_headings_only_where_the_terminal_draws_it() {
 #[test]
 fn what_only_the_hub_has_is_said_to_be_there_while_it_is_away() {
     let mut s = State::new("this machine's node");
-    assert!(text(&s, 100, 24).contains("No Claude accounts on the hub"));
+    assert!(text(&s, 100, 24).contains("No accounts on the hub"));
     let why = "the hub is away: accounts are its own";
     s.no_accounts = Some(why.into());
     s.stats.error = Some("the hub is away: statistics are its own".into());
     for (tab, says) in [(Tab::Agents, why), (Tab::Accounts, why), (Tab::Stats, "statistics are its own")] {
         s.tab = tab;
         let screen = text(&s, 100, 24);
-        assert!(screen.contains(says) && !screen.contains("No Claude accounts"), "{screen}");
+        assert!(screen.contains(says) && !screen.contains("No accounts"), "{screen}");
     }
 }
 

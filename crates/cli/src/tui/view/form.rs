@@ -121,7 +121,7 @@ pub(super) fn form_overlay(f: &mut Frame, s: &State, form: &NewForm) {
     if form.fork.is_some() {
         lines.push(
             Line::from(
-                "Its conversation, with its paths moved here and its project memory; tell Claude what else changed.",
+                "Its conversation, with its paths moved here and its project memory; tell it what else changed.",
             )
             .ink(t::dim()),
         );

@@ -424,7 +424,7 @@ pub const WORDS: [Word; 14] = [
     word("आज्ञा", 4, "needs you"),
     word("कार्यरत", 5, "working"),
     word("परिणाम", 5, "ready"),
-    word("प्रश्न", 4, "Claude asks"),
+    word("प्रश्न", 4, "a question"),
     word("निर्देश", 4, "your prompt"),
     word("इतिहास", 5, "history"),
     word("यंत्र", 3, "machines"),

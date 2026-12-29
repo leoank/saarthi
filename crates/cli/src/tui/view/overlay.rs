@@ -58,7 +58,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let hint = if matches!(purpose, Purpose::Prompt { .. }) { "what next?" } else { "" };
             let (word, title) = match purpose {
                 Purpose::Prompt { .. } => (Some(t::YOUR_PROMPT), "your prompt"),
-                Purpose::Deny { .. } => (None, "deny, with a message for Claude (optional)"),
+                Purpose::Deny { .. } => (None, "deny, and say what to do instead (optional)"),
                 Purpose::Search => (Some(t::HISTORY), "search every session"),
                 Purpose::Expiry { .. } => (Some(t::ACCOUNTS), "token expires on (YYYY-MM-DD, or clear)"),
                 Purpose::Labels { .. } => (None, "labels: key=value sets one, -key takes it off"),
@@ -105,7 +105,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
                 width.saturating_sub(4) as usize,
             );
             let height = lines.len() as u16 + 1;
-            popup(f, s, Some(t::ASKS), "Claude asks", lines, width, height);
+            popup(f, s, Some(t::ASKS), "a question", lines, width, height);
         }
         Mode::Model { session, at, effort, typed, modes, .. } => {
             model_overlay(f, s, session, (*at, *effort, typed), *modes)
@@ -145,7 +145,7 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
             let lines = vec![
                 Line::from(title).ink(t::strong()),
                 Line::from(""),
-                Line::from("The hub forgets it for good; Claude Code's own transcript on its machine stays.")
+                Line::from("The hub forgets it for good; the agent's own transcript on its machine stays.")
                     .ink(t::soft()),
             ];
             popup(f, s, None, "delete this session?", lines, 70, 6);

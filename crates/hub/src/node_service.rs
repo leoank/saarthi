@@ -758,7 +758,13 @@ async fn asked(hub: &Hub, node_id: &str, name: &str, p: PendingRequest) -> Resul
     if said(hub, node_id, &p.session_id, p.created_ms, v2::fact::Body::Request(wire::request(&p))).await? {
         let of = hub.db.sessions_of(std::slice::from_ref(&p.session_id)).await?;
         let harness = of.first().map(|k| k.session.harness.as_str()).unwrap_or_default();
-        hub.notifier.pending(name, node_id, harness, &p, "Claude");
+        let by = match harness {
+            "" | "claude-code" => "Claude",
+            "pi" => "Pi",
+            "codex" => "Codex",
+            other => other,
+        };
+        hub.notifier.pending(name, node_id, harness, &p, by);
         publish(hub, update::Body::Pending(PendingOnNode { node_id: node_id.to_string(), request: Some(p) }));
     }
     Ok(())

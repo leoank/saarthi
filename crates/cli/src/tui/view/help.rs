@@ -45,7 +45,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("v", "hide or show the preview of the session under the cursor"),
             (
                 "→, l",
-                "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, y copies Claude's latest reply, V opens it in $EDITOR, ← h esc back",
+                "the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, y copies the latest reply, V opens it in $EDITOR, ← h esc back",
             ),
             ("t", "move the session to another of the hub's accounts, from its next request (as ctrl-t in it)"),
         ],
@@ -99,12 +99,12 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ),
             ("esc", "back to the dashboard, what is typed kept as the draft"),
             ("ctrl-l", "clear what is typed"),
-            ("tab", "with the box empty, take the prompt Claude Code suggests"),
+            ("tab", "with the box empty, take the prompt that it suggests"),
             ("⏎", "with the box empty, fold or open the row under the cursor"),
             ("↑↓", "a row; through a row taller than the window, a line"),
             ("PgUp PgDn", "ten rows · Home the top (older lines come in) · End the end"),
             ("ctrl-p / ctrl-n", "your previous or next prompt"),
-            ("ctrl-c", "interrupt Claude (a terminal session needs saarthi run)"),
+            ("ctrl-c", "interrupt its turn (a terminal session needs saarthi run)"),
             ("ctrl-x", "end the session, after a y"),
             ("ctrl-e", "edit the prompt in $VISUAL or $EDITOR; the box is kept on the hub as the session's draft"),
             (
@@ -141,7 +141,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "A request or a question",
         &[
-            ("↑↓, 1 2, y n", "choose; ⏎ decides (No asks what to tell Claude)"),
+            ("↑↓, 1 2, y n", "choose; ⏎ decides (No asks what to do instead)"),
             ("a number", "pick an answer; space ticks one of a multi-select"),
             ("typing", "on Type your own answer: the answer; ⏎ moves on and sends after the last"),
         ],
@@ -162,7 +162,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Copying",
         &[
-            ("y", "in the preview: Claude's latest reply; on a shell's page: all that it wrote (Y: its command)"),
+            ("y", "in the preview: the latest reply; on a shell's page: all that it wrote (Y: its command)"),
             ("V", "the same text in $VISUAL or $EDITOR (ctrl-v in an open session, for the row under the cursor)"),
             ("", "copied by the terminal's clipboard (OSC 52), through ssh and tmux; tmux needs set-clipboard on"),
         ],
