@@ -68,6 +68,8 @@ def plan(said):
         steps = [s.strip() for s in re.sub(r"\s*</?[a-z_-]+>\s*$", "", said[at][1].split("do:", 1)[1].strip()).split(";;")]
         n = sum(who == "assistant" for who, _ in said[at:])
         step = steps[n] if n < len(steps) else "echo"
+    if "Additional focus: SLOWLY" in said[-1][1]:  # `/compact SLOWLY` of Pi's
+        return {"fail": None, "think": "", "say": "a summary", "tools": [], "secs": 5, "input": 100, "step": "a summary"}
     key, r = f"{at} {step}", {"fail": None, "think": "", "say": "", "tools": [], "secs": 0, "input": 100 * len(said), "step": step}
     while m := re.match(r"(fail|think|big) ([^|]*)\|\s*(.*)", step, re.S):
         what, arg, step = m.groups()

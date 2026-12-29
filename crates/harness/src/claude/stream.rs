@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{agents, tasks};
 use crate::fact::{Body, Mark, Reason, Status, Window};
-use crate::{Answer, Answering, Control, Driver, Sent, Signal};
+use crate::{Answer, Answering, Control, Driver, Sent, Signal, Takes};
 
 /// What an answer is to be read as.
 enum Asked {
@@ -94,17 +94,18 @@ fn fact(body: Body) -> Signal {
 impl Driver for Stream {
     /// These begin another session in the same process, which has its own id and its own file ([[EXP-20261229-26appq]]):
     /// what is said from then on would be of a session that nobody here knows.
-    fn refuses(&self, prompt: &str) -> Option<String> {
-        let name = prompt.split_whitespace().next().filter(|_| prompt.starts_with('/'))?;
-        ["/clear", "/reset", "/new"]
-            .contains(&name)
-            .then(|| format!("{name} would leave this session for a new one, so it was not sent: start a new session"))
+    fn takes(&self, prompt: &str) -> Takes {
+        let name = prompt.split_whitespace().next().filter(|_| prompt.starts_with('/')).unwrap_or_default();
+        if !["/clear", "/reset", "/new"].contains(&name) {
+            return Takes::Now;
+        }
+        Takes::Never(format!("{name} would leave this session for a new one, so it was not sent: start a new session"))
     }
 
     fn encode(&mut self, control: Control) -> Result<Sent, String> {
         Ok(match control {
             Control::Prompt(text) => {
-                if let Some(why) = self.refuses(text) {
+                if let Takes::Never(why) = self.takes(text) {
                     return Err(why);
                 }
                 let line = json!({"type": "user", "message": {"role": "user", "content": text}});

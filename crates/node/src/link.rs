@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use saarthi_harness::{Origin, wire};
+use saarthi_harness::{Origin, Takes, wire};
 use saarthi_proto::MESSAGE_MOST;
 use saarthi_proto::event::v1::PendingKind;
 use saarthi_proto::event::v2::{self, RecordKind, fact::Body as Said};
@@ -678,16 +678,16 @@ pub(crate) async fn act(
         Some(command::Action::AnswerQuestion(a)) => answer_question(&controls, pending, cmd, a, by).await,
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(Refusal::invalid(e)),
-            Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
-                match spawner.refuses(id, &text).await {
-                    Some(why) => Err(Refusal::invalid(why)),
-                    None => {
-                        queued = queue.push(id, &text).await;
-                        Ok(String::new())
-                    }
+            Ok(text) => match spawner.takes(id, &text).await {
+                Takes::Never(why) => Err(Refusal::invalid(why)),
+                Takes::Now if !(p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some())) => {
+                    controls.of(id, by).await.prompt(&text).await
                 }
-            }
-            Ok(text) => controls.of(id, by).await.prompt(&text).await,
+                _ => {
+                    queued = queue.push(id, &text).await;
+                    Ok(String::new())
+                }
+            },
         },
         Some(command::Action::SetModel(m)) if !sessions.harness_of(id).await.accepts(&m.model, &m.effort) => {
             Err(Refusal::invalid(format!("not a model or effort Claude Code takes: {:?} {:?}", m.model, m.effort)))
@@ -757,7 +757,21 @@ pub(crate) async fn act(
                 Ok("it was no longer queued".into())
             }
         },
-        Some(command::Action::Interrupt(i)) => controls.of(id, by).await.interrupt(i.then_prompt.as_deref()).await,
+        Some(command::Action::Interrupt(i)) => {
+            let (it, then) = (controls.of(id, by).await, i.then_prompt.as_deref());
+            match spawner.takes(id, then.unwrap_or_default()).await {
+                Takes::Never(why) => Err(Refusal::invalid(why)),
+                Takes::Now => it.interrupt(then).await,
+                // What is broken off is not over at once.
+                Takes::Later => {
+                    let done = it.interrupt(None).await;
+                    if let (Ok(_), Some(text)) = (&done, then.filter(|t| !t.trim().is_empty())) {
+                        queued = queue.push_first(id, text).await;
+                    }
+                    done
+                }
+            }
+        }
         // Nothing of it runs here: the node restarted since, or it was never this node's.
         Some(command::Action::Kill(_)) if sessions.pid(id).await.is_none() => {
             gone = true;

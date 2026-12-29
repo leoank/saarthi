@@ -38,6 +38,7 @@ They say what the code does.
 - When the session comes to wait for a person meanwhile, stderr says for what. With `--until request` that ends the wait, with exit code 7. It says too when the hub is not heard, and when it is back: the wait goes on by itself.
 - `send --queue` waits until the session is idle, `send --interrupt` comes in place of what it does. Plain `send` reaches a session at work at its next step.
   `--queue` goes without `--wait`: nobody can say yet which turn will be that prompt's.
+  Where a prompt cannot go in, as while Pi compacts, `send` queues it by itself and says `queued`; `--wait` then waits for what comes after the turn that runs.
 - `fork <session> --to <node> <dir> "…"` starts another one with what was said in this one; without `--to` it is where the first ran. See [Forking](sessions.md#forking-a-session-onto-another-machine).
 - **Nothing is done twice.** An answer that is lost is asked for again by itself. For a script that may be begun again, `--request-id nightly-2026-12-26` is the same session however often it is started within a day.
   The same id with another prompt, place or option is refused, and nothing is done.

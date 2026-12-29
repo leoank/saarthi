@@ -329,7 +329,8 @@ pub(super) fn send(hub: &Arc<Hub>, state: &mut State, action: Action, tx: &mpsc:
         let answer = async {
             Ok(match action.clone() {
                 Action::Prompt { session, text, .. } => {
-                    noted("sent", hub.prompt(session, text, SendWhen::Now, Vec::new(), id).await?.note)
+                    let sent = hub.prompt(session, text, SendWhen::Now, Vec::new(), id).await?;
+                    noted(if sent.queued { QUEUED } else { "sent" }, sent.note)
                 }
                 Action::Resume { node, session, prompt, account } => {
                     let r = hub.resume(session, prompt, String::new(), account, id).await?;
@@ -388,6 +389,9 @@ fn short(session: &str) -> &str {
     &session[..session.len().min(8)]
 }
 
+/// It cannot go in while what runs is not over, and stands in the queue.
+const QUEUED: &str = "queued: it goes when this is over";
+
 /// It was sent, and nobody said how it went.
 pub(super) const NO_ANSWER: &str = "no answer came, so it may have arrived";
 
@@ -411,7 +415,7 @@ impl From<CoreError> for Said {
 
 /// How something sent went, put where it was typed. A prompt that was taken shows as sent until the transcript has it.
 pub(super) fn went(open: &Open, state: &mut State, action: Action, got: Result<String, String>) {
-    let ok = got.is_ok();
+    let ok = got.as_ref().is_ok_and(|how| !how.starts_with(QUEUED));
     let sent = action.prompt().and_then(|(key, _)| Some((state.drafts.get(&key)?.sent_ms(), key)));
     state.went(&action, got);
     let own = open.under.as_ref().or(open.session.as_ref());

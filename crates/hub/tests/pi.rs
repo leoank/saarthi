@@ -623,6 +623,82 @@ async fn a_command_of_pis_own_is_done_or_refused_and_never_said_to_the_model() {
     laptop.stop().await;
 }
 
+/// Until this is said in the conversation.
+async fn says(s: &saarthi_client::Session, text: &str) {
+    soon(async {
+        while !s.items().all().await.unwrap().iter().any(|i| i.text == text) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+}
+
+/// A compaction and what cannot go beside it wait in the queue that everybody sees, so that each is waited for by itself
+/// and none is lost by an interrupt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_compaction_has_its_place_among_the_turns_of_a_session() {
+    let laptop = Laptop::start().await;
+    let keeps = serde_json::json!({"compaction": {"enabled": true, "keepRecentTokens": 20, "reserveTokens": 100}});
+    std::fs::write(laptop.home.join("pi/agent/settings.json"), keeps.to_string()).unwrap();
+    let long = |n: usize| format!("do: say {}{n}", "a long answer about nothing ".repeat(40));
+    let mut s = soon(laptop.starts(&long(1)).into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    soon(s.send(long(2)).into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+
+    soon(s.send("do: slow 2 the running turn").into_future()).await.unwrap();
+    let mut two = s.clone();
+    assert!(soon(two.send("/compact").into_future()).await.unwrap().queued.is_some());
+    assert!(soon(s.wait()).await.unwrap().reply.starts_with("the running turn"));
+    let turn = soon(two.wait()).await.unwrap();
+    assert_eq!((turn.end, turn.reply.as_str()), (Reason::Done, "Compacted"), "{turn:?}");
+    // Pi does not say by which model it was done.
+    assert_eq!(s.get().await.unwrap().model, "anthropic/claude-sonnet-5-6");
+
+    for n in 3..5 {
+        soon(s.send(long(n)).into_future()).await.unwrap();
+        soon(s.wait()).await.unwrap();
+    }
+    soon(s.send("/compact SLOWLY").into_future()).await.unwrap();
+    says(&s, "/compact SLOWLY").await;
+    let mut two = s.clone();
+    assert!(soon(two.send("do: say beside it").into_future()).await.unwrap().queued.is_some());
+    s.interrupt().await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Interrupted);
+    assert_eq!(soon(two.wait()).await.unwrap().reply, "beside it");
+    soon(s.send("/compact SLOWLY").into_future()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    soon(s.send("do: say in its place").after_interrupt().into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "in its place");
+    laptop.stop().await;
+}
+
+/// Commands that are over at once hold up nothing behind them, and one that hangs is let go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_holds_up_nothing() {
+    let laptop = Laptop::start().await;
+    let slow = serde_json::json!({"mcpServers": {"slow": {"command": "/bin/sleep", "args": ["600"]}}});
+    std::fs::write(laptop.home.join("pi/agent/mcp.json"), slow.to_string()).unwrap();
+    let mut s = soon(laptop.starts("do: slow 1 one").into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Busy).await;
+    let at = std::time::Instant::now();
+    for text in ["/thinking low", "/thinking high", "do: say the last"] {
+        soon(s.clone().send(text).queued().into_future()).await.unwrap();
+    }
+    says(&s, "the last").await;
+    // It was half a minute: 15 s for each to be seen at work.
+    assert!(at.elapsed() < Duration::from_secs(15), "{:?}", at.elapsed());
+
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
+    soon(s.send("/mcp reconnect slow").into_future()).await.unwrap();
+    s.interrupt().await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Interrupted);
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
+    soon(s.send("do: say still there").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "still there");
+    laptop.stop().await;
+}
+
 /// Whoever may prompt a session and not switch its model does not do it by a prompt.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_asks_for_the_right_to_what_it_does() {

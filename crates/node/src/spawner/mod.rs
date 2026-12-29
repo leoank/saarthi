@@ -28,7 +28,7 @@ use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{
     Answer, Boxed, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel,
-    Signal,
+    Signal, Takes,
 };
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
@@ -888,7 +888,7 @@ impl Spawner {
             return Err(Refusal::invalid("the prompt is empty"));
         }
         self.sessions.set_suggestion(id, "").await;
-        if let Some(why) = self.refuses(id, text).await {
+        if let Takes::Never(why) = self.takes(id, text).await {
             return Err(Refusal::invalid(why));
         }
         // Before it is said, as what is no turn may be over at once.
@@ -897,10 +897,10 @@ impl Spawner {
         Ok(())
     }
 
-    /// Why a running session does not take this prompt, now or later ([`saarthi_harness::Driver::refuses`]).
-    pub async fn refuses(&self, id: &str, text: &str) -> Option<String> {
-        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone())?;
-        process.driver.lock().unwrap().refuses(text)
+    /// Whether a session takes this prompt as it is now. What becomes of one that this does not drive is not said here.
+    pub async fn takes(&self, id: &str, text: &str) -> Takes {
+        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone());
+        process.map_or(Takes::Now, |p| p.driver.lock().unwrap().takes(text))
     }
 
     /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.

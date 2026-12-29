@@ -506,16 +506,26 @@ pub enum Switch {
     Mode(String),
 }
 
+/// Whether a session takes a prompt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Takes {
+    Now,
+    /// Not before what runs is over: until then it waits in the node's queue, where everybody sees it.
+    Later,
+    /// A command of the harness's own that it cannot do over its connection, and would lose the session by or take for
+    /// words to the model: why.
+    Never(String),
+}
+
 pub trait Driver: Send {
     /// What is said before anything else, for a harness that shakes hands first: a session of it is started once
     /// [`Signal::Ready`] came.
     fn open(&mut self) -> Vec<String> {
         Vec::new()
     }
-    /// Why a prompt is not for this session: a command of the harness's own that it cannot do over its connection,
-    /// and would lose the session by or take for words to the model. [`Driver::encode`] refuses it by the same.
-    fn refuses(&self, _prompt: &str) -> Option<String> {
-        None
+    /// Whether a prompt can go to the session as it is now. [`Driver::encode`] refuses one that cannot.
+    fn takes(&self, _prompt: &str) -> Takes {
+        Takes::Now
     }
     fn encode(&mut self, control: Control) -> Result<Sent, String>;
     fn decode(&mut self, line: &str) -> Vec<Signal>;

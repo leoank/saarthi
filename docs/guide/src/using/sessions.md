@@ -323,7 +323,9 @@ of yours the same way. What happens when you send depends on the session:
 - **Pi**: your own skills (`/skill:name`) and templates, `/compact`, `/model provider/id`, `/thinking level` and `/mcp` work. The other commands
   of Pi's own terminal, such as `/settings` or `/new`, are refused and never sent to the model as text.
 
-`/compact` sent while a turn runs waits for its end.
+`/compact` sent while a turn runs waits for its end. With Pi it stands in the queue for that long, and so does a prompt that you send while Pi compacts:
+an interrupt loses neither, and `send --wait` waits for that very one unless others were queued before it. Claude Code keeps such a one itself, where nobody
+sees it, and a `--wait` for it ends with the turn that runs. An interrupt also lets go a command of Pi's that hangs, as `/mcp reconnect` with a server that does not answer.
 A command that switches the model or the mode [takes the right to that](../setup/hub.md#who-may-do-what). Anything else that only begins with a slash, such as `/etc/hosts is wrong`, is a prompt.
 
 Under the prompt's line stand, as in Claude Code's terminal, the

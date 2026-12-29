@@ -159,7 +159,7 @@ impl Commands {
         let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, ..)| starts(c)));
         if at_once(&cmd) && !starting {
             tasks.spawn(async move {
-                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref(), to.labels()).await);
+                let result = asked.learn(done(&cmd, came, &parts, holder.as_deref(), to.labels(), &asked).await);
                 to.hears(&parts, result).await;
             });
             return;
@@ -173,7 +173,7 @@ impl Commands {
         tasks.spawn(async move {
             let mut next = Some((cmd, came, to));
             while let Some((cmd, came, to)) = next {
-                let result = asked.learn(in_time(&cmd, came, &parts, holder.as_deref(), to.labels()).await);
+                let result = asked.learn(done(&cmd, came, &parts, holder.as_deref(), to.labels(), &asked).await);
                 to.hears(&parts, result).await;
                 let mut lines = lines.lock().expect("not poisoned");
                 let line = lines.get_mut(&session).expect("there while a command is under way");
@@ -185,6 +185,23 @@ impl Commands {
             }
         });
     }
+}
+
+/// Carries out a command, and says where to wait from for a prompt that was queued though nobody asked for that.
+async fn done(
+    cmd: &Command,
+    came: Instant,
+    parts: &Parts,
+    holder: Option<&Path>,
+    labels: Option<&Labels>,
+    asked: &Asked,
+) -> CommandResult {
+    let result = in_time(cmd, came, parts, holder, labels).await;
+    let asks = matches!(&cmd.action, Some(command::Action::Prompt(p)) if p.queue);
+    if !asks && !result.queued.is_empty() {
+        asked.moves(&cmd.id, parts.sessions.outbox().heard().before_a_prompt(&cmd.session_id, true));
+    }
+    result
 }
 
 /// Carries out a command that came at `came`, giving it up when its time is over.

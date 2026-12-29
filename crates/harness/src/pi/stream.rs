@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 
 use super::facts::said;
 use super::lacks::{Held, told};
-use super::{MODES, runs_in, started};
+use super::{EFFORTS, MODES, runs_in, started};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal, Takes};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
@@ -59,7 +59,8 @@ fn command(text: &str) -> Result<Option<Command<'_>>, String> {
     match name {
         "compact" => Ok(Some(Command::Compact(words))),
         "model" if !words.is_empty() => Ok(Some(Command::Model(words))),
-        "thinking" if !words.is_empty() => Ok(Some(Command::Thinking(words))),
+        "thinking" if EFFORTS.contains(&words) => Ok(Some(Command::Thinking(words))),
+        "thinking" if !words.is_empty() => Err(format!("{words} is no level of Pi's: {}", EFFORTS.join(", "))),
         "model" => Err("/model needs the model here, as in /model anthropic/claude-opus-5-6".into()),
         "thinking" => Err("/thinking needs the level here, as in /thinking high".into()),
         _ => Err(format!("/{name} works only at Pi's own terminal, so it was not sent")),
@@ -76,6 +77,8 @@ enum Asked {
     Compact(String),
     /// A model or a level by a command, and that command.
     Set(String),
+    /// An interrupt came: these commands of an extension's were still at it.
+    Interrupt(Vec<String>),
     /// The answers to one reply, of which this is the last or not.
     Switch {
         to: String,
@@ -96,7 +99,7 @@ pub(super) struct Rpc {
     switches: Option<(String, String)>,
     /// The extension said the word, so what it holds, holds.
     gated: bool,
-    /// What was said and cannot go yet: [`Rpc::holds`].
+    /// What was said before it was known that the gate is there.
     waiting: Vec<String>,
     /// A turn runs.
     running: bool,
@@ -156,24 +159,15 @@ impl Rpc {
         (id, v.to_string())
     }
 
-    /// Whether a prompt cannot go yet. None does before it is known that the gate is there, nor while Pi compacts, when
-    /// it refuses them; and a compaction would break off the turn that runs.
-    fn holds(&self, compaction: bool) -> bool {
-        let at_work = self.running || self.asked.values().any(|a| matches!(a, Asked::Prompt(_)));
-        !self.gated
-            || self.asked.values().any(|a| matches!(a, Asked::State | Asked::Compact(_)))
-            || compaction && at_work
+    /// Whether it is not known yet that the gate is there: before, no prompt goes.
+    fn starts(&self) -> bool {
+        !self.gated || self.asked.values().any(|a| matches!(a, Asked::State))
     }
 
-    /// The line that says it to Pi, or none yet.
-    fn prompt(&mut self, text: &str) -> Result<Option<String>, String> {
+    /// The line that says it to Pi.
+    fn prompt(&mut self, text: &str) -> Result<String, String> {
         let said = text.to_string();
-        let command = command(text)?;
-        if self.holds(matches!(command, Some(Command::Compact(_)))) {
-            self.waiting.push(said);
-            return Ok(None);
-        }
-        let (ask, asked) = match command {
+        let (ask, asked) = match command(text)? {
             Some(Command::Compact("")) => (json!({"type": "compact"}), Asked::Compact(said)),
             Some(Command::Compact(words)) => {
                 (json!({"type": "compact", "customInstructions": words}), Asked::Compact(said))
@@ -187,14 +181,7 @@ impl Rpc {
                 (ask, Asked::Prompt(said))
             }
         };
-        Ok(Some(self.command(ask, Some(asked)).1))
-    }
-
-    /// What waited, as far as it can go now.
-    fn goes_on(&mut self) -> Vec<Signal> {
-        let waited = std::mem::take(&mut self.waiting);
-        // Whatever would be refused was, before it waited.
-        waited.iter().filter_map(|text| self.prompt(text).ok().flatten()).map(Signal::Say).collect()
+        Ok(self.command(ask, Some(asked)).1)
     }
 
     fn set_model(&self, model: &str) -> Result<Value, String> {
@@ -236,33 +223,40 @@ impl Rpc {
                 let id = model(&data["model"]);
                 let effort = data["thinkingLevel"].as_str().map(str::to_string);
                 let mut out = vec![Signal::Ready { session: None, caps: None }, fact(Body::Model { id, effort })];
-                out.extend(self.goes_on());
+                for text in std::mem::take(&mut self.waiting) {
+                    // Whatever would be refused was, before it waited.
+                    out.extend(self.prompt(&text).ok().map(Signal::Say));
+                }
                 out
             }
             // Taken, or why not: with no key for the model, say. Then there is no turn that would say it.
             Asked::Prompt(said) => {
-                let mut out = match error.map(|e| told(&e, self.held.as_ref()).unwrap_or(e)) {
+                match error.map(|e| told(&e, self.held.as_ref()).unwrap_or(e)) {
                     // The turn that runs goes on.
-                    Some(e) if self.running => return vec![Signal::Note(e)],
+                    Some(e) if self.running => vec![Signal::Note(e)],
                     Some(e) => over(Reason::Error, e),
                     // A command of an extension's, which did what it does.
                     None if data["disposition"] == "handled" => {
                         let told = std::mem::take(&mut self.notices).join("\n");
                         self.did(said, Ok(told))
                     }
-                    None => return Vec::new(),
-                };
-                out.extend(self.goes_on());
-                out
+                    None => Vec::new(),
+                }
             }
-            Asked::Compact(_) => {
-                let mut out = match error {
-                    Some(e) if e == "Compaction cancelled" => over(Reason::Interrupted, e),
-                    Some(e) => over(Reason::Error, told(&e, self.held.as_ref()).unwrap_or(e)),
-                    None => over(Reason::Done, "Compacted".into()),
-                };
-                out.extend(self.goes_on());
-                out
+            Asked::Compact(_) => match error {
+                Some(e) if e == "Compaction cancelled" => over(Reason::Interrupted, e),
+                Some(e) => over(Reason::Error, told(&e, self.held.as_ref()).unwrap_or(e)),
+                None => over(Reason::Done, "Compacted".into()),
+            },
+            // What an extension waits for no abort ends. Nobody waits for it here any more, and its answer, if one still
+            // comes, is of nothing.
+            Asked::Interrupt(hang) => {
+                let hang: Vec<_> = hang.iter().filter_map(|id| self.asked.remove(id)).collect();
+                if self.running || hang.is_empty() {
+                    return Vec::new();
+                }
+                let said = |a| if let Asked::Prompt(said) = a { Some(Signal::Note(said)) } else { None };
+                hang.into_iter().filter_map(said).chain(over(Reason::Interrupted, String::new())).collect()
             }
             Asked::Set(said) => {
                 let result = error.map_or_else(|| Ok(model(data).unwrap_or_default()), Err);
@@ -348,9 +342,7 @@ impl Rpc {
         let stats = self.command(json!({"type": "get_session_stats"}), Some(Asked::Stats)).1;
         let end = Mark::End { reason, reply, duration_ms: None };
         let rests = Signal::Model(Answering::Rests);
-        let mut out = vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)];
-        out.extend(self.goes_on());
-        out
+        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(stats)]
     }
 }
 
@@ -364,29 +356,47 @@ impl Driver for Rpc {
         vec![self.command(json!({"type": "get_state"}), Some(Asked::State)).1]
     }
 
-    fn refuses(&self, prompt: &str) -> Option<String> {
-        match command(prompt) {
-            Ok(Some(Command::Model(model))) => self.set_model(model).err(),
-            of => of.err(),
-        }
+    /// While Pi compacts it refuses prompts, and a compaction would break off the turn that runs.
+    fn takes(&self, prompt: &str) -> Takes {
+        let command = match command(prompt) {
+            Ok(Some(Command::Model(model))) if let Err(why) = self.set_model(model) => return Takes::Never(why),
+            Ok(command) => command,
+            Err(why) => return Takes::Never(why),
+        };
+        let compacts = matches!(command, Some(Command::Compact(_)));
+        let waits = |a: &Asked| match a {
+            Asked::Compact(_) => true,
+            Asked::Prompt(_) => compacts,
+            _ => false,
+        };
+        let is = |text: &String| text.starts_with("/compact");
+        let later = match self.starts() {
+            true => compacts && !self.waiting.is_empty() || self.waiting.iter().any(is),
+            false => compacts && self.running || self.asked.values().any(waits),
+        };
+        if later { Takes::Later } else { Takes::Now }
     }
 
     fn encode(&mut self, control: Control) -> Result<Sent, String> {
         Ok(match control {
-            Control::Prompt(text) => {
-                if let Some(why) = self.refuses(text) {
-                    return Err(why);
+            Control::Prompt(text) => match self.takes(text) {
+                Takes::Never(why) => return Err(why),
+                Takes::Later => return Err("Pi cannot take it before what runs is over".into()),
+                Takes::Now if self.starts() => {
+                    self.waiting.push(text.into());
+                    Sent::default()
                 }
-                Sent { lines: self.prompt(text)?.into_iter().collect(), reply: None }
-            }
+                Takes::Now => Sent { lines: vec![self.prompt(text)?], reply: None },
+            },
             // What waits would begin the next turn.
             Control::Interrupt => {
-                // Said before Pi was there, it is the turn that is waited for.
-                if !self.asked.values().any(|a| matches!(a, Asked::State)) {
-                    self.waiting.clear();
-                }
-                let lines = ["clear_queue", "abort"].map(|kind| self.command(json!({"type": kind}), None).1);
-                Sent { lines: lines.into(), reply: None }
+                let hangs = |(id, a): (&String, &Asked)| match a {
+                    Asked::Prompt(said) if said.starts_with('/') => Some(id.clone()),
+                    _ => None,
+                };
+                let hang = self.asked.iter().filter_map(hangs).collect();
+                let clear = self.command(json!({"type": "clear_queue"}), Some(Asked::Interrupt(hang))).1;
+                Sent { lines: vec![clear, self.command(json!({"type": "abort"}), None).1], reply: None }
             }
             Control::Model { model, effort } => {
                 let mut asks = Vec::new();
@@ -711,10 +721,18 @@ mod tests {
     #[test]
     fn a_command_of_pis_own_is_done_or_refused_and_never_said_to_the_model() {
         let mut d = ready();
-        for no in
-            ["/settings", "/new", "/quit ", "/export a.html", "/login anthropic", "/model", "/model opus", "/thinking"]
-        {
-            assert!(d.refuses(no).is_some(), "{no}");
+        for no in [
+            "/settings",
+            "/new",
+            "/quit ",
+            "/export a.html",
+            "/login anthropic",
+            "/model",
+            "/model opus",
+            "/thinking",
+            "/thinking banana",
+        ] {
+            assert!(matches!(d.takes(no), Takes::Never(_)), "{no}");
             assert!(d.encode(Control::Prompt(no)).is_err(), "{no}");
         }
         for words in [
@@ -729,7 +747,7 @@ mod tests {
             " /compact",
             "/nosuchthing",
         ] {
-            assert_eq!(d.refuses(words), None, "{words}");
+            assert_eq!(d.takes(words), Takes::Now, "{words}");
             let said = says(&mut d, words).remove(0);
             assert_eq!((&said["type"], &said["message"]), (&json!("prompt"), &json!(words)));
             d.decode(&answer(&said, json!({})));
@@ -754,41 +772,63 @@ mod tests {
         assert_eq!(told(&d.decode(&answer(&ask, json!({})))), (vec![], vec!["/thinking high".into()], None));
     }
 
+    /// What it cannot take yet waits where everybody sees it, and goes with no interrupt.
     #[test]
-    fn a_compaction_is_waited_for_and_what_is_said_meanwhile_comes_after_it() {
+    fn a_compaction_is_waited_for_and_nothing_goes_beside_it() {
         let mut d = ready();
         let ask = says(&mut d, "/compact keep the numbers").remove(0);
         assert_eq!((&ask["type"], &ask["customInstructions"]), (&json!("compact"), &json!("keep the numbers")));
         let said = d.decode(r#"{"type":"compaction_start","reason":"manual"}"#);
         assert_eq!(told(&said).1, ["/compact keep the numbers"]);
         assert!(matches!(&marks(&said)[..], [Mark::Asked { .. }]));
-        assert!(says(&mut d, "go on").is_empty());
+        assert_eq!((d.takes("go on"), d.takes("/compact")), (Takes::Later, Takes::Later));
+        assert!(d.encode(Control::Prompt("go on")).is_err());
         let said = d.decode(&answer(&ask, json!({"data": {"summary": "s"}})));
-        assert_eq!(told(&said), (vec!["prompt".into()], vec![], Some((Reason::Done, "Compacted".into()))));
+        assert_eq!(told(&said), (vec![], vec![], Some((Reason::Done, "Compacted".into()))));
 
         // It would break off the turn that runs, or is about to.
-        let mut d = ready();
-        let prompt = says(&mut d, "go").remove(0);
+        let prompt = says(&mut d, "go on").remove(0);
+        assert_eq!((d.takes("/compact"), d.takes("and this")), (Takes::Later, Takes::Now));
         d.decode(&answer(&prompt, json!({"data": {"disposition": "started"}})));
         d.decode(r#"{"type":"agent_start"}"#);
-        assert!(says(&mut d, "/compact").is_empty());
-        let said = d.decode(r#"{"type":"agent_settled"}"#);
-        assert_eq!(told(&said).0, ["get_session_stats", "compact"]);
-        let Signal::Say(ask) = said.last().unwrap() else { panic!("{said:?}") };
-        let ask = serde_json::from_str(ask).unwrap();
-        let why = "Nothing to compact (session too small)";
-        let said = d.decode(&answer(&ask, json!({"success": false, "error": why})));
-        assert_eq!(told(&said).2, Some((Reason::Error, why.into())));
+        assert_eq!(d.takes("/compact"), Takes::Later);
+        d.decode(r#"{"type":"agent_settled"}"#);
+        for (why, reason) in
+            [("Nothing to compact (session too small)", Reason::Error), ("Compaction cancelled", Reason::Interrupted)]
+        {
+            let ask = says(&mut d, "/compact").remove(0);
+            let said = d.decode(&answer(&ask, json!({"success": false, "error": why})));
+            assert_eq!(told(&said).2, Some((reason, why.into())));
+        }
 
-        let mcp = says(&mut d, "/mcp").remove(0);
+        // Before Pi is there one can wait, as the first prompt.
+        let mut d = open();
         assert!(says(&mut d, "/compact").is_empty());
-        assert_eq!(told(&d.decode(&answer(&mcp, json!({"data": {"disposition": "handled"}})))).0, ["compact"]);
+        assert_eq!(d.takes("go on"), Takes::Later);
+        d.decode(LOADED);
+        assert_eq!(told(&d.decode(STATE)).0, ["compact"]);
+    }
 
+    /// One that waits for a server that never answers is let go by an interrupt, and what it says later is of nothing.
+    #[test]
+    fn a_command_of_an_extensions_that_hangs_is_let_go() {
         let mut d = ready();
-        let ask = says(&mut d, "/compact").remove(0);
-        d.encode(Control::Interrupt).unwrap();
-        let said = d.decode(&answer(&ask, json!({"success": false, "error": "Compaction cancelled"})));
-        assert!(matches!(told(&said).2, Some((Reason::Interrupted, _))));
+        let mcp = says(&mut d, "/mcp reconnect slow").remove(0);
+        assert_eq!(d.takes("/compact"), Takes::Later);
+        let clear = d.encode(Control::Interrupt).unwrap().lines.remove(0);
+        let said = d.decode(&answer(&serde_json::from_str(&clear).unwrap(), json!({})));
+        assert_eq!(
+            told(&said),
+            (vec![], vec!["/mcp reconnect slow".into()], Some((Reason::Interrupted, String::new())))
+        );
+        assert!(said.contains(&fact(Body::Status(Status::Idle))));
+        assert_eq!(d.takes("/compact"), Takes::Now);
+        d.decode(r#"{"type":"agent_start"}"#);
+        assert_eq!(d.decode(&answer(&mcp, json!({"data": {"disposition": "handled"}}))), []);
+        // An interrupt of a turn is the turn's own end.
+        says(&mut d, "/mcp");
+        let clear = d.encode(Control::Interrupt).unwrap().lines.remove(0);
+        assert_eq!(d.decode(&answer(&serde_json::from_str(&clear).unwrap(), json!({}))), []);
     }
 
     /// An extension's command, such as `/mcp`, begins no turn.

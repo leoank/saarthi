@@ -172,6 +172,13 @@ impl Asked {
         self.all.lock().expect("not poisoned").by_id.get(id)?.place.clone()
     }
 
+    /// It stands elsewhere after all: a prompt that was queued unasked is waited for from after what runs.
+    pub(crate) fn moves(&self, id: &str, place: Cursor) {
+        if let Some(kept) = self.all.lock().expect("not poisoned").by_id.get_mut(id) {
+            kept.place = Some(place);
+        }
+    }
+
     /// Whether a command was asked for already, and may have been done.
     pub(crate) fn knows(&self, id: &str) -> bool {
         self.all.lock().expect("not poisoned").by_id.get(id).is_some_and(|k| !k.not_done)

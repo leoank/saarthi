@@ -35,8 +35,9 @@ pub struct Queued {
 #[derive(Default)]
 struct Line {
     items: VecDeque<Queued>,
-    /// When the last prompt went from here, until the session was seen busy after it.
-    delivered: Option<Instant>,
+    /// When the last prompt went from here and the session's latest turn before it, until the session was seen busy
+    /// after it.
+    delivered: Option<(Instant, String)>,
 }
 
 pub struct Queue {
@@ -51,6 +52,15 @@ impl Queue {
 
     /// Holds `text` for session `id`; its queue id.
     pub async fn push(&self, id: &str, text: &str) -> String {
+        self.hold(id, text, false).await
+    }
+
+    /// The same before all that it holds.
+    pub async fn push_first(&self, id: &str, text: &str) -> String {
+        self.hold(id, text, true).await
+    }
+
+    async fn hold(&self, id: &str, text: &str, first: bool) -> String {
         let q = Queued {
             id: uuid::Uuid::new_v4().simple().to_string(),
             text: text.to_string(),
@@ -58,7 +68,10 @@ impl Queue {
         };
         let mut lines = self.lines.lock().await;
         let line = lines.entry(id.to_string()).or_default();
-        line.items.push_back(q.clone());
+        match first {
+            true => line.items.push_front(q.clone()),
+            false => line.items.push_back(q.clone()),
+        }
         self.report(id, &line.items).await;
         q.id
     }
@@ -84,6 +97,9 @@ impl Queue {
         let mut lines = self.lines.lock().await;
         let mut due = Vec::new();
         let mut gone = Vec::new();
+        let heard = self.sessions.outbox().heard();
+        // A command that is no turn of the model's is over before anybody looks.
+        let over = |id: &str, turn: &str| heard.turn_end_after(id, turn).is_some();
         for (id, line) in lines.iter_mut() {
             match self.sessions.idle(id).await {
                 None => {
@@ -97,10 +113,11 @@ impl Queue {
                 Some(true) if line.items.is_empty() => {}
                 // Idle at the last scan, and at a dialog since.
                 Some(true) if self.sessions.dialog(id).await.is_some() => line.delivered = None,
-                Some(true) if line.delivered.is_some_and(|t| t.elapsed() < SETTLE) => {}
+                Some(true)
+                    if line.delivered.as_ref().is_some_and(|(at, turn)| at.elapsed() < SETTLE && !over(id, turn)) => {}
                 Some(true) => {
                     let q = line.items.pop_front().expect("not empty");
-                    line.delivered = Some(Instant::now());
+                    line.delivered = Some((Instant::now(), heard.cursor(id, false).turn));
                     self.report(id, &line.items).await;
                     due.push((id.clone(), q));
                 }

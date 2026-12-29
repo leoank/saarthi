@@ -511,16 +511,21 @@ impl sessions_server::Sessions for Hub {
         let act = |by: Attempt| async move {
             let k = hub.living(&who, &r.session).await?;
             let cursor = hub.place(&by, hub.before_a_prompt(&k, r.when() == When::Interrupt).await?).await?;
-            let (node, id) = (&k.session.node_id, &r.session);
+            let (node, id, asks) = (&k.session.node_id, &r.session, r.when() == When::Queued);
             let result = if r.when() == When::Interrupt {
                 hub.interrupt_session(&who, node, id, &by, Some(r.text)).await
             } else {
                 let attachment = |a: Attachment| saarthi_proto::node::v2::Attachment { name: a.name, data: a.data };
-                let queue = r.when() == When::Queued;
                 let attachments = r.attachments.into_iter().map(attachment).collect();
-                hub.send_prompt(&who, node, id, &by, Outgoing { text: r.text, queue, attachments }).await
+                hub.send_prompt(&who, node, id, &by, Outgoing { text: r.text, queue: asks, attachments }).await
             };
             let result = done(result)?;
+            // It waits for the end of what runs, though nobody asked for that: a wait for it is for what comes after.
+            let later = !asks && !result.queued.is_empty() && !by.again;
+            let cursor = match later {
+                true => hub.place(&by, hub.before_a_prompt(&k, true).await?).await?,
+                false => cursor,
+            };
             hub.told(result.queued.is_empty()).await;
             Ok(SendResponse { queued: result.queued, note: result.note, cursor: Some(cursor) })
         };
