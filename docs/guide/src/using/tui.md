@@ -294,6 +294,7 @@ at once.
 | | `t` | move the session to another of the hub's accounts, from its next request (Ctrl-T in it) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select. An answer that was not taken stands there again, and so does what you wrote to a denial |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, a pasted text goes in whole with its lines, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
+| | `/` (box empty) | the commands that this session's agent takes, over the end of the conversation ([Slash commands](sessions.md#slash-commands)). More letters narrow them, ↑↓ PgUp PgDn pick, Tab or Enter puts one in the box, with what it takes shown dim behind it. Enter sends once the name is whole. Esc lets the list go and keeps your words; it comes again with the next `/` that begins a prompt |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
 | | Ctrl-Y, Ctrl-V | copy the row under the cursor; open it in `$VISUAL` or `$EDITOR` (see *Copying*) |
 | | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless something stands in it that the hub does not have yet |

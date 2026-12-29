@@ -528,6 +528,18 @@ Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../.
 - **Colour in code.** **The owner**, the same day: *"And can we add syntax highlighting to the shell commands? or in general to our transcripts? both in app and tui?"* Drawn by ink alone, A, and with three quiet colours, B. **The owner**: *"go with your picks"*. So B, the same before one allows a call, with its programs strong, and in a diff.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
+## The menu at a slash
+
+One page, two answers each for the terminal and the phone, that one could type in, drawn and answered on 2026-12-29: [ART-20261229-4qmbwj](../../notes/artifacts/ART-20261229-4qmbwj-the-menu-at-a-slash-drawn.md).
+
+- **The owner**: *"build the menu for the next version"*. Who types `/` was to see the commands that this session's agent takes.
+- **The terminal.** A, a list over the end of the talk, a line for each command; and B, the names where the session's facts stand, with the whole of what one does beside them. B covers nothing at 120 by 36 and cuts no description, and has seven names in view where A has twelve.
+- **The phone.** A, a list in the prompt's pane; and B, the names on a ledge over the keyboard.
+- **Which are first**: one's own and the project's, or the agent's own, as `/compact` would then be the 69th of 80.
+- **The owner**, on the picks: *"for menu design, go with your picks"*. So A, A, and one's own and the project's first. B went in both.
+- **Changed as the terminal's was built:** a skill has no word of its own, as Claude Code does not say which command is one, so it is *yours* or *project*. A server's (MCP) has. What a command takes is cut at 28 columns in the list, as Claude Code's are long, and is whole once it is in the box. The keys of the menu
+  stand over *sent*, which would have hidden them for six seconds.
+
 ## Rejected, and why
 
 | Idea | Round | Why it went |
@@ -578,6 +590,7 @@ Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../.
 | A question over the prompt, in the first session of a folder that nobody trusted | trusting a folder | It takes a third of the page, looks like a request that holds the session up, and holds nothing up |
 | The folder's settings as a choice in the new session's form | trusting a folder | A session that an app or another session starts has no form, so the line on the session is needed all the same |
 | A project as a row that opens | projects on the hub | Forty sessions need the page |
+| The names of commands where the session's facts stand; on the phone on a ledge over the keyboard | the menu at a slash | The owner, with our pick: a list has a line for what each does |
 | A seal or a colour for a project | projects on the hub | Its name says it; an account has no colour either |
 | Pages written line by line, with what is new lit for a second | motion | The owner, against our pick: what one touched should become what comes |
 | A page that slides in from the side; springs that swing past their end; a leaf that flies | motion | Not drawn: a session does not lie beside the list; what leaves its line looks misaligned; on its way a leaf says nothing |

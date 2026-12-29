@@ -314,7 +314,11 @@ of yours the same way. What happens when you send depends on the session:
   socket and arrives as a message from another session; Claude sees it that way. The
   prompt says so before you send.
 
-**Slash commands** are typed as a prompt, and work as far as the agent has them where it runs:
+### Slash commands
+
+They are typed as a prompt, and work as far as the agent has them where it runs. **Begin one with `/` and `saarthi tui` lists what this session takes**: yours and the project's first, then an extension's or a server's (MCP), and the
+agent's own. It is the agent's own word, asked as you type the slash, so a skill that you have just added to Claude Code is there; Pi has it from its next start. A session at a terminal, also under `saarthi run`, and one of Codex have
+no list, as they cannot say; you type the command as before. What the list says of a command is what its file says. <!-- crates/cli/src/tui/state/tests.rs; crates/hub/tests/slash.rs; EXP-20261229-3jbtdk -->
 
 - **Claude Code**: your own commands and skills, and `/compact`, with or without what to keep in mind, work everywhere. Under
   `saarthi run` a command that opens a menu, such as `/model` or `/config` with nothing after it, opens it at that terminal: until it is

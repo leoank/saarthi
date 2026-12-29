@@ -97,6 +97,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
                 "typing",
                 "goes into the prompt box; ⏎ sends it, ctrl-j a new line, a paste goes in whole, ctrl-w deletes a word",
             ),
+            (
+                "/",
+                "to begin a prompt: the commands that this session's agent takes; letters narrow them, ↑↓ PgUp PgDn pick, tab or ⏎ puts one in, ⏎ on a whole name sends it, esc without them",
+            ),
             ("esc", "back to the dashboard, what is typed kept as the draft"),
             ("ctrl-l", "clear what is typed"),
             ("tab", "with the box empty, take the prompt that it suggests"),

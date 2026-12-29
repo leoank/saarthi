@@ -748,6 +748,10 @@ How a session stands is seen at one glance, at the left, where the words begin; 
 columns model and kind go, under 90 the tokens; the one that is picked has them on a line of its own. It is a third of the talk at
 most, and half when one picks; the last line counts the rest.
 
+**The menu at a slash** (A) is a list over the end of the talk, right over the prompt, which stays where it is: twelve lines from 100 columns and 30 rows on, else eight. A line has the name, what it does, what it takes in `text-dim` where
+there is room, and whose it is at its end: *project*, *yours*, *extension*, *server*; the agent's own have no word. Theirs come first. What was typed stands out in each name. The one under the cursor has the mark and the ground of what is chosen, and its name whole. The box rule says *commands* and at its
+end where one is, *3 of 80*. Once one is in the box, what it takes stands dim behind the cursor.
+
 **Its background shells** are as on the phone, in the same words: a list of three lines each, and a page for one with what it wrote first. A line that
 begins as an error has `bad-wash` behind it where there are grounds, and is in `bad`. The command under it is in the colours of code, one line of it until it is unfolded.
 

@@ -28,3 +28,7 @@ author: agent:claude
 - A mistake, mended before it was committed: my test took the name of `crates/hub/tests/commands.rs`, which was there. It is `slash.rs`.
 - Tried through a hub and a node of my own with the real Claude Code, before a turn and in one, and the picked skill was run; with the real Pi in `pi.rs`.
 - Not tried: Linux, the app's build with the new calls, a plugin's commands of Claude Code (their `source` is a guess), a session in a sandbox.
+- **The terminal's menu**, the owner's answer A ("for menu design, go with your picks"): `tui/commands.rs`, `tui/state/commands.rs`. Tried in a tmux of its own at 120x36 and 80x24 over a hub and a node of my own, with the real Claude Code and Pi and some hundred commands,
+  among them names with odd signs; while a turn wrote, with a hub that did not answer and one that was gone. Row by row as the picture, but for what `docs/design/history.md` says.
+- Surprises: *sent* hid the menu's keys for six seconds; a list that came late opened over a session that one had left and come back to; and after a request was answered the menu came back under the person's keys. Mended, each with a test.
+- Found and not mended, as it is of the core: a template or a skill of Pi's that is sent (`/second-look`) stands under the talk as *sent, not yet in the transcript* for good, since Pi's record has the text that it stands for.
