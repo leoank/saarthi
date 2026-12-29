@@ -11,6 +11,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import android.os.SystemClock
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -107,6 +108,9 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     /** Screens showing it now. */
     internal var shown = 0
     internal var linger: Job? = null
+    /** Something came that is not in the view yet, and is about to be. */
+    internal val due = java.util.concurrent.atomic.AtomicBoolean()
+    private var appliedMs = 0L
     /** When a screen last let it go, for which to drop first. */
     internal var seenMs = System.currentTimeMillis()
 
@@ -123,8 +127,17 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
         version++
     }
 
+    /** What came is let into the view ten times a second at most, however much there is of it, and not in the middle of a movement: each time the
+     *  whole talk is asked for its rows again. The first of it at once. */
+    internal suspend fun awaits() {
+        if (rows > 0) withTimeoutOrNull(600) { Stir.still(60) }
+        delay(appliedMs + 100 - SystemClock.uptimeMillis())
+    }
+
     /** What the stream brought goes into the view, and the prompts it echoed are delivered. */
     internal fun applied() {
+        due.set(false)
+        appliedMs = SystemClock.uptimeMillis()
         changed(traced("talk") { core.apply() })
         agents = core.agents()
         val waiting = core.sending()
@@ -779,13 +792,17 @@ class AgentsModel(val conn: Connection) {
     private suspend fun startStream(h: Hub, v: OpenSession) {
         val k = v.key
         v.core.start(h, object : OpenedListener {
-            override fun onChanged() = conn.onMain { v.applied(); arrived(v) }
-            override fun onContext(context: ContextUsage) = conn.onMain { contexts[k] = context }
-            override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues[k] = queued; arrived(v) }
-            override fun onModel(model: ModelInUse) = conn.onMain { models[k] = model }
+            override fun onChanged() {
+                if (v.due.compareAndSet(false, true)) jobs.launch(Dispatchers.Main) { v.awaits(); v.applied(); arrived(v) }
+            }
+            override fun onContext(context: ContextUsage) = conn.onMain { contexts.keep(k, context) }
+            override fun onQueue(queued: List<QueuedPrompt>) = conn.onMain { queues.keep(k, queued); arrived(v) }
+            override fun onModel(model: ModelInUse) = conn.onMain { models.keep(k, model) }
             override fun onUsage(totals: List<ModelTotals>) = conn.onMain {
-                v.usage.clear()
-                v.usage.addAll(totals)
+                if (v.usage.toList() != totals) {
+                    v.usage.clear()
+                    v.usage.addAll(totals)
+                }
             }
             override fun onError(message: String) = conn.onMain { if (v.shown > 0) conn.say("Conversation stream ended: $message") }
         })

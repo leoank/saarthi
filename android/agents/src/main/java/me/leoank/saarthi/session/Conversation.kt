@@ -142,7 +142,15 @@ internal fun Conversation(
         val held = list.isScrollInProgress && ours == 0
         if (rows.size + sent.size > 0 && following.on && !held && !searching) move { list.scrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE) }
     }
-    LaunchedEffect(count, version, room) { follow() }
+    // What came is gone to in the very measure in which it is laid, and not in a second one after it.
+    val laid = remember { intArrayOf(count, version) }
+    SideEffect {
+        if (laid[0] == count && laid[1] == version) return@SideEffect
+        laid[0] = count
+        laid[1] = version
+        if (rows.size + sent.size > 0 && following.on && !searching && !(list.isScrollInProgress && ours == 0)) list.requestScrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE)
+    }
+    LaunchedEffect(room) { follow() }
     // And when what is there grows, as a photo does once it is read.
     LaunchedEffect(atBottom) { if (!atBottom) follow() }
     // What is gone to stands under the line that keeps the last prompt at the head.

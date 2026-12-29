@@ -87,6 +87,7 @@ fun SessionScreen(
     val live by remember(nodeId, sessionId) { derivedStateOf { model.conn.session(nodeId, sessionId) } }
     val s = live ?: v.session
     val ended = live == null
+    val full by remember(nodeId, sessionId) { derivedStateOf { contextFull(model, live ?: v.session) } }
     // Those of them that run.
     val started by remember(sessionId) { derivedStateOf { model.conn.sessions.filter { it.launchedBy == "session:$sessionId" }.sortedBy { it.startedMs } } }
     val others by remember(nodeId, sessionId) { derivedStateOf { model.conn.pending.map { it.nodeId to it.sessionId }.distinct().count { it != nodeId to sessionId } } }
@@ -143,7 +144,7 @@ fun SessionScreen(
     LaunchedEffect(text) { snapshotFlow { text().isEmpty() }.collect { if (it) addressed.typed("", null) } }
     val slash = remember(v) { SlashMenu() }
     // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
-    val open = remember(v.version, v.rows) { v.view.openQuestion() }
+    val open by remember(v) { derivedStateOf { v.version; v.view.openQuestion() } }
     // With little height a request takes what else is there.
     val tight = (asking != null || open.isNotEmpty()) && tight()
     // And so does the menu at a slash, unfolded too.
@@ -190,7 +191,7 @@ fun SessionScreen(
                         HeadLine(if (ask == 0) "${started.size} started" else "$ask of ${started.size} asks", "next", "started ${started.size} other" + if (started.size == 1) "" else "s", "Show those it started", hot = ask > 0, hotWords = false, end = if (ask == 0) "live" else if (ask == 1) "1 needs you" else "$ask need you") { showStarted = true }
                     },
                 ) + unfollowedLines(model, s, { trusting = true }, if (!ended && s.caps.resume && (s.spawned || s.wrapped)) ({ confirmAnew = true }) else null) + listOfNotNull(
-                    contextFull(model, s)?.takeIf { it >= FULL_CONTEXT && !ended }?.let { HeadLine("$it% full", "model", "its context is $it% full", "How full it is, and by what", hot = true) { model.loadAbout(s); showUsage = true } },
+                    full?.takeIf { it >= FULL_CONTEXT && !ended }?.let { HeadLine("$it% full", "model", "its context is $it% full", "How full it is, and by what", hot = true) { model.loadAbout(s); showUsage = true } },
                     // Asked for quietly, and not while something waits on the person.
                     if (model.projects.of(s).isEmpty() && model.conn.appOf(s).isEmpty() && waiting.isEmpty()) HeadLine("no project", "project", "which project is this?", "Say which project it belongs to") { askProject = true } else null,
                 ),
