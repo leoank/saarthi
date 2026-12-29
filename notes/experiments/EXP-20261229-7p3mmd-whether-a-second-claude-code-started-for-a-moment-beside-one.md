@@ -43,6 +43,10 @@ Written on 2026-12-29 before any was tried; of the program only `--help` was rea
 - H12. In a folder that nobody trusts the headless one takes the project's commands and settings and, without the flags, its hooks and servers. With the flags of H4 and H5 nothing of the folder's runs. A session at a terminal is in `sessions/` only after its person has said yes to the folder, so there is none to ask beside before that.
 - H13. `--add-dir` and `--plugin-dir` add to the list and have to be given again. Of two `--settings` the last counts alone, so the first one's cannot be given beside ours: they must be made one. `CLAUDE_CONFIG_DIR` comes with the environment.
 
+Added after the first run and before the second, as a name that is picked far away is typed at the terminal, where some open a menu that nobody there closes.
+- H14. Alone, `/config`, `/model`, `/mcp`, `/effort`, `/output-style` and `/fast` open one, and the registry says `waiting`; `/usage`, `/btw` and `/list-agents` a panel, and the registry says `idle`. `/context`, `/autocompact`, `/reload-plugins`, `/reload-skills`, `/rename`, `/goal`, `/recap`, `/plan`, `/color` open nothing.
+- H15. A prompt that is typed while such a panel is open is taken all the same, as the panel closes with the first key; at a menu it is not. Escape, which is our interrupt, closes both.
+
 **What the building rests on**: H1 (3 s warm at most), and that with some set of flags no hook, no server and no helper of anybody's runs (H4, H5, H9), it is not taken for a session by our node, or can be told from one (H6), and the login is let alone (H10). If one of these fails, stop and tell; beside it the folders are read by a script of ours, and its time and its list are measured too.
 
 ## Plan
