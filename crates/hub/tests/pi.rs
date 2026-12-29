@@ -589,6 +589,40 @@ async fn own_gate(lent: &Path, s: &saarthi_client::Session) -> PathBuf {
     file
 }
 
+/// Its commands are asked for as Pi's own requests or refused, by the list of them that this Pi has, and none begins a
+/// turn of the model's ([[EXP-20261229-26appq]]).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_of_pis_own_is_done_or_refused_and_never_said_to_the_model() {
+    let laptop = Laptop::start().await;
+    let mut s = soon(laptop.starts("do: slow 2 one").into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Busy).await;
+    let e = soon(s.clone().send("/new").queued().into_future()).await.unwrap_err();
+    assert!(e.to_string().contains("/new works only at Pi's own terminal"), "{e}");
+    soon(s.wait()).await.unwrap();
+    let before = laptop.asked();
+    let real = std::path::PathBuf::from(std::env::var("SAARTHI_TEST_PI").unwrap());
+    let list = real.parent().unwrap().join("../lib/node_modules/pi-monorepo/dist/core/slash-commands.js");
+    let list = std::fs::read_to_string(list).unwrap();
+    let names: Vec<_> = list.split("{ name: \"").skip(1).map(|r| r.split('"').next().unwrap()).collect();
+    assert!(names.len() > 20 && names.contains(&"compact"), "{names:?}");
+    for name in names.iter().filter(|n| **n != "compact") {
+        let e = soon(s.clone().send(format!("/{name}")).into_future()).await.expect_err(name);
+        assert!(e.to_string().contains(&format!("/{name} ")), "{e}");
+    }
+    // There is nothing to compact yet, and whoever waits hears it.
+    soon(s.send("/compact").into_future()).await.unwrap();
+    let turn = soon(s.wait()).await.unwrap();
+    assert!(turn.end == Reason::Error && turn.error.contains("Nothing to compact"), "{turn:?}");
+    soon(s.send("/mcp").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Done);
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Idle).await;
+    assert_eq!(laptop.asked(), before);
+    soon(s.send("/etc/hosts is wrong").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    assert!(laptop.asked().contains("/etc/hosts is wrong"));
+    laptop.stop().await;
+}
+
 /// Everything beside a prompt: broken off, joined, switched, gone on with, carried on elsewhere, counted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_of_pi_is_steered_gone_on_with_forked_and_counted() {

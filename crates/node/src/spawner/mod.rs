@@ -888,9 +888,19 @@ impl Spawner {
             return Err(Refusal::invalid("the prompt is empty"));
         }
         self.sessions.set_suggestion(id, "").await;
-        self.say(id, Control::Prompt(text)).await?;
+        if let Some(why) = self.refuses(id, text).await {
+            return Err(Refusal::invalid(why));
+        }
+        // Before it is said, as what is no turn may be over at once.
         self.sessions.set_status(id, SessionStatus::Busy).await;
+        self.say(id, Control::Prompt(text)).await?;
         Ok(())
+    }
+
+    /// Why a running session does not take this prompt, now or later ([`saarthi_harness::Driver::refuses`]).
+    pub async fn refuses(&self, id: &str, text: &str) -> Option<String> {
+        let process = self.procs.lock().await.get(id).map(|p| p.ends.clone())?;
+        process.driver.lock().unwrap().refuses(text)
     }
 
     /// Switches a running session's model and effort; the next reply is the new model's, at the new effort.

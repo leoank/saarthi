@@ -679,8 +679,13 @@ pub(crate) async fn act(
         Some(command::Action::Prompt(p)) => match with_photos(sessions, spawner, &parts.uploads, id, p).await {
             Err(e) => Err(Refusal::invalid(e)),
             Ok(text) if p.queue && (sessions.busy(id).await || wrappers.dialog(id).await.is_some()) => {
-                queued = queue.push(id, &text).await;
-                Ok(String::new())
+                match spawner.refuses(id, &text).await {
+                    Some(why) => Err(Refusal::invalid(why)),
+                    None => {
+                        queued = queue.push(id, &text).await;
+                        Ok(String::new())
+                    }
+                }
             }
             Ok(text) => controls.of(id, by).await.prompt(&text).await,
         },

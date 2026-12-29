@@ -313,6 +313,13 @@ of yours the same way. What happens when you send depends on the session:
   socket and arrives as a message from another session; Claude sees it that way. The
   prompt says so before you send.
 
+**Slash commands** are typed as a prompt, and work as far as the agent has them where it runs:
+
+- **Pi**: your own skills (`/skill:name`) and templates, `/compact`, `/model provider/id`, `/thinking level` and `/mcp` work. The other commands
+  of Pi's own terminal, such as `/settings` or `/new`, are refused and never sent to the model as text.
+
+`/compact` sent while a turn runs waits for its end. Anything else that only begins with a slash, such as `/etc/hosts is wrong`, is a prompt.
+
 Under the prompt's line stand, as in Claude Code's terminal, the
 permission mode in force at the left, and at the right the model the session replies with, its reasoning
 effort as five steps. Each half opens its sheet, where a tap switches it, and the effort stays in view under however many models; what you switched is bright

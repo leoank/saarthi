@@ -497,6 +497,11 @@ pub trait Driver: Send {
     fn open(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// Why a prompt is not for this session: a command of the harness's own that it cannot do over its connection,
+    /// and would lose the session by or take for words to the model. [`Driver::encode`] refuses it by the same.
+    fn refuses(&self, _prompt: &str) -> Option<String> {
+        None
+    }
     fn encode(&mut self, control: Control) -> Result<Sent, String>;
     fn decode(&mut self, line: &str) -> Vec<Signal>;
 }
