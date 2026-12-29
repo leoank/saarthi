@@ -219,7 +219,7 @@ impl State {
             Key::Home | Key::Char('g') => usize::MAX,
             Key::End | Key::Char('G') => 0,
             Key::Char('y') => return Some((Mode::Normal, Some(Action::CopyPreview))),
-            Key::Char('V') => return Some((Mode::Normal, Some(Action::SelectPreview))),
+            Key::Char('V') => return Some((Mode::Normal, Some(Action::ViewPreview))),
             _ => return None,
         };
         self.preview_back.set(to);

@@ -264,9 +264,10 @@ ssh too:
   (Ctrl-B, Enter), `y` copies all of it and `Y` its command. In an open session, where letters go into the
   prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
   (Markdown), or a tool call with what it returned.
-- `V` in the preview or over a shell's output, Ctrl-V in an open session, shows its text
-  to select from: ↑↓ PgUp PgDn Home End extend the selection from where it started, `y`
-  or Enter copies it, Esc cancels. Long lines are cut on the screen and copied whole.
+- For a part of it, Ctrl-V opens the row under the cursor in `$VISUAL` or `$EDITOR` (`vi`
+  without either), where you search, select and copy as you are used to. `V` does so with
+  the latest reply in the preview, and with a shell's output. It is a copy to read: what you
+  change there goes nowhere.
 
 Inside tmux, the copy needs `set -g set-clipboard on`, or `allow-passthrough on` for tmux to
 hand it to the terminal outside. A terminal that does not take OSC 52 copies nothing; the
@@ -288,12 +289,12 @@ at once.
 | | `P` | the project the session is of (see *Projects*) |
 | | `f` | filter the list: ↑↓ a field, Enter its values (type to narrow, ↑↓ pick, Enter set, Esc back), Backspace any, `c` clear all |
 | | `v` | hide or show the preview of the session under the cursor |
-| | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` selects lines to copy; ← `h` or Esc back to the list |
+| | → or `l` | the preview has the keys: ↑↓ PgUp PgDn Home End scroll its conversation, `y` copies Claude's latest reply, `V` opens it in your editor; ← `h` or Esc back to the list |
 | | `t` | move the session to another of the hub's accounts, from its next request (Ctrl-T in it) |
 | a question | ↑↓, a number, Enter | pick, or type on *Type your own answer*; Enter moves on and sends after the last; space ticks for a multi-select. An answer that was not taken stands there again, and so does what you wrote to a denial |
 | an open session | typing | goes into the prompt box; Enter sends it, Ctrl-J starts a new line, a pasted text goes in whole with its lines, Ctrl-W deletes a word, Ctrl-L clears it; Esc goes back with it kept as the draft |
 | | Ctrl-E | edit the prompt in `$VISUAL` or `$EDITOR` (`vi` without either); what you save is the box's |
-| | Ctrl-Y, Ctrl-V | copy the row under the cursor; select lines to copy from it (see *Copying*) |
+| | Ctrl-Y, Ctrl-V | copy the row under the cursor; open it in `$VISUAL` or `$EDITOR` (see *Copying*) |
 | | (drafts) | what is in the box is kept on the hub as the session's draft, shown in the app and every other `saarthi tui`; a change made there replaces the box unless something stands in it that the hub does not have yet |
 | | (not sent) | the box is free as soon as you press Enter, with `sending` over it until the hub has answered. A prompt that the hub did not take stands in the box again, before what you typed since, with the reason over it. When the link breaks on the way it is asked for again for half a minute, and goes out once. If no answer came then either, it may have arrived: it leaves the box by itself once the session shows it, and sent again as it is it still goes out once |
 | | Tab (box empty) | takes the next prompt Claude Code suggests, shown dim in the box, as in its own terminal |

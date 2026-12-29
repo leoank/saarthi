@@ -16,7 +16,6 @@ mod machines;
 mod models;
 mod project;
 mod screen;
-mod select;
 mod shells;
 mod stats;
 mod team;
@@ -49,7 +48,6 @@ pub use project::Projects;
 #[cfg(test)]
 pub use screen::SETTLES;
 pub use screen::{AccountUsage, Asked, Screen};
-use select::select_key;
 pub use shells::{ShellPage, ShellsAsk, Wrote, running_shells, shell_says, shells};
 pub use stats::{STATS_BY, STATS_RANGE, StatsView};
 pub use trust::{Place, TrustView};
@@ -189,15 +187,6 @@ pub enum Mode {
         node: String,
         session: String,
         task: String,
-        back: Box<Mode>,
-    },
-    /// Lines being selected to copy (item 13): a snapshot of what was in view as plain text,
-    /// from `anchor` to the cursor `at`; `back` is where Esc or the copy returns.
-    Select {
-        title: String,
-        lines: Vec<String>,
-        anchor: usize,
-        at: usize,
         back: Box<Mode>,
     },
 }
@@ -552,7 +541,6 @@ impl State {
                 _ => (Mode::Normal, None),
             },
             Mode::Tasks { node, session, at } => self.tasks_key(node, session, at, key),
-            Mode::Select { title, lines, anchor, at, back } => select_key(title, lines, anchor, at, back, key),
             Mode::Shell { node, session, task } => self.shell_key(node, session, task, key),
             Mode::StopShell { node, session, task, back } => match key {
                 Key::Char('y') => (*back, Some(Action::StopTask { node, session, task })),

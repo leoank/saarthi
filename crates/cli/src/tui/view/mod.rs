@@ -251,7 +251,7 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
                 ("←", "back"),
                 ("⏎", "open"),
                 ("y", "copy the reply"),
-                ("V", "select"),
+                ("V", "in $EDITOR"),
                 ("Home End", "its ends"),
                 KEYS,
             ],
@@ -341,13 +341,12 @@ fn keys_of(s: &State) -> Vec<(&'static str, &'static str)> {
             let tasks = s.tasks(session);
             let mut keys = vec![("esc", "the shells"), ("↑↓", "scroll"), ("/", "find"), ("y", "copy")];
             keys.extend((tasks.len() > 1).then_some(("[ ]", "the shell before, after")));
-            keys.extend([("e", "whole command"), ("Y", "copy the command"), ("V", "select")]);
+            keys.extend([("e", "whole command"), ("Y", "copy the command"), ("V", "in $EDITOR")]);
             // The last of them stays where there is little room.
             keys.extend(tasks.iter().any(|t| t.id == *task && t.running()).then_some(("s", "stop it")));
             keys
         }
         Mode::StopShell { .. } => vec![("y", "stop it"), ("any other", "let it run")],
-        Mode::Select { .. } => vec![("⏎", "copy"), ("↑↓", "extend"), ("Home End", "to its ends"), ("esc", "leave it")],
         Mode::ConfirmKill { .. } => vec![("y", "end it"), ("any other", "keep it")],
         Mode::Answer { .. } => vec![
             ("⏎", "next, or send"),

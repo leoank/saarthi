@@ -219,15 +219,19 @@ pub enum Action {
         text: String,
         what: String,
     },
-    /// The previewed session's latest reply copied, or its conversation selected from.
+    /// The previewed session's latest reply copied, or opened in `$EDITOR`.
     CopyPreview,
-    SelectPreview,
-    /// The open session's row copied, or its conversation selected from that row.
+    ViewPreview,
+    /// The open session's row copied, or opened in `$EDITOR`.
     CopyRow {
         row: usize,
     },
-    SelectFrom {
+    ViewRow {
         row: usize,
+    },
+    /// Text opened in `$EDITOR`, to read.
+    View {
+        text: String,
     },
     StopTask {
         node: String,

@@ -100,6 +100,11 @@ impl ShellPage {
         self.raw.len()
     }
 
+    /// All of them.
+    fn text(&self) -> String {
+        self.raw.iter().map(text_of).collect::<Vec<_>>().join("\n")
+    }
+
     fn take(&mut self, got: TaskOutput) {
         // The file began again; an older machine gives the whole end each time.
         if got.anew || self.next.is_empty() {
@@ -167,7 +172,6 @@ impl State {
             Mode::Tasks { session, .. } | Mode::Shell { session, .. } | Mode::StopShell { session, .. } => {
                 session.clone()
             }
-            Mode::Select { .. } => return Vec::new(),
             _ => {
                 self.told.clear();
                 (self.told_ms, self.shell) = (0, None);
@@ -282,17 +286,11 @@ impl State {
             Key::Char('y') if p.count() > 0 => {
                 let n = p.count();
                 let what = if n == 1 { "its line".into() } else { format!("its {n} lines") };
-                let text = p.raw.iter().map(text_of).collect::<Vec<_>>().join("\n");
-                return (here, Some(Action::Copy { text, what }));
+                return (here, Some(Action::Copy { text: p.text(), what }));
             }
-            Key::Char('V') if !p.shown().is_empty() => {
-                let lines: Vec<String> = p.shown().iter().map(|l| l.text.clone()).collect();
-                let (first, whole) = p.drawn.get();
-                let at = (first + whole).clamp(1, lines.len()) - 1;
-                return (
-                    Mode::Select { title: "its output".into(), lines, anchor: at, at, back: Box::new(here) },
-                    None,
-                );
+            Key::Char('V') if p.count() > 0 => {
+                let text = p.text();
+                return (here, Some(Action::View { text }));
             }
             Key::Char('Y') => return (here, Some(copy_command(&tasks[at]))),
             Key::Char('s') if tasks[at].running() => {

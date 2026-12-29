@@ -262,7 +262,7 @@ impl State {
             Key::Ctrl('e') => Some(Action::EditDraft),
             // Letters go into the box, so copying takes Ctrl (item 13).
             Key::Ctrl('y') => Some(Action::CopyRow { row: sc.cursor }),
-            Key::Ctrl('v') => Some(Action::SelectFrom { row: sc.cursor }),
+            Key::Ctrl('v') => Some(Action::ViewRow { row: sc.cursor }),
             // Onto a machine, this or another (ADR-0087).
             Key::Ctrl('f') => {
                 let cwd = self.live.sessions.get(&session).map(|s| s.cwd.clone()).unwrap_or_default();

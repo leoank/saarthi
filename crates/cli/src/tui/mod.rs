@@ -30,7 +30,7 @@ use saarthi_core::{Change, HubState};
 use tokio::sync::mpsc;
 
 use actions::{
-    act_in_session, arrived, copy, copy_from, edit_in_editor, load, loads, perform, save_draft, send, session_action,
+    act_in_session, arrived, copy, edit_in_editor, load, loads, perform, save_draft, send, session_action, text_at,
     went,
 };
 use loads::{Loaded, apply_loaded, fetch_models, fetch_projects, fetch_shells};
@@ -185,18 +185,33 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
                         }
                         Some(a) if a.prompt().is_some() => send(&hub, &mut state, a, &loaded_tx),
                         Some(Action::Copy { text, what }) => copy(&mut state, &text, &what),
-                        Some(a @ (Action::CopyPreview | Action::SelectPreview | Action::CopyRow { .. } | Action::SelectFrom { .. })) => copy_from(&open, &mut state, a),
+                        Some(a @ (Action::CopyPreview | Action::CopyRow { .. })) => match text_at(&open, &state, &a) {
+                            Ok((text, what)) => copy(&mut state, &text, what),
+                            Err(why) => state.say(why, true),
+                        },
                         Some(a) if loads(&a) => load(&hub, &mut state, a, &loaded_tx),
-                        Some(Action::EditDraft) => {
+                        Some(a @ (Action::EditDraft | Action::ViewPreview | Action::ViewRow { .. } | Action::View { .. })) => {
+                            // Of what is only read, nothing that is changed there comes back.
+                            let (text, draft) = match &a {
+                                Action::EditDraft => (state.boxed().text, true),
+                                Action::View { text } => (text.clone(), false),
+                                a => match text_at(&open, &state, a) {
+                                    Ok((text, _)) => (text, false),
+                                    Err(why) => {
+                                        state.say(why, true);
+                                        continue;
+                                    }
+                                },
+                            };
                             reading.store(false, std::sync::atomic::Ordering::SeqCst);
                             tokio::time::sleep(Duration::from_millis(150)).await;
                             end();
-                            let draft = state.boxed().text;
-                            let edited = tokio::task::spawn_blocking(move || edit_in_editor(&draft)).await;
+                            let edited = tokio::task::spawn_blocking(move || edit_in_editor(&text)).await;
                             terminal = start();
                             terminal.clear()?;
                             reading.store(true, std::sync::atomic::Ordering::SeqCst);
                             match edited {
+                                Ok(Ok(_)) if !draft => {}
                                 Ok(Ok(text)) => {
                                     if let Some(key) = state.screen.as_ref().map(|sc| (sc.node.clone(), sc.session.clone())) {
                                         let d = state.draft(&key);

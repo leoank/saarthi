@@ -812,28 +812,6 @@ pub fn row_text(r: &Row) -> String {
     }
 }
 
-/// A conversation's rows as plain lines, to select from (item 13), with the line each row
-/// starts on.
-pub fn conversation_text(o: &OpenedSession) -> (Vec<String>, Vec<usize>) {
-    let view = o.view();
-    let mut lines = Vec::new();
-    let mut starts = Vec::new();
-    for r in view.rows(0, view.len()) {
-        let t = row_text(&r);
-        if t.trim().is_empty() {
-            starts.push(lines.len());
-            continue;
-        }
-        if !lines.is_empty() {
-            lines.push(String::new());
-        }
-        // where its text starts, past the blank line between rows (T16)
-        starts.push(lines.len());
-        lines.extend(t.lines().map(str::to_string));
-    }
-    (lines, starts)
-}
-
 /// Lines a diff adds and takes away.
 fn changed(d: &str) -> (usize, usize) {
     d.lines().fold((0, 0), |(a, m), l| {
@@ -1342,7 +1320,7 @@ fn keys_here(own: bool, ended: bool, waiting: &[&PendingInfo], mode: &Mode) -> V
                 ("ctrl-c", "interrupt"),
                 ("↑↓", "scroll"),
                 ("ctrl-y", "copy"),
-                ("ctrl-v", "select"),
+                ("ctrl-v", "in $EDITOR"),
             ],
             Some(true) => {
                 vec![("⏎", "answer"), ("PgUp PgDn", "scroll"), ("esc", "back")]

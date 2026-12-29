@@ -204,7 +204,7 @@ fn an_open_session_follows_its_end_scrolls_back_and_keeps_its_row_as_older_rows_
     // copying takes ctrl here: letters go into the box (item 13)
     let row = s.screen.as_ref().unwrap().cursor;
     assert_eq!(s.key(Key::Ctrl('y')), Some(Action::CopyRow { row }));
-    assert_eq!(s.key(Key::Ctrl('v')), Some(Action::SelectFrom { row }));
+    assert_eq!(s.key(Key::Ctrl('v')), Some(Action::ViewRow { row }));
     s.key(Key::Ctrl('l'));
     assert!(s.boxed().text.is_empty());
     assert_eq!(s.draft_to_save(now_ms() + 600), Some((key.clone(), String::new())));
@@ -930,13 +930,8 @@ fn a_shell_s_page_finds_copies_and_goes_to_the_next() {
     assert_eq!(s.shell.as_ref().unwrap().top.get(), Some(1), "with the line before it");
     s.key(Key::End);
     assert_eq!(s.shell.as_ref().unwrap().top.get(), None);
-    s.shell.as_ref().unwrap().drawn.set((2, 2));
-    s.key(Key::Char('V'));
-    assert!(matches!(s.mode(), Mode::Select { at: 3, .. }), "{:?}", s.mode());
-    s.key(Key::Up);
-    assert_eq!(s.shells_to_ask(90_000), [], "what is selected from stands still");
-    assert_eq!(s.key(Key::Enter), copy("error: three\nTwo more", "2 lines"));
-    assert!(matches!(s.mode(), Mode::Shell { .. }) && s.shell.is_some());
+    let whole = "one\ntwo\nerror: three\nTwo more".to_string();
+    assert_eq!(s.key(Key::Char('V')), Some(Action::View { text: whole }));
     s.key(Key::Char(']'));
     assert!(matches!(s.mode(), Mode::Shell { task, .. } if task == "b1"));
     assert!(s.shell.as_ref().unwrap().lines.is_none());

@@ -284,49 +284,25 @@ fn osc52(text: &str, tmux: bool) -> Vec<String> {
     out
 }
 
-/// Copying from the preview or the open session (item 13): their conversations are the
-/// loop's, not the state's.
-pub(super) fn copy_from(open: &Open, state: &mut State, action: Action) {
-    match action {
-        Action::CopyPreview => {
-            let Some((key, o)) = &open.preview else { return state.say("its conversation has not come yet", true) };
-            let view = o.view();
-            let reply = view
-                .rows(0, view.len())
-                .into_iter()
-                .rev()
-                .find(|r| r.kind != saarthi_core::rows::RowKind::Header && r.item.role == saarthi_core::Role::Assistant)
-                .map(|r| r.item.text)
-                // A long turn of tool calls can fill all it holds: the hub's record has the reply.
-                .or_else(|| {
-                    state.live.sessions.get(&key.1).map(|s| s.last_reply.clone()).filter(|t| !t.trim().is_empty())
-                });
-            match reply {
-                Some(text) => copy(state, &text, "Claude's latest reply"),
-                None => state.say("no reply of Claude's yet", true),
-            }
-        }
-        Action::SelectPreview => {
-            let Some((_, o)) = &open.preview else { return state.say("its conversation has not come yet", true) };
-            let (lines, _) = super::session::conversation_text(o);
-            let at = lines.len().saturating_sub(1);
-            state.select("the conversation", lines, at);
-        }
-        Action::CopyRow { row } => {
-            let Some(o) = &open.session else { return };
-            match o.view().rows(row as u32, 1).pop() {
-                Some(r) => copy(state, &super::session::row_text(&r), "the row"),
-                None => state.say("no row under the cursor", true),
-            }
-        }
-        Action::SelectFrom { row } => {
-            let Some(o) = &open.session else { return };
-            let (lines, starts) = super::session::conversation_text(o);
-            let at = starts.get(row).copied().unwrap_or(lines.len().saturating_sub(1));
-            state.select("the conversation", lines, at);
-        }
-        _ => {}
+/// What is copied, or opened in `$EDITOR`, of the preview or the open session (item 13), and what to call it; else why there
+/// is nothing. Their conversations are the loop's, not the state's.
+pub(super) fn text_at(open: &Open, state: &State, action: &Action) -> Result<(String, &'static str), &'static str> {
+    if let Action::CopyRow { row } | Action::ViewRow { row } = action {
+        let row = open.session.as_ref().and_then(|o| o.view().rows(*row as u32, 1).pop());
+        let text = row.map(|r| super::session::row_text(&r)).filter(|t| !t.trim().is_empty());
+        return text.map(|t| (t, "the row")).ok_or("no row under the cursor");
     }
+    let Some((key, o)) = &open.preview else { return Err("its conversation has not come yet") };
+    let view = o.view();
+    let reply = view
+        .rows(0, view.len())
+        .into_iter()
+        .rev()
+        .find(|r| r.kind != saarthi_core::rows::RowKind::Header && r.item.role == saarthi_core::Role::Assistant)
+        .map(|r| r.item.text)
+        // A long turn of tool calls can fill all it holds: the hub's record has the reply.
+        .or_else(|| state.live.sessions.get(&key.1).map(|s| s.last_reply.clone()).filter(|t| !t.trim().is_empty()));
+    reply.map(|t| (t, "the latest reply")).ok_or("no reply yet")
 }
 
 /// Sends a prompt, a start, a resume or a fork, off the event loop: the box is free at once, and takes the text back when

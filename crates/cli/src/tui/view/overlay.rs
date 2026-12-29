@@ -167,7 +167,6 @@ pub(super) fn overlay(f: &mut Frame, s: &State, now_ms: i64) {
         // Over the talk, which the session draws.
         Mode::Agents { .. } => {}
         Mode::Tasks { session, at, .. } => tasks_overlay(f, s, session, *at, now_ms),
-        Mode::Select { title, lines, anchor, at, .. } => select_overlay(f, s, title, lines, *anchor, *at),
         Mode::Shell { session, task, .. } => shell_overlay(f, s, session, task, now_ms),
         Mode::StopShell { session, task, .. } => {
             let name = s.tasks(session).iter().find(|t| t.id == *task).map(name_of).unwrap_or_default();
@@ -389,30 +388,6 @@ fn project_overlay(f: &mut Frame, s: &State, sessions: &[(String, String)], quer
 }
 
 /// Lines being selected to copy.
-fn select_overlay(f: &mut Frame, s: &State, title: &str, lines: &[String], anchor: usize, at: usize) {
-    // The snapshot, the selected lines marked; long lines cut here, copied whole.
-    let area = f.area();
-    let (w, h) = (area.width.saturating_sub(4), area.height.saturating_sub(5));
-    let rows = h.saturating_sub(1) as usize;
-    let start = at.saturating_sub(rows / 2).min(lines.len().saturating_sub(rows));
-    let (from, to) = (anchor.min(at), anchor.max(at));
-    let room = w.saturating_sub(5) as usize;
-    let shown: Vec<Line> = lines
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(rows)
-        .map(|(k, l)| {
-            // The mark at each line of it, the cursor's end the brighter.
-            let on = (from..=to).contains(&k);
-            let style = if k == at { t::strong() } else { t::text() };
-            t::pick(on, Line::from(Span::styled(t::cut(l, room), style)), room + 1)
-        })
-        .collect();
-    let n = to + 1 - from;
-    popup(f, s, None, &format!("select from {title}, {n} line{}", if n == 1 { "" } else { "s" }), shown, w, h);
-}
-
 /// A model picker's lines (ADR-0093), the one under the cursor marked, each with what it
 /// names; at most `room`, a window around the cursor when there are more.
 fn model_lines(

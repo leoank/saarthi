@@ -245,24 +245,7 @@ fn the_dashboard_shows_nodes_sessions_requests_and_accounts() {
     draw_it(&mut t, &s);
     assert_eq!(s.preview_back.get(), s.preview_max.get());
     assert_eq!(s.key(Key::Char('y')), Some(Action::CopyPreview), "item 13");
-    assert_eq!(s.key(Key::Char('V')), Some(Action::SelectPreview));
-    let (lines, starts) = crate::tui::session::conversation_text(&o);
-    assert_eq!(lines.first().map(String::as_str), Some("❯ first prompt"));
-    assert!(
-        starts.iter().all(|&k| k >= lines.len() || !lines[k].is_empty()),
-        "a row starts on its text, not the blank before it (T16)"
-    );
-    assert_eq!(lines.last().map(String::as_str), Some("reply 59"));
-    assert_eq!(starts.len(), o.view().len() as usize);
-    s.select("the conversation", lines, usize::MAX);
-    let screen = draw_it(&mut t, &s);
-    assert!(screen.contains("select from the conversation, 1 line") && screen.contains("▐reply 59"), "{screen}");
-    s.key(Key::Up);
-    s.key(Key::Up);
-    let screen = draw_it(&mut t, &s);
-    assert!(screen.contains(", 3 lines"), "{screen}");
-    assert!(matches!(s.key(Key::Char('y')), Some(Action::Copy { ref what, .. }) if what == "3 lines"));
-    assert_eq!(s.mode(), &Mode::Normal);
+    assert_eq!(s.key(Key::Char('V')), Some(Action::ViewPreview));
     s.key(Key::End);
     s.key(Key::Esc);
     assert!(!s.preview_focus && s.mode() == &Mode::Normal);
