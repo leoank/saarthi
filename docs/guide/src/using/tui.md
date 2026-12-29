@@ -263,7 +263,8 @@ ssh too:
 - In the preview (after →), `y` copies Claude's latest reply; over a shell's output
   (Ctrl-B, Enter), `y` copies all of it and `Y` its command. In an open session, where letters go into the
   prompt box, Ctrl-Y copies the row under the cursor: a prompt, a reply as Claude wrote it
-  (Markdown), or a tool call with what it returned.
+  (Markdown), or a tool call with what it returned. On the line of a turn's time and tokens it is the
+  reply over that.
 - For a part of it, Ctrl-V opens the row under the cursor in `$VISUAL` or `$EDITOR` (`vi`
   without either), where you search, select and copy as you are used to. `V` does so with
   the latest reply in the preview, and with a shell's output. It is a copy to read: what you

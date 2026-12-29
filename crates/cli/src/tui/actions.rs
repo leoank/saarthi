@@ -288,7 +288,10 @@ fn osc52(text: &str, tmux: bool) -> Vec<String> {
 /// is nothing. Their conversations are the loop's, not the state's.
 pub(super) fn text_at(open: &Open, state: &State, action: &Action) -> Result<(String, &'static str), &'static str> {
     if let Action::CopyRow { row } | Action::ViewRow { row } = action {
-        let row = open.session.as_ref().and_then(|o| o.view().rows(*row as u32, 1).pop());
+        // On the time and tokens of a turn, where the cursor is when a session is opened, the reply over them.
+        let (at, n) = if *row > 0 { (*row as u32 - 1, 2) } else { (0, 1) };
+        let rows = open.session.as_ref().map(|o| o.view().rows(at, n)).unwrap_or_default();
+        let row = rows.into_iter().rev().find(|r| r.item.role != saarthi_core::Role::Turn);
         let text = row.map(|r| super::session::row_text(&r)).filter(|t| !t.trim().is_empty());
         return text.map(|t| (t, "the row")).ok_or("no row under the cursor");
     }
