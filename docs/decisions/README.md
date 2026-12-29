@@ -138,6 +138,7 @@ has become of it since; the decision's own text is left as it was taken.
 | [ADR-0116](ADR-0116-codex-by-its-own-protocol-in-a-sandbox.md) | Codex runs by its own app-server and not over ACP, under a sandboxed profile alone, in a folder that is always untrusted, and asks before every command and every change; an API key is given on its stream; what a ChatGPT login at the hub would take is asked and not answered | proposed |
 | [ADR-0117](ADR-0117-a-label-says-who-set-it.md) | A label says who set it, a rule names a home or a repository and is somebody's, and no label takes a session out of a quota | proposed |
 | [ADR-0118](ADR-0118-what-one-touches-becomes-what-comes.md) | What one touches becomes what comes: a title, a pane's border and a row travel and nothing else; a sheet is a part of the page and no window of its own; a touch that sends is felt | proposed |
+| [ADR-0119](ADR-0119-a-session-says-which-commands-it-takes.md) | A session says which commands it takes: its agent is asked as the menu at a slash opens, what does not work is left out, and all of it is text to show | proposed |
 | [ADR-0120](ADR-0120-a-command-that-is-the-persons-own-is-taken-from-them-alone.md) | A prompt that acts as the person themselves is taken from the person whose session it is, and from nobody else | proposed |
 
 Each record:
