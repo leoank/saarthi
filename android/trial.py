@@ -179,7 +179,9 @@ def command():
     write(A.command[:3])
     tap(name)
     expect("it is on the line", box().strip() == name and typing())
-    adb("shell", "input keyevent 123; input keyevent " + "67 " * (len(name) + 1))  # taken back
+    adb("shell", "input keyevent " + "67 " * (len(name) + 1))  # taken back, from the cursor's place behind it
+    time.sleep(0.5)
+    expect("it was taken back", not box())
     write("/")
     time.sleep(2)
     adb("shell", "input keyevent 4")
