@@ -167,7 +167,7 @@ pub fn run(opts: Options) -> Result<i32> {
             command: opts.command.clone(),
             first: opts.args.clone(),
             without: without.chain(others.chain([crate::own_socket::VARIABLE]).map(String::from)).collect(),
-            files: opts.socket.with_file_name(format!("beside-{}", std::process::id())),
+            files: opts.socket.parent().map(PathBuf::from).unwrap_or_default(),
             refused: Default::default(),
         })
     });

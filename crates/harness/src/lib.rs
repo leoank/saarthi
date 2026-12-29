@@ -353,8 +353,8 @@ pub trait Beside: Send + Sync {
     fn invocation(&self, first: &[String], n: u32, tmp: &Path, read: &dyn Fn(&str) -> Option<String>) -> Invocation;
     /// What is said to it, a line.
     fn asks(&self) -> String;
-    /// A line of its answer: what [`Beside::commands`] reads, or why it is not to be asked again.
-    fn reads(&self, line: &str) -> Option<Result<Value, String>>;
+    /// A line of its answer: what [`Beside::commands`] reads, or why it is to be killed and not asked again.
+    fn reads(&self, line: &str, first: &[String]) -> Option<Result<Value, String>>;
     fn commands(&self, said: &Value) -> Vec<Command>;
 }
 

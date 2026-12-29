@@ -3,7 +3,7 @@
 //! which has a mailbox and a pid ([`Bare`]). Everything a harness has its own words for it says itself;
 //! what a kind cannot do it refuses, with why.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +13,7 @@ use saarthi_harness::{Command, Dialog, Found, Harness, Intent, Keep, Keys, Lette
 use saarthi_proto::control::v2::State;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
+use tokio::sync::OnceCell;
 use tokio::time::Instant;
 
 use crate::disk::Disk;
@@ -103,7 +104,26 @@ pub struct Controls {
     pub wrappers: Arc<Wrappers>,
 }
 
+/// The sessions whose commands are asked for just now, each with the answer that all who wait for it get.
+#[derive(Default)]
+pub struct Asking(std::sync::Mutex<HashMap<String, Answer>>);
+
+type Answer = Arc<OnceCell<Result<Vec<Command>, Refusal>>>;
+
 impl Controls {
+    /// Which commands a session takes. However many ask at once, it is asked once.
+    pub async fn commands(&self, id: &str, by: Instant) -> Result<Vec<Command>, Refusal> {
+        let answer = self.sessions.asking.0.lock().expect("not poisoned").entry(id.to_string()).or_default().clone();
+        // Another of those who wait goes on where one gives up.
+        let said = answer.get_or_init(async || self.of(id, by).await.commands().await).await.clone();
+        // Who asks after this asks anew.
+        let mut asking = self.sessions.asking.0.lock().expect("not poisoned");
+        if asking.get(id).is_some_and(|now| Arc::ptr_eq(now, &answer)) {
+            asking.remove(id);
+        }
+        said
+    }
+
     /// What is typed at a terminal through it begins by `by`, or is not.
     pub async fn of(&self, id: &str, by: Instant) -> Box<dyn SessionControl> {
         let (c, harness, id) = (self.clone(), self.sessions.harness_of(id).await, id.to_string());

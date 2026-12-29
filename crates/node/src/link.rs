@@ -744,7 +744,7 @@ pub(crate) async fn act(
             tasks = sessions.look_at_tasks(id).await;
             Ok(String::new())
         }
-        Some(command::Action::ListCommands(_)) => controls.of(id, by).await.commands().await.map(|all| {
+        Some(command::Action::ListCommands(_)) => controls.commands(id, by).await.map(|all| {
             commands = all.into_iter().map(slash).collect();
             String::new()
         }),

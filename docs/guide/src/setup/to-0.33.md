@@ -12,7 +12,7 @@ There is a new right, `ActAsPerson`: [what acts as the person themselves](hub.md
 
 - **[Slash commands](../using/sessions.md#slash-commands) work in sessions that a client started.** With Pi, `/compact`, `/model` and `/thinking` do what they say; what works only at Pi's own terminal is refused with the reason. With Claude Code the answer of a
   command is shown, and `saarthi send --wait` ends.
-- **A menu at `/`**, in the app and in `saarthi tui`, with the commands that the session takes. It wants the hub and the machine to be of 0.33. A session at a terminal, also under `saarthi run`, has none.
+- **A menu at `/`**, in the app and in `saarthi tui`, with the commands that the session takes. It wants the hub and the machine to be of 0.33. A session under `saarthi run` has it once it is started anew, with the command line of 0.33; one that was started without `saarthi run` has none.
 - **Some prompts are taken from the session's person alone**: under `saarthi run` those that begin with `!`, and there and elsewhere commands such as `/config`. Whoever else may prompt the session is told so.
 - **A prompt for a session under `saarthi run` is typed as text and as no keys**: a tab comes as four spaces, and one with control characters is refused.
 - **A template or a skill of Pi's stands in the conversation as you typed it.** What was sent before keeps the text that it stood for.

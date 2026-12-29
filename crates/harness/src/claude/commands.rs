@@ -31,9 +31,11 @@ fn but(body: &Value, left_out: &[&str]) -> Vec<Command> {
     all.filter_map(|c| {
         let own = c["builtin"] == true;
         let name = c["name"].as_str().filter(|n| !own || !left_out.contains(n))?;
-        // A server's prompt is listed as `notes:recall (MCP)` or as it is called, by how its server is named.
-        let prompt = name.strip_suffix(" (MCP)").and_then(|n| n.split_once(':'));
-        let name = prompt.map_or_else(|| name.to_string(), |(server, name)| format!("mcp__{server}__{name}"));
+        // A server's prompt is listed as `notes:recall (MCP)`, that of a plugin's as `plugin:its:server:recall (MCP)`, or as it is
+        // called, by how its server is named.
+        let prompt = name.strip_suffix(" (MCP)").and_then(|n| n.rsplit_once(':'));
+        let called = |server: &str| server.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-', "_");
+        let name = prompt.map_or_else(|| name.to_string(), |(server, name)| format!("mcp__{}__{name}", called(server)));
         let text = |k: &str| c[k].as_str().unwrap_or_default();
         let whole = text("description").strip_suffix(text("descriptionEnding")).unwrap_or(text("description"));
         let whose = match text("source") {
@@ -61,7 +63,24 @@ pub(super) fn is_beside(session: &str) -> bool {
 const ALONE: [&str; 4] = ["--disable-slash-commands", "--bare", "--safe-mode", "--restricted"];
 const WITH_ONE: [&str; 2] = ["--plugin-dir", "--setting-sources"];
 const WITH_SOME: &str = "--add-dir";
-const OF_SETTINGS: [&str; 2] = ["skillOverrides", "enabledPlugins"];
+type Takes = fn(&Value) -> bool;
+/// Of the settings, each with whether a value of it is one that Claude Code takes, as by one that is not it drops ours too.
+const OF_SETTINGS: [(&str, Takes); 2] = [
+    ("skillOverrides", |v| {
+        v.as_str().is_some_and(|word| ["on", "name-only", "user-invocable-only", "off"].contains(&word))
+    }),
+    ("enabledPlugins", Value::is_boolean),
+];
+/// What has Claude Code start helpers of the person's or the project's, or send to somebody.
+const OFF: [&str; 7] = [
+    "ENABLE_TELEMETRY",
+    "USE_BEDROCK",
+    "USE_VERTEX",
+    "USE_FOUNDRY",
+    "USE_ANTHROPIC_AWS",
+    "USE_ANTHROPIC_GOOGLE_CLOUD",
+    "USE_MANTLE",
+];
 
 impl Beside for Claude {
     fn invocation(&self, first: &[String], n: u32, tmp: &Path, read: &dyn Fn(&str) -> Option<String>) -> Invocation {
@@ -87,12 +106,13 @@ impl Beside for Claude {
             }
         }
         // It takes all of this or, without a word, nothing: `reads` sees to that.
-        let off = ["ENABLE_TELEMETRY", "USE_BEDROCK", "USE_VERTEX", "USE_FOUNDRY"];
-        let off: serde_json::Map<_, _> = off.iter().map(|k| (format!("CLAUDE_CODE_{k}"), json!("0"))).collect();
+        let off: serde_json::Map<_, _> = OFF.iter().map(|k| (format!("CLAUDE_CODE_{k}"), json!("0"))).collect();
         let mut settings = json!({"disableAllHooks": true, "apiKeyHelper": "", "env": off});
-        for key in OF_SETTINGS {
-            if let Some(value) = theirs.get(key) {
-                settings[key] = value.clone();
+        for (key, takes) in OF_SETTINGS {
+            let theirs = theirs[key].as_object().into_iter().flatten().filter(|(_, value)| takes(value));
+            let theirs: serde_json::Map<_, _> = theirs.map(|(k, v)| (k.clone(), v.clone())).collect();
+            if !theirs.is_empty() {
+                settings[key] = theirs.into();
             }
         }
         let ours = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
@@ -111,11 +131,13 @@ impl Beside for Claude {
         json!({"type": "control_request", "request_id": "commands", "request": {"subtype": "initialize"}}).to_string()
     }
 
-    fn reads(&self, line: &str) -> Option<Result<Value, String>> {
+    fn reads(&self, line: &str, first: &[String]) -> Option<Result<Value, String>> {
         let said: Value = serde_json::from_str(line).ok()?;
         match (said["type"].as_str()?, said["subtype"].as_str()) {
             ("system", Some(hook)) if hook.starts_with("hook_") => {
-                Some(Err("this version of Claude Code would run hooks to say which commands it takes".into()))
+                let theirs = first.iter().any(|a| a == "--settings" || a.starts_with("--settings="));
+                let theirs = if theirs { ", or does not take what the session was given by --settings" } else { "" };
+                Some(Err(format!("this version of Claude Code would run hooks to say which commands it takes{theirs}")))
             }
             ("control_response", _) => match &said["response"]["response"] {
                 body if body["commands"].is_array() => Some(Ok(json!({"commands": body["commands"]}))),
@@ -207,13 +229,34 @@ mod tests {
     }
 
     #[test]
+    fn a_second_one_is_given_no_setting_that_it_would_not_take() {
+        for (theirs, given) in [
+            (r#"{"enabledPlugins":"x","skillOverrides":["a"]}"#, json!([null, null])),
+            (r#"{"enabledPlugins":{"a@b":"yes"},"skillOverrides":{"a":"nonsense","b":false}}"#, json!([null, null])),
+            (
+                r#"{"enabledPlugins":{"a@b":"yes","c@d":false},"skillOverrides":{"a":0,"b":"name-only"}}"#,
+                json!([{"c@d": false}, {"b": "name-only"}]),
+            ),
+            ("{", json!([null, null])),
+        ] {
+            let settings: Value = serde_json::from_str(beside(&["--settings", theirs]).args.last().unwrap()).unwrap();
+            assert_eq!(json!([settings["enabledPlugins"], settings["skillOverrides"]]), given, "{theirs}");
+            assert_eq!(settings["disableAllHooks"], true);
+        }
+    }
+
+    #[test]
     fn a_second_one_that_runs_a_hook_all_the_same_is_not_heard_out() {
-        assert_eq!(Claude.reads(r#"{"type":"system","subtype":"init"}"#), None);
-        assert_eq!(Claude.reads("no json"), None);
-        assert!(Claude.reads(r#"{"type":"system","subtype":"hook_started"}"#).unwrap().is_err());
-        assert!(Claude.reads(r#"{"type":"control_response","response":{"subtype":"error"}}"#).unwrap().is_err());
+        let reads = |line: &str| Claude.reads(line, &[]);
+        assert_eq!(reads(r#"{"type":"system","subtype":"init"}"#), None);
+        assert_eq!(reads("no json"), None);
+        assert!(reads(r#"{"type":"system","subtype":"hook_started"}"#).unwrap().is_err());
+        let first = ["--settings=s.json".to_string()];
+        let why = Claude.reads(r#"{"type":"system","subtype":"hook_started"}"#, &first).unwrap().unwrap_err();
+        assert!(why.contains("--settings"), "{why}");
+        assert!(reads(r#"{"type":"control_response","response":{"subtype":"error"}}"#).unwrap().is_err());
         let line = r#"{"type":"control_response","response":{"response":{"commands":[],"account":{"email":"a@b"}}}}"#;
-        assert_eq!(Claude.reads(line), Some(Ok(json!({"commands": []}))), "nothing else that it says is passed on");
+        assert_eq!(reads(line), Some(Ok(json!({"commands": []}))), "nothing else that it says is passed on");
     }
 
     #[test]
@@ -236,6 +279,7 @@ mod tests {
             {"name": "focus", "description": "Toggle focus view", "builtin": true},
             {"name": "focus", "description": "My own (user)", "source": "user", "descriptionEnding": " (user)"},
             {"name": "notes:recall (MCP)", "description": "Recalls a note", "argumentHint": ""},
+            {"name": "plugin:my.inst:srv-inst:recall (MCP)", "description": "Recalls a note"},
             {"name": "mcp__my_notes_of-x__recall", "description": "Recalls a note", "argumentHint": ""},
             {"name": "yajna:project", "description": "(yajna) Bootstrap", "source": "plugin"},
             {"description": "no name"},
@@ -253,6 +297,7 @@ mod tests {
                 ("deep-research", "Harness", "", Whose::Agent),
                 ("focus", "My own", "", Whose::Person),
                 ("mcp__notes__recall", "Recalls a note", "", Whose::Server),
+                ("mcp__plugin_my_inst_srv-inst__recall", "Recalls a note", "", Whose::Server),
                 ("mcp__my_notes_of-x__recall", "Recalls a note", "", Whose::Server),
                 ("yajna:project", "(yajna) Bootstrap", "", Whose::Extension),
             ]

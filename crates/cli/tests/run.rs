@@ -326,29 +326,45 @@ fn a_nested_saarthi_run_execs_directly_without_rewrapping() {
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "directly-executed");
 }
 
-/// In the place of Claude Code: at a terminal it waits, and beside that it writes down how it was started and answers as `says`.
+/// In the place of Claude Code: at a terminal it waits, and beside that it is [`the_second_itself`], which answers as `says`.
 fn stand_in(dir: &std::path::Path, says: &str) -> std::path::PathBuf {
     let (file, d) = (dir.join("claude"), dir.display());
+    std::fs::write(dir.join("says"), says).unwrap();
+    let test = std::env::current_exe().unwrap();
     let script = format!(
         r#"#!/bin/sh
 case "$*" in
   *--strict-mcp-config*) ;;
   *) echo $$ > {d}/pid; exec sleep 60 ;;
 esac
-mkdir {d}/one || echo TWO AT ONCE >> {d}/started
 echo "$PWD|$*|$CLAUDE_OF_ANOTHER|$CLAUDE_CODE_OAUTH_TOKEN" >> {d}/started
-touch "$CLAUDE_CODE_TMPDIR/file"
-sleep 60 &
-echo "$$ $!" > {d}/pids
-read -r asked
-sleep 0.3
-rmdir {d}/one
-echo '{says}'
-wait
-"#
+STAND_IN={d} exec {} --ignored --exact the_second_itself --nocapture
+"#,
+        test.display()
     );
     program::write_program(&file, script);
     file
+}
+
+#[test]
+#[ignore = "started by the tests beside it"]
+fn the_second_itself() {
+    let Some(dir) = std::env::var_os("STAND_IN").map(std::path::PathBuf::from) else { return };
+    let writes = |line: &str| {
+        let mut f = std::fs::OpenOptions::new().append(true).create(true).open(dir.join("done")).unwrap();
+        writeln!(f, "{line}").unwrap();
+    };
+    std::fs::create_dir(dir.join("one")).unwrap_or_else(|_| writes("two at once"));
+    writes(&format!("pid {}", std::process::id()));
+    std::fs::write(std::path::Path::new(&std::env::var_os("CLAUDE_CODE_TMPDIR").unwrap()).join("file"), "").unwrap();
+    // As a hook, a server or a helper would be started, by whatever thread.
+    let started = std::thread::spawn(|| Command::new("/bin/sh").args(["-c", "exit 0"]).status());
+    writes(&format!("a child: {}", if started.join().unwrap().is_ok() { "RAN" } else { "none" }));
+    std::io::stdin().lock().read_line(&mut String::new()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::remove_dir(dir.join("one")).unwrap();
+    println!("\n{}", std::fs::read_to_string(dir.join("says")).unwrap());
+    std::thread::sleep(Duration::from_secs(60));
 }
 
 /// A session of `program` under `saarthi run`, with `args`.
@@ -397,7 +413,7 @@ async fn wrapped(
 
 /// ADR-0119: the session itself cannot say which commands it takes, so a second one is started where it runs, asked and ended.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_second_one_says_the_commands_of_a_session_at_a_terminal_and_is_gone() {
+async fn a_second_one_says_the_commands_of_a_session_at_a_terminal_and_can_start_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path().canonicalize().unwrap();
     let says = r#"{"type":"control_response","response":{"response":{"commands":[{"name":"mine","description":"Says mine","source":"user"},{"name":"compact","builtin":true}]}}}"#;
@@ -407,21 +423,27 @@ async fn a_second_one_says_the_commands_of_a_session_at_a_terminal_and_is_gone()
         let control = controls.of("s1", tokio::time::Instant::now() + Duration::from_secs(9)).await;
         control.commands().await.map(|all| all.into_iter().map(|c| c.name).collect::<Vec<_>>())
     };
+    // Left by one that was killed, and that of one that lives.
+    let (left, lives) = (dir.join("w/beside-999999999"), dir.join(format!("w/beside-{}", std::process::id())));
+    std::fs::create_dir_all(left.join("in")).unwrap();
+    std::fs::create_dir_all(&lives).unwrap();
     let (one, two) = tokio::join!(ask(), ask());
     assert_eq!(one.as_deref(), Ok(["mine", "compact", "plan", "subtask"].map(String::from).as_slice()));
     assert_eq!((ask().await, two), (one.clone(), one));
 
     let started = std::fs::read_to_string(dir.join("started")).unwrap();
-    assert!(started.lines().count() == 3 && !started.contains("TWO"), "one at a time: {started}");
+    assert_eq!(started.lines().count(), 3, "{started}");
+    let done = std::fs::read_to_string(dir.join("done")).unwrap();
+    let is = |what: &str| done.lines().filter(|l| *l == what).count();
+    assert_eq!((is("a child: none"), is("two at once")), (3, 0), "{done}");
     let line = started.lines().next().unwrap();
     assert!(line.starts_with(&format!("{}|--add-dir ../b -p ", dir.display())), "{line}");
     assert!(line.ends_with("||none") && !line.contains("opus"), "{line}");
     // SAFETY: kill with signal 0 only asks whether the process exists.
     let there = |pid: &str| unsafe { libc::kill(pid.parse().unwrap(), 0) == 0 };
-    let pids = std::fs::read_to_string(dir.join("pids")).unwrap();
-    until("what it had started was gone", async || !pids.split_whitespace().any(there)).await;
-    let left = std::fs::read_dir(dir.join("w")).unwrap().count();
-    assert_eq!(left, 1, "the socket alone");
+    until("each was gone", async || !done.lines().filter_map(|l| l.strip_prefix("pid ")).any(there)).await;
+    assert!(lives.is_dir() && !left.exists());
+    assert_eq!(std::fs::read_dir(dir.join("w")).unwrap().count(), 2, "that, and the socket");
     assert!(wrapper.try_wait().unwrap().is_none());
     wrapper.kill().unwrap();
     wrapper.wait().unwrap();

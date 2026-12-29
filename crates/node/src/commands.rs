@@ -37,6 +37,12 @@ struct Line {
     behind: VecDeque<(Command, Instant, To)>,
 }
 
+impl Line {
+    fn starting(&self) -> bool {
+        self.starts || self.behind.iter().any(|(c, ..)| starts(c))
+    }
+}
+
 /// Whether a command starts its session, or starts it again.
 fn starts(cmd: &Command) -> bool {
     use command::Action::*;
@@ -50,6 +56,12 @@ fn starts(cmd: &Command) -> bool {
 fn at_once(cmd: &Command) -> bool {
     use command::Action::*;
     matches!(cmd.action, Some(Kill(_) | Interrupt(_) | Resolve(_) | AnswerQuestion(_)))
+}
+
+/// Whether a command only asks, and whoever may read the session may ask: it is never in the line of its session, where it would
+/// hold up what its person sends. Many who ask at once are answered at once ([`crate::control::Controls::commands`]).
+fn asks(cmd: &Command) -> bool {
+    matches!(cmd.action, Some(command::Action::ListCommands(_)))
 }
 
 /// Whether a command makes something that a second one would make again. Its answer is remembered.
@@ -159,7 +171,21 @@ impl Commands {
         let mut lines = self.lines.lock().expect("not poisoned");
         let line = lines.get_mut(&session);
         // Before the session is there it cannot be stopped, and would start after it had been.
-        let starting = line.as_ref().is_some_and(|l| l.starts || l.behind.iter().any(|(c, ..)| starts(c)));
+        let starting = line.as_ref().is_some_and(|l| l.starting());
+        if asks(&cmd) {
+            let lines = self.lines.clone();
+            tasks.spawn(async move {
+                // One that takes too long is told so by `done`.
+                while came.elapsed() < COMMAND_WAIT
+                    && lines.lock().expect("not poisoned").get(&session).is_some_and(Line::starting)
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                let result = asked.learn(done(&cmd, came, &parts, holder.as_deref(), to.labels(), &asked).await);
+                to.hears(&parts, result).await;
+            });
+            return;
+        }
         if at_once(&cmd) && !starting {
             tasks.spawn(async move {
                 let result = asked.learn(done(&cmd, came, &parts, holder.as_deref(), to.labels(), &asked).await);
@@ -376,6 +402,45 @@ mod tests {
             }
         };
         tokio::time::timeout(Duration::from_secs(5), back).await.expect("the default model stayed switched");
+    }
+
+    /// Whoever may read a session may ask for its commands: that keeps nothing of its person's waiting, and is asked once for all who
+    /// ask meanwhile.
+    #[tokio::test]
+    async fn who_asks_for_the_commands_holds_up_no_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = parts(dir.path());
+        let socket = dir.path().join("w/node.sock");
+        tokio::spawn(parts.wrappers.clone().serve(crate::wrapper::Wrappers::bind(&socket).unwrap()));
+        let (read, mut write) = tokio::net::UnixStream::connect(&socket).await.unwrap().into_split();
+        let mut typed = BufReader::new(read).lines();
+        write.write_all(b"{\"type\":\"hello\",\"pid\":4242,\"commands\":true}\n").await.unwrap();
+        parts.sessions.apply_registry(&[record(4242, "s1", "idle")]).await;
+        while !parts.sessions.is_wrapped("s1").await {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let commands = Arc::new(Commands::new(parts.clone(), None, None));
+        let ask = |id: String, action| {
+            let commands = commands.clone();
+            let cmd = Command { id, session_id: "s1".into(), action: Some(action), ..Default::default() };
+            tokio::spawn(async move { commands.ask(cmd, Default::default()).await })
+        };
+        let lists: Vec<_> =
+            (0..40).map(|n| ask(format!("l{n}"), command::Action::ListCommands(Default::default()))).collect();
+        assert_eq!(typed.next_line().await.unwrap().unwrap(), r#"{"type":"commands"}"#);
+        let prompt = saarthi_proto::node::v2::Prompt { text: "go on".into(), ..Default::default() };
+        let prompted = ask("p".into(), command::Action::Prompt(prompt));
+        let next = tokio::time::timeout(Duration::from_secs(5), typed.next_line()).await;
+        assert_eq!(
+            next.expect("the prompt waits for the list").unwrap().unwrap(),
+            r#"{"type":"prompt","text":"go on"}"#
+        );
+        assert!(prompted.await.unwrap().ok);
+        let said = r#"{"type":"commands","said":{"commands":[{"name":"mine","source":"user"}]}}"#;
+        write.write_all(format!("{said}\n").as_bytes()).await.unwrap();
+        for list in lists {
+            assert_eq!(list.await.unwrap().commands[0].name, "mine");
+        }
     }
 
     /// A wrapped session `id` whose Claude Code saves each `/model` typed to it as the default

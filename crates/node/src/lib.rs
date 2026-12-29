@@ -3,9 +3,12 @@
 //! tests drive a real node from its parts. Its heavy parts are cargo features an app leaves
 //! out (ADR-0094).
 
+#[cfg(feature = "daemon")]
+mod alone;
 mod asked;
 pub mod awake;
 pub mod begun;
+#[cfg(feature = "daemon")]
 mod beside;
 mod caller;
 pub mod claude_api;

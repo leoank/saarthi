@@ -37,6 +37,8 @@ pub struct Sessions {
     /// Never held while anything is sent: the link reads it as it connects, before it takes from the
     /// outbox, so a full outbox would stop both for good.
     entries: Mutex<HashMap<String, Entry>>,
+    /// Of which the commands are asked for just now.
+    pub(crate) asking: crate::control::Asking,
     /// One report at a time, so that the last one sent is of the latest state.
     reporting: Mutex<()>,
     /// Pids running under an `saarthi run` wrapper.
@@ -188,6 +190,7 @@ impl Sessions {
     pub fn new(claude_dir: PathBuf, outbox: Outbox, poll: Duration, ignore: Vec<glob::Pattern>) -> Self {
         let (seen, seen_rx) = mpsc::unbounded_channel();
         Self {
+            asking: Default::default(),
             seen,
             seen_rx: std::sync::Mutex::new(Some(seen_rx)),
             ignore,
