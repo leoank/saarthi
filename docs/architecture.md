@@ -345,7 +345,9 @@ took and in which mode, which go on the call's item.
   (`State.ended_ms`): until then, or for five seconds when no such word comes, neither a wait nor a fork
   takes the session for over. One said for want of a sure word
   is marked, and said again if the word comes. The hub ends the turns of a session whose node no longer
-  has it. A compaction fires no Stop and is no end ([[EXP-20261128-rjdjkt]]).
+  has it. A compaction fires no Stop and is no end ([[EXP-20261128-rjdjkt]]). A command that Claude Code does itself, `/compact`
+  or `/model`, asks the model for no turn, and is told as one that begins and ends at once, so that a wait for it ends: at a
+  terminal by the line that it prints (`Mark::Did`), headless by a `result` with `num_turns: 0` ([[EXP-20261229-26appq]]).
 
 ### Claude Code
 
@@ -389,7 +391,8 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   turns. Control requests interrupt
   it, set its mode, model and effort, stop a background shell, read its output and tell how
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
-  documented by Anthropic.
+  documented by Anthropic. A prompt that is a slash command is read as one there too. `/clear`, `/reset` and `/new` are refused: they
+  go on in the same process as another session, with its own id and file ([[EXP-20261229-26appq]]).
 - **The end of a background shell** ([[EXP-20261228-39sbs7]]). Its exit code stands at the end of the words of its notification, and
   in a last line that Claude Code writes into the shell's file; one that was stopped has none, and where nobody says one it is
   absent. How each goes on (`Sessions.Tasks`: when it last wrote, its last line, the first that begins as an error) the node reads

@@ -315,6 +315,11 @@ of yours the same way. What happens when you send depends on the session:
 
 **Slash commands** are typed as a prompt, and work as far as the agent has them where it runs:
 
+- **Claude Code**: your own commands and skills, and `/compact`, with or without what to keep in mind, work everywhere. Under
+  `saarthi run` a command that opens a menu, such as `/model` or `/config` with nothing after it, opens it at that terminal: until it is
+  closed there, or by an interrupt from here (some want two), no prompt goes in. In a session started from the app Claude Code
+  answers in text, or says that it has no such command there. `/clear`, `/reset` and `/new` are refused in those, as they would leave the
+  session for one that saarthi does not know: start a new session.
 - **Pi**: your own skills (`/skill:name`) and templates, `/compact`, `/model provider/id`, `/thinking level` and `/mcp` work. The other commands
   of Pi's own terminal, such as `/settings` or `/new`, are refused and never sent to the model as text.
 

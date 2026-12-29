@@ -51,11 +51,15 @@ impl Stream {
         };
         let reply = msg["result"].as_str().map(str::to_string);
         let end = Mark::End { reason, reply, duration_ms: msg["duration_ms"].as_u64() };
+        // A command that asked the model nothing began no turn, and whoever sent it waits for the end of one.
+        let own = msg["num_turns"] == 0 && reason != Reason::Interrupted;
+        let begins = own.then(|| fact(Body::Mark(Mark::Asked { id: String::new() })));
         // How full the context is now, for the person (ADR-0061).
         let (_, context) =
             self.request(json!({"subtype": "get_context_usage", "detail": "summary"}), Some(Asked::Context));
         let rests = Signal::Model(Answering::Rests);
-        vec![rests, fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(context)]
+        let ends = [fact(Body::Mark(end)), fact(Body::Status(Status::Idle)), Signal::Say(context)];
+        std::iter::once(rests).chain(begins).chain(ends).collect()
     }
 
     fn answered(&mut self, r: &Value) -> Option<Signal> {
@@ -88,9 +92,21 @@ fn fact(body: Body) -> Signal {
 }
 
 impl Driver for Stream {
+    /// These begin another session in the same process, which has its own id and its own file ([[EXP-20261229-26appq]]):
+    /// what is said from then on would be of a session that nobody here knows.
+    fn refuses(&self, prompt: &str) -> Option<String> {
+        let name = prompt.split_whitespace().next().filter(|_| prompt.starts_with('/'))?;
+        ["/clear", "/reset", "/new"]
+            .contains(&name)
+            .then(|| format!("{name} would leave this session for a new one, so it was not sent: start a new session"))
+    }
+
     fn encode(&mut self, control: Control) -> Result<Sent, String> {
         Ok(match control {
             Control::Prompt(text) => {
+                if let Some(why) = self.refuses(text) {
+                    return Err(why);
+                }
                 let line = json!({"type": "user", "message": {"role": "user", "content": text}});
                 Sent { lines: vec![line.to_string()], reply: None }
             }
@@ -270,5 +286,38 @@ mod tests {
         assert!(lines("", "").is_empty());
         let both = lines("haiku", "low");
         assert!(both[0].contains(r#""subtype":"set_model""#) && both[1].contains(r#""effortLevel":"low""#), "{both:?}");
+    }
+
+    /// `/compact` and the others that it does itself ask the model for no turn ([[EXP-20261229-26appq]]).
+    #[test]
+    fn a_command_that_is_no_turn_is_waited_for_as_one() {
+        let marks = |line: Value| {
+            let said = Stream::default().decode(&line.to_string());
+            let mark = |s| match s {
+                Signal::Fact(f) => {
+                    if let Body::Mark(m) = f.body {
+                        Some(m)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            said.into_iter().filter_map(mark).collect::<Vec<_>>()
+        };
+        let result = |turns| json!({"type": "result", "subtype": "success", "is_error": false, "result": "x", "num_turns": turns});
+        assert!(matches!(&marks(result(0))[..], [Mark::Asked { .. }, Mark::End { reason: Reason::Done, .. }]));
+        assert!(matches!(&marks(result(1))[..], [Mark::End { .. }]));
+    }
+
+    #[test]
+    fn a_command_that_would_leave_the_session_is_not_sent() {
+        let mut d = Stream::default();
+        for no in ["/clear", "/reset now", "/new"] {
+            assert!(d.encode(Control::Prompt(no)).is_err(), "{no}");
+        }
+        for yes in ["/compact", "/clearly", "/etc/hosts is wrong", " /clear", "clear /new"] {
+            assert_eq!(d.encode(Control::Prompt(yes)).unwrap().lines.len(), 1, "{yes}");
+        }
     }
 }

@@ -311,6 +311,9 @@ pub enum Mark {
     Soon { reason: Reason, reply: Option<String> },
     /// The request failed, which ends the turn only if the harness gave up: it may try again.
     Failed { error: String },
+    /// A command was done that asked the model nothing, so there was no turn: it began and ended at once, for whoever
+    /// waits for the end of what they sent.
+    Did { id: String, reply: String },
     /// The process is gone.
     Gone,
 }

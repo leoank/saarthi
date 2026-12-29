@@ -173,17 +173,30 @@ fn mark(r: &Record) -> Option<Mark> {
         }
         "user" if blocks.contains("tool_result") => answer(String::new(), false),
         "user" if v["isCompactSummary"] == true || v["isMeta"] == true => None,
-        // A command and what it printed, and the shell's `!`: a turn may follow, begun by claude itself.
+        // What a command printed, which comes when it is over ([[EXP-20261229-26appq]]).
+        "user" if said.starts_with("<local-command-std") => did(r, &said),
+        // A command, and the shell's `!`: a turn may follow, begun by claude itself.
         "user" if COMMANDS.iter().any(|t| said.starts_with(t)) => None,
         "user" => Some(Mark::Prompt {
             id: v["promptId"].as_str().unwrap_or(&r.id).to_string(),
             after: text(&v["parentUuid"]),
         }),
+        "system" if v["subtype"] == "local_command" => did(r, v["content"].as_str()?),
+        "system" if v["subtype"] == "informational" => {
+            let unknown = v["content"].as_str().filter(|c| c.starts_with("Unknown command: /"))?;
+            Some(Mark::Did { id: r.id.clone(), reply: unknown.into() })
+        }
         "system" if v["subtype"] == "turn_duration" => {
             Some(Mark::End { reason: Reason::Done, reply: None, duration_ms: v["durationMs"].as_u64() })
         }
         _ => None,
     }
+}
+
+/// The end of a command that Claude Code does itself, by what that printed.
+fn did(r: &Record, said: &str) -> Option<Mark> {
+    let reply = said.starts_with("<local-command-std").then(|| user_text(said, false, false))?;
+    Some(Mark::Did { id: r.id.clone(), reply: reply.map(|(_, t)| t).unwrap_or_default() })
 }
 
 /// When Claude Code wrote a line, by its own `timestamp`.
@@ -314,7 +327,9 @@ fn items(kind: &str, uuid: &str, v: &Value, st: &mut ParseState) -> Vec<Item> {
         "system" => {
             let content = v["content"].as_str().unwrap_or_default();
             match v["subtype"].as_str().unwrap_or_default() {
-                "local_command" => slash_command(content).into_iter().for_each(|t| out.say(Role::Notice, t)),
+                // What was typed, by its tags or, when it is not there headless, by itself; then what it said.
+                "local_command" if content.starts_with('/') => out.say(Role::Notice, content.to_string()),
+                "local_command" => user_text(content, false, false).into_iter().for_each(|(role, t)| out.say(role, t)),
                 "compact_boundary" => out.say(Role::Notice, "Conversation compacted".into()),
                 // One closes a turn, the other is written for Claude's own use after an absence.
                 "turn_duration" | "away_summary" => {}
@@ -423,7 +438,8 @@ fn user_text(s: &str, meta: bool, typed: bool) -> Option<(Role, String)> {
     if t.starts_with("<command-message>") {
         return slash_command(t).map(|c| (Role::User, c));
     }
-    if let Some(inner) = tagged(t, "local-command-stdout") {
+    let error = || tagged(t, "local-command-stderr").filter(|_| t.starts_with('<'));
+    if let Some(inner) = tagged(t, "local-command-stdout").or_else(error) {
         let shown = strip_ansi(inner.trim());
         return (!shown.is_empty() && shown != "(no content)").then(|| (Role::Output, clip(&shown, RESULT_CHARS)));
     }
@@ -994,6 +1010,29 @@ mod tests {
         assert!(shown(json!({"subtype": "away_summary", "content": "Planning…"})).is_empty());
         let slash = "<command-name>/context</command-name>\n<command-args></command-args>";
         assert_eq!(shown(json!({"subtype": "local_command", "content": slash})), [(Role::Notice, "/context".into())]);
+        let mark = |kind: &str, line: Value| {
+            let raw = json!({"type": kind, "uuid": "u", "subtype": line["subtype"], "content": line["content"], "message": line["message"]});
+            let records = super::super::Claude.records().unwrap();
+            let raw = raw.to_string();
+            let said = records.facts(&records.read(&raw, true).unwrap(), &mut ParseState::default());
+            said.into_iter().find_map(|f| if let Body::Mark(m) = f.body { Some(m) } else { None })
+        };
+        let did = |reply: &str| Some(Mark::Did { id: "u".into(), reply: reply.into() });
+        let compacted = "<local-command-stdout>\u{1b}[2mCompacted\u{1b}[22m</local-command-stdout>";
+        assert_eq!(mark("user", json!({"message": {"content": compacted}})), did("Compacted"));
+        assert_eq!(mark("system", json!({"subtype": "local_command", "content": compacted})), did("Compacted"));
+        assert_eq!(mark("system", json!({"subtype": "local_command", "content": slash})), None);
+        let unknown = "Unknown command: /nosuchthing";
+        assert_eq!(mark("system", json!({"subtype": "informational", "content": unknown})), did(unknown));
+        assert_eq!(mark("system", json!({"subtype": "informational", "content": "Something"})), None);
+        // Headless, what a command answers is such a line too ([[EXP-20261229-26appq]]).
+        let said = |t: &str| shown(json!({"subtype": "local_command", "content": t}));
+        let answer = "<local-command-stdout>Current model: \u{1b}[1mSonnet\u{1b}[22m</local-command-stdout>";
+        assert_eq!(said(answer), [(Role::Output, "Current model: Sonnet".into())]);
+        let error = "<local-command-stderr>Error: No messages to compact</local-command-stderr>";
+        assert_eq!(said(error), [(Role::Output, "Error: No messages to compact".into())]);
+        assert!(said("<local-command-stdout></local-command-stdout>").is_empty());
+        assert_eq!(said("/exit"), [(Role::Notice, "/exit".into())]);
         assert_eq!(
             shown(json!({"subtype": "compact_boundary", "content": "Conversation compacted"})),
             [(Role::Notice, "Conversation compacted".into())]

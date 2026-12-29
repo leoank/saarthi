@@ -236,6 +236,12 @@ impl Turns {
                     self.failed = Some(error.clone());
                 }
             }
+            // The stream of a session the node drives has said it.
+            Mark::Did { id, reply } if !driven && self.open.is_none() && !self.over.contains(id) => {
+                self.start(Open { id: id.clone(), ..Default::default() }, at, out);
+                self.end(Reason::Done, Some(reply.clone()), None, at, false, out);
+            }
+            Mark::Did { .. } => {}
             Mark::Gone => {
                 let finished = self.open.as_ref().is_some_and(|o| o.finished);
                 let reason = match &self.soon {
@@ -330,6 +336,16 @@ mod tests {
         let late = [(4, asked("a")), (4, soon(Reason::Done, "one")), (5, asked("b")), (6, prompt("b", "r-one"))];
         assert_eq!(said(&mut t, &late), ["b"]);
         assert_eq!(said(&mut t, &[(7, answer("two", true)), (8, end(5))]), ["b Done two"]);
+    }
+
+    #[test]
+    fn a_command_that_was_no_turn_begins_and_ends_one_unless_one_runs() {
+        let did = |id: &str| Body::Mark(Mark::Did { id: id.into(), reply: "Compacted".into() });
+        let mut t = Turns::default();
+        assert_eq!(said(&mut t, &[(1, did("a")), (2, did("a"))]), ["a", "a Done Compacted"]);
+        assert_eq!(said(&mut t, &[(3, prompt("b", "")), (4, did("c")), (5, end(5))]), ["b", "b Done "]);
+        t.drive(6);
+        assert!(said(&mut t, &[(7, did("d"))]).is_empty(), "its stream says it");
     }
 
     /// One name for its beginning and its end, or whoever waits by the one would not know the other.

@@ -19,6 +19,8 @@ struct Line {
     end: u64,
     main: bool,
     raw: String,
+    /// Its id, when it is what a command printed.
+    did: Option<String>,
     prompt: bool,
     item: bool,
 }
@@ -76,6 +78,7 @@ fn lines(all: &[Value]) -> Vec<Line> {
             "parentUuid": if prompt { &prompt_parent } else { &parent },
             "message": {"id": d["mid"], "stop_reason": d["stop"], "content": content},
         });
+        let did = s("tag").starts_with("<local-command-std").then(|| uuid.clone());
         if on("main") {
             parent = uuid;
             answered = !prompt && (item || answered);
@@ -85,6 +88,7 @@ fn lines(all: &[Value]) -> Vec<Line> {
             end: d["end"].as_u64().unwrap(),
             main: on("main"),
             raw: raw.to_string(),
+            did,
             prompt,
             item,
         });
@@ -231,6 +235,12 @@ fn each_recorded_turn_ends_once_and_after_its_last_item() {
         turns += starts.len();
         for phase in (0..POLL).step_by(POLL as usize / 10) {
             let ends = replay(&all, &lines, name.starts_with("spawned"), phase);
+            // A command that asked the model nothing is over when it printed something, and named by that line.
+            let dids: Vec<_> = lines.iter().filter_map(|l| l.did.as_ref()).collect();
+            let (did, ends): (Vec<_>, Vec<_>) = ends.into_iter().partition(|(t, _)| dids.contains(&&t.id));
+            if !name.starts_with("spawned") && did.len() != dids.len() {
+                wrong.push(format!("{name} phase {phase}: {} of {} commands ended", did.len(), dids.len()));
+            }
             let mut placed = 0;
             for (n, i) in starts.iter().enumerate() {
                 let until = starts.get(n + 1).copied().unwrap_or(main.len());
