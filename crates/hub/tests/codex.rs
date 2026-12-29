@@ -250,6 +250,20 @@ impl Laptop {
         std::fs::read_to_string(self.home.join("model.jsonl")).unwrap_or_default()
     }
 
+    /// The last request that was answered by `step`. The model writes one down once it has answered, which a turn's end may outrun.
+    async fn asked_for(&self, step: &str) -> String {
+        let step = format!("\"step\": \"{step}\"");
+        soon(async {
+            loop {
+                if let Some(line) = self.asked().lines().rfind(|l| l.contains(&step)) {
+                    return line.to_string();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+    }
+
     /// The directory of Codex's own in a session's.
     async fn own(&self, s: &saarthi_client::Session) -> PathBuf {
         let is = s.get().await.unwrap();
@@ -369,7 +383,12 @@ async fn it_asks_before_every_command_and_every_change_and_a_repository_has_no_s
     hub.deny(&r.id, "").await.unwrap();
     soon(s.wait()).await.unwrap();
     assert!(!own.join("rules/all.rules").exists() && !work.join("by-a-rule").exists());
-    assert!(laptop.asked().lines().last().unwrap().contains("touch by-a-rule"));
+    soon(async {
+        while !laptop.asked().lines().last().is_some_and(|l| l.contains("touch by-a-rule")) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
 
     // Broken off with a call open, that is over.
     soon(s.send(format!("do: {} ;; echo", shell("touch late"))).into_future()).await.unwrap();
@@ -477,7 +496,7 @@ async fn a_session_is_steered_switched_gone_on_with_forked_and_counted() {
     ends(&hub, &s).await;
     soon(s.resume().prompt("do: say back again").into_future()).await.unwrap();
     assert_eq!(soon(s.wait()).await.unwrap().reply, "back again");
-    let last = laptop.asked().lines().last().unwrap().to_string();
+    let last = laptop.asked_for("say back again").await;
     assert!(last.contains("with the other"), "the model has what came before: {last}");
 
     let items = s.items().all().await.unwrap();
@@ -489,7 +508,7 @@ async fn a_session_is_steered_switched_gone_on_with_forked_and_counted() {
     let at = items.iter().find(|i| i.role() == Role::Assistant && i.text == "first").unwrap().id.clone();
     let mut fork = soon(s.fork().at(at).prompt("do: say forked").into_future()).await.unwrap();
     assert_eq!(soon(fork.wait()).await.unwrap().reply, "forked");
-    let last = laptop.asked().lines().last().unwrap().to_string();
+    let last = laptop.asked_for("say forked").await;
     assert!(last.contains("first") && !last.contains("with the other") && last.contains("From here on"), "{last}");
     assert_eq!(fork.get().await.unwrap().parent, s.id());
 
