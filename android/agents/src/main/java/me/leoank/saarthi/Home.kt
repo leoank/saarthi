@@ -177,11 +177,12 @@ private fun arranged(model: AgentsModel): Listed {
     }
     // What an app runs is the app's: out of the way of the person's own, unless it asks for something.
     val (ours, apps) = live.partition { conn.appOf(it).isEmpty() }
-    fun order(shown: List<SessionInfo>) = arrange(all.map { s ->
+    val byId = all.associateBy { it.id }
+    fun order(of: List<SessionInfo>) = of.mapTo(HashSet()) { it.id }.let { shown -> arrange(all.map { s ->
         val asks = model.pendingFor(s).minOfOrNull { it.createdMs.coerceAtLeast(1) } ?: 0
-        Kin(s.id, s.title(), s.launchedBy, shownName(s.launcherTitle), s.startedMs, sessionWorking(s), s in shown, asks)
-    })
-    fun rows(of: List<Placed>) = of.mapNotNull { at -> all.firstOrNull { it.id == at.id }?.let { it to at } }
+        Kin(s.id, s.title(), s.launchedBy, shownName(s.launcherTitle), s.startedMs, sessionWorking(s), s.id in shown, asks)
+    }) }
+    fun rows(of: List<Placed>) = of.mapNotNull { at -> byId[at.id]?.let { it to at } }
     val order = order(ours + apps.filter { model.pendingFor(it).isNotEmpty() })
     return Listed(
         ours, waiting.size, rows(order.needs),

@@ -194,6 +194,8 @@ class AgentsModel(val conn: Connection) {
      *  know, kept unless the filter needs the session to say). */
     fun inScope(nodeId: String, s: SessionInfo?): Boolean {
         val f = filter
+        // One that asks for nothing keeps all: the core need not be given each session for that.
+        if (f.nodeId.isEmpty() && f.repo.isEmpty() && f.launcher.isEmpty() && f.labels.isEmpty()) return true
         if (f.nodeId.isNotEmpty() && nodeId != f.nodeId) return false
         if (s == null) return f.repo.isEmpty() && f.launcher.isEmpty() && f.labels.isEmpty()
         return f.matches(s, conn.you)
