@@ -703,7 +703,8 @@ async fn a_compaction_has_its_place_among_the_turns_of_a_session() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_holds_up_nothing() {
     let laptop = Laptop::start().await;
-    let slow = serde_json::json!({"mcpServers": {"slow": {"command": "/bin/sleep", "args": ["600"]}}});
+    // A server that reads and never answers, by a program that every machine has: with NixOS there is no /bin/sleep.
+    let slow = serde_json::json!({"mcpServers": {"slow": {"command": "/bin/sh", "args": ["-c", "while read -r _; do :; done"]}}});
     std::fs::write(laptop.home.join("pi/agent/mcp.json"), slow.to_string()).unwrap();
     let mut s = soon(laptop.starts("do: slow 1 one").into_future()).await.unwrap();
     common::until(&s, |s| s.state() == saarthi_client::v2::State::Busy).await;
