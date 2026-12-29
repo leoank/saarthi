@@ -322,7 +322,7 @@ no list, as they cannot say; you type the command as before. What the list says 
 
 **In the app** they stand over the line that you write on, each with what it does and whose it is. More letters narrow them. Touch one and it is on the line, for you to add words or to send; what words
 it takes stands dim behind the cursor. Nothing is sent by picking. A touch on the conversation or *back* closes the menu, and what you wrote and the keyboard
-stay; it comes again with the next `/` that begins a prompt. It goes by itself with a blank, with a second `/`, as in a path, and when something needs you.
+stay; it comes again with the next `/` that begins a prompt. It goes by itself with a blank, with a second `/`, as in a path, and when something needs you. With little height the session's head is one line while the menu is open.
 
 - **Claude Code**: your own commands and skills, and `/compact`, with or without what to keep in mind, work everywhere. Under
   `saarthi run` a command that opens a menu, such as `/model` or `/config` with nothing after it, opens it at that terminal: until it is

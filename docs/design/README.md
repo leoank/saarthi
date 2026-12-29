@@ -754,6 +754,9 @@ most, and half when one picks; the last line counts the rest.
 there is room, and whose it is at its end: *project*, *yours*, *extension*, *server*; the agent's own have no word. Theirs come first. What was typed stands out in each name. The one under the cursor has the mark and the ground of what is chosen, and its name whole. The box rule says *commands* and at its
 end where one is, *3 of 80*. Once one is in the box, what it takes stands dim behind the cursor.
 
+**On the phone** the pane's border rises at a `/`, and the commands stand between its headline and the line one writes on, which does not move. A command has 52: its name in semibold on the text guide, whose it is in `text-dim` at the right, and
+what it does in one line of `text-soft`. Four and a half at most, always half a one, and one line of the talk stays over them. With little height the head is one line meanwhile. What a picked one takes stands dim behind the cursor.
+
 **Its background shells** are as on the phone, in the same words: a list of three lines each, and a page for one with what it wrote first. A line that
 begins as an error has `bad-wash` behind it where there are grounds, and is in `bad`. The command under it is in the colours of code, one line of it until it is unfolded.
 

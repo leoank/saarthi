@@ -544,6 +544,8 @@ One page, two answers each for the terminal and the phone, that one could type i
 - **The owner**, on the picks: *"for menu design, go with your picks"*. So A, A, and one's own and the project's first. B went in both.
 - **Changed as the terminal's was built:** a skill has no word of its own, as Claude Code does not say which command is one, so it is *yours* or *project*. A server's (MCP) has. What a command takes is cut at 28 columns in the list, as Claude Code's are long, and is whole once it is in the box. The keys of the menu
   stand over *sent*, which would have hidden them for six seconds.
+- **Changed as the phone's was built:** where nothing matches it does not say that it goes as a prompt, as `/clear` does not. Unfolded over the keyboard it has two and a half lines where three and a half were drawn, and the head is one line meanwhile.
+- **Learned on the phone:** one whole line alone reads as if there were no other, so half a line is always in view. What closes the menu is not what puts the keyboard away.
 
 ## Rejected, and why
 
