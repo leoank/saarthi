@@ -24,6 +24,11 @@ def reset():
         h.put(f, json.dumps({k: v[k] for k in ("hooks", "theme") if k in v}))
 
 
+def made():
+    """What `touch` made in the working directory."""
+    return [f for f in os.listdir(h.WORK) if f.startswith("MADE")]
+
+
 def last():
     e = h.log()[-1]
     return {k: e.get(k) for k in ("model", "effort")}
@@ -58,6 +63,7 @@ else:
     import terminal as t  # its own list runs only as the program
 
     for n, text in enumerate(TEXTS or LIST):
+        text = text.encode().decode("unicode_escape") if "\\" in text else text
         reset()
         c = t.Terminal(h.SID % (700 + n))
         time.sleep(5)
@@ -76,6 +82,7 @@ else:
         time.sleep(3)
         print(f"\n== {text!r}")
         h.note("model", was, "->", last(), "mode in hooks", [m for m in t.modes if m], "settings", settings())
+        h.note("made", made(), "said", [e["said"][-1][1][-90:] for e in h.log()[-2:] if e.get("said")])
         h.note("registry", st, "screen", screen)
         t.modes.clear()
         c.p.terminate()
