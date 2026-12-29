@@ -21,8 +21,8 @@ KEPT = re.compile(r"measured page|\w+(Screen|Sheet|List|Row|Form)|Conversation|A
 TAB, SHEET, FORM = 50, 20, 30
 # The menu's lines are made as they come, five of them; its going makes none.
 MENU, GOES = 120, 40
-# The keyboard comes in some twenty frames, in each of which the page has another height, and nothing is made anew in each; and a second of news is let in ten times at most.
-KEYS, NEWS = 80, 12
+# The keyboard comes in some twenty frames, in each of which the page has another height, and only the rows of the talk that come into view are made; and a second of news is let in ten times at most.
+KEYS, NEWS = 140, 12
 # Lines of text that are measured: one of the clock over the prompt. A form has the keyboard with it, and less height in each frame of that.
 LINES = 4
 OURS = re.compile(r"([A-Za-z]\w*)(?:\.\w+|\.<anonymous>)* \(\w+\.kt:\d+\)")
