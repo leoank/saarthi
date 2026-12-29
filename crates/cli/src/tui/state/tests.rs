@@ -1762,6 +1762,15 @@ fn the_menu_goes_when_something_needs_the_person_and_comes_with_nothing_but_a_ke
     slash(&mut s, "z");
     s.open("a", "s2", 3);
     assert_eq!((names(&s), s.command_takes()), (None, None));
+    // Come back to, it has its words and no menu, until one types on; an answer that was late is nobody's.
+    let mut s = with_a_box();
+    s.key(Key::Char('/'));
+    let (_, late) = s.commands_to_ask().unwrap();
+    s.open("a", "s1", 40);
+    s.commands_arrived(late, Ok(some_commands()));
+    assert_eq!((s.boxed().text.as_str(), names(&s)), ("/", None));
+    slash(&mut s, "c");
+    assert_eq!(names(&s).unwrap().len(), 4);
     // An agent's conversation is only read.
     let mut s = with_a_box();
     slash(&mut s, "/");

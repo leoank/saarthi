@@ -1450,6 +1450,13 @@ fn a_menu_says_when_nothing_matches_and_the_box_what_a_command_takes() {
             shown(&s, Some(&o), w, h).contains("❯ /compact x█") && !shown(&s, Some(&o), w, h).contains("keep in mind")
         );
     }
+    // Of what was sent just before nothing hides them; what went wrong is said.
+    let (mut s, o) = with_commands(80, "/");
+    s.status_ms = 10 * 60_000;
+    for (error, keys) in [(false, true), (true, false)] {
+        s.status = Some(("sent".into(), error));
+        assert_eq!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().contains("put it in"), keys);
+    }
     // Once the name is whole Enter sends it, and the keys say so.
     let (s, o) = with_commands(80, "/compact");
     assert!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().starts_with(" ⏎ send   ↑↓ pick"));

@@ -108,6 +108,8 @@ impl State {
 
     /// Opens the session's screen at its end, following what arrives.
     pub fn open(&mut self, node: &str, session: &str, rows: usize) {
+        // What stands in its box from before brings none by itself.
+        self.menu = None;
         self.screen = Some(Screen {
             node: node.into(),
             session: session.into(),

@@ -13,6 +13,9 @@ fn is_wide(width: usize, height: usize) -> bool {
     width >= 100 && height >= 30
 }
 
+/// How long what one takes is told in its line.
+const TAKES: usize = 28;
+
 /// Whose it is, at the end of its line. The agent's own have no word.
 fn whose(of: CommandOf) -> &'static str {
     match of {
@@ -69,13 +72,16 @@ pub fn lines(menu: &Shown, width: usize, height: usize, most: usize) -> Vec<Line
         let used = used + line.last().map_or(0, Span::width);
         let room = width.saturating_sub(used + kinds + 2);
         let takes = match c.hint.as_str() {
-            hint if wide && !hint.is_empty() && hint.width() + 16 <= room => {
+            // What it does comes first: a long one is cut, and is whole behind the cursor once it is put in.
+            hint if wide && !hint.is_empty() => {
                 let marked = hint.starts_with(['<', '[', '(', '‹']);
-                if marked { format!(" {hint}") } else { format!(" ‹{hint}›") }
+                let said = if marked { hint.to_string() } else { format!("‹{hint}›") };
+                format!(" {}", t::cut(&said, TAKES))
             }
             _ => String::new(),
         };
-        let does = t::cut(&c.description, room - takes.width().min(room));
+        let cut = t::cut(&c.description, room - takes.width().min(room));
+        let does = cut.strip_suffix('…').map_or(cut.clone(), |c| format!("{}…", c.trim_end()));
         line.extend([Span::styled(does, if on { t::text() } else { t::soft() }), Span::styled(takes, t::dim())]);
         let used: usize = line.iter().map(Span::width).sum();
         let kind = whose(c.of);

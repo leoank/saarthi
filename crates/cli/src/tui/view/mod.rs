@@ -99,6 +99,7 @@ fn page(
             (menu.as_ref(), &takes),
             now_ms,
         );
+        let picks = menu.is_some();
         // Over the end of the talk, of which a line stays under the head.
         if let Some(menu) = menu {
             let (area, over) = (f.area(), boxed.y.saturating_sub(3));
@@ -108,8 +109,9 @@ fn page(
             f.render_widget(Clear, at);
             f.render_widget(Paragraph::new(lines).style(t::page()), at);
         }
-        // What just happened stands on the keys' line for a moment.
-        if let Some(line) = status_line(s, now_ms) {
+        // What just happened stands on the keys' line for a moment, and what went well not over those of a menu.
+        let bad = s.status.as_ref().is_some_and(|(_, error)| *error);
+        if let Some(line) = status_line(s, now_ms).filter(|_| !picks || bad) {
             let area = f.area();
             let at = Rect { y: area.bottom().saturating_sub(1), height: 1, ..area };
             f.render_widget(Clear, at);
