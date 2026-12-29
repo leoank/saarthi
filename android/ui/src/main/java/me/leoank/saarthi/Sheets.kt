@@ -11,7 +11,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
@@ -318,12 +320,13 @@ private fun Standing(r: Raised, sheets: Sheets) {
     val layer = rememberGraphicsLayer()
     // Where it stands, its left and its top.
     val at = remember { mutableStateOf(Offset.Zero) }
+    val seen by remember(r) { derivedStateOf { r.seen } }
     Box(Modifier.fillMaxSize().layout { m, c -> val all = m.measure(c); layout(all.width, all.height) { all.place(0, if (r.seen) 0 else away(all.height), r.nth.toFloat()) } }.told { r.up.value }) {
         Box(
             Modifier.matchParentSize().drawBehind { drawRect(p.ground.copy(alpha = 0.72f * r.there())) }
                 .semantics { onClick("Close it") { r.dismiss(); true } },
         )
-        Box(Modifier.matchParentSize().imePadding().drawWithContent { drawContent(); if (!r.up.value) translate(at.value.x, at.value.y) { drawLayer(layer) } }) {
+        Box(Modifier.matchParentSize().overKeyboard { seen }.drawWithContent { drawContent(); if (!r.up.value) translate(at.value.x, at.value.y) { drawLayer(layer) } }) {
             Column(
                 Modifier
                     .layout { m, c ->
@@ -373,6 +376,19 @@ private fun Standing(r: Raised, sheets: Sheets) {
                     .fillMaxWidth(),
             ) { r.locals?.let { CompositionLocalProvider(it) { CompositionLocalProvider(LocalShown provides r.up, LocalPieces provides r.pieces) { r.content(this) } } } }
         }
+    }
+}
+
+/** In the room that the keyboard leaves, as long as it is [seen]: a sheet that is down keeps what it had, and is not measured in each frame in
+ *  which the keyboard comes or goes under another's hand. */
+@Composable
+private fun Modifier.overKeyboard(seen: () -> Boolean): Modifier {
+    val ime = WindowInsets.ime
+    val had = remember { intArrayOf(0) }
+    return consumeWindowInsets(ime).layout { m, c ->
+        if (seen()) had[0] = ime.getBottom(this)
+        val p = m.measure(c.offset(vertical = -had[0]))
+        layout(p.width, p.height + had[0]) { p.place(0, 0) }
     }
 }
 

@@ -179,28 +179,28 @@ private fun OwnWords(text: String, onText: (String) -> Unit, hint: String, send:
     }
 }
 
-/** How much height is left over the keyboard, in dp of the letters' size: what a request may take of a
- *  session's screen goes by it. */
+/** Whether less height than [most] is left over the keyboard, in dp of the letters' size: what a request may take of a session's screen goes by it.
+ *  Only the answer is told: the height is another in each frame in which the keyboard comes, and the whole screen would be made anew with it. */
 @Composable
-private fun height(): Float {
+private fun under(most: Int): Boolean {
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize.height
     val ime = WindowInsets.ime
-    val left by remember(density, window) { derivedStateOf { with(density) { (window - ime.getBottom(this)).toDp().value / fontScale } } }
-    return left
+    val little by remember(density, window, most) { derivedStateOf { with(density) { (window - ime.getBottom(this)).toDp().value / fontScale } < most } }
+    return little
 }
 
 /** Little: what allows and what denies stand beside each other, and the request may take all of it. */
 @Composable
-internal fun low(): Boolean = height() < 640
+internal fun low(): Boolean = under(640)
 
 /** So little, with large letters, that all steps aside but what is asked, its answers and the line. */
 @Composable
-internal fun tight(): Boolean = height() < 450
+internal fun tight(): Boolean = under(450)
 
 /** So little that a menu over the line has the head's room too: an unfolded phone with its keyboard. */
 @Composable
-internal fun short(): Boolean = height() < 560
+internal fun short(): Boolean = under(560)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
