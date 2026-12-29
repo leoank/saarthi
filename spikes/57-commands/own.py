@@ -18,8 +18,10 @@ def tmux(*a):
 def menu():
     """Every line of the menu for a `/`, by going down it to its end: other names and what each says."""
     put(f"{CONFIG}/settings.json", json.dumps({"theme": "dark"}))
-    sets = [f"{k}={v}" for k, v in {**ENV, "HOME": HOME, "TERM": "xterm-256color"}.items()]
-    tmux("new-session", "-d", "-x", "200", "-y", "60", "-c", WORK, "env", *sets, "/usr/bin/sandbox-exec", "-D", f"ROOT={ROOT}", "-f", f"{HERE}/../35-pi/confine.sb", CLAUDE,
+    # With nothing of whoever runs this: a session of saarthi's has its own socket there.
+    given = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": f"{ROOT}/tmp", "LANG": "en_US.UTF-8", "USER": "tester", "SHELL": "/bin/bash", **ENV, "HOME": HOME, "TERM": "xterm-256color"}
+    sets = [f"{k}={v}" for k, v in given.items()]
+    tmux("new-session", "-d", "-x", "200", "-y", "60", "-c", WORK, "/usr/bin/env", "-i", *sets, "/usr/bin/sandbox-exec", "-D", f"ROOT={ROOT}", "-f", f"{HERE}/../35-pi/confine.sb", CLAUDE,
          "--model", "claude-sonnet-5-6")
     time.sleep(8)
     tmux("send-keys", "Escape")
