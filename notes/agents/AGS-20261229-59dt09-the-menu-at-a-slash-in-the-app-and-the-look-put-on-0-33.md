@@ -1,0 +1,36 @@
+---
+id: AGS-20261229-59dt09
+type: agent_session
+schema_version: 1
+title: The menu at a slash in the app, and the look put on 0.33
+model: ""
+harness: claude-code
+session_id: 6e3f698c-7c9a-4cc9-b37d-8e5593ad313e
+host: rogue
+started: 2026-12-29T04:49+00:00
+active: null              # last activity; `yajna log` moves it
+finished: null
+created_entities: []
+edited_entities: []
+outcome: pending          # done | failed | aborted | pending
+created: 2026-12-29
+author: agent:claude
+---
+
+## Task
+
+The coordinator's, for the owner, who picked from the drawings of the menu at a slash: the phone's A, a list in the prompt's pane, whose border rises. First the look of 0.32 (the eighteenth build of dusk) on top of what 0.33 has, then the menu.
+
+## What happened
+
+- **The look came over** by its ten commits that were not there yet. Three things met. The sheets by themselves (the app that ended as the phone was folded) were in both: the look's form of `Sheets.kt` is taken, in the very commit that brings the motion, so that the mend is missing in none.
+  The question whether to interrupt and the settings' search were laid otherwise by the look and worded anew by 0.33: the look's form with 0.33's words. Compared afterwards, the app differs from the look's in 0.33's own mends and words, and in nothing else.
+- **How it opens.** The pane is laid with the list's room at all times, and the talk as without it; as it opens both are only drawn higher. A way that lays the pane anew in each frame would have measured the talk in each, and had it follow its own end a frame late.
+- **When it is there** is the core's to say (ADR-0119). The app has when the session is asked: each time that a `/` begins a prompt, once, and the pane rises once, with its lines, whatever was typed meanwhile. The unit tests hold that, with what closes it.
+- **Found while building.** A state was written where Compose may only read (a unit test). Of the rows only the lowest two were there for a screen reader, as Compose takes what is clipped by the size of the layer and not by its shape. A `/` that was kept from before opened the menu as the session was entered;
+  now somebody has to begin to write. Folding takes the cursor from the line, as it did before, and took the menu with it; now it stays. With letters at 1.5 there was no room for one line, and now the head makes some.
+- **Not as drawn.** Where nothing matches it says *No command has that in its name* and no more: that it goes as a prompt is not true of `/clear` or `/settings`, which are refused. A skill is called *yours* or *project*, as nobody tells what is one. How many lines there are follows the room:
+  four and a half on the drawing's page, three and a half where the head has two lines more, one and a half unfolded on the emulator's 762 by 800 with its keyboard.
+- **Counted** (`android/counts.py`): a slash makes 95 parts, its four lines and the line one writes on, and going 25; no page, sheet, list or row that was there. **Timed on the emulator**, a hint: the heaviest frame 2 to 3 ms, half of them 0.4; turned nine times on its way without a jump.
+- **Names in any script.** The terminal's menu ended at `/i` with a command whose small letters are more than its letters. The app marks no letters, so nothing is cut there. Looked for the like: two commands of one name would have ended the app, as each line had its name for a key; and what a command takes
+  stood too far to the right behind a Hindi name. Both mended, and tried on the emulator with such names.
