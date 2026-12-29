@@ -1470,6 +1470,16 @@ fn a_menu_is_drawn_in_a_window_of_any_size() {
             shown(&s, Some(&o), w, h);
         }
     }
+    // Letters whose small ones are of another length, or two: what was typed stands out where it is.
+    let name = "\u{212a}\u{130}\u{130}x";
+    for (typed, out) in [("i", "\u{130}"), ("x", "x"), ("k", "\u{212a}"), ("K", "\u{212a}"), ("q", "")] {
+        let line = crate::tui::commands::name(name, typed, false, 40);
+        let strong: String = line.iter().skip(1).step_by(2).map(|s| s.content.as_ref()).collect();
+        assert_eq!(
+            (line.iter().map(|s| s.content.as_ref()).collect::<String>(), strong.as_str()),
+            (format!("/{name}"), out)
+        );
+    }
     let (s, o) = with_commands(2, "/");
     assert_eq!(shown(&s, Some(&o), 120, 36).lines().filter(|l| l.contains("  /")).count(), 2);
 }

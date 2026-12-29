@@ -28,14 +28,18 @@ fn whose(of: CommandOf) -> &'static str {
 }
 
 /// `/name` with what was typed of it standing out, cut to `room`.
-fn name(name: &str, typed: &str, on: bool, room: usize) -> Vec<Span<'static>> {
+pub(super) fn name(name: &str, typed: &str, on: bool, room: usize) -> Vec<Span<'static>> {
     let said = t::cut(&format!("/{name}"), room);
-    let (low, typed) = (said.to_lowercase(), typed.to_lowercase());
-    // In a few scripts a small letter is longer than its capital, and stands elsewhere.
-    let at = low.get(1..).filter(|_| low.len() == said.len() && !typed.is_empty()).and_then(|l| l.find(&typed));
+    // A small letter may be longer than its capital, or be two: each knows where its own stands.
+    let low: Vec<_> = said
+        .char_indices()
+        .skip(1)
+        .flat_map(|(at, c)| c.to_lowercase().map(move |l| (l, at, at + c.len_utf8())))
+        .collect();
+    let typed: Vec<_> = typed.to_lowercase().chars().collect();
+    let found = low.windows(typed.len().max(1)).find(|w| w.iter().map(|(l, ..)| l).eq(&typed));
     let base = if on { t::strong() } else { t::soft() };
-    let Some(at) = at.map(|at| at + 1) else { return vec![Span::styled(said, base)] };
-    let to = at + typed.len();
+    let Some((at, to)) = found.map(|w| (w[0].1, w[w.len() - 1].2)) else { return vec![Span::styled(said, base)] };
     [(&said[..at], base), (&said[at..to], t::strong()), (&said[to..], base)]
         .map(|(s, ink)| Span::styled(s.to_string(), ink))
         .into()
