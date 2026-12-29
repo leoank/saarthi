@@ -4,7 +4,7 @@ type: experiment
 schema_version: 1
 title: Whether a second Claude Code, started for a moment beside one at a terminal, says its commands and leaves nothing
 asks: Whether a second Claude Code, started for a moment beside one at a terminal, says its commands and leaves nothing                # what it asks; with found:, its line in lists
-found: "yes, in about 1.5 s: with hooks, servers and helpers switched off and a login that is none it runs nothing of anybody's, asks nothing of the network and leaves nothing; it lacks what the terminal alone has and the servers' prompts (draft)"               # what came of it, written when it is concluded
+found: "yes, in about 0.1 s: with hooks, servers and helpers switched off and a login that is none it runs nothing of anybody's, asks nothing of the network and leaves nothing; it lacks what the terminal alone has and the servers' prompts (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
 status: concluded           # planned | active | paused | concluded | abandoned
 outcome: positive         # null | positive | negative | inconclusive | infra
@@ -62,7 +62,8 @@ For each set of flags a row: time, which traps ran, what is left, what was reque
 ## Conclusion
 Draft, for the owner to approve. It holds, with more to switch off than was thought.
 
-- H1, H3 to H7, H11 and H13 held. H2 was too much: 120 to 135 MB.
+- H1 was far too much: 0.1 s, and 1.3 s with Apple's git in this confinement.
+- H3 to H7, H11 and H13 held. H2 was too much: 120 to 135 MB.
 - H8 held in part: `.claude.json` was changed now and then, not each time.
 - **H9 was wrong in what matters**: `apiKeyHelper` runs though there is a token, and with Bedrock or telemetry three more helpers do. An empty `apiKeyHelper` and four variables at `0` in our settings keep them all away.
 - H10 held: without a token of its own it would use up a refresh token.
