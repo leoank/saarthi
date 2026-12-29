@@ -11,6 +11,8 @@ const RESULT_CHARS: usize = 4000;
 
 /// The entry in which our extension writes that a turn is over.
 pub(super) const TURN: &str = "saarthi:turn";
+/// The one in which it has what was typed for the message that is written next: that has a template's or a skill's text.
+pub(super) const TYPED: &str = "saarthi:typed";
 /// The one in which a fork is told where it goes on.
 pub(super) const NOTICE: &str = "saarthi:notice";
 
@@ -139,6 +141,7 @@ pub(super) fn facts(r: &Record, st: &mut ParseState) -> Vec<Fact> {
         "session_info" => {
             out.push(Body::Title { rank: 0, source: "name", text: said(&v["name"]).trim().to_string() });
         }
+        "custom" if v["customType"] == TYPED => st.typed = Some(v.clone()),
         "custom" if v["customType"] == TURN => {
             st.begun = false;
             let (reason, reply) = match v["data"]["error"].as_str() {
@@ -160,8 +163,13 @@ fn message(r: &Record, st: &mut ParseState, out: &mut Vec<Body>) {
         Some("user") => {
             // In a turn that is not over it was sent to the agent at work, and is of that turn.
             let joined = std::mem::replace(&mut st.begun, true);
-            out.push(Body::Item(Item { joined, ..item(r.id.clone(), Role::User, texts(&m["content"])) }));
-            out.push(Body::Mark(Mark::Prompt { id: r.id.clone(), after: said(&r.value["parentId"]) }));
+            // As the person said it. One whose message never came is not taken for the next one's.
+            let typed = st.typed.take().filter(|t| m["timestamp"].is_number() && t["data"]["at"] == m["timestamp"]);
+            let text = typed.as_ref().and_then(|t| t["data"]["text"].as_str()).map(str::to_string);
+            let text = text.unwrap_or_else(|| texts(&m["content"]));
+            out.push(Body::Item(Item { joined, ..item(r.id.clone(), Role::User, text) }));
+            let after = said(&typed.as_ref().unwrap_or(&r.value)["parentId"]);
+            out.push(Body::Mark(Mark::Prompt { id: r.id.clone(), after }));
         }
         Some("assistant") => {
             st.begun = true;

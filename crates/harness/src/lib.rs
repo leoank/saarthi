@@ -650,6 +650,8 @@ pub struct ParseState {
     pub starting: std::collections::HashSet<String>,
     /// The model that the session had last, for what does not say by which it was done.
     pub model: String,
+    /// What was typed for the prompt that comes next, in the harness's own form, where its record has another text.
+    pub typed: Option<serde_json::Value>,
     /// The agents whose report was read, until they are woken.
     pub reported: std::collections::HashSet<String>,
     /// By call, a file's text as it was before an edit, or that a record lacked it: whichever of the

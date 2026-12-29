@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use common::{HubProc, free, linked, write_program};
-use saarthi_client::facts::Reason;
+use saarthi_client::facts::{Reason, Role};
 use saarthi_client::{Hub, On, Waited};
 use saarthi_node::node::{Machine, Node, Options, Tuning};
 
@@ -1140,5 +1140,70 @@ async fn a_session_of_pi_says_which_commands_it_takes() {
     common::until(&s, |s| s.state() == saarthi_client::v2::State::Ended).await;
     let told = s.commands().await.unwrap();
     assert!(told.commands.is_empty() && told.unlisted.contains("ended"), "{told:?}");
+    laptop.stop().await;
+}
+
+/// A template and a skill stand in the talk as they were typed, whenever they were sent, and what was let go takes nobody's place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_template_and_a_skill_of_pi_s_are_shown_as_they_were_typed() {
+    use saarthi_client::v2;
+    let laptop = Laptop::start().await;
+    let agent = laptop.home.join("pi/agent");
+    for d in ["prompts", "skills/mine"] {
+        std::fs::create_dir_all(agent.join(d)).unwrap();
+    }
+    std::fs::write(agent.join("prompts/greet.md"), "do: say greeted $1\n").unwrap();
+    let skill = "---\nname: mine\ndescription: Says mine\n---\ndo: say mine\n";
+    std::fs::write(agent.join("skills/mine/SKILL.md"), skill).unwrap();
+    let said = async |s: &saarthi_client::Session| {
+        let all = s.items().all().await.unwrap();
+        all.into_iter().filter(|i| i.role() == Role::User).map(|i| i.text).collect::<Vec<_>>()
+    };
+    let mut s = soon(laptop.starts("/greet Ada and more").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "greeted Ada");
+    soon(s.send("/skill:mine with words").into_future()).await.unwrap();
+    // The model has the skill itself, and its words after it.
+    let reply = soon(s.wait()).await.unwrap().reply;
+    assert!(reply.starts_with("mine") && reply.ends_with("with words"), "{reply}");
+    assert_eq!(said(&s).await, ["/greet Ada and more", "/skill:mine with words"]);
+
+    // Two while a turn runs, one after another, and one that is a prompt.
+    let more = ["do: slow 3 at work", "/greet Bo", "/skill:mine", "a plain one"];
+    for text in more {
+        soon(s.send(text).into_future()).await.unwrap();
+        common::until(&s, |s| s.state() == v2::State::Busy).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    soon(async {
+        while said(&s).await.len() < 6 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    assert_eq!(said(&s).await[2..], more);
+    common::until(&s, |s| s.state() == v2::State::Idle).await;
+
+    // One is let go before Pi took it: the next one has its own words.
+    soon(s.send("do: slow 5 at work").into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Busy).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    soon(s.send("/greet Cy").into_future()).await.unwrap();
+    s.interrupt().await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Idle).await;
+    soon(s.send("/greet Di").into_future()).await.unwrap();
+    soon(async {
+        while said(&s).await.last().unwrap() != "/greet Di" {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    common::until(&s, |s| s.state() == v2::State::Idle).await;
+    assert!(!said(&s).await.iter().any(|t| t == "/greet Cy"));
+
+    // A fork and what goes on after its end have the same words.
+    let mut fork = soon(s.fork().prompt("/greet Ed").into_future()).await.unwrap();
+    assert_eq!(soon(fork.wait()).await.unwrap().reply, "greeted Ed");
+    let all = said(&fork).await;
+    assert_eq!((all[0].as_str(), all.last().unwrap().as_str()), ("/greet Ada and more", "/greet Ed"));
     laptop.stop().await;
 }

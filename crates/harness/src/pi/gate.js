@@ -150,12 +150,30 @@ export default function (pi) {
   }
   // Not left to Pi's default, by which a tool is there for scripts of a kind that this session cannot run.
   for (const [name, server] of Object.entries(GIVEN.servers)) pi.registerMcpServer(name, { ...server, exposure: "direct" });
+  // What was typed for a template or a skill, right before the text that Pi writes down in its place (EXP-20261229-26appq). What is said
+  // while it works is taken in its order; one that was let go, or came to nothing, is gone by the next that is said to one at rest.
+  let sent = [];
+  pi.on("input", ({ text, streamingBehavior }) => {
+    if (!streamingBehavior) sent = [];
+    sent.push(text);
+  });
+  function typed({ content, timestamp }) {
+    const said = typeof content === "string" ? content : content.map((c) => c.text ?? "").join("");
+    const text = sent.shift();
+    if (text === undefined || text === said) return;
+    if (text.startsWith("/")) pi.appendEntry("saarthi:typed", { text, at: timestamp });
+    else sent = [];
+  }
   // Its end, for whoever reads the file and did not hear the stream.
   let error;
   pi.on("message_end", ({ message: m }) => {
+    if (m.role === "user") typed(m);
     if (m.role === "assistant") error = m.stopReason === "error" ? m.errorMessage || "error" : undefined;
   });
-  pi.on("agent_settled", (event) => pi.appendEntry("saarthi:turn", { aborted: event.aborted === true, error }));
+  pi.on("agent_settled", (event) => {
+    if (event.aborted === true) sent = [];
+    pi.appendEntry("saarthi:turn", { aborted: event.aborted === true, error });
+  });
   // The last word, once all of the above holds.
   pi.on("session_start", (_, ctx) => void hears(ctx));
 

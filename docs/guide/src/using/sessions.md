@@ -325,7 +325,7 @@ no list, as they cannot say; you type the command as before. What the list says 
   closed there, or by an interrupt from here (some want two), no prompt goes in. In a session started from the app Claude Code
   answers in text, or says that it has no such command there. `/clear`, `/reset` and `/new` are refused in those, as they would leave the
   session for one that saarthi does not know: start a new session.
-- **Pi**: your own skills (`/skill:name`) and templates, `/compact`, `/model provider/id`, `/thinking level` and `/mcp` work. The other commands
+- **Pi**: your own skills (`/skill:name`) and templates, which stand in the conversation as you typed them, `/compact`, `/model provider/id`, `/thinking level` and `/mcp` work. The other commands
   of Pi's own terminal, such as `/settings` or `/new`, are refused and never sent to the model as text.
 
 `/compact` sent while a turn runs waits for its end. With Pi it stands in the queue for that long, and so does a prompt that you send while Pi compacts:

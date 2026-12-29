@@ -128,6 +128,39 @@ mod tests {
     }
 
     #[test]
+    fn a_template_and_a_skill_are_shown_as_they_were_typed() {
+        let typed = |id: &str, after: &str, text: &str, at: u64| {
+            json!({"type": "custom", "customType": "saarthi:typed", "id": id, "parentId": after, "timestamp": "2026-12-29T00:00:00Z",
+                "data": {"text": text, "at": at}})
+            .to_string()
+        };
+        let user = |id: &str, after: &str, text: &str, at: u64| {
+            entry(
+                id,
+                after,
+                json!({"message": {"role": "user", "content": [{"type": "text", "text": text}], "timestamp": at}}),
+            )
+        };
+        let all = read(&[
+            typed("b", "a", "/greet Ada", 5),
+            user("c", "b", "Greet Ada, and be brief.", 5),
+            user("d", "c", "and this", 6),
+            // One that was never written down, as Pi was killed, and what was said after it.
+            typed("e", "d", "/skill:mine", 7),
+            user("f", "e", "go on", 8),
+            user("g", "f", "/skill:mine", 9),
+        ]);
+        let said: Vec<_> =
+            all.iter().filter_map(|b| if let Body::Item(i) = b { Some(i.text.as_str()) } else { None }).collect();
+        assert_eq!(said, ["/greet Ada", "and this", "go on", "/skill:mine"]);
+        let after: Vec<_> = all
+            .iter()
+            .filter_map(|b| if let Body::Mark(Mark::Prompt { after, .. }) = b { Some(after.as_str()) } else { None })
+            .collect();
+        assert_eq!(after, ["a", "c", "e", "f"], "what it follows is what came before both");
+    }
+
+    #[test]
     fn a_turn_s_lines_are_items_usage_and_marks() {
         let user = |id: &str, after: &str, text: &str| {
             entry(id, after, json!({"message": {"role": "user", "content": [{"type": "text", "text": text}]}}))
