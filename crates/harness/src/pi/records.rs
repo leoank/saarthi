@@ -169,6 +169,24 @@ mod tests {
         assert_eq!((ends, asked), (1, 3));
     }
 
+    /// Pi does not say by which model it compacted.
+    #[test]
+    fn a_compaction_is_the_session_s_models() {
+        let compacts = |id: &str| {
+            json!({"type": "compaction", "id": id, "summary": "s", "timestamp": "t", "usage": {"input": 5}}).to_string()
+        };
+        let model = json!({"type": "model_change", "id": "a", "provider": "p", "modelId": "m"}).to_string();
+        let reply = entry(
+            "b",
+            "a",
+            json!({"message": {"role": "assistant", "provider": "q", "model": "n",
+            "content": [], "usage": {"totalTokens": 1}}}),
+        );
+        let all = read(&[compacts("0"), model, compacts("1"), reply, compacts("2")]);
+        let used = all.iter().filter_map(|b| if let Body::Usage(u) = b { Some(u.model.as_str()) } else { None });
+        assert_eq!(used.collect::<Vec<_>>(), ["unknown", "p/m", "q/n", "q/n"]);
+    }
+
     #[test]
     fn a_held_call_is_told_of_with_all_that_it_is_given() {
         let c = facts::asks("bash", &json!({"command": "ls\nrm x", "timeout": 5, "later": true}));

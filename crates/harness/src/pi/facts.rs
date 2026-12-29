@@ -110,8 +110,8 @@ pub(super) fn facts(r: &Record, st: &mut ParseState) -> Vec<Fact> {
     match r.kind.as_str() {
         "message" => message(r, st, &mut out),
         "model_change" => {
-            let id = Some(format!("{}/{}", said(&v["provider"]), said(&v["modelId"])));
-            out.push(Body::Model { id, effort: None });
+            st.model = format!("{}/{}", said(&v["provider"]), said(&v["modelId"]));
+            out.push(Body::Model { id: Some(st.model.clone()), effort: None });
         }
         "thinking_level_change" => {
             out.push(Body::Model { id: None, effort: v["thinkingLevel"].as_str().map(str::to_string) });
@@ -119,8 +119,9 @@ pub(super) fn facts(r: &Record, st: &mut ParseState) -> Vec<Fact> {
         "compaction" | "branch_summary" => {
             out.push(Body::Item(item(Role::Summary, said(&v["summary"]))));
             if v["usage"].is_object() {
-                // It does not say by which model.
-                out.push(usage(&r.id, &json!({"timestamp": v["timestamp"]}), "unknown", &v["usage"]));
+                // It does not say by which model: Pi asks the session's.
+                let model = if st.model.is_empty() { "unknown" } else { &st.model };
+                out.push(usage(&r.id, &json!({"timestamp": v["timestamp"]}), model, &v["usage"]));
             }
         }
         "usage" => {
@@ -184,8 +185,8 @@ fn message(r: &Record, st: &mut ParseState, out: &mut Vec<Body>) {
             }
             if m["stopReason"] != "error" && m["usage"]["totalTokens"].as_u64().is_some_and(|n| n > 0) {
                 // As it is switched to by it.
-                let model = format!("{}/{}", said(&m["provider"]), said(&m["model"]));
-                out.push(usage(&r.id, m, &model, &m["usage"]));
+                st.model = format!("{}/{}", said(&m["provider"]), said(&m["model"]));
+                out.push(usage(&r.id, m, &st.model, &m["usage"]));
             }
             // That it had no more to say does not end the turn: what was sent meanwhile goes on with it.
             out.push(Body::Mark(Mark::Answer { record: r.id.clone(), text: reply.join("\n"), finished: false }));

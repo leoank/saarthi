@@ -604,6 +604,8 @@ pub struct ParseState {
     pub begun: bool,
     /// The calls that start an agent, until their results come.
     pub starting: std::collections::HashSet<String>,
+    /// The model that the session had last, for what does not say by which it was done.
+    pub model: String,
     /// The agents whose report was read, until they are woken.
     pub reported: std::collections::HashSet<String>,
     /// By call, a file's text as it was before an edit, or that a record lacked it: whichever of the
