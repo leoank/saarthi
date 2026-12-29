@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Whether a second Claude Code, started for a moment beside one at a terminal, says its commands and leaves nothing
 asks: Whether a second Claude Code, started for a moment beside one at a terminal, says its commands and leaves nothing                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "yes, in about 1.5 s: with hooks, servers and helpers switched off and a login that is none it runs nothing of anybody's, asks nothing of the network and leaves nothing; it lacks what the terminal alone has and the servers' prompts (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active              # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261229-3jbtdk]
 created: 2026-12-29
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -52,3 +53,15 @@ Written on 2026-12-29 before any was tried; of the program only `--help` was rea
 For each set of flags a row: time, which traps ran, what is left, what was requested, what is missing in the list. The menu of the terminal and the list side by side by name.
 
 ## Runs
+- [[RUN-20261229-7vyhqd]]
+
+## Conclusion
+Draft, for the owner to approve. It holds, with more to switch off than was thought.
+
+- H1, H3 to H7, H11 and H13 held. H2 was too much: 120 to 135 MB.
+- H8 held in part: `.claude.json` was changed now and then, not each time.
+- **H9 was wrong in what matters**: `apiKeyHelper` runs though there is a token, and with Bedrock or telemetry three more helpers do. An empty `apiKeyHelper` and four variables at `0` in our settings keep them all away.
+- H10 held: without a token of its own it would use up a refresh token.
+- H12 held.
+
+What can go wrong with it: Claude Code drops all of `--settings` without a word when it does not take one of them. A version that no longer takes an empty `apiKeyHelper` would run everybody's hooks at each opening of the menu. The hooks announce themselves on its stream before the answer, so the node can see it, and a test with the real program must look for it at each new version.
