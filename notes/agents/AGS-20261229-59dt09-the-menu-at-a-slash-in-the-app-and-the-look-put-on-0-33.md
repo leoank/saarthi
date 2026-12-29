@@ -59,3 +59,12 @@ The owner: *"It's definelty much more polished now and feels very nice. good job
 
 - **Not mended: the start.** Its first frames make as much as before, and by time no difference was seen. The list is arranged without asking the core for each session, which should count with many sessions and could not be seen with a few. Two changes that showed nothing were taken back.
 - **What one may notice**: words of a session that writes come up to a tenth of a second later, and while something moves up to 0.6.
+
+### 2026-12-29, the review of the gathering, and the twentieth build
+
+- **The review** read what a held session's missed events became, and ran it over a link with a delay. The quiet was counted from the opening and not from the first event, so over 150 ms each way it was over before anything had come, and 1,400 events were told 1,400 times: the phone's own case. The emulator beside its hub could not show it.
+- **Seen in the terminal before that**: a session that writes without a pause is never quiet, and stood still for 1.7 to 2.3 s. Its tokens, model and queue were still told for each event, and the terminal draws after each. It is current after 0.2 s now, as it was before the gathering.
+- **Now** every stream is gathered from its `Before` on, also one that comes back after its link broke, by whoever reads the stream; it is over once no more comes than somebody writes, or after 1.5 s. Told once at 0, 50, 100, 150, 200 and 300 ms each way, first openings too, with nothing lost, doubled or out of order.
+  `crates/cli/tests/held.rs` holds that at 150 ms and over a link that breaks, and fails on both versions before. An older page waits for the reading that it is of.
+- **A new project's form**, tried with a notebook that is named two seconds late: 61 parts in its heaviest frame, 82 in the owner's recording of the nineteenth build. It starts its session.
+- **The trial**: all sixteen steps in one run, on the APK of e7be5fe3.
