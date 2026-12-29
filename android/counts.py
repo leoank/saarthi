@@ -13,6 +13,7 @@ a = argparse.ArgumentParser()
 a.add_argument("package")
 a.add_argument("--session", required=True)
 a.add_argument("--sheet", action="append", default=[], help="how a line of that session begins that opens a sheet, its agents' or its shells'; again for each")
+a.add_argument("--writes", default="", help="how the title of a session begins that goes on writing meanwhile")
 A = a.parse_args()
 
 # What must not be made anew by a touch, and how much of the rest may: the tabs' four words, the edge over them, and what asks which one is up.
@@ -20,6 +21,8 @@ KEPT = re.compile(r"measured page|\w+(Screen|Sheet|List|Row|Form)|Conversation|A
 TAB, SHEET, FORM = 50, 20, 30
 # The menu's lines are made as they come, five of them; its going makes none.
 MENU, GOES = 120, 40
+# The keyboard comes in some twenty frames, in each of which the page has another height, and nothing is made anew in each; and a second of news is let in ten times at most.
+KEYS, NEWS = 80, 12
 # Lines of text that are measured: one of the clock over the prompt. A form has the keyboard with it, and less height in each frame of that.
 LINES = 4
 OURS = re.compile(r"([A-Za-z]\w*)(?:\.\w+|\.<anonymous>)* \(\w+\.kt:\d+\)")
@@ -50,10 +53,14 @@ def box():
     print("     a slash: something is on the line, or there is none")
 
 
-def made(touch):
-    """What is made and measured in the 0.7 s after the finger was there, by name."""
+def typing():
+    return "mInputShown=true" in shell("dumpsys input_method")
+
+
+def made(touch, most=0.7):
+    """What is made and measured in the 0.7 s after the finger was there, by name; or for [most] seconds from the beginning, without one."""
     pid = shell("pidof " + A.package).strip()
-    trace = shell(f"(sleep .5; {touch}) & atrace -b 32768 -t 2 -a {A.package} view input")
+    trace = shell((f"(sleep .5; {touch}) & " if touch else "") + f"atrace -b 32768 -t {2 if touch else int(most) + 1} -a {A.package} view input")
     since, count = None, Counter()
     for line in trace.splitlines():
         if since is not None and re.search(rf"C\|{pid}\|(leaf|sheet|area|menu)\|", line):
@@ -62,17 +69,22 @@ def made(touch):
         if not m or m[1] != pid:
             continue
         now, name = float(m[2]), m[4]
-        if since is None and name.startswith("deliverInputEvent"):
+        if since is None and (name.startswith("deliverInputEvent") or not touch):
             since = now
-        if since is None or now > since + 0.7:
+        if since is None or now > since + most:
             continue
         part = OURS.match(name)
         if name.startswith("saarthi: page of"):
             count["measured page"] += 1
         elif name == "saarthi: lines":
             count["measured"] += 1
+        elif name == "saarthi: talk":
+            count["told"] += 1
+        elif name == "saarthi: sheet":
+            count["sheet"] += 1
         elif part and not name.startswith("androidx"):
             count[part[1]] += 1
+            count["talks"] += name.startswith("Conversation (")
     return count
 
 
@@ -88,6 +100,7 @@ def way(name, there, back, most, most_lines=LINES, most_back=None):
         every = set().union(*ways[word])
         least = {k: min(c[k] for c in ways[word]) for k in every}
         lines, moved = least.pop("measured", 0), least.pop("moved", 0)
+        least.pop("told", 0), least.pop("sheet", 0), least.pop("talks", 0)
         kept = {k: n for k, n in least.items() if n and KEPT.fullmatch(k)}
         total = sum(least.values())
         ok = moved > 3 and not kept and total <= (most_back or most if word != name else most) and lines <= most_lines
@@ -111,5 +124,29 @@ where = box()
 if where:
     shell(tap(where))
     time.sleep(2)
+    # The keyboard takes the page's height: only what stands by that is laid anew, and no sheet that is down is measured.
+    shell("input keyevent 4")
+    time.sleep(1)
+    for word, touch, shows in (("the keyboard", tap(where), True), ("the keyboard, away", "input keyevent 4", False)) * 2:
+        c = made(touch)
+        here = typing() == shows
+        lines, sheets = c.pop("measured", 0), c.pop("sheet", 0)
+        kept = {k: n for k, n in c.items() if re.fullmatch(r"\w+(Screen|Sheet)|Act|Pick|Head", k)}
+        total = sum(n for k, n in c.items() if k not in ("told", "moved", "talks"))
+        ok = here and not kept and not sheets and total <= KEYS
+        print("ok  " if ok else "FAIL", f"{word}: {total} made, {lines} lines and {sheets} sheets measured", kept or "", "" if here else "but it did not do so", "" if ok else c.most_common(12), flush=True)
+        failed.append(not ok)
+    shell(tap(where))
+    time.sleep(2)
     way("a slash", "input keyevent 76", "input keyevent 67", MENU, 12, GOES)
+if A.writes:
+    shell(f"am force-stop {A.package}; am start -n {A.package}/me.leoank.saarthi.MainActivity")
+    time.sleep(8)
+    shell(tap(at(A.writes)))
+    time.sleep(6)
+    c = made("", 5)
+    screens = sum(n for k, n in c.items() if k.endswith("Screen"))
+    ok = 0 < c["told"] <= NEWS * 5 and c["talks"] <= 2 * c["told"] and screens <= 5
+    print("ok  " if ok else "FAIL", f"it writes, 5 s: told {c['told']} times, its talk made {c['talks']} times and its page {screens}, {c['measured']} lines measured", flush=True)
+    failed.append(not ok)
 sys.exit(1 if any(failed) else 0)
