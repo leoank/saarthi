@@ -38,10 +38,16 @@ Written on 2026-12-29 before any was tried. **Read before**: our own code and th
 - H8. Pi's `get_commands` answers at any time, in a turn too. A template has no hint for its arguments there, though its file may name one. What is added is not there before `/reload`, which RPC lacks.
 - H9. A hundred skills with a description of 1,000 letters each come whole from both, some 100 kB; control characters come as they are.
 
+Added after the first run and before the second. H4 was wrong: it is answered at any time and as often as one likes. But of two sessions the one that was asked before its first prompt had a skill that was added later, and the one that was asked after its first turn never had it, nor had the `init` of its next turns; that one was in `plan` by then.
+- H10. It is not the mode. **`initialize` before the first prompt turns on a watch** of the folders, and with it `commands_changed`; asked later it does not. A session that is never asked has no added skill either.
+- H11. `commands_changed` carries the whole list in the shape of `initialize`.
+- H12. Of Claude's own commands in the list some answer that they are for a terminal, or do nothing here. Sent one by one, each ends its turn right.
+- H13. An MCP prompt of a server whose name has a dot or a blank is `mcp__` and the name with `_` in their place, by which it is called.
+
 **What the building rests on**: that a list with descriptions can be had of a running Claude Code without a change to the session (H1 with H3, or H4 being wrong), and of Pi at any time (H8). If H1 fails the menu has names alone for Claude Code.
 
 ## Plan
-`spikes/57-commands`: `claude.py` and `pi.py`, each agent confined with a home of its own and the stand-in for the model, as in `spikes/56-slash`, started as the node starts it. `mcp.py` is a server with one prompt that can be told to be late.
+`spikes/57-commands`: `claude.py` and `pi.py`, each agent confined with a home of its own and the stand-in for the model, as in `spikes/56-slash`, started as the node starts it. `more.py` is the second run. `mcp.py` is a server with one prompt that can be told to be late.
 
 ## Success criteria
 For each of (a) to (e) the answer whole, and for (b) the stream and the record with and without the question side by side.
