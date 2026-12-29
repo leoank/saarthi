@@ -531,6 +531,8 @@ Three pages, drawn and answered on 2026-12-27 and 28: [ART-20261228-3np7mz](../.
   Compose made every page anew with whatever changed around it.
 - **To and fro.** **The owner**, the same day: *"are all the motions interruptible? like how apple use to do it, very refined and with attention to detail? When i very quickly jump back and forth between the shell sheet and prompt or agents sheet and
   prompt, it stutters as well"*. They went on from where they were, and from rest: each movement had its own clock. A thing has one place and one speed now ([ADR-0118](../decisions/ADR-0118-what-one-touches-becomes-what-comes.md)). This is the bar for what moves from here on.
+- **The verdict.** **The owner**, on 2026-12-29 with dusk 19: *"It's definelty much more polished now and feels very nice. good job. There were a few stutters that i noticed, but i was kind of stress testing it. And even then, the stutters
+  were not persistent and only happened ocassionaly."* Over 75 seconds on the phone, saving power, 4.0% of the frames came late where dusk 17 had 6.7%, and after the start one took over 50 ms where seven had. The two were not used alike.
 - **Learned.** Four of the seven are a thing out of sight that nothing announced: under a list, under a border, behind a number that did not move.
 
 ## The menu at a slash
