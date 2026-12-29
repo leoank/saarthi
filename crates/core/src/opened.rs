@@ -32,6 +32,8 @@ const KEPT: usize = 2000;
 /// A first open's stored items show at once when the stream has been quiet this long, so a
 /// list lands at the end instead of scrolling through the history as it arrives.
 const QUIET: Duration = Duration::from_millis(150);
+/// What one that was held already missed since comes at once as well, after this at the latest: it may be one that writes without a pause.
+const CATCHES_UP: Duration = Duration::from_millis(1500);
 
 /// A prompt sent from this client, shown until it is in the session's events.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -74,6 +76,10 @@ struct Inner {
     older: Vec<Item>,
     /// A first open gathering its stored items until the stream goes quiet.
     loading: bool,
+    /// One that was held gathers what it missed, for as long; what is there of it stays to be read, and older pages may come.
+    catching_up: bool,
+    /// Something came that the client was not told of.
+    untold: bool,
     older_before: Option<u64>,
     older_more: bool,
     older_loading: bool,
@@ -151,7 +157,9 @@ impl Feed {
             i.usage.clone_from(usage);
         }
         i.echo(&heard.items);
-        let changed = (!heard.items.is_empty() || !heard.agents.is_empty()) && !i.loading;
+        let new = !heard.items.is_empty() || !heard.agents.is_empty();
+        let changed = new && !i.loading && !i.catching_up;
+        i.untold |= new && !changed;
         i.agents.extend(heard.agents.into_iter().map(|a| (a.id.clone(), a)));
         i.pending.extend(heard.items);
         drop(i);
@@ -227,8 +235,11 @@ impl OpenedSession {
     pub fn apply(&self) -> u32 {
         let (outdated, older, pending) = {
             let mut i = self.inner.lock().unwrap();
-            let pending = if i.loading { Vec::new() } else { std::mem::take(&mut i.pending) };
-            (std::mem::take(&mut i.outdated), std::mem::take(&mut i.older), pending)
+            let gathers = i.loading || i.catching_up;
+            let pending = if gathers { Vec::new() } else { std::mem::take(&mut i.pending) };
+            // What the view holds goes when there is something in its place.
+            let outdated = !gathers && std::mem::take(&mut i.outdated);
+            (outdated, std::mem::take(&mut i.older), pending)
         };
         if outdated {
             return self.view.replace(pending);
@@ -249,31 +260,35 @@ impl OpenedSession {
         let at = {
             let mut i = self.inner.lock().unwrap();
             i.stream = None;
-            if i.last_seq == 0 {
-                i.loading = true;
+            i.loading = i.last_seq == 0;
+            i.catching_up = !i.loading;
+            if i.loading {
                 i.pending.clear();
             }
             Cursor { seq: i.last_seq, reading: i.reading, ..Default::default() }
         };
-        if at.seq == 0 {
-            let (inner, listener) = (self.inner.clone(), listener.clone());
-            tokio::spawn(async move {
-                let mut seen = usize::MAX;
-                loop {
-                    tokio::time::sleep(QUIET).await;
-                    let mut i = inner.lock().unwrap();
-                    if !i.loading {
-                        return;
-                    }
-                    if i.pending.len() == seen {
-                        i.loading = false;
-                        drop(i);
-                        return listener.on_changed();
-                    }
-                    seen = i.pending.len();
+        let (gathered, tells) = (self.inner.clone(), listener.clone());
+        let since = tokio::time::Instant::now();
+        tokio::spawn(async move {
+            let mut seen = usize::MAX;
+            loop {
+                tokio::time::sleep(QUIET).await;
+                let mut i = gathered.lock().unwrap();
+                if !i.loading && !i.catching_up {
+                    return;
                 }
-            });
-        }
+                if i.pending.len() == seen || i.catching_up && since.elapsed() >= CATCHES_UP {
+                    let tell = i.loading || i.untold;
+                    (i.loading, i.catching_up, i.untold) = (false, false, false);
+                    drop(i);
+                    if tell {
+                        tells.on_changed();
+                    }
+                    return;
+                }
+                seen = i.pending.len();
+            }
+        });
         let read = hub.client().session(&self.session_id).events().agent(&self.agent).last(TAIL).beginnings();
         let mut events = if at.seq > 0 { read.after(at) } else { read }.follow();
         // The session may be dropped while its stream waits for more.
@@ -298,7 +313,7 @@ impl OpenedSession {
     pub fn stop(&self) {
         let mut i = self.inner.lock().unwrap();
         i.stream = None;
-        i.loading = false;
+        (i.loading, i.catching_up) = (false, false);
     }
 
     pub fn streaming(&self) -> bool {
@@ -571,6 +586,25 @@ mod tests {
         assert_eq!(s.apply(), 1);
         assert_eq!(s.view.rows(0, 9)[0].item.text, "two, better");
         assert!(s.older_more(), "what is before it is there to load");
+    }
+
+    /// What was missed comes in one piece, and what was there stays in sight until then, also when the hub has read it anew.
+    #[test]
+    fn one_that_was_held_gathers_what_it_missed_and_shows_what_it_had() {
+        let (s, feed) = open(None);
+        feed.on_event(begins(0, 0));
+        feed.on_event(says(1, Role::User, "one"));
+        s.apply();
+        s.inner.lock().unwrap().catching_up = true;
+        feed.on_event(begins(0, 1));
+        for seq in 1..=9 {
+            feed.on_event(says(seq, Role::Assistant, "anew"));
+        }
+        assert_eq!((s.apply(), s.view.rows(0, 9)[0].item.text.as_str()), (1, "one"));
+        assert!(s.inner.lock().unwrap().untold);
+        s.inner.lock().unwrap().catching_up = false;
+        s.apply();
+        assert_eq!(s.view.items_len(), 9);
     }
 
     #[test]
