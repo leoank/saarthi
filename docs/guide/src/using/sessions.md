@@ -317,8 +317,11 @@ of yours the same way. What happens when you send depends on the session:
 ### Slash commands
 
 They are typed as a prompt, and work as far as the agent has them where it runs. **Begin one with `/` and the app and `saarthi tui` list what this session takes**: yours and the project's first, then an extension's or a server's (MCP), and the
-agent's own. It is the agent's own word, asked as you type the slash, so a skill that you have just added to Claude Code is there; Pi has it from its next start. A session at a terminal, also under `saarthi run`, and one of Codex have
+agent's own. It is the agent's own word, asked as you type the slash, so a skill that you have just added to Claude Code is there; Pi has it from its next start. A session that you started without `saarthi run` and one of Codex have
 no list, as they cannot say; you type the command as before. What the list says of a command is what its file says. <!-- crates/cli/src/tui/state/tests.rs; crates/hub/tests/slash.rs; EXP-20261229-3jbtdk -->
+
+**A session under `saarthi run`** cannot say it itself, so `saarthi run` starts a second Claude Code beside it for a moment, asks that one and ends it. No prompt is sent and no model is asked, and none of your hooks, MCP servers and helpers is started, nor any of the project's.
+So the prompts of MCP servers are not in its list, and neither is most of what opens a menu at the terminal: type those as before. A `saarthi run` that was started with an older version has no list until you start it again. <!-- crates/cli/tests/run.rs; spikes/58-beside; EXP-20261229-7p3mmd -->
 
 **In the app** they stand over the line that you write on, each with what it does and whose it is. More letters narrow them. Touch one and it is on the line, for you to add words or to send; what words
 it takes stands dim behind the cursor. Nothing is sent by picking. A touch on the conversation or *back* closes the menu, and what you wrote and the keyboard

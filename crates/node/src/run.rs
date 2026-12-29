@@ -16,6 +16,7 @@ use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use saarthi_harness::claude::Claude;
 use saarthi_harness::{Harness, Intent, Step, Terminal, View};
 
+use crate::beside::Second;
 use crate::wrapper::{BEFORE_ENTER, BETWEEN_KEYS, FromWrapper, MOST_TIMES, ToWrapper, TokenReply};
 
 /// Keystroke notices are rate-limited; one per burst of typing is enough.
@@ -118,7 +119,8 @@ pub fn run(opts: Options) -> Result<i32> {
     let env = |name: &str| std::env::var(name).ok();
     let launch = account.as_ref().map(|a| Claude.launch(&opts.args, &a.model, &env)).unwrap_or_default();
     let program = std::path::Path::new(&opts.command).file_name().and_then(|n| n.to_str());
-    if program.is_some_and(|p| Claude.programs().contains(&p)) {
+    let is_claude = program.is_some_and(|p| Claude.programs().contains(&p));
+    if is_claude {
         cmd.args(&launch.args);
     }
     cmd.args(&opts.args);
@@ -157,6 +159,18 @@ pub fn run(opts: Options) -> Result<i32> {
             (String::new(), String::new())
         }
     };
+    let second = is_claude.then(|| {
+        let names = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
+        let without = names.filter(|name| Claude.marks_child(name));
+        let others = Claude.proxied(&env).into_iter().chain(crate::own_socket::OTHER_WAYS);
+        Arc::new(Second {
+            command: opts.command.clone(),
+            first: opts.args.clone(),
+            without: without.chain(others.chain([crate::own_socket::VARIABLE]).map(String::from)).collect(),
+            files: opts.socket.with_file_name(format!("beside-{}", std::process::id())),
+            refused: Default::default(),
+        })
+    });
     cmd.env("SAARTHI_RUN", "1");
     // By which its session calls the hub as itself, once a daemon serves it, and as nobody until then.
     let control = crate::claude_api::host_socket_dir().join(crate::own_socket::name());
@@ -190,7 +204,9 @@ pub fn run(opts: Options) -> Result<i32> {
         let (socket, writer, link) = (opts.socket.clone(), writer.clone(), link.clone());
         let sockets = [api_socket, control.to_string_lossy().into_owned()];
         let token_name = Arc::new(Mutex::new(token_name));
-        std::thread::spawn(move || follow_daemon(&socket, pid, &token_name, &sockets, &writer, &link, &waits));
+        std::thread::spawn(move || {
+            follow_daemon(&socket, pid, &token_name, &sockets, &writer, (&link, second), &waits)
+        });
     }
 
     // Our terminal's input goes to the PTY; a person typing is reported to the daemon.
@@ -335,7 +351,8 @@ fn follow_daemon(
     // Its API's, and its session's own.
     [api_socket, control_socket]: &[String; 2],
     writer: &Writer,
-    link: &Link,
+    // With what says to it which commands the program takes.
+    (link, second): (&Link, Option<Arc<Second>>),
     waits: &Mutex<String>,
 ) {
     let mut warned = false;
@@ -348,6 +365,7 @@ fn follow_daemon(
                     account: account.lock().unwrap().clone(),
                     api_socket: api_socket.clone(),
                     control_socket: control_socket.clone(),
+                    commands: second.is_some(),
                 },
             )?;
             Ok((s.try_clone()?, s))
@@ -355,7 +373,7 @@ fn follow_daemon(
         match attempt {
             Ok((commands, notices)) => {
                 *link.lock().unwrap() = Some(notices);
-                follow_commands(commands, writer, pid, account, waits);
+                follow_commands(commands, writer, pid, account, waits, link, &second);
                 *link.lock().unwrap() = None;
                 // Nobody would say that it is over.
                 waits.lock().unwrap().clear();
@@ -380,7 +398,15 @@ fn send(stream: &mut UnixStream, msg: &FromWrapper) -> std::io::Result<()> {
 }
 
 /// Carries out the daemon's commands until it closes the link.
-fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mutex<String>, waits: &Mutex<String>) {
+fn follow_commands(
+    stream: UnixStream,
+    writer: &Writer,
+    pid: u32,
+    account: &Mutex<String>,
+    waits: &Mutex<String>,
+    link: &Link,
+    second: &Option<Arc<Second>>,
+) {
     for line in BufReader::new(stream).lines() {
         let Ok(line) = line else { return };
         match serde_json::from_str::<ToWrapper>(&line) {
@@ -393,6 +419,20 @@ fn follow_commands(stream: UnixStream, writer: &Writer, pid: u32, account: &Mute
             Ok(ToWrapper::Keys { keys, times }) => type_step(Step::Press { keys, times }, writer),
             Ok(ToWrapper::Account { name }) => *account.lock().unwrap() = name,
             Ok(ToWrapper::Waits { words }) => *waits.lock().unwrap() = words,
+            Ok(ToWrapper::Commands) => {
+                let (Some(second), Some(harness)) = (second.clone(), Claude.beside()) else { continue };
+                let link = link.clone();
+                // What is typed meanwhile does not wait for it.
+                std::thread::spawn(move || {
+                    let (said, error) = match second.ask(harness) {
+                        Ok(said) => (said, String::new()),
+                        Err(e) => (Default::default(), e),
+                    };
+                    if let Some(daemon) = link.lock().unwrap().as_mut() {
+                        let _ = send(daemon, &FromWrapper::Commands { said, error });
+                    }
+                });
+            }
             Ok(ToWrapper::Kill) => {
                 let pid = pid as libc::pid_t;
                 unsafe { libc::kill(pid, libc::SIGTERM) };

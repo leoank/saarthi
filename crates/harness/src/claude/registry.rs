@@ -41,6 +41,9 @@ pub fn status(said: &str) -> Status {
 pub(super) fn discover(config: &Path, files: &dyn Files) -> Vec<Found> {
     let read = |p: PathBuf| -> Option<Found> {
         let e: Entry = serde_json::from_str(&files.head(&p, MAX)?).ok()?;
+        if super::commands::is_beside(&e.session_id) {
+            return None;
+        }
         Some(Found {
             pid: e.pid,
             session: e.session_id,
@@ -119,8 +122,10 @@ mod tests {
     fn an_entry_is_a_session_and_a_broken_one_none() {
         let entry = r#"{"pid":7,"sessionId":"s","cwd":"/w","startedAt":1,"status":"busy","kind":"interactive",
             "messagingSocketPath":"/tmp/cc-socks/7.sock"}"#;
-        let found =
-            discover(Path::new("/c"), &files(&[("7.json", entry), ("1.json", "{not json"), ("7.x.key", "secret")]));
+        // One that saarthi run asks for the commands is nobody's session.
+        let beside = entry.replace(r#""s""#, r#""00000000-5aa2-4000-8000-000000000007""#);
+        let all = [("7.json", entry), ("1.json", "{not json"), ("7.x.key", "secret"), ("8.json", &beside)];
+        let found = discover(Path::new("/c"), &files(&all));
         let wanted = Found {
             pid: 7,
             session: "s".into(),

@@ -403,7 +403,9 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
 - **Which commands a session takes** (ADR-0119, [[EXP-20261229-3jbtdk]]). `Sessions.Commands` asks the running process as a menu opens, and
   nobody keeps the answer: Claude Code by `initialize`, which it answers at any time, Pi by `get_commands`, to whose list the driver puts
   those of Pi's own that it does. What is refused is left out, and Claude Code's few that are for elsewhere (`harness/claude/commands.rs`).
-  A session at a terminal, one of Codex, one that has ended and one of an older node say in `unlisted` why there is none. The texts are of
+  **Under `saarthi run`** the first cannot be asked, so its wrapper starts a second one for a moment (`ToWrapper::Commands`, `node/beside.rs`; [[EXP-20261229-7p3mmd]]), as it has the first one's directory, environment and arguments, of which it repeats those that say which commands there are.
+  The second runs no hook, server or helper of anybody's, has a login that is none, and is ended by its group; its id in Claude Code's registry is one that `discover` leaves out. If a hook shows on its stream all the same it is killed, and that wrapper asks no more.
+  A session that was started by hand, one of Codex, one that has ended and one of an older node say in `unlisted` why there is none. The texts are of
   whoever wrote the files, so hub and node bring them to one form (`saarthi_proto::commands`). When the menu is there, its order and what
   picking puts into the box is one piece of code for both clients (`commands.rs` in the core).
   In the app (`session/Slash.kt`) the list stands in the prompt's pane, over the line. The pane is laid with the list's room in it at all times, and the talk

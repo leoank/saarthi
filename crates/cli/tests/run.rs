@@ -322,3 +322,123 @@ fn a_nested_saarthi_run_execs_directly_without_rewrapping() {
     assert!(out.status.success());
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "directly-executed");
 }
+
+/// In the place of Claude Code: at a terminal it waits, and beside that it writes down how it was started and answers as `says`.
+fn stand_in(dir: &std::path::Path, says: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let (file, d) = (dir.join("claude"), dir.display());
+    let script = format!(
+        r#"#!/bin/sh
+case "$*" in
+  *--strict-mcp-config*) ;;
+  *) echo $$ > {d}/pid; exec sleep 60 ;;
+esac
+mkdir {d}/one || echo TWO AT ONCE >> {d}/started
+echo "$PWD|$*|$CLAUDE_OF_ANOTHER|$CLAUDE_CODE_OAUTH_TOKEN" >> {d}/started
+touch "$CLAUDE_CODE_TMPDIR/file"
+sleep 60 &
+echo "$$ $!" > {d}/pids
+read -r asked
+sleep 0.3
+rmdir {d}/one
+echo '{says}'
+wait
+"#
+    );
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    file
+}
+
+/// A session of `program` under `saarthi run`, with `args`.
+async fn wrapped(
+    dir: &std::path::Path,
+    program: &std::path::Path,
+    args: &[&str],
+) -> (std::process::Child, Arc<Sessions>, Controls) {
+    let (outbox, _rx) = Outbox::new(1024);
+    let sessions = Arc::new(Sessions::new(dir.to_path_buf(), outbox.clone(), Duration::from_millis(10), Vec::new()));
+    let wrappers = Wrappers::new(sessions.clone(), Pending::new(outbox), None);
+    let socket = dir.join("w/node.sock");
+    tokio::spawn(wrappers.clone().serve(Wrappers::bind(&socket).unwrap()));
+    let wrapper = Command::new(env!("CARGO_BIN_EXE_saarthi"))
+        .env_remove("SAARTHI_RUN")
+        .env("CLAUDE_OF_ANOTHER", "x")
+        .current_dir(dir)
+        .args(["run", "--own-login", "--command"])
+        .arg(program)
+        .arg("--wrapper-socket")
+        .arg(&socket)
+        .arg("--")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = || std::fs::read_to_string(dir.join("pid")).ok().and_then(|s| s.trim().parse::<u32>().ok());
+    until("the program started", async || pid().is_some()).await;
+    let record = Record {
+        pid: pid().unwrap(),
+        session_id: "s1".into(),
+        cwd: "/w".into(),
+        started_at: 1,
+        status: "idle".into(),
+        messaging_socket_path: String::new(),
+        claude_dir: None,
+        profile: String::new(),
+    };
+    sessions.apply_registry(&[record]).await;
+    until("the wrapper said hello", async || sessions.is_wrapped("s1").await).await;
+    let spawner =
+        Spawner::new("no claude here".into(), "sh".into(), &[], None, Contained::default(), sessions.clone(), None);
+    (wrapper, sessions.clone(), Controls { sessions, spawner, wrappers })
+}
+
+/// ADR-0119: the session itself cannot say which commands it takes, so a second one is started where it runs, asked and ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_one_says_the_commands_of_a_session_at_a_terminal_and_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path().canonicalize().unwrap();
+    let says = r#"{"type":"control_response","response":{"response":{"commands":[{"name":"mine","description":"Says mine","source":"user"},{"name":"compact","builtin":true}]}}}"#;
+    let program = stand_in(&dir, says);
+    let (mut wrapper, _sessions, controls) = wrapped(&dir, &program, &["--model", "opus", "--add-dir", "../b"]).await;
+    let ask = async || {
+        let control = controls.of("s1", tokio::time::Instant::now() + Duration::from_secs(9)).await;
+        control.commands().await.map(|all| all.into_iter().map(|c| c.name).collect::<Vec<_>>())
+    };
+    let (one, two) = tokio::join!(ask(), ask());
+    assert_eq!(one.as_deref(), Ok(["mine", "compact", "plan", "subtask"].map(String::from).as_slice()));
+    assert_eq!((ask().await, two), (one.clone(), one));
+
+    let started = std::fs::read_to_string(dir.join("started")).unwrap();
+    assert!(started.lines().count() == 3 && !started.contains("TWO"), "one at a time: {started}");
+    let line = started.lines().next().unwrap();
+    assert!(line.starts_with(&format!("{}|--add-dir ../b -p ", dir.display())), "{line}");
+    assert!(line.ends_with("||none") && !line.contains("opus"), "{line}");
+    // SAFETY: kill with signal 0 only asks whether the process exists.
+    let there = |pid: &str| unsafe { libc::kill(pid.parse().unwrap(), 0) == 0 };
+    let pids = std::fs::read_to_string(dir.join("pids")).unwrap();
+    until("what it had started was gone", async || !pids.split_whitespace().any(there)).await;
+    let left = std::fs::read_dir(dir.join("w")).unwrap().count();
+    assert_eq!(left, 1, "the socket alone");
+    assert!(wrapper.try_wait().unwrap().is_none());
+    wrapper.kill().unwrap();
+    wrapper.wait().unwrap();
+}
+
+/// Claude Code that does not take one of our settings drops them all, and runs everybody's hooks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_one_that_runs_hooks_is_never_started_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path().canonicalize().unwrap();
+    let program = stand_in(&dir, r#"{"type":"system","subtype":"hook_started"}"#);
+    let (mut wrapper, _sessions, controls) = wrapped(&dir, &program, &[]).await;
+    for _ in 0..2 {
+        let control = controls.of("s1", tokio::time::Instant::now() + Duration::from_secs(9)).await;
+        let e = control.commands().await.unwrap_err();
+        assert!(e.message.contains("would run hooks"), "{e:?}");
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("started")).unwrap().lines().count(), 1);
+    wrapper.kill().unwrap();
+    wrapper.wait().unwrap();
+}

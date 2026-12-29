@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use saarthi_harness::fact::{Body, Mark, Reason};
-use saarthi_harness::{Dialog, Harness, Intent, Step, View};
+use saarthi_harness::{Command, Dialog, Harness, Intent, Step, View};
 use saarthi_proto::event::v1::ReleaseReason;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -24,6 +24,7 @@ use tokio::time::{Duration, Instant};
 use crate::hub_client::HubClient;
 use crate::own_socket::OfSession;
 use crate::pending::Pending;
+use crate::refusal::Refusal;
 use crate::sessions::Sessions;
 use crate::transcript::Read;
 
@@ -46,6 +47,15 @@ pub enum FromWrapper {
         /// The socket by which its session calls the hub as itself, which the daemon serves as long (ADR-0110).
         #[serde(default, skip_serializing_if = "String::is_empty")]
         control_socket: String,
+        /// Whether it can start a second of its program that says which commands the first takes (ADR-0119).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        commands: bool,
+    },
+    /// The answer to [`ToWrapper::Commands`]: what [`saarthi_harness::Beside::commands`] reads, or why there is none.
+    Commands {
+        said: serde_json::Value,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        error: String,
     },
     /// First and only message on a connection of its own, before the wrapper starts its
     /// program: which Claude account to start it under, `name` or the node's default without
@@ -83,6 +93,8 @@ pub enum ToWrapper {
     Waits {
         words: String,
     },
+    /// To say which commands its program takes, of one that said at its hello that it can.
+    Commands,
 }
 
 /// The daemon's answer to [`FromWrapper::Account`]: the name of one of the hub's tokens
@@ -161,7 +173,7 @@ fn takes(cmd: &ToWrapper, harness: &dyn Harness) -> Duration {
         }
         ToWrapper::Prompt { .. } => BEFORE_ENTER,
         ToWrapper::Keys { times, .. } => pressed(*times),
-        ToWrapper::Kill | ToWrapper::Account { .. } | ToWrapper::Waits { .. } => Duration::ZERO,
+        ToWrapper::Kill | ToWrapper::Account { .. } | ToWrapper::Waits { .. } | ToWrapper::Commands => Duration::ZERO,
     }
 }
 
@@ -176,11 +188,20 @@ const KILLED_WAIT: Duration = Duration::from_secs(2);
 /// How long a turn at a terminal is waited for.
 pub const TURN_WAIT: Duration = Duration::from_secs(8);
 
+/// How long a wrapper is waited for that asks a second of its program, some more than it takes at most itself.
+const LISTED_IN: Duration = Duration::from_secs(10);
+
+/// What [`FromWrapper::Commands`] said.
+type Listed = Result<serde_json::Value, String>;
+
 /// A wrapper's connection.
 #[derive(Clone)]
 struct Connected {
     commands: mpsc::Sender<ToWrapper>,
     typing: Arc<Mutex<Typing>>,
+    /// None for a wrapper that cannot say which commands its program takes.
+    /// Its answers are held while one is asked for, one at a time.
+    listing: Option<Arc<Mutex<mpsc::Receiver<Listed>>>>,
 }
 
 #[derive(Default)]
@@ -365,9 +386,9 @@ impl Wrappers {
         let Some(first) = lines.next_line().await? else {
             return Ok(());
         };
-        let (pid, account, api_socket, control_socket) = match serde_json::from_str(&first)? {
-            FromWrapper::Hello { pid, account, api_socket, control_socket } => {
-                (pid, account, api_socket, control_socket)
+        let (pid, account, api_socket, control_socket, lists) = match serde_json::from_str(&first)? {
+            FromWrapper::Hello { pid, account, api_socket, control_socket, commands } => {
+                (pid, account, api_socket, control_socket, commands)
             }
             FromWrapper::Account { name } => {
                 let reply = self.account(name).await;
@@ -379,7 +400,7 @@ impl Wrappers {
                 write.write_all(line.as_bytes()).await?;
                 return Ok(());
             }
-            FromWrapper::Keystroke => anyhow::bail!("a wrapper must say hello first"),
+            FromWrapper::Keystroke | FromWrapper::Commands { .. } => anyhow::bail!("a wrapper must say hello first"),
         };
         // A switch made before this node restarted holds (the wrapper may not know of it).
         let said = account;
@@ -396,7 +417,9 @@ impl Wrappers {
         if let Some(account) = _proxy.as_ref().and_then(|p| p.account()) {
             self.accounts.lock().await.insert(pid, account);
         }
-        let connected = Connected { commands: tx, typing: Default::default() };
+        let (listed, answers) = mpsc::channel(1);
+        let listing = lists.then(|| Arc::new(Mutex::new(answers)));
+        let connected = Connected { commands: tx, typing: Default::default(), listing };
         self.by_pid.lock().await.insert(pid, connected);
         self.sessions.set_wrapped(pid, true, &account).await;
         tracing::info!(pid, account = %account, "wrapper connected");
@@ -405,11 +428,14 @@ impl Wrappers {
             loop {
                 tokio::select! {
                     line = lines.next_line() => match line? {
-                        Some(line) => {
-                            if serde_json::from_str::<FromWrapper>(&line)? == FromWrapper::Keystroke {
-                                self.keystroke(pid).await;
+                        Some(line) => match serde_json::from_str(&line)? {
+                            FromWrapper::Keystroke => self.keystroke(pid).await,
+                            FromWrapper::Commands { said, error } => {
+                                // One that nobody waits for is taken away by who asks next.
+                                let _ = listed.try_send(if error.is_empty() { Ok(said) } else { Err(error) });
                             }
-                        }
+                            FromWrapper::Hello { .. } | FromWrapper::Account { .. } => {}
+                        },
                         None => return anyhow::Ok(()),
                     },
                     cmd = rx.recv() => {
@@ -548,9 +574,29 @@ impl Wrappers {
         connected.ok_or_else(|| "this session is not under the saarthi wrapper".into())
     }
 
+    /// Which commands the session takes, as a second of its program says that its wrapper starts for a moment (ADR-0119).
+    pub async fn list_commands(&self, session_id: &str) -> Result<Vec<Command>, Refusal> {
+        let harness = self.sessions.harness_of(session_id).await;
+        let Connected { commands, listing, .. } = self.connected(session_id).await?;
+        let (Some(beside), Some(listing)) = (harness.beside(), listing) else {
+            let why = "its saarthi run cannot say which commands it takes: one that is started now can";
+            return Err(Refusal::unsupported("commands", why));
+        };
+        let asked = async {
+            let mut answers = listing.lock().await;
+            // One that came too late for who asked.
+            while answers.try_recv().is_ok() {}
+            self.hand(session_id, &commands, ToWrapper::Commands).await?;
+            let said = answers.recv().await.ok_or("the session's wrapper went away")?;
+            Ok(beside.commands(&said.map_err(|why| Refusal::unsupported("commands", why))?))
+        };
+        let late = |_| Err("a second of its program did not say in time which commands it takes".into());
+        tokio::time::timeout(LISTED_IN, asked).await.unwrap_or_else(late)
+    }
+
     /// The next turn at typing at a session's terminal, if it comes by `by`.
     pub async fn turn(&self, session_id: &str, by: Instant) -> Result<Turn, String> {
-        let Connected { commands, typing } = self.connected(session_id).await?;
+        let Connected { commands, typing, .. } = self.connected(session_id).await?;
         let turn = async {
             let turn = Turn { session: session_id.into(), commands, typing: typing.lock_owned().await };
             turn.typed().await;
@@ -615,9 +661,11 @@ impl Wrappers {
             ToWrapper::Kill => Some(Reason::Killed),
             // A typed prompt shows in the transcript as the person's turn, and the next hook reports the
             // mode that keys reached.
-            ToWrapper::Prompt { .. } | ToWrapper::Keys { .. } | ToWrapper::Account { .. } | ToWrapper::Waits { .. } => {
-                None
-            }
+            ToWrapper::Prompt { .. }
+            | ToWrapper::Keys { .. }
+            | ToWrapper::Account { .. }
+            | ToWrapper::Waits { .. }
+            | ToWrapper::Commands => None,
         };
         match tokio::time::timeout(HAND_WAIT, tx.send(cmd)).await {
             Ok(Ok(())) => {}
@@ -662,7 +710,13 @@ mod tests {
         let (work, api) = (|| "work".to_string(), || "/run/x.sock".to_string());
         for (now, then) in [
             (
-                FromWrapper::Hello { pid: 7, account: work(), api_socket: api(), control_socket: String::new() },
+                FromWrapper::Hello {
+                    pid: 7,
+                    account: work(),
+                    api_socket: api(),
+                    control_socket: String::new(),
+                    commands: false,
+                },
                 Then::Hello { pid: 7, claude_token: work(), api_socket: api() },
             ),
             (FromWrapper::Account { name: Some(work()) }, Then::ClaudeToken { name: Some(work()) }),
@@ -741,6 +795,7 @@ mod tests {
             account: String::new(),
             api_socket: String::new(),
             control_socket: String::new(),
+            commands: false,
         })
         .unwrap();
         assert_eq!(hello, r#"{"type":"hello","pid":7}"#);
@@ -749,6 +804,7 @@ mod tests {
             account: "work".into(),
             api_socket: "/run/s.sock".into(),
             control_socket: String::new(),
+            commands: false,
         };
         assert_eq!(
             serde_json::to_string(&named).unwrap(),

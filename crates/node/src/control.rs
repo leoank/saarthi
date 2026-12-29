@@ -78,9 +78,11 @@ pub trait SessionControl: Send + Sync {
 
     fn harness(&self) -> &Arc<dyn Harness>;
 
-    /// Which commands it takes, for a menu (ADR-0119). At a terminal nothing tells it.
+    /// Which commands it takes, for a menu (ADR-0119).
     async fn commands(&self) -> Result<Vec<Command>, Refusal> {
-        Err(self.not_here("commands", "a session at a terminal does not say which commands it takes").await)
+        Err(self
+            .not_here("commands", "a session that was started outside saarthi run does not say which commands it takes")
+            .await)
     }
 
     /// No request stops one at a terminal: the agent is asked to.
@@ -261,6 +263,9 @@ impl SessionControl for Wrapped {
             press(wrappers, &mut turn, step).await?;
         }
         Ok(keys.note.to_string())
+    }
+    async fn commands(&self) -> Result<Vec<Command>, Refusal> {
+        self.c.wrappers.list_commands(&self.id).await
     }
     async fn task_output(&self, task: &str, from: &str) -> Result<Written, Refusal> {
         self.c.output_from_file(&self.id, task, from).await

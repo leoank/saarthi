@@ -47,6 +47,10 @@ pub trait Harness: Send + Sync + 'static {
     fn says_commands(&self) -> bool {
         false
     }
+    /// How a second one is asked for the commands of a first at a terminal, which cannot be asked itself (ADR-0119).
+    fn beside(&self) -> Option<&dyn Beside> {
+        None
+    }
     /// Whether it is run in a sandbox alone, and never on the host.
     fn only_boxed(&self) -> bool {
         false
@@ -339,6 +343,19 @@ pub trait Lists: Send + Sync {
     fn asks(&self) -> Vec<String>;
     /// Takes a line of its answer; whether that is all.
     fn reads(&self, line: &str, all: &mut Listed) -> bool;
+}
+
+/// A second one, started for a moment where a first runs at a terminal, that runs nothing of anybody's and says which commands the
+/// first takes.
+pub trait Beside: Send + Sync {
+    /// Beside the one with the arguments `first`; `n` is a number that no other has, `tmp` for its passing files, and `read`
+    /// reads a file that is named there.
+    fn invocation(&self, first: &[String], n: u32, tmp: &Path, read: &dyn Fn(&str) -> Option<String>) -> Invocation;
+    /// What is said to it, a line.
+    fn asks(&self) -> String;
+    /// A line of its answer: what [`Beside::commands`] reads, or why it is not to be asked again.
+    fn reads(&self, line: &str) -> Option<Result<Value, String>>;
+    fn commands(&self, said: &Value) -> Vec<Command>;
 }
 
 /// What a harness has to pick from.

@@ -296,6 +296,10 @@ impl Harness for Claude {
         true
     }
 
+    fn beside(&self) -> Option<&dyn crate::Beside> {
+        Some(self)
+    }
+
     fn starts_in(&self) -> &'static [&'static str] {
         &LAUNCH_MODES
     }

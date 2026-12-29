@@ -181,7 +181,7 @@ any thread.
 
 `session.commands()` has what a prompt to this session may begin with, as its agent says it at that moment: skills, files with prompts and
 the agent's own, each with a name (without the `/`), a description, a hint for the words after it and whose it is. Send one as any prompt, `/name words`. Where nobody can say, as of
-a session at a terminal or one of Codex, there are none, and `unlisted` says why; that is no error. **Show the texts and run nothing of them**: a project's files
+a session that was started by hand without `saarthi run` or one of Codex, there are none, and `unlisted` says why; that is no error. **Show the texts and run nothing of them**: a project's files
 say what is in them. A hub before revision 5 has no list either. <!-- crates/hub/tests/slash.rs; the real Pi in pi.rs -->
 
 `session.can` has what your app would not be refused on a session now, `node.can` the same of

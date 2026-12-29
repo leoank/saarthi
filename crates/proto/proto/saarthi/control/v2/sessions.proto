@@ -403,7 +403,7 @@ message CommandsRequest {
 
 message CommandsResponse {
   repeated SlashCommand commands = 1; // none that the session would refuse
-  // Why there is no list, in words: the session has ended, is at a terminal, or its agent or its machine cannot say. That is no
+  // Why there is no list, in words: the session has ended, was started by hand at a terminal, or its agent or its machine cannot say. That is no
   // error. Empty where there is one.
   string unlisted = 2;
 }

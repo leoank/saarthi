@@ -4508,7 +4508,7 @@ pub struct CommandsResponse {
     /// none that the session would refuse
     #[prost(message, repeated, tag = "1")]
     pub commands: ::prost::alloc::vec::Vec<SlashCommand>,
-    /// Why there is no list, in words: the session has ended, is at a terminal, or its agent or its machine cannot say. That is no
+    /// Why there is no list, in words: the session has ended, was started by hand at a terminal, or its agent or its machine cannot say. That is no
     /// error. Empty where there is one.
     #[prost(string, tag = "2")]
     pub unlisted: ::prost::alloc::string::String,
