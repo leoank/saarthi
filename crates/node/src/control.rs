@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use saarthi_harness::{Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
+use saarthi_harness::{Command, Dialog, Found, Harness, Intent, Keep, Keys, Letter, Origin, Step, View};
 use saarthi_proto::control::v2::State;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
@@ -77,6 +77,11 @@ pub trait SessionControl: Send + Sync {
     async fn task_output(&self, id: &str, from: &str) -> Result<Written, Refusal>;
 
     fn harness(&self) -> &Arc<dyn Harness>;
+
+    /// Which commands it takes, for a menu (ADR-0119). At a terminal nothing tells it.
+    async fn commands(&self) -> Result<Vec<Command>, Refusal> {
+        Err(self.not_here("commands", "a session at a terminal does not say which commands it takes").await)
+    }
 
     /// No request stops one at a terminal: the agent is asked to.
     async fn stop_task(&self, id: &str) -> Outcome {
@@ -156,6 +161,13 @@ impl SessionControl for Spawned {
         }
         let (text, cut) = self.c.spawner.task_output(&self.id, task).await?;
         Ok(Written { text, cut, ..Default::default() })
+    }
+    async fn commands(&self) -> Result<Vec<Command>, Refusal> {
+        if !self.harness.says_commands() {
+            let why = format!("{} does not say which commands it takes", self.harness.id());
+            return Err(Refusal::unsupported("commands", why));
+        }
+        self.c.spawner.commands(&self.id).await
     }
     async fn stop_task(&self, task: &str) -> Outcome {
         self.c.spawner.stop_task(&self.id, task).await.map(|()| String::new())

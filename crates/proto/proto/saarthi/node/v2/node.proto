@@ -309,6 +309,7 @@ message Command {
     TrustFolder trust_folder = 25;
     ListModels list_models = 27;
     LookAtTasks look_at_tasks = 28;
+    ListCommands list_commands = 29;
   }
 }
 
@@ -349,6 +350,9 @@ message TaskOutput {
 
 // How each task in the background of the session goes on: in `CommandResult.tasks`. A node before 0.32 has no such command.
 message LookAtTasks {}
+
+// Which commands the session takes: in `CommandResult.commands`. A node that does not know this says `Unsupported`.
+message ListCommands {}
 
 // Stops a background shell of the session: a spawned session's by the SDK's `stop_task`;
 // another's by a prompt asking Claude to stop it, as there is no request for it at a terminal.
@@ -588,4 +592,5 @@ message CommandResult {
   repeated saarthi.control.v2.Task tasks = 22; // LookAtTasks only: each by its id, with what was looked for
   string next = 23;             // TaskOutput only, and whether it is the end of a file that began anew
   bool anew = 24;
+  repeated saarthi.control.v2.SlashCommand commands = 25; // ListCommands only
 }

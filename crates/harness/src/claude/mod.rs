@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod agents;
+mod commands;
 mod defaults;
 pub mod facts;
 mod follows;
@@ -272,6 +273,10 @@ impl Harness for Claude {
 
     fn asking(&self, questions: &[crate::Question]) -> (String, serde_json::Value) {
         (hooks::QUESTION_TOOL.into(), hooks::asking(questions))
+    }
+
+    fn says_commands(&self) -> bool {
+        true
     }
 
     fn starts_in(&self) -> &'static [&'static str] {

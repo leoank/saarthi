@@ -187,6 +187,7 @@ mod tests {
         ("Sessions.TaskOutput", "tasks"),
         ("Sessions.Tasks", "tasks"),
         ("Sessions.StopTask", "tasks"),
+        ("Sessions.Commands", "none: it is for the menu that opens as somebody types a slash"),
         ("Sessions.Get", "about"),
         ("Sessions.List", "ls"),
         ("Sessions.Events", "show"),

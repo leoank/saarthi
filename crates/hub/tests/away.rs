@@ -360,9 +360,12 @@ async fn the_node_says_of_a_session_what_the_hub_says() {
     assert_eq!(reply(&mut s).await, "did: second");
     let at_hub = common::until(&s, |s| s.last_reply == "did: second" && s.state() == v2::State::Idle).await;
     let (told, place) = (facts(&own, s.id()).await, s.place().cloned().unwrap());
+    let commands = s.commands().await.unwrap();
+    assert_eq!(commands.commands.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["mine"]);
 
     world.hub_goes();
     side(&own, true).await;
+    assert_eq!(s.commands().await.unwrap(), commands);
     let here = s.get().await.unwrap();
     // The hub's alone: who launched it, its labels, and what they let one do.
     let theirs = |s: &v2::Session| v2::Session {

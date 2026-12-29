@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use saarthi_harness::Origin as From;
+use saarthi_proto::commands;
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{self, BackgroundTask, Launch, SessionStatus};
@@ -399,6 +400,13 @@ impl sessions_server::Sessions for Local {
             None => t,
         };
         Ok(Response::new(TasksResponse { tasks: s.background_tasks.into_iter().map(|t| with(task(t))).collect() }))
+    }
+
+    async fn commands(&self, r: Request<CommandsRequest>) -> Answer<CommandsResponse> {
+        let session = r.into_inner().session;
+        self.known(&session).await?;
+        let said = self.do_once(&session, Action::ListCommands(node::ListCommands {})).await;
+        Ok(Response::new(commands::told(said.map(|r| r.commands))?))
     }
 
     async fn stop_task(&self, r: Request<StopTaskRequest>) -> Answer<StopTaskResponse> {

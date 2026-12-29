@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 
 use super::facts::said;
 use super::lacks::{Held, told};
-use super::{EFFORTS, MODES, runs_in, started};
+use super::{EFFORTS, MODES, commands, runs_in, started};
 use crate::fact::{Body, Mark, Reason, Status};
-use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal, Takes};
+use crate::{Answer, Answering, Control, Decision, Driver, Gate, Sent, Served, ServedModel, Signal, Takes, Whose};
 
 /// What the extension's request is called, and its word that it is there.
 const GATE: &str = "saarthi:gate";
@@ -85,6 +85,7 @@ enum Asked {
         last: bool,
     },
     Stats,
+    Commands(String),
 }
 
 impl Asked {
@@ -274,6 +275,12 @@ impl Rpc {
                 None if last => vec![Signal::Reply { to, result: Ok(Answer::Done) }],
                 None => Vec::new(),
             },
+            Asked::Commands(to) => {
+                let mut all = commands::read(data);
+                // One of an extension's by a name of Pi's own is never reached.
+                all.retain(|c| c.whose == Whose::Agent || command(&format!("/{}", c.name)).is_ok());
+                vec![Signal::Reply { to, result: error.map_or(Ok(Answer::Commands(all)), Err) }]
+            }
             Asked::Stats => {
                 let c = &data["contextUsage"];
                 let (Some(used), Some(max)) = (c["tokens"].as_u64(), c["contextWindow"].as_u64()) else {
@@ -449,6 +456,11 @@ impl Driver for Rpc {
                 let value = format!("{}:{mode}", self.secret);
                 let line = json!({"type": "extension_ui_response", "id": id, "value": value});
                 Sent { lines: vec![line.to_string()], reply: Some(to) }
+            }
+            Control::Commands => {
+                let to = format!("commands-{}", self.count);
+                let line = self.command(json!({"type": "get_commands"}), Some(Asked::Commands(to.clone()))).1;
+                Sent { lines: vec![line], reply: Some(to) }
             }
             Control::TaskOutput(_) | Control::StopTask(_) => return Err("Pi has no background tasks".into()),
         })
@@ -779,6 +791,35 @@ mod tests {
         // It ends no turn that runs.
         d.decode(r#"{"type":"agent_start"}"#);
         assert_eq!(told(&d.decode(&answer(&ask, json!({})))), (vec![], vec!["/thinking high".into()], None));
+    }
+
+    #[test]
+    fn its_commands_are_what_it_lists_and_those_of_its_own_that_are_done() {
+        let mut d = ready();
+        let sent = d.encode(Control::Commands).unwrap();
+        let id = serde_json::from_str::<Value>(&sent.lines[0]).unwrap()["id"].clone();
+        let of = |name: &str, source: &str, scope: &str| json!({"name": name, "description": "x", "source": source, "sourceInfo": {"scope": scope}});
+        let all = [
+            of("mcp", "extension", "temporary"),
+            of("skill:mine", "skill", "user"),
+            of("greet", "prompt", "project"),
+            of("model", "extension", "user"),
+            of("settings", "extension", "user"),
+        ];
+        let said = json!({"id": id, "type": "response", "command": "get_commands", "success": true, "data": {"commands": all}});
+        let [Signal::Reply { to, result: Ok(Answer::Commands(all)) }] = &d.decode(&said.to_string())[..] else {
+            panic!("no list")
+        };
+        assert_eq!(Some(to), sent.reply.as_ref());
+        let is: Vec<_> = all.iter().map(|c| (c.name.as_str(), c.whose)).collect();
+        let own = ["compact", "model", "thinking"].map(|n| (n, Whose::Agent));
+        let listed = [("mcp", Whose::Extension), ("skill:mine", Whose::Person), ("greet", Whose::Project)];
+        assert_eq!(is, [&own[..], &listed].concat());
+        // Each of its own that is told of is done, with words after it as its hint has them.
+        for [name, ..] in commands::OWN {
+            let word = if name == "thinking" { "high" } else { "words" };
+            assert!(matches!(command(&format!("/{name} {word}")), Ok(Some(_))), "{name}");
+        }
     }
 
     /// What it cannot take yet waits where everybody sees it, and goes with no interrupt.

@@ -657,6 +657,7 @@ pub(crate) async fn act(
     let mut folder = None;
     let mut models = None;
     let mut tasks = Vec::new();
+    let mut commands = Vec::new();
     let Parts { sessions, pending, wrappers, spawner, keep_awake, queue, .. } = parts;
     let controls = parts.controls();
     let id = &cmd.session_id;
@@ -743,6 +744,10 @@ pub(crate) async fn act(
             tasks = sessions.look_at_tasks(id).await;
             Ok(String::new())
         }
+        Some(command::Action::ListCommands(_)) => controls.of(id, by).await.commands().await.map(|all| {
+            commands = all.into_iter().map(slash).collect();
+            String::new()
+        }),
         Some(command::Action::StopTask(t)) => controls.of(id, by).await.stop_task(&t.task_id).await,
         Some(command::Action::Unqueue(u)) => match queue.take(id, &u.queued_id).await {
             Some(q) if u.send => {
@@ -903,6 +908,7 @@ pub(crate) async fn act(
         folder,
         models,
         tasks,
+        commands,
         ..Default::default()
     };
     match refusal {
@@ -984,6 +990,20 @@ async fn answer_question(
 }
 
 /// The models of a harness as the hub is told of them.
+fn slash(c: saarthi_harness::Command) -> saarthi_proto::control::v2::SlashCommand {
+    use saarthi_harness::Whose;
+    use saarthi_proto::control::v2::CommandKind;
+    let kind = match c.whose {
+        Whose::Agent => CommandKind::Agent,
+        Whose::Person => CommandKind::Person,
+        Whose::Project => CommandKind::Project,
+        Whose::Extension => CommandKind::Extension,
+        Whose::Server => CommandKind::Server,
+    };
+    let (name, description, hint) = (c.name, c.description, c.hint);
+    saarthi_proto::control::v2::SlashCommand { name, description, hint, kind: kind.into() }
+}
+
 fn told(all: saarthi_harness::Listed) -> saarthi_proto::control::v2::ModelsResponse {
     let model = |m: saarthi_harness::ListedModel| saarthi_proto::control::v2::Model {
         id: m.id,

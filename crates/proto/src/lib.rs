@@ -6,6 +6,7 @@
 pub use prost;
 
 pub mod asked;
+pub mod commands;
 pub mod failure;
 pub mod ids;
 pub mod prices;
@@ -48,8 +49,8 @@ pub mod control {
         /// `Session.waits`, `at_quota` of a turn's end and an agent, `Profile.audit`, `OpenRequest.call`, and invites:
         /// `Hub.Invited`, `Hub.Redeem`, `Admin.Invites`, `Admin.Withdraw`; `Nodes.LookAtFolder`, `Nodes.TrustFolder`,
         /// `Session.unfollowed`. 4: `Sessions.Count`, `Filter.remote` of a list,
-        /// `Account.harnesses`, `Harness.account`, `SetNodeRequest.harness` and `Session.unanswered`.
-        pub const REVISION: u32 = 4;
+        /// `Account.harnesses`, `Harness.account`, `SetNodeRequest.harness` and `Session.unanswered`. 5: `Sessions.Commands`.
+        pub const REVISION: u32 = 5;
 
         include!("generated/saarthi.control.v2.rs");
     }

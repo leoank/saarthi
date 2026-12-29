@@ -109,42 +109,7 @@ async fn a_pipe_in_the_place_of_the_output_holds_nobody_up() {
 #[ignore = "runs the claude that CLAUDE names"]
 async fn a_real_shell_is_stopped() {
     use saarthi_client::v2::StopTaskRequest;
-    let real = std::env::var("CLAUDE").expect("it names the program");
-    let dir = tempfile::Builder::new().prefix("x").tempdir_in("/private/tmp").unwrap();
-    let base = dir.path().canonicalize().unwrap();
-    let (root, config, claude) = (base.join("work"), base.join("config"), base.join("claude"));
-    for d in [&root, &config, &base.join("tmp")] {
-        std::fs::create_dir_all(d).unwrap();
-    }
-    let spikes = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/35-pi");
-    let log = base.join("model.jsonl");
-    let mut model =
-        std::process::Command::new("python3").args([&format!("{spikes}/model.py"), "0"]).arg(&log).spawn().unwrap();
-    let port = loop {
-        let port = std::fs::read_to_string(base.join("model.jsonl.port")).unwrap_or_default();
-        if !port.trim().is_empty() {
-            break port.trim().to_string();
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    };
-    let accepted = r#"{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}"#;
-    std::fs::write(config.join(".claude.json"), accepted).unwrap();
-    std::fs::copy(format!("{spikes}/confine.sb"), base.join("confine.sb")).unwrap();
-    let at = base.display();
-    common::write_program(
-        &claude,
-        format!(
-            "#!/bin/sh\nexport CLAUDE_CONFIG_DIR={at}/config CLAUDE_CODE_OAUTH_TOKEN=none ANTHROPIC_BASE_URL=http://127.0.0.1:{port} \
-             DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_TMPDIR={at}/tmp TMPDIR={at}/tmp HOME={at}\n\
-             exec /usr/bin/sandbox-exec -D ROOT={at} -f {at}/confine.sb {real} \"$@\"\n"
-        ),
-    );
-    let (stop, addr) = HubProc::start(&base.join("hub.db"), "127.0.0.1:0");
-    let (hold, roots) = (Duration::from_secs(30), std::slice::from_ref(&root));
-    let program = claude.to_string_lossy();
-    let _node = common::start_spawning_node(&addr, "t-node", &config, hold, &program, roots, Default::default()).await;
-    let hub = app(&addr);
-    common::linked(&hub).await;
+    let (real, hub, root) = common::a_real_claude().await;
     // One that nothing else on the machine is called like, with a child of its own.
     let word = format!("{}", 700_000 + std::process::id());
     let running = || {
@@ -184,8 +149,6 @@ async fn a_real_shell_is_stopped() {
     println!("the next turn: {:?}", s.wait().await.unwrap().reply);
     let is = s.get().await.unwrap().tasks[0].clone();
     s.kill().await.unwrap();
-    model.kill().unwrap();
-    model.wait().unwrap();
     assert_eq!((running(), is.state(), is.exit_code), (0, TaskState::Stopped, None));
-    stop.stop();
+    real.stop();
 }

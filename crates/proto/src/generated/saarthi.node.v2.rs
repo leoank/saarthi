@@ -425,7 +425,7 @@ pub struct Command {
     pub for_session: ::prost::alloc::string::String,
     #[prost(
         oneof = "command::Action",
-        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27, 28"
+        tags = "3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 24, 25, 27, 28, 29"
     )]
     pub action: ::core::option::Option<command::Action>,
 }
@@ -479,6 +479,8 @@ pub mod command {
         ListModels(super::ListModels),
         #[prost(message, tag = "28")]
         LookAtTasks(super::LookAtTasks),
+        #[prost(message, tag = "29")]
+        ListCommands(super::ListCommands),
     }
 }
 /// What a directory would have a session run, and whether that is trusted (ADR-0114): in `CommandResult.folder`. Node-level.
@@ -531,6 +533,9 @@ pub struct TaskOutput {
 /// How each task in the background of the session goes on: in `CommandResult.tasks`. A node before 0.32 has no such command.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LookAtTasks {}
+/// Which commands the session takes: in `CommandResult.commands`. A node that does not know this says `Unsupported`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListCommands {}
 /// Stops a background shell of the session: a spawned session's by the SDK's `stop_task`;
 /// another's by a prompt asking Claude to stop it, as there is no request for it at a terminal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -909,6 +914,9 @@ pub struct CommandResult {
     pub next: ::prost::alloc::string::String,
     #[prost(bool, tag = "24")]
     pub anew: bool,
+    /// ListCommands only
+    #[prost(message, repeated, tag = "25")]
+    pub commands: ::prost::alloc::vec::Vec<super::super::control::v2::SlashCommand>,
 }
 /// Generated client implementations.
 pub mod node_service_client {

@@ -367,6 +367,7 @@ async fn all(hub: &saarthi_client::Hub, of: &Of, does: bool) -> Said {
     let output = TaskOutputRequest { session: s(), task: "b1".into(), ..Default::default() };
     say!("Sessions.TaskOutput", x.task_output(output));
     say!("Sessions.Tasks", x.tasks(TasksRequest { session: s() }));
+    say!("Sessions.Commands", x.commands(CommandsRequest { session: s() }));
     say!("Sessions.GetDraft", x.get_draft(GetDraftRequest { session: s() }));
     if does {
         let start = |r: StartRequest| StartRequest { cwd: of.cwd.clone(), node: of.node.clone(), ..r };

@@ -27,8 +27,8 @@ use std::time::Duration;
 use saarthi_harness::claude::held;
 use saarthi_harness::fact::{Body, Mark, Reason};
 use saarthi_harness::{
-    Answer, Boxed, COMPLETIONS, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At, ServedModel,
-    Signal, Takes,
+    Answer, Boxed, COMPLETIONS, Command, Control, Driver, Gate, Harness, Launch as How, MESSAGES, Served as At,
+    ServedModel, Signal, Takes,
 };
 use saarthi_proto::control::v2::{self, State};
 use saarthi_proto::event::v1::{LaunchProfile, SessionStatus};
@@ -996,6 +996,14 @@ impl Spawner {
         };
         let (output, more) = crate::tasks::tail(&text);
         Ok((output, more || cut))
+    }
+
+    /// Which commands it takes now, as it says itself.
+    pub async fn commands(&self, id: &str) -> Result<Vec<Command>, Refusal> {
+        match self.ask(id, Control::Commands).await? {
+            Answer::Commands(all) => Ok(all),
+            _ => Err("the session did not say which commands it takes".into()),
+        }
     }
 
     /// Stops a background shell; the stream reports its end.

@@ -43,6 +43,10 @@ pub trait Harness: Send + Sync + 'static {
     fn takes(&self, speaks: &str, _kind: &str) -> bool {
         speaks == MESSAGES
     }
+    /// Whether a running session says which commands it takes ([`Control::Commands`]).
+    fn says_commands(&self) -> bool {
+        false
+    }
     /// Whether it is run in a sandbox alone, and never on the host.
     fn only_boxed(&self) -> bool {
         false
@@ -434,6 +438,8 @@ pub enum Control<'a> {
     Mode(&'a str),
     TaskOutput(&'a str),
     StopTask(&'a str),
+    /// Which commands it takes; of a harness that [`Harness::says_commands`].
+    Commands,
     /// The answer to a gate the stream opened.
     Decide {
         gate: &'a Gate,
@@ -495,6 +501,27 @@ pub enum Answer {
     Done,
     Mode(String),
     Output { text: String, cut: bool },
+    Commands(Vec<Command>),
+}
+
+/// What a prompt that begins with a slash may name in a session (ADR-0119).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Command {
+    /// Without the slash, as it is called.
+    pub name: String,
+    pub description: String,
+    /// What comes after the name; empty where nothing does or nobody says.
+    pub hint: String,
+    pub whose: Whose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Whose {
+    Agent,
+    Person,
+    Project,
+    Extension,
+    Server,
 }
 
 /// What of a session a prompt switches ([`Harness::switches`]).

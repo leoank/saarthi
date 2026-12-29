@@ -461,6 +461,7 @@ impl Driver for Server {
                 Sent { lines: vec![self.ask("thread/settings/update", params, Asked::Mode)], reply: Some(to) }
             }
             Control::TaskOutput(_) | Control::StopTask(_) => return Err("Codex tells of no background tasks".into()),
+            Control::Commands => return Err("Codex does not say which commands it takes".into()),
         })
     }
 

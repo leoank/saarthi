@@ -26,6 +26,9 @@ service Sessions {
   // The session's tasks in the background, each with how it goes on. A hub before 0.32 has no such call.
   rpc Tasks(TasksRequest) returns (TasksResponse);
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse);
+  // Which commands the session takes: what a prompt that begins with a slash may name (ADR-0119). Its agent is asked each time.
+  // A hub before revision 5 has no such call.
+  rpc Commands(CommandsRequest) returns (CommandsResponse);
 
   rpc Get(GetRequest) returns (GetResponse);
   // Newest first, or with words to find, best first.
@@ -392,6 +395,35 @@ message StopTaskRequest {
 
 message StopTaskResponse {
   string note = 1;
+}
+
+message CommandsRequest {
+  string session = 1;
+}
+
+message CommandsResponse {
+  repeated SlashCommand commands = 1; // none that the session would refuse
+  // Why there is no list, in words: the session has ended, is at a terminal, or its agent or its machine cannot say. That is no
+  // error. Empty where there is one.
+  string unlisted = 2;
+}
+
+// Its texts are of whoever wrote its file, a repository's author too: to be shown, and never to be run.
+message SlashCommand {
+  string name = 1;              // one word, without the slash
+  string description = 2;       // one line, at most 200 letters
+  string hint = 3;              // what comes after the name, as `<level>`; empty where nothing does or nobody says
+  CommandKind kind = 4;
+}
+
+// Whose a command is.
+enum CommandKind {
+  COMMAND_KIND_UNSPECIFIED = 0;
+  COMMAND_KIND_AGENT = 1;       // the agent's own
+  COMMAND_KIND_PERSON = 2;
+  COMMAND_KIND_PROJECT = 3;
+  COMMAND_KIND_EXTENSION = 4;   // a plugin's or an extension's
+  COMMAND_KIND_SERVER = 5;      // a prompt of an MCP server's
 }
 
 // ---- reading

@@ -401,6 +401,9 @@ while IFS= read -r line; do
       echo '{"type":"assistant","uuid":"'"$sid-$n"'a","parentUuid":"'"$sid-$n"'","sessionId":"'"$sid"'","cwd":"'"$PWD"'","timestamp":"'"$(now)"'","message":{"id":"m'"$sid-$n"'","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"did: '"$text"'"}],"usage":{"input_tokens":10,"output_tokens":20}}}' >> "$file"
       echo '{"type":"result","subtype":"success"}'
       ;;
+    *'"subtype":"initialize"'*)
+      id=${line#*'"request_id":"'}
+      printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"'"${id%%'"'*}"'","response":{"commands":[{"name":"mine","description":"Says mine (user)","source":"user","descriptionEnding":" (user)"}]}}}' ;;
     *'"interrupt"'*)
       [ -n "$long" ] || continue
       long=
@@ -554,4 +557,62 @@ pub async fn linked(hub: &saarthi_client::Hub) -> saarthi_client::v2::Node {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the node never came");
+}
+
+/// The real Claude Code on a hub and a node of its own; all of it goes with this.
+pub struct Real {
+    model: std::process::Child,
+    hub: HubProc,
+    _node: NodeProc,
+    _dir: tempfile::TempDir,
+}
+
+impl Real {
+    pub fn stop(mut self) {
+        self.model.kill().unwrap();
+        self.model.wait().unwrap();
+        self.hub.stop();
+    }
+}
+
+/// The program that `CLAUDE` names, itself and not a wrapper: confined, with no host but loopback, and a stand-in for the model. macOS.
+/// What it may start in comes with it, and `config` beside that is its directory.
+pub async fn a_real_claude() -> (Real, saarthi_client::Hub, std::path::PathBuf) {
+    let real = std::env::var("CLAUDE").expect("it names the program");
+    let dir = tempfile::Builder::new().prefix("x").tempdir_in("/private/tmp").unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (root, config, claude) = (base.join("work"), base.join("config"), base.join("claude"));
+    for d in [&root, &config, &base.join("tmp")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let spikes = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spikes/35-pi");
+    let log = base.join("model.jsonl");
+    let model =
+        std::process::Command::new("python3").args([&format!("{spikes}/model.py"), "0"]).arg(&log).spawn().unwrap();
+    let port = loop {
+        let port = std::fs::read_to_string(base.join("model.jsonl.port")).unwrap_or_default();
+        if !port.trim().is_empty() {
+            break port.trim().to_string();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let accepted = r#"{"hasCompletedOnboarding": true, "bypassPermissionsModeAccepted": true}"#;
+    std::fs::write(config.join(".claude.json"), accepted).unwrap();
+    std::fs::copy(format!("{spikes}/confine.sb"), base.join("confine.sb")).unwrap();
+    let at = base.display();
+    write_program(
+        &claude,
+        format!(
+            "#!/bin/sh\nexport CLAUDE_CONFIG_DIR={at}/config CLAUDE_CODE_OAUTH_TOKEN=none ANTHROPIC_BASE_URL=http://127.0.0.1:{port} \
+             DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_TMPDIR={at}/tmp TMPDIR={at}/tmp HOME={at}\n\
+             exec /usr/bin/sandbox-exec -D ROOT={at} -f {at}/confine.sb {real} \"$@\"\n"
+        ),
+    );
+    let (stop, addr) = HubProc::start(&base.join("hub.db"), "127.0.0.1:0");
+    let (hold, roots) = (Duration::from_secs(30), std::slice::from_ref(&root));
+    let program = claude.to_string_lossy();
+    let node = start_spawning_node(&addr, "t-node", &config, hold, &program, roots, Default::default()).await;
+    let hub = app(&addr);
+    linked(&hub).await;
+    (Real { model, hub: stop, _node: node, _dir: dir }, hub, root)
 }

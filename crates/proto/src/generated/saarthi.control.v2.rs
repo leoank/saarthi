@@ -4499,6 +4499,36 @@ pub struct StopTaskResponse {
     pub note: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CommandsRequest {
+    #[prost(string, tag = "1")]
+    pub session: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CommandsResponse {
+    /// none that the session would refuse
+    #[prost(message, repeated, tag = "1")]
+    pub commands: ::prost::alloc::vec::Vec<SlashCommand>,
+    /// Why there is no list, in words: the session has ended, is at a terminal, or its agent or its machine cannot say. That is no
+    /// error. Empty where there is one.
+    #[prost(string, tag = "2")]
+    pub unlisted: ::prost::alloc::string::String,
+}
+/// Its texts are of whoever wrote its file, a repository's author too: to be shown, and never to be run.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SlashCommand {
+    /// one word, without the slash
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    /// one line, at most 200 letters
+    #[prost(string, tag = "2")]
+    pub description: ::prost::alloc::string::String,
+    /// what comes after the name, as `<level>`; empty where nothing does or nobody says
+    #[prost(string, tag = "3")]
+    pub hint: ::prost::alloc::string::String,
+    #[prost(enumeration = "CommandKind", tag = "4")]
+    pub kind: i32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetRequest {
     #[prost(string, tag = "1")]
     pub session: ::prost::alloc::string::String,
@@ -5027,6 +5057,48 @@ impl When {
         }
     }
 }
+/// Whose a command is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CommandKind {
+    Unspecified = 0,
+    /// the agent's own
+    Agent = 1,
+    Person = 2,
+    Project = 3,
+    /// a plugin's or an extension's
+    Extension = 4,
+    /// a prompt of an MCP server's
+    Server = 5,
+}
+impl CommandKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "COMMAND_KIND_UNSPECIFIED",
+            Self::Agent => "COMMAND_KIND_AGENT",
+            Self::Person => "COMMAND_KIND_PERSON",
+            Self::Project => "COMMAND_KIND_PROJECT",
+            Self::Extension => "COMMAND_KIND_EXTENSION",
+            Self::Server => "COMMAND_KIND_SERVER",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "COMMAND_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "COMMAND_KIND_AGENT" => Some(Self::Agent),
+            "COMMAND_KIND_PERSON" => Some(Self::Person),
+            "COMMAND_KIND_PROJECT" => Some(Self::Project),
+            "COMMAND_KIND_EXTENSION" => Some(Self::Extension),
+            "COMMAND_KIND_SERVER" => Some(Self::Server),
+            _ => None,
+        }
+    }
+}
 /// Generated client implementations.
 pub mod sessions_client {
     #![allow(
@@ -5396,6 +5468,32 @@ pub mod sessions_client {
                 .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "StopTask"));
             self.inner.unary(req, path, codec).await
         }
+        /// Which commands the session takes: what a prompt that begins with a slash may name (ADR-0119). Its agent is asked each time.
+        /// A hub before revision 5 has no such call.
+        pub async fn commands(
+            &mut self,
+            request: impl tonic::IntoRequest<super::CommandsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CommandsResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/saarthi.control.v2.Sessions/Commands",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("saarthi.control.v2.Sessions", "Commands"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn get(
             &mut self,
             request: impl tonic::IntoRequest<super::GetRequest>,
@@ -5704,6 +5802,15 @@ pub mod sessions_server {
             request: tonic::Request<super::StopTaskRequest>,
         ) -> std::result::Result<
             tonic::Response<super::StopTaskResponse>,
+            tonic::Status,
+        >;
+        /// Which commands the session takes: what a prompt that begins with a slash may name (ADR-0119). Its agent is asked each time.
+        /// A hub before revision 5 has no such call.
+        async fn commands(
+            &self,
+            request: tonic::Request<super::CommandsRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::CommandsResponse>,
             tonic::Status,
         >;
         async fn get(
@@ -6351,6 +6458,49 @@ pub mod sessions_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StopTaskSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/saarthi.control.v2.Sessions/Commands" => {
+                    #[allow(non_camel_case_types)]
+                    struct CommandsSvc<T: Sessions>(pub Arc<T>);
+                    impl<T: Sessions> tonic::server::UnaryService<super::CommandsRequest>
+                    for CommandsSvc<T> {
+                        type Response = super::CommandsResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::CommandsRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Sessions>::commands(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = CommandsSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

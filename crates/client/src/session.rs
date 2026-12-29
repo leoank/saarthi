@@ -188,6 +188,15 @@ impl Session {
         }
     }
 
+    /// Which commands it takes, as its agent says them now; none, and why, where nobody can say.
+    pub async fn commands(&self) -> Result<CommandsResponse, Failure> {
+        let ask = CommandsRequest { session: self.id.clone() };
+        match self.hub.ask(ask, |c, r| async move { c.sessions().commands(r).await }).await {
+            Err(Failure::Outdated { message }) => Ok(CommandsResponse { unlisted: message, ..Default::default() }),
+            got => got,
+        }
+    }
+
     /// What it did and does, as the facts that saarthi has of it.
     pub fn events(&self) -> Read<Event> {
         Read::new(self.hub.clone(), &self.id, |e| vec![e])

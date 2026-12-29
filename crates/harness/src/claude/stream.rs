@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{agents, tasks};
+use super::{agents, commands, tasks};
 use crate::fact::{Body, Mark, Reason, Status, Window};
 use crate::{Answer, Answering, Control, Driver, Sent, Signal, Takes};
 
@@ -15,6 +15,7 @@ enum Asked {
     Output,
     Stop,
     Context,
+    Commands,
 }
 
 #[derive(Default)]
@@ -78,6 +79,11 @@ impl Stream {
                     text: body["output"].as_str().unwrap_or_default().to_string(),
                     cut: body["truncated"] == true,
                 },
+                Asked::Commands => {
+                    let mut all = commands::read(body);
+                    all.retain(|c| !matches!(self.takes(&format!("/{}", c.name)), Takes::Never(_)));
+                    Answer::Commands(all)
+                }
                 Asked::Stop | Asked::Context => Answer::Done,
             })
         } else {
@@ -132,6 +138,7 @@ impl Driver for Stream {
             }
             Control::TaskOutput(id) => self.ask(json!({"subtype": "get_task_output", "task_id": id}), Asked::Output),
             Control::StopTask(id) => self.ask(json!({"subtype": "stop_task", "task_id": id}), Asked::Stop),
+            Control::Commands => self.ask(json!({"subtype": "initialize"}), Asked::Commands),
             Control::Decide { .. } => return Err("Claude Code asks by its hook, not in its stream".into()),
         })
     }
@@ -228,6 +235,20 @@ mod tests {
         assert_eq!(d.decode(&refused.to_string()), [Signal::Reply { to: mode.clone(), result: Err("no".into()) }]);
         assert_eq!(d.decode(&answer(&mode, json!({}))), [], "answered already");
         assert_eq!(d.decode(&answer("x", json!({}))), []);
+    }
+
+    #[test]
+    fn its_commands_are_those_that_it_takes_here() {
+        let mut d = Stream::default();
+        let sent = d.encode(Control::Commands).unwrap();
+        assert!(sent.lines[0].contains(r#""subtype":"initialize""#), "{sent:?}");
+        let own = |name: &str| json!({"name": name, "description": "x", "builtin": true});
+        let said = json!({"commands": [own("clear"), own("compact"), {"name": "new", "source": "user"}]});
+        let to = sent.reply.unwrap();
+        let [Signal::Reply { result: Ok(Answer::Commands(all)), .. }] = &d.decode(&answer(&to, said))[..] else {
+            panic!("no list")
+        };
+        assert_eq!(all.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["compact"], "what is refused is left out");
     }
 
     #[test]

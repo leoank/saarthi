@@ -1112,3 +1112,33 @@ async fn the_mode_of_a_session_of_pi_is_told_and_changed_while_it_runs() {
     assert_eq!((soon(s.wait()).await.unwrap().reply.as_str(), mode(&s).await.as_str()), ("still", "default"));
     laptop.stop().await;
 }
+
+/// What the menu at a slash has of a session of Pi's: what Pi lists, and those of its own that saarthi does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_of_pi_says_which_commands_it_takes() {
+    use saarthi_client::v2::CommandKind::{Agent, Extension, Person};
+    let laptop = Laptop::start().await;
+    let agent = laptop.home.join("pi/agent");
+    for d in ["prompts", "skills/mine"] {
+        std::fs::create_dir_all(agent.join(d)).unwrap();
+    }
+    std::fs::write(agent.join("prompts/greet.md"), "---\ndescription: Greets\n---\ndo: say greeted\n").unwrap();
+    let skill = "---\nname: mine\ndescription: \"Says \\e[2Jmine\\x07\"\n---\ndo: say mine\n";
+    std::fs::write(agent.join("skills/mine/SKILL.md"), skill).unwrap();
+    let mut s = soon(laptop.starts("do: slow 4 at work").into_future()).await.unwrap();
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Busy).await;
+    let told = soon(s.commands()).await.unwrap();
+    let is: Vec<_> = told.commands.iter().map(|c| (c.name.as_str(), c.kind(), c.description.as_str())).collect();
+    for one in [("compact", Agent), ("model", Agent), ("thinking", Agent), ("mcp", Extension), ("greet", Person)] {
+        assert!(is.iter().any(|(name, kind, _)| (*name, *kind) == one), "{one:?}: {is:?}");
+    }
+    assert!(is.contains(&("skill:mine", Person, "Says [2Jmine")), "{is:?}");
+    assert!(!is.iter().any(|(name, ..)| ["settings", "new", "login"].contains(name)), "{is:?}");
+    // It was asked in the turn, which ends as it would have.
+    assert_eq!(soon(s.wait()).await.unwrap().end, Reason::Done);
+    s.kill().await.unwrap();
+    common::until(&s, |s| s.state() == saarthi_client::v2::State::Ended).await;
+    let told = s.commands().await.unwrap();
+    assert!(told.commands.is_empty() && told.unlisted.contains("ended"), "{told:?}");
+    laptop.stop().await;
+}

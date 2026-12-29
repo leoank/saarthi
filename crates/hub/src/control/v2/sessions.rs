@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use saarthi_harness::{named, wire};
+use saarthi_proto::commands;
 use saarthi_proto::control::v1::{self, ForkRequest};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::*;
 use saarthi_proto::event::v1::{BackgroundTask, Launch, SessionStatus};
 use saarthi_proto::event::v2::{Caps, Ended, Event, Reason, Turn, fact::Body};
 use saarthi_proto::failure::fail;
-use saarthi_proto::node::v2::CommandResult;
+use saarthi_proto::node::v2::{CommandResult, ListCommands, command::Action};
 use saarthi_proto::prost::Message;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -620,6 +621,18 @@ impl sessions_server::Sessions for Hub {
         Ok(Response::new(TasksResponse {
             tasks: s.background_tasks.into_iter().map(|t| with(task(t), &looked)).collect(),
         }))
+    }
+
+    async fn commands(&self, request: Request<CommandsRequest>) -> Result<Response<CommandsResponse>, Status> {
+        let client = self.client(&request)?;
+        let id = request.into_inner().session;
+        let s = self.found(&client, &id).await?.session;
+        self.may_session(&client, "ViewSession", &s.node_id, &id, json!({})).await?;
+        if s.ended_ms.is_some() {
+            return Ok(Response::new(commands::unlisted("the session has ended: resume it")));
+        }
+        let said = done(self.ask(&s.node_id, &id, Action::ListCommands(ListCommands {})).await);
+        Ok(Response::new(commands::told(said.map(|r| r.commands))?))
     }
 
     async fn stop_task(&self, request: Request<StopTaskRequest>) -> Result<Response<StopTaskResponse>, Status> {

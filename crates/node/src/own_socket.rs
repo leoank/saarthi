@@ -67,6 +67,7 @@ const CARRIED: &[(&str, &[&str])] = &[
             "TaskOutput",
             "Tasks",
             "StopTask",
+            "Commands",
             "Get",
             "Count",
             "List",

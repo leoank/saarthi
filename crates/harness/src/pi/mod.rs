@@ -13,6 +13,7 @@ use crate::{
     Switch, Terminal, fact,
 };
 
+mod commands;
 mod facts;
 mod lacks;
 mod lists;
@@ -84,6 +85,10 @@ impl Harness for Pi {
             fork: true,
             ..Default::default()
         }
+    }
+
+    fn says_commands(&self) -> bool {
+        true
     }
 
     fn starts_in(&self) -> &'static [&'static str] {

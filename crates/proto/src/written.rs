@@ -70,6 +70,11 @@ fn turns(c: char) -> bool {
     matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// What is not to stand in a text of somebody else's: it does not show, or moves what is beside it.
+pub fn hidden(c: char) -> bool {
+    turns(c) || unseen(c)
+}
+
 /// What nobody sees.
 fn unseen(c: char) -> bool {
     c.is_control()

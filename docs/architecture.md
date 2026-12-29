@@ -400,6 +400,12 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   full the context is ([[EXP-20261118-298ryc]], [[EXP-20261209-m72qhj]]). They are not
   documented by Anthropic. A prompt that is a slash command is read as one there too. `/clear`, `/reset` and `/new` are refused: they
   go on in the same process as another session, with its own id and file ([[EXP-20261229-26appq]]).
+- **Which commands a session takes** (ADR-0119, [[EXP-20261229-3jbtdk]]). `Sessions.Commands` asks the running process as a menu opens, and
+  nobody keeps the answer: Claude Code by `initialize`, which it answers at any time, Pi by `get_commands`, to whose list the driver puts
+  those of Pi's own that it does. What is refused is left out, and Claude Code's few that are for elsewhere (`harness/claude/commands.rs`).
+  A session at a terminal, one of Codex, one that has ended and one of an older node say in `unlisted` why there is none. The texts are of
+  whoever wrote the files, so hub and node bring them to one form (`saarthi_proto::commands`). When the menu is there, its order and what
+  picking puts into the box is one piece of code for both clients (`commands.rs` in the core).
 - **The end of a background shell** ([[EXP-20261228-39sbs7]]). Its exit code stands at the end of the words of its notification, and
   in a last line that Claude Code writes into the shell's file; one that was stopped has none, and where nobody says one it is
   absent. How each goes on (`Sessions.Tasks`: when it last wrote, its last line, the first that begins as an error) the node reads
