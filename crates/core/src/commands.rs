@@ -64,24 +64,35 @@ pub fn command_typed(text: &str) -> Option<String> {
     (!name.contains('/') && !name.contains(char::is_whitespace)).then(|| name.to_string())
 }
 
+/// How far a name is from what was typed in small letters; the last is somewhere in its middle.
+const ANYWHERE: u8 = 3;
+
+fn rank(name: &str, typed: &str) -> Option<u8> {
+    let name = name.to_lowercase();
+    let part = || name.split([':', '-', '_', '.']).any(|p| p.starts_with(typed));
+    match () {
+        _ if name == typed => Some(0),
+        _ if name.starts_with(typed) => Some(1),
+        _ if part() => Some(2),
+        _ if name.contains(typed) => Some(ANYWHERE),
+        _ => None,
+    }
+}
+
 /// The lines of the menu for what is in the box, the best first; none where there is no menu.
 #[uniffi::export]
 pub fn command_menu(commands: Vec<CommandInfo>, text: &str) -> Vec<CommandInfo> {
     let Some(typed) = command_typed(text).map(|t| t.to_lowercase()) else { return Vec::new() };
-    let rank = |name: &str| {
-        let name = name.to_lowercase();
-        let part = || name.split([':', '-', '_', '.']).any(|p| p.starts_with(&typed));
-        match () {
-            _ if name == typed => Some(0),
-            _ if name.starts_with(&typed) => Some(1),
-            _ if part() => Some(2),
-            _ if name.contains(&typed) => Some(3),
-            _ => None,
-        }
-    };
-    let mut all: Vec<_> = commands.into_iter().filter_map(|c| Some((rank(&c.name)?, c))).collect();
+    let mut all: Vec<_> = commands.into_iter().filter_map(|c| Some((rank(&c.name, &typed)?, c))).collect();
     all.sort_by(|(a, x), (b, y)| (a, x.of, &x.name).cmp(&(b, y.of, &y.name)));
     all.into_iter().map(|(_, c)| c).collect()
+}
+
+/// Whether what is in the box may be meant for this one: its name begins so, or a part of it does (`/mine` for `skill:mine`).
+/// Where it is only somewhere in the middle, nobody who sends the box asked for it.
+#[uniffi::export]
+pub fn command_begins(command: &CommandInfo, text: &str) -> bool {
+    command_typed(text).is_some_and(|typed| rank(&command.name, &typed.to_lowercase()).is_some_and(|r| r < ANYWHERE))
 }
 
 /// What the box has once one is picked, with the cursor at its end. Nothing is sent by that.
@@ -145,6 +156,15 @@ mod tests {
         assert_eq!(menu("/recall"), ["mcp__notes__recall"]);
         assert_eq!(menu("/onte"), ["context"]);
         assert!(menu("/nosuchthing").is_empty());
+    }
+
+    #[test]
+    fn one_is_meant_where_its_name_or_a_part_of_it_begins_so() {
+        let first = |text: &str| command_begins(&command_menu(list(), text)[0], text);
+        for text in ["/", "/comp", "/COMPACT", "/mine", "/rec", "/skill:m"] {
+            assert!(first(text), "{text}");
+        }
+        assert!(!first("/onte") && !first("/ine") && !command_begins(&list()[0], "say /comp"));
     }
 
     #[test]

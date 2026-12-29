@@ -102,6 +102,6 @@ pub fn keys(menu: &Shown) -> Vec<(&'static str, &'static str)> {
     if menu.hits.is_empty() {
         return vec![("⏎", "send"), ("esc", "no menu")];
     }
-    let enter = if menu.is_whole() { "send" } else { "put it in" };
+    let enter = if menu.sends() { "send" } else { "put it in" };
     vec![("⏎", enter), ("↑↓", "pick"), ("tab", "put it in"), ("esc", "no menu"), ("type", "to narrow")]
 }

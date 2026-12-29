@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 
-use saarthi_core::commands::{CommandInfo, CommandList, command_menu, command_picked, command_typed};
+use saarthi_core::commands::{CommandInfo, CommandList, command_begins, command_menu, command_picked, command_typed};
 
 use super::{DraftKey, Key, State};
 
@@ -21,6 +21,8 @@ pub struct Menu {
     /// What was put in from it: until another key it is not looked for again.
     put: Option<String>,
     at: usize,
+    /// The person moved the cursor, so that the one under it is meant.
+    moved: bool,
     /// The first that is drawn, and how many are.
     top: Cell<usize>,
     page: Cell<usize>,
@@ -41,9 +43,11 @@ impl Shown<'_> {
         self.hits.get(self.at)
     }
 
-    /// Whether the one under the cursor stands in the box already, so that Enter sends it.
-    pub fn is_whole(&self) -> bool {
-        self.here().is_none_or(|c| c.name == self.typed)
+    /// Whether Enter sends what is in the box, as without a menu: the one under the cursor stands there already, or has what
+    /// was typed only in the middle of its name, and nobody went to it.
+    pub fn sends(&self) -> bool {
+        let text = format!("/{}", self.typed);
+        self.here().is_none_or(|c| c.name == self.typed || !self.menu.moved && !command_begins(c, &text))
     }
 
     /// The first of `n` that are drawn, with the cursor among them.
@@ -62,7 +66,7 @@ impl State {
         let text = self.boxed().text;
         self.menu.take_if(|m| m.of != *of || !text.starts_with('/'));
         match &mut self.menu {
-            Some(m) => (m.at, m.put) = (0, m.put.take().filter(|put| *put == text)),
+            Some(m) => (m.at, m.moved, m.put) = (0, false, m.put.take().filter(|put| *put == text)),
             None if command_typed(&text).is_some() && self.live.sessions.contains_key(&of.1) => {
                 self.menus += 1;
                 self.menu = Some(Menu { of: of.clone(), id: self.menus, ..Default::default() });
@@ -124,7 +128,7 @@ impl State {
             Key::Down => Some((at + 1).min(last)),
             Key::PageUp => Some(at.saturating_sub(page)),
             Key::PageDown => Some((at + page).min(last)),
-            Key::Enter if shown.is_whole() => return false,
+            Key::Enter if shown.sends() => return false,
             Key::Enter | Key::Tab => {
                 let text = command_picked(&shown.hits[at]);
                 let of = shown.menu.of.clone();
@@ -137,7 +141,7 @@ impl State {
             _ => return false,
         };
         if let Some(m) = &mut self.menu {
-            (m.at, m.shut) = (to.unwrap_or(at), to.is_none());
+            (m.at, m.moved, m.shut) = (to.unwrap_or(at), true, to.is_none());
         }
         true
     }

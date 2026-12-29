@@ -25,7 +25,7 @@ Names and descriptions are written by whoever wrote the file, which may be a rep
 
 **6. Whoever may read the session may read its list** (`ViewSession`). It tells names of files of the person's and the project's, which its conversation does as well.
 
-**7. When the menu is there, what it shows and what picking puts in the box is one piece of code**, in the core for the terminal and the app: it opens for a `/` at the very beginning with no blank and no second slash after it. First comes the one that is typed whole, then names that begin so, then those of which a part does (`/mine` finds `skill:mine`), then those that have it anywhere; among equals what is the project's and the person's before the rest. A name that takes words is followed by a blank.
+**7. When the menu is there, what it shows and what picking puts in the box is one piece of code**, in the core for the terminal and the app: it opens for a `/` at the very beginning with no blank and no second slash after it. First comes the one that is typed whole, then names that begin so, then those of which a part does (`/mine` finds `skill:mine`), then those that have it anywhere; among equals what is the project's and the person's before the rest. A name that takes words is followed by a blank. **Enter puts in one that is meant**: its name begins so, or a part of it, or somebody went to it; where what was typed is only somewhere in the middle, Enter sends what is in the box, as without a menu (`command_begins`). Tab always puts in.
 
 ## Alternatives considered
 - **On the session**, told as it changes, by `init` and `commands_changed`: a menu without a wait, for a list that is sent to all and read by few. `init` has names alone.

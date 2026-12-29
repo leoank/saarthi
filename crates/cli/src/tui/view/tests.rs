@@ -1457,6 +1457,11 @@ fn a_menu_says_when_nothing_matches_and_the_box_what_a_command_takes() {
         s.status = Some(("sent".into(), error));
         assert_eq!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().contains("put it in"), keys);
     }
+    // So it is where what was typed is only in the middle of a name, until somebody goes there.
+    let (mut s, o) = with_commands(80, "/ompact");
+    assert!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().starts_with(" ⏎ send   ↑↓ pick   tab put it in"));
+    s.key(Key::Down);
+    assert!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().starts_with(" ⏎ put it in   ↑↓ pick"));
     // Once the name is whole Enter sends it, and the keys say so.
     let (s, o) = with_commands(80, "/compact");
     assert!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().starts_with(" ⏎ send   ↑↓ pick"));

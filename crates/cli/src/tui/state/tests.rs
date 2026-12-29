@@ -1652,7 +1652,7 @@ fn enter_sends_a_name_that_is_whole_and_tab_puts_one_in() {
     let mut s = with_a_box();
     slash(&mut s, "/context");
     let sent = |text: &str| Some(Action::Prompt { node: "a".into(), session: "s1".into(), text: text.into() });
-    assert!(s.menu().unwrap().is_whole());
+    assert!(s.menu().unwrap().sends());
     assert_eq!(s.key(Key::Enter), sent("/context"));
     let mut s = with_a_box();
     slash(&mut s, "/cont");
@@ -1663,6 +1663,26 @@ fn enter_sends_a_name_that_is_whole_and_tab_puts_one_in() {
     assert_eq!(names(&s).unwrap(), ["context"], "it is looked for again");
     s.key(Key::Tab);
     assert_eq!(s.key(Key::Enter), sent("/context"));
+    // One that has it only in the middle of its name is not what Enter means, until somebody goes to it; Tab puts it in.
+    let mut s = with_a_box();
+    slash(&mut s, "/onte");
+    assert_eq!(names(&s).unwrap(), ["context"]);
+    assert_eq!(s.key(Key::Enter), sent("/onte"));
+    for key in [Key::Down, Key::Tab] {
+        let mut s = with_a_box();
+        slash(&mut s, "/onte");
+        s.key(key);
+        s.key(Key::Enter);
+        assert!(s.menu().is_none());
+        if key == Key::Down {
+            assert_eq!(s.boxed().text, "/context");
+        }
+    }
+    let mut s = with_a_box();
+    slash(&mut s, "/ont");
+    s.key(Key::Down);
+    slash(&mut s, "e");
+    assert!(s.menu().unwrap().sends(), "a letter more, and nobody went there");
     // What has no command goes as it is, and the talk is scrolled as without a menu.
     let mut s = with_a_box();
     slash(&mut s, "/xyz");
