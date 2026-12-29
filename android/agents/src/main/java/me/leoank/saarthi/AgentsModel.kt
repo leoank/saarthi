@@ -499,7 +499,7 @@ class AgentsModel(val conn: Connection) {
     fun unqueue(s: SessionInfo, q: QueuedPrompt, send: Boolean) = conn.withHub {
         val there = it.unqueue(s.id, q.id, send)
         if (!there) conn.say("It was no longer queued")
-        else if (send) open[key(s)]?.sent(Sent(q.text, System.currentTimeMillis(), "Sent · Claude takes it after the step it is in"))
+        else if (send) open[key(s)]?.sent(Sent(q.text, System.currentTimeMillis(), "Sent · it goes in after the step under way"))
     }
 
     /** A prompt stays in the bar until the hub takes it, waiting out a reconnect for up to

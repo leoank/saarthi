@@ -64,7 +64,7 @@ internal class Team(val agents: List<Agent>, private val cwd: String = "", val o
         val m = item.message
         return when (m?.from) {
             Sender.AGENT -> false to if (m.agent == of) (if (m.report) "its report" else "it wrote") else named(m.agent)
-            Sender.PARENT -> true to if (m.agent == of) (agents.firstOrNull { it.id == of }?.parent?.takeIf { it.isNotEmpty() }?.let(::named) ?: "Claude") + " asked" else named(m.agent)
+            Sender.PARENT -> true to if (m.agent == of) (agents.firstOrNull { it.id == of }?.parent?.takeIf { it.isNotEmpty() }?.let(::named) ?: "the session") + " asked" else named(m.agent)
             else -> false to "another session"
         }
     }

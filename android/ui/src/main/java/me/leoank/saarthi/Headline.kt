@@ -55,7 +55,7 @@ enum class Pane(val hindi: String, val english: String) {
     Search("खोज", "search every session"),
     SearchSettings("खोज", "search settings"),
     Prompt("निर्देश", "your prompt"),
-    Asks("प्रश्न", "Claude asks"),
+    Asks("प्रश्न", "a question"),
     Mode("अनुमति", "permission mode"),
     Model("बुद्धि", "model"),
     Effort("प्रयास", "effort"),

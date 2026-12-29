@@ -130,7 +130,7 @@ internal fun AskedLineOf(l: AskedLine, code: AnnotatedString, before: AskedLine?
             }
         }
         AskedKind.NOTE -> Lines(Modifier.padding(top = 4.dp), foot = 7.dp) { Line(Modifier.step(17.dp)) { Words(l.text, color = if (all.any { it.kind == AskedKind.PATH }) p.textSoft else p.attention, lines = MANY) } }
-        AskedKind.ABOUT -> Lines(Modifier.padding(top = 4.dp), foot = 5.dp) { Line(Modifier.step(17.dp)) { Words("Claude: “${l.text}”", color = p.textDim, lines = MANY) } }
+        AskedKind.ABOUT -> Lines(Modifier.padding(top = 4.dp), foot = 5.dp) { Line(Modifier.step(17.dp)) { Words("it says: “${l.text}”", color = p.textDim, lines = MANY) } }
     }
 }
 

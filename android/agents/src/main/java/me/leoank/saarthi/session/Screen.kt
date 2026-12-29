@@ -245,7 +245,7 @@ fun SessionScreen(
                     send = {
                         val said = text
                         val answer = asked?.let { typedAnswer(it, said) }
-                        if (!addressed.may(to)) model.conn.say(if (several != null && asked != null) "This was begun for something else: send again to answer this question with it" else if (asked != null) "Claude asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
+                        if (!addressed.may(to)) model.conn.say(if (several != null && asked != null) "This was begun for something else: send again to answer this question with it" else if (asked != null) "It asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
                         else if (asked != null && several != null) { model.reply(asked.id).say(several, said); model.draftTaken(nodeId, sessionId, said) }
                         else if (asked != null && answer != null) model.answer(asked, answer) { model.draftTaken(nodeId, sessionId, said) }
                         else model.prompt(s, said.trim())
@@ -406,7 +406,7 @@ fun SessionScreen(
     LaunchedEffect(s.busy) { if (!s.busy) confirmStop = false }
     if (confirmStop) AsksFirst(
         "interrupt “${s.title()}”?",
-        "Claude stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
+        "It stops where it is; what it has done stays, and the session waits for you." + if (then) " Your prompt goes in next." else "",
         keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
     ) {
         confirmStop = false
@@ -438,7 +438,7 @@ private const val FULL_CONTEXT = 80
 fun DeleteDialog(title: String, dismiss: () -> Unit, delete: () -> Unit) = AsksFirst(
     "delete “$title”?",
     "Its conversation is removed from the hub for good, and its machine cannot send it back. " +
-        "Claude Code's own transcript on that machine stays, so `claude --resume` still works there.",
+        "The agent's own transcript on that machine stays.",
     keep = "keep it", go = "delete it", dismiss, delete,
 )
 

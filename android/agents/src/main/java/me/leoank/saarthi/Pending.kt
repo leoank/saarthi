@@ -218,7 +218,7 @@ private fun ColumnScope.PermissionForm(p: PendingInfo, reply: Reply, bounded: Bo
         // While one writes why not it steps aside, so that it is not met by mistake.
         if (!(reply.denying && WindowInsets.isImeVisible)) Answer(1, "allow", "", note = if (!reply.seen) (if (enlarged) "once seen" else "once the rest was seen") else if (p.sandboxOff && !enlarged) "without its sandbox" else "", enabled = reply.seen, onClick = allowed)
         if (!reply.denying) Answer(2, "deny", "", note = "and say why") { act { reply.denying = true } }
-        else OwnWords(reply.why, { reply.why = it }, "deny: why not? Claude sees it", send = { act { deny(reply.why.trim()) } }, label = "Deny")
+        else OwnWords(reply.why, { reply.why = it }, "deny, and say what to do instead", send = { act { deny(reply.why.trim()) } }, label = "Deny")
     }
 }
 

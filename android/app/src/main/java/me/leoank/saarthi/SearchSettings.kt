@@ -41,7 +41,7 @@ fun searchSettings(model: HubModel, go: (Workspace?, String) -> Unit, openAccoun
             Sought("agents", "accounts", "The Claude accounts of the hub, how much of each is used, and their models.", "claude login token expiry limit five hours week", act = leads(openAccounts)),
             Sought("agents", "usage", "Tokens, cost and time by project, account, model or machine.", "statistics stats money tokens cost", act = leads(openStats)),
             Sought("agents", "wrap long lines", "Code, changes and output go on under themselves and do not scroll sideways.", "code diff scroll", on = agents.wrap) { agents.toggleWrap() },
-            Sought("agents", "show every step", "Steps stand open between two things Claude said.", "fold tools calls", on = agents.openTurns) { agents.toggleOpenTurns() },
+            Sought("agents", "show every step", "Steps stand open between two things it said.", "fold tools calls", on = agents.openTurns) { agents.toggleOpenTurns() },
             Sought("machines", "keys over the keyboard", "Which keys stand under a shell, and in what order.", "shell terminal esc tab ctrl arrows", act = leads { go(Workspace.Machines, "keys") }),
             Sought("general", "about", "Which version of the app and its core this is.", "version build", act = leads { go(null, "") }),
         )

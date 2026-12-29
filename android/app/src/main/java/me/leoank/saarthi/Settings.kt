@@ -207,7 +207,7 @@ private fun Agents(model: HubModel, openAccounts: () -> Unit, openStats: () -> U
     Act("usage", "by project", icon = "project", leads = true, onClick = openStats)
     Section(Pane.Sessions)
     OnOff("wrap long lines", agents.wrap, "Code, changes and output; off, they scroll sideways.") { agents.toggleWrap() }
-    OnOff("show every step", agents.openTurns, "Off, those between two things Claude said are one line.") { agents.toggleOpenTurns() }
+    OnOff("show every step", agents.openTurns, "Off, those between two things it said are one line.") { agents.toggleOpenTurns() }
 }
 
 @Composable

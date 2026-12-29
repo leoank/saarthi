@@ -478,7 +478,7 @@ private val MODES = listOf(
     "plan" to "reads and plans, changes nothing",
     "default" to "asks before each change",
     "acceptEdits" to "edits go ahead, the rest asks",
-    "auto" to "Claude decides what is safe",
+    "auto" to "the agent decides what is safe",
     "bypassPermissions" to "every tool runs without asking",
 )
 
