@@ -40,7 +40,7 @@ struct Cli {
 enum Command {
     #[command(flatten)]
     Verb(Box<verbs::Verb>),
-    /// The hub in the terminal: sessions by node, what waits for you, the Claude accounts,
+    /// The hub in the terminal: sessions by node, what waits for you, the accounts,
     /// and a session's conversation full screen; allow, deny, answer, prompt, interrupt, end
     /// and start sessions.
     Tui(TuiArgs),
@@ -49,7 +49,11 @@ enum Command {
     Ctl(CtlArgs),
     Join(join::JoinArgs),
     Invite(Inviting),
-    /// Run Claude Code under a PTY the node daemon can interrupt and kill.
+    /// Claude Code at this terminal, which the app and the TUI can then steer too; Pi and Codex: `saarthi start --harness`
+    ///
+    /// As `claude` itself, and besides it can be prompted, interrupted, switched and ended from the app and the TUI. No other
+    /// agent can be run at a terminal so: start a session of Pi or Codex with `saarthi start --harness pi`, or with `n` in
+    /// `saarthi tui`.
     Run(RunArgs),
     /// A shell on a machine, or a command run there, through the hub, as ssh would
     /// (ADR-0084): for a machine whose node is linked when ssh cannot reach it. Its exit
@@ -215,7 +219,7 @@ struct TuiArgs {
 
 #[derive(Args)]
 struct RunArgs {
-    /// The program to run.
+    /// The Claude Code to run, by its name or its path.
     #[arg(long, default_value = "claude")]
     command: String,
     /// The node daemon's wrapper socket; the daemon's default when omitted.
