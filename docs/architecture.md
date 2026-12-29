@@ -406,6 +406,9 @@ and the moving of a transcript are read by `crates/harness/claude`; the node ope
   A session at a terminal, one of Codex, one that has ended and one of an older node say in `unlisted` why there is none. The texts are of
   whoever wrote the files, so hub and node bring them to one form (`saarthi_proto::commands`). When the menu is there, its order and what
   picking puts into the box is one piece of code for both clients (`commands.rs` in the core).
+  In the app (`session/Slash.kt`) the list stands in the prompt's pane, over the line. The pane is laid with the list's room in it at all times, and the talk
+  as without it: as the menu opens both are only drawn higher (`Raises`), so nothing is made or measured anew but the lines that come. It opens once, when the
+  session has answered; what comes later than the slash is there finds what was typed meanwhile.
 - **The end of a background shell** ([[EXP-20261228-39sbs7]]). Its exit code stands at the end of the words of its notification, and
   in a last line that Claude Code writes into the shell's file; one that was stopped has none, and where nobody says one it is
   absent. How each goes on (`Sessions.Tasks`: when it last wrote, its last line, the first that begins as an error) the node reads

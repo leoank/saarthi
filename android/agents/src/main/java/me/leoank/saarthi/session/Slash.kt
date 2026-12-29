@@ -128,7 +128,7 @@ internal fun SlashOver(menu: SlashMenu?, may: Boolean, pick: (String) -> Unit, l
     Layout({
         // What lies under the line is not seen, and takes no touch there.
         Box(Modifier.background(ground).pointerInput(Unit) {}) { line() }
-        if (menu != null) SlashList(menu, pick)
+        if (menu != null) Slashes(menu, pick)
     }) { all, c ->
         val under = all[0].measure(c.copy(minHeight = 0))
         val row = (ROW * density * grown()).roundToInt()
@@ -148,7 +148,7 @@ internal fun SlashOver(menu: SlashMenu?, may: Boolean, pick: (String) -> Unit, l
 internal fun roomFor(height: Int, row: Int): Int = if (height < row * 1.5f) (if (height >= row) row else 0) else ((floor(height.toFloat() / row - 0.5f).coerceAtMost(4f) + 0.5f) * row).roundToInt()
 
 @Composable
-private fun SlashList(menu: SlashMenu, pick: (String) -> Unit) {
+private fun Slashes(menu: SlashMenu, pick: (String) -> Unit) {
     val p = paint
     val lines = menu.lines
     LazyColumn(Modifier.fillMaxSize().there { menu.open }, state = menu.list) {
@@ -173,4 +173,4 @@ private fun Command(c: CommandInfo, pick: () -> Unit) = Lines(Modifier.press("Pu
 
 /** A command's height, and what of the talk is still there over the menu, in dp. */
 private const val ROW = 52
-private const val TALK = 60
+private const val TALK = 44
