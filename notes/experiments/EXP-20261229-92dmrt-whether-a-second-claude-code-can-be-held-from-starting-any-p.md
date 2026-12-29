@@ -4,13 +4,14 @@ type: experiment
 schema_version: 1
 title: Whether a second Claude Code can be held from starting any process, on macOS and on Linux, and still say its commands
 asks: Whether a second Claude Code can be held from starting any process, on macOS and on Linux, and still say its commands                # what it asks; with found:, its line in lists
-found: null               # what came of it, written when it is concluded
+found: "yes on both: a limit of one process on macOS and a seccomp filter on Linux, under which it starts nothing whatever the settings are, and says its commands all the same (draft)"               # what came of it, written when it is concluded
 project: PRJ-0001
-status: active              # planned | active | paused | concluded | abandoned
-outcome: null             # null | positive | negative | inconclusive | infra
+status: concluded           # planned | active | paused | concluded | abandoned
+outcome: positive         # null | positive | negative | inconclusive | infra
 influenced_by: [EXP-20261229-7p3mmd]
 created: 2026-12-29
 author: agent:claude
+review: pending
 protocols: []
 materials: []
 tags: [harness]
@@ -36,3 +37,10 @@ Written on 2026-12-29. The review tried macOS already, so H1 is no prediction of
 For both systems a table: each way in which something could run, with no limit, with the limit alone, and with the limit and our settings.
 
 ## Runs
+- [[RUN-20261229-98tjy7]]
+
+## Conclusion
+Draft, for the owner to approve. All five predictions held, H1 with one thing otherwise: `/schedule` is missing by the project's `apiKeyHelper` and not by the limit. On Linux Claude Code does start its threads by `clone` when `clone3` is not there.
+
+So the system holds it, and our settings stay for what needs no process: web requests by a hook, metrics, and the search for a cloud.
+At each new version of Claude Code: `run.sh traps run` on a Mac and `linux.nix` with `run`, whose limits and settings are the product's own.

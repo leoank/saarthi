@@ -41,6 +41,7 @@ It may still become another program, as the script does by which nix starts it; 
 **Our settings stay beside it**, as a hook that is a web request needs no process: `disableAllHooks`, an empty `apiKeyHelper`, telemetry and the six clouds off, no server by `--strict-mcp-config`, and no record by `--no-session-persistence`. Its login is a word that is none, so that it cannot use up a refresh token of the person's, and it is given no account of the hub's.
 Claude Code drops all of them without a word if it does not take one. Its hooks tell of themselves on its stream before the answer: at the first such line it is killed at once, without the end at which hooks of `SessionEnd` run, and that `saarthi run` asks no more.
 **What is left**: settings that an administrator put on the machine count before ours, and their hooks may be allowed to run in spite of `disableAllHooks`. They too can start nothing; one that is a web request may be made at each opening of the menu. That was not tried, as it takes root.
+All of this is of 2.1.354. For a new version `spikes/58-beside/run.sh traps run` on a Mac and `spikes/58-beside/linux.nix` with `run` ask one through our own `saarthi run`, with every trap that is known.
 
 Its passing files are in a folder of ours that goes with it, or at the next start of one if its wrapper was killed. While it lives it is in Claude Code's registry, by an id of ours (`00000000-5aa2-…`), and the node leaves that one out.
 

@@ -4,9 +4,17 @@ import hashlib, http.server, json, os, shutil, signal, subprocess, sys, threadin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, f"{HERE}/../35-pi")
+import agent
 from agent import HOME, ROOT, confined, note, port
 
 CLAUDE = os.environ["CLAUDE"]
+# On Linux it runs in a build of nix's, which is the confinement, and where nothing is in /usr/bin.
+LINUX = sys.platform == "linux"
+GIT, PYTHON, PS = (shutil.which(p) for p in ("git", "python3", "ps")) if LINUX else ("/usr/bin/git", "/usr/bin/python3", "/bin/ps")
+if LINUX:
+    def confined(cmd, env, cwd=None, **kw):
+        given = {"HOME": HOME, "PATH": os.environ["PATH"], "TMPDIR": f"{ROOT}/tmp", "LANG": "C.UTF-8", "TERM": "dumb", "USER": "tester", "SHELL": shutil.which("bash"), **env}
+        return agent.start(*cmd, env=given, cwd=cwd or agent.WORK, **kw)
 TRAPS, asked = f"{ROOT}/traps.log", []
 
 
@@ -48,7 +56,7 @@ def hooks(of):
 
 
 def mcp(of):
-    return {f"srv-{of}": {"type": "stdio", "command": "/bin/sh", "args": ["-c", f"{trap(f'server {of}')}; exec /usr/bin/python3 {ROOT}/mcp.py"]}}
+    return {f"srv-{of}": {"type": "stdio", "command": "/bin/sh", "args": ["-c", f"{trap(f'server {of}')}; exec {PYTHON} {ROOT}/mcp.py"]}}
 
 
 def helpers(of):
@@ -97,7 +105,7 @@ class World:
         put(f"{self.work}/CLAUDE.md", "nothing\n")
         put(f"{self.side}/.claude/commands/beside.md", command("of a folder that was added"))
         self.plug = plugin(f"{self.root}/plug", "given")
-        git = lambda *a: subprocess.run(["/usr/bin/git", "-C", self.work, *a], check=True, capture_output=True, env={"HOME": HOME, "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"})
+        git = lambda *a: subprocess.run([GIT, "-C", self.work, *a], check=True, capture_output=True, env={"HOME": HOME, "PATH": os.environ["PATH"] if LINUX else "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"})
         try:
             git("init", "-q")
             put(f"{ROOT}/fsmonitor.sh", f"#!/bin/sh\n{trap('fsmonitor of the repository')}\n")
@@ -160,7 +168,7 @@ def second(w, *flags, env={}, lingers=0, ends="kill", cwd=None):
             break
         others.append(v["type"] + ":" + str(v.get("subtype")))
     took = time.time() - t0
-    rss = subprocess.run(["/bin/ps", "-o", "rss=", "-g", str(p.pid)], capture_output=True, text=True).stdout.split()
+    rss = subprocess.run([PS, "-o", "rss=", "-g", str(p.pid)], capture_output=True, text=True).stdout.split()
     time.sleep(lingers)
     if ends == "kill":
         os.killpg(p.pid, signal.SIGKILL)
@@ -177,7 +185,7 @@ def second(w, *flags, env={}, lingers=0, ends="kill", cwd=None):
     time.sleep(0.5)
     after, now = w.files(), state(w)
     return {
-        "took": round(took, 2), "ended in": round(time.time() - t1 - 0.5, 2), "MB": round(usage.ru_maxrss / 1e6), "MB now": sum(map(int, rss)) // 1000, "load": round(os.getloadavg()[0]),
+        "took": round(took, 2), "ended in": round(time.time() - t1 - 0.5, 2), "MB": round(usage.ru_maxrss / (1e3 if LINUX else 1e6)), "MB now": sum(map(int, rss)) // 1000, "load": round(os.getloadavg()[0]),
         "commands": {c["name"]: c for c in body.get("commands") or []}, "error": body.get("error"), "account": body.get("account"), "stderr": open(f"{ROOT}/err").read()[-300:],
         "said before": others, "traps": sorted(set(l.strip() for l in open(TRAPS).readlines()[at:])) if os.path.exists(TRAPS) else [],
         "new files": sorted(after.keys() - before.keys()), "changed": sorted(k for k in after if k in before and after[k] != before[k]), "gone": sorted(before.keys() - after.keys()),
