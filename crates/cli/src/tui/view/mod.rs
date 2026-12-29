@@ -80,7 +80,8 @@ fn page(
         let machine = s.live.nodes.get(&sc.node).map(|n| n.name.clone()).unwrap_or_default();
         let quota = session.and_then(|sess| quota_of_session(&s.live.quotas, sess));
         let by = session.map(|x| begun_by(&x.launched_by, &agents::starter_title(s, x))).unwrap_or_default();
-        super::session::draw(
+        let (menu, takes) = (s.menu(), s.command_takes().unwrap_or_default());
+        let boxed = super::session::draw(
             f,
             f.area(),
             sc,
@@ -95,8 +96,18 @@ fn page(
             &by,
             s.is_trusted(&sc.session),
             s.prompt_way,
+            (menu.as_ref(), &takes),
             now_ms,
         );
+        // Over the end of the talk, of which a line stays under the head.
+        if let Some(menu) = menu {
+            let (area, over) = (f.area(), boxed.y.saturating_sub(3));
+            let lines = super::commands::lines(&menu, area.width as usize, area.height as usize, over as usize);
+            let height = (lines.len() as u16).min(over);
+            let at = Rect { y: boxed.y - height, height, ..boxed };
+            f.render_widget(Clear, at);
+            f.render_widget(Paragraph::new(lines).style(t::page()), at);
+        }
         // What just happened stands on the keys' line for a moment.
         if let Some(line) = status_line(s, now_ms) {
             let area = f.area();

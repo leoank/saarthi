@@ -54,6 +54,11 @@ pub(super) enum Loaded {
         of: ModelsOf,
         got: Result<saarthi_core::models::ModelList, String>,
     },
+    /// Which commands a session takes, by the asking that it answers.
+    Commands {
+        asked: u64,
+        got: Result<saarthi_core::commands::CommandList, String>,
+    },
     /// What picking a project goes by.
     Projects(Projects),
     /// How a prompt, a start, a resume or a fork went: what to tell the person; and the session a resume went on as,
@@ -111,6 +116,7 @@ pub(super) fn apply_loaded(state: &mut State, l: Loaded) {
         Loaded::Wrote { session, task, got } => state.shell_wrote(&session, &task, got),
         Loaded::Folder { at, got, gave } => state.folder_arrived(at, *got, gave),
         Loaded::Models { of, got } => state.models_arrived(of, got),
+        Loaded::Commands { asked, got } => state.commands_arrived(asked, got),
         Loaded::Projects(p) => state.projects = p,
         Loaded::Done { action, got } => done(state, action, got),
         Loaded::Kept { key, got } => {
@@ -161,6 +167,15 @@ pub(super) fn fetch_models(hub: &Arc<Hub>, of: ModelsOf, tx: &mpsc::UnboundedSen
         };
         let got = in_time(tokio::time::timeout(CALL, asked).await);
         let _ = tx.send(Loaded::Models { of, got });
+    });
+}
+
+/// Which commands a session takes, for the menu at a slash.
+pub(super) fn fetch_commands(hub: &Arc<Hub>, (session, asked): (String, u64), tx: &mpsc::UnboundedSender<Loaded>) {
+    let (hub, tx) = (hub.clone(), tx.clone());
+    tokio::spawn(async move {
+        let got = in_time(tokio::time::timeout(CALL, hub.commands_of(session)).await);
+        let _ = tx.send(Loaded::Commands { asked, got });
     });
 }
 

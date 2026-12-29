@@ -1574,3 +1574,197 @@ fn a_turn_refused_at_a_quota_goes_on_as_the_person_picks() {
     s.key(Key::Ctrl('r'));
     assert_eq!(s.mode(), &Mode::Normal);
 }
+
+fn command(name: &str, hint: &str, of: saarthi_core::commands::CommandOf) -> saarthi_core::commands::CommandInfo {
+    let (name, description, hint) = (name.to_string(), format!("Does {name}"), hint.to_string());
+    saarthi_core::commands::CommandInfo { name, description, hint, of }
+}
+
+fn some_commands() -> saarthi_core::commands::CommandList {
+    use saarthi_core::commands::CommandOf::*;
+    let commands = vec![
+        command("commit", "[what]", Project),
+        command("compose-mail", "", Person),
+        command("compact", "<what to keep>", Agent),
+        command("context", "", Agent),
+    ];
+    saarthi_core::commands::CommandList { commands, unlisted: String::new() }
+}
+
+/// What is typed in the open session, with the list there as soon as it is asked for.
+fn slash(s: &mut State, text: &str) {
+    for c in text.chars() {
+        assert_eq!(s.key(Key::Char(c)), None);
+        if let Some((_, id)) = s.commands_to_ask() {
+            s.commands_arrived(id, Ok(some_commands()));
+        }
+    }
+}
+
+fn names(s: &State) -> Option<Vec<String>> {
+    s.menu().map(|m| m.hits.iter().map(|c| c.name.clone()).collect())
+}
+
+fn at(s: &State) -> Option<String> {
+    s.menu().and_then(|m| m.here().map(|c| c.name.clone()))
+}
+
+fn with_a_box() -> State {
+    let mut s = state();
+    s.open("a", "s1", 40);
+    s
+}
+
+#[test]
+fn a_slash_that_begins_a_prompt_brings_the_commands_and_they_are_picked_by_keys() {
+    let mut s = with_a_box();
+    slash(&mut s, "/");
+    assert_eq!(names(&s).unwrap(), ["commit", "compose-mail", "compact", "context"]);
+    // Up and down stop at the ends, and the talk stays where it is.
+    let cursor = s.screen.as_ref().unwrap().cursor;
+    for (key, is) in [
+        (Key::Up, "commit"),
+        (Key::Down, "compose-mail"),
+        (Key::Down, "compact"),
+        (Key::PageDown, "context"),
+        (Key::Down, "context"),
+        (Key::PageUp, "compact"),
+    ] {
+        assert_eq!(s.key(key), None);
+        assert_eq!(at(&s).unwrap(), is, "{key:?}");
+    }
+    assert_eq!(s.screen.as_ref().unwrap().cursor, cursor);
+    // A letter more, and the best is under the cursor again.
+    slash(&mut s, "comp");
+    assert_eq!((names(&s).unwrap().join(" "), at(&s).unwrap()), ("compose-mail compact".into(), "compose-mail".into()));
+    s.key(Key::Down);
+    assert_eq!(s.key(Key::Enter), None, "it is put in, and not sent");
+    assert_eq!((s.boxed().text.as_str(), names(&s)), ("/compact ", None));
+    assert_eq!(s.command_takes().as_deref(), Some("<what to keep>"));
+    slash(&mut s, "n");
+    assert_eq!((s.command_takes(), names(&s)), (None, None));
+    let sent = Some(Action::Prompt { node: "a".into(), session: "s1".into(), text: "/compact n".into() });
+    assert_eq!(s.key(Key::Enter), sent);
+}
+
+#[test]
+fn enter_sends_a_name_that_is_whole_and_tab_puts_one_in() {
+    let mut s = with_a_box();
+    slash(&mut s, "/context");
+    let sent = |text: &str| Some(Action::Prompt { node: "a".into(), session: "s1".into(), text: text.into() });
+    assert!(s.menu().unwrap().is_whole());
+    assert_eq!(s.key(Key::Enter), sent("/context"));
+    let mut s = with_a_box();
+    slash(&mut s, "/cont");
+    assert_eq!(s.key(Key::Tab), None);
+    // It takes nothing, so no blank says that it is in: the menu goes all the same, and Enter sends.
+    assert_eq!((s.boxed().text.as_str(), names(&s)), ("/context", None));
+    s.key(Key::Backspace);
+    assert_eq!(names(&s).unwrap(), ["context"], "it is looked for again");
+    s.key(Key::Tab);
+    assert_eq!(s.key(Key::Enter), sent("/context"));
+    // What has no command goes as it is, and the talk is scrolled as without a menu.
+    let mut s = with_a_box();
+    slash(&mut s, "/xyz");
+    assert_eq!(names(&s).unwrap(), Vec::<String>::new());
+    let cursor = s.screen.as_ref().unwrap().cursor;
+    s.key(Key::Up);
+    assert_eq!(s.screen.as_ref().unwrap().cursor, cursor - 1);
+    assert_eq!(s.key(Key::Enter), sent("/xyz"));
+}
+
+#[test]
+fn esc_lets_the_menu_go_until_another_slash_begins_a_prompt() {
+    let mut s = with_a_box();
+    slash(&mut s, "/com");
+    assert_eq!(s.key(Key::Esc), None);
+    assert_eq!((s.boxed().text.as_str(), names(&s)), ("/com", None));
+    slash(&mut s, "p");
+    s.key(Key::Backspace);
+    assert_eq!(names(&s), None, "it stays away");
+    let mut other = with_a_box();
+    slash(&mut other, "/com");
+    other.key(Key::Esc);
+    assert_eq!(other.key(Key::Esc), Some(Action::Close), "as without one");
+    for _ in 0..4 {
+        s.key(Key::Backspace);
+    }
+    assert_eq!(s.boxed().text, "");
+    slash(&mut s, "/");
+    assert_eq!(names(&s).unwrap().len(), 4);
+    // It goes with a blank, a second slash and with the slash itself.
+    for text in ["/compact ", "/etc/", "say /co"] {
+        s.key(Key::Ctrl('l'));
+        assert_eq!(names(&s), None);
+        slash(&mut s, text);
+        assert_eq!(names(&s), None, "{text}");
+    }
+    s.key(Key::Ctrl('l'));
+    s.paste("/compact and keep the numbers");
+    assert_eq!((names(&s), s.commands_to_ask()), (None, None));
+}
+
+#[test]
+fn a_list_that_is_on_its_way_or_that_nobody_has_changes_no_key() {
+    use saarthi_core::commands::CommandList;
+    let sent = |text: &str| Some(Action::Prompt { node: "a".into(), session: "s1".into(), text: text.into() });
+    let mut s = with_a_box();
+    s.key(Key::Char('/'));
+    let (of, id) = s.commands_to_ask().unwrap();
+    assert_eq!((of.as_str(), s.commands_to_ask()), ("s1", None), "asked for once");
+    s.key(Key::Char('c'));
+    assert!(names(&s).is_none() && s.commands_to_ask().is_none());
+    assert_eq!(s.key(Key::Enter), sent("/c"));
+    // The answer comes after it went, and to another slash.
+    s.commands_arrived(id, Ok(some_commands()));
+    s.key(Key::Char('/'));
+    s.commands_arrived(id, Ok(some_commands()));
+    assert_eq!(names(&s), None);
+    let (_, id) = s.commands_to_ask().unwrap();
+    s.commands_arrived(id, Ok(some_commands()));
+    assert_eq!(names(&s).unwrap().len(), 4);
+    // None, and why: nobody is told, and Esc goes back as ever.
+    let unlisted = CommandList { unlisted: "a session at a terminal does not say".into(), ..Default::default() };
+    for got in [Ok(unlisted), Ok(CommandList::default()), Err("the hub did not answer in time".to_string())] {
+        let mut s = with_a_box();
+        s.key(Key::Char('/'));
+        let (_, id) = s.commands_to_ask().unwrap();
+        s.commands_arrived(id, got);
+        assert!(names(&s).is_none() && s.status.is_none() && s.commands_to_ask().is_none());
+        assert_eq!(s.key(Key::Esc), Some(Action::Close));
+    }
+    // One that ended is resumed by what is typed, and has nobody to ask.
+    let mut s = with_a_box();
+    s.live.sessions.remove("s1");
+    s.key(Key::Char('/'));
+    assert_eq!(s.commands_to_ask(), None);
+}
+
+#[test]
+fn the_menu_goes_when_something_needs_the_person_and_comes_with_nothing_but_a_key() {
+    let mut s = with_a_box();
+    slash(&mut s, "/com");
+    s.key(Key::Down);
+    s.apply(Change::PendingOpened { pending: pending("p1", r#"{"command": "ls"}"#) });
+    assert_eq!(names(&s), None);
+    let cursor = s.screen.as_ref().unwrap().choice;
+    s.key(Key::Down);
+    assert_ne!(s.screen.as_ref().unwrap().choice, cursor, "the key is for what is asked");
+    s.apply(Change::PendingClosed { pending_id: "p1".into() });
+    assert_eq!(s.boxed().text, "/com");
+    // A prompt that was not taken stands in the box again, and no menu over it.
+    let mut s = with_a_box();
+    slash(&mut s, "/xyz");
+    let action = s.key(Key::Enter).unwrap();
+    s.went(&action, Err("the machine is away".into()));
+    assert_eq!((s.boxed().text.as_str(), names(&s)), ("/xyz", None));
+    // In another session's box there is none of this one's.
+    slash(&mut s, "z");
+    s.open("a", "s2", 3);
+    assert_eq!((names(&s), s.command_takes()), (None, None));
+    // An agent's conversation is only read.
+    let mut s = with_a_box();
+    slash(&mut s, "/");
+    s.screen.as_mut().unwrap().agent = Some("a1".into());
+    assert_eq!(names(&s), None);
+}

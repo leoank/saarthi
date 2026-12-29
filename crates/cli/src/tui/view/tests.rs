@@ -1366,3 +1366,103 @@ fn who_may_not_trust_a_folder_is_told() {
     s.key(Key::Esc);
     assert_eq!(s.mode(), &Mode::Normal);
 }
+
+/// An open session whose agent takes `n` commands, and what is typed in its box.
+fn with_commands(n: usize, text: &str) -> (State, std::sync::Arc<saarthi_core::opened::OpenedSession>) {
+    use saarthi_core::commands::{CommandInfo, CommandList, CommandOf::*};
+    let (mut s, o) = at_the_prompt();
+    s.key(Key::Ctrl('l'));
+    let one = |i: usize| {
+        let (name, hint, of) = match i {
+            0 => ("station-replay".to_string(), "station day", Project),
+            1 => ("release-checklist-for-the-harbour-office".into(), "", Person),
+            2 => ("mcp__my_notes_of-x__recall".into(), "", Server),
+            3 => ("compact".into(), "<what to keep in mind>", Agent),
+            i => (format!("skill-{i:02}"), "", Extension),
+        };
+        let description = "Plays a day of one station into a local queue, with its gaps, and says by how much".into();
+        CommandInfo { name, description, hint: hint.into(), of }
+    };
+    s.key(Key::Char('/'));
+    let (_, id) = s.commands_to_ask().unwrap();
+    s.commands_arrived(id, Ok(CommandList { commands: (0..n).map(one).collect(), unlisted: String::new() }));
+    text.chars().skip(1).for_each(|c| _ = s.key(Key::Char(c)));
+    (s, o)
+}
+
+#[test]
+fn the_commands_stand_over_the_end_of_the_talk_and_the_prompt_stays_where_it_is() {
+    for (w, h, rows, wide) in [(120, 36, 12, true), (80, 24, 8, false), (200, 60, 12, true)] {
+        let (mut s, o) = with_commands(80, "/");
+        let screen = shown(&s, Some(&o), w, h);
+        let lines: Vec<&str> = screen.lines().collect();
+        let row =
+            |what: &str| lines.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}\n{screen}"));
+        let head = row("── commands ─");
+        assert!(lines[head].ends_with(" 1 of 80 ─"), "{screen}");
+        assert!(lines[head + 1].starts_with(" ▐  /station-replay"), "{screen}");
+        let listed = lines.iter().filter(|l| l.contains("  /")).count();
+        assert_eq!(listed, rows, "{screen}");
+        assert_eq!(lines[head + 1].contains("‹station day›"), wide, "{screen}");
+        assert!(lines[head + 1].ends_with("  project"), "{screen}");
+        assert!(lines[h as usize - 1].starts_with(" ⏎ put it in   ↑↓ pick   tab put it in   esc no menu"), "{screen}");
+        // Right over the prompt, which is where it is without a menu.
+        s.key(Key::Esc);
+        let without = shown(&s, Some(&o), w, h);
+        let prompt = |s: &str| s.lines().position(|l| l.contains("your prompt")).unwrap();
+        assert_eq!(prompt(&screen), prompt(&without));
+        let after = &lines[head + 1 + rows..prompt(&screen)];
+        assert!(after.len() <= 1 && after.iter().all(|l| l.is_empty()), "{screen}");
+        let after = |s: &str| s.lines().skip(prompt(s)).take(3).map(String::from).collect::<Vec<_>>();
+        assert_eq!(after(&screen), after(&without), "nothing in the pane moves\n{screen}");
+        // Far down it says where one is, with the cursor in view and the whole of a name that is cut elsewhere.
+        let (mut s, _) = with_commands(80, "/");
+        (0..60).for_each(|_| _ = s.key(Key::Down));
+        let screen = shown(&s, Some(&o), w, h);
+        assert!(screen.contains(" 61 of 80 ─") && screen.lines().filter(|l| l.contains("  /")).count() == rows);
+        assert_eq!(screen.lines().filter(|l| l.starts_with(" ▐  /")).count(), 1, "{screen}");
+        (0..70).for_each(|_| _ = s.key(Key::Up));
+        let cut = shown(&s, Some(&o), w, h);
+        s.key(Key::Down);
+        let whole = shown(&s, Some(&o), w, h);
+        let name = "/release-checklist-for-the-harbour-office";
+        assert!(
+            !cut.contains(name) && whole.contains(if wide { name } else { "/release-checklist-for-the-harbour-offi" })
+        );
+    }
+}
+
+#[test]
+fn a_menu_says_when_nothing_matches_and_the_box_what_a_command_takes() {
+    for (w, h) in [(120, 36), (80, 24)] {
+        let (s, o) = with_commands(80, "/xyz");
+        let screen = shown(&s, Some(&o), w, h);
+        assert!(screen.contains("    No command has that in its name. Sent, it is a prompt."), "{screen}");
+        assert!(screen.lines().last().unwrap().starts_with(" ⏎ send   esc no menu"), "{screen}");
+        assert!(!screen.contains(" of 80"), "{screen}");
+        let (mut s, o) = with_commands(80, "/comp");
+        assert!(shown(&s, Some(&o), w, h).contains("── commands ─") && !shown(&s, Some(&o), w, h).contains("skill-"));
+        s.key(Key::Enter);
+        let screen = shown(&s, Some(&o), w, h);
+        assert!(screen.contains("❯ /compact █<what to keep in mind>") && !screen.contains("── commands"), "{screen}");
+        s.key(Key::Char('x'));
+        assert!(
+            shown(&s, Some(&o), w, h).contains("❯ /compact x█") && !shown(&s, Some(&o), w, h).contains("keep in mind")
+        );
+    }
+    // Once the name is whole Enter sends it, and the keys say so.
+    let (s, o) = with_commands(80, "/compact");
+    assert!(shown(&s, Some(&o), 120, 36).lines().last().unwrap().starts_with(" ⏎ send   ↑↓ pick"));
+}
+
+#[test]
+fn a_menu_is_drawn_in_a_window_of_any_size() {
+    for text in ["/", "/xyz", "/compact"] {
+        for (w, h) in [(1, 1), (10, 5), (20, 9), (40, 10), (79, 13), (100, 30), (240, 70)] {
+            let (s, o) = with_commands(80, text);
+            shown(&s, Some(&o), w, h);
+        }
+    }
+    let (s, o) = with_commands(2, "/");
+    assert_eq!(shown(&s, Some(&o), 120, 36).lines().filter(|l| l.contains("  /")).count(), 2);
+}

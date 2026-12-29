@@ -148,6 +148,9 @@ impl State {
         if let Some(done) = self.agent_key(key) {
             return done;
         }
+        if self.menu_key(key) {
+            return (Mode::Normal, None);
+        }
         let Some(sc) = self.screen.as_ref() else {
             return (Mode::Normal, None);
         };

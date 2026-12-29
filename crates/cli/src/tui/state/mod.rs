@@ -6,6 +6,7 @@
 mod action;
 mod agents;
 mod answer;
+mod commands;
 mod drafts;
 mod filter;
 mod form;
@@ -35,6 +36,7 @@ use saarthi_core::{Change, FolderInfo, HealthPoint, Live, SessionInfo, Unfollowe
 pub use action::Action;
 pub use agents::Row;
 use answer::{answer, answered};
+pub use commands::{Menu, Shown};
 pub use drafts::DraftKey;
 pub use filter::{FILTER_FIELDS, PICK_ROWS, Pick};
 pub use form::{Field, NewForm};
@@ -254,6 +256,9 @@ pub struct State {
     told_asking: bool,
     /// The page of one of them.
     pub shell: Option<ShellPage>,
+    /// The menu at a slash that begins what is typed in the open session, and how many there were.
+    menu: Option<Menu>,
+    menus: u64,
     /// The furthest the keys window scrolls, as last drawn: a scroll is kept within it, so
     /// ↑ answers at once after End or PgDn past the bottom (pre-review T11).
     pub help_max: Cell<u16>,
@@ -381,6 +386,7 @@ impl State {
             && self.draft(&key).text != before
         {
             self.draft(&key).typed(now);
+            self.box_changed(&key);
         }
         if let (Some(before), Mode::New(f)) = (form_before, self.mode())
             && f.prompt != before
@@ -395,7 +401,10 @@ impl State {
             self.answers.insert(id, answered(from, &action));
             return Some(action);
         }
-        self.sends(action, from)
+        let sent = self.sends(action, from)?;
+        // What did not go stands in the box again, and brings no menu by itself.
+        self.menu.take_if(|_| sent.prompt().is_some());
+        Some(sent)
     }
 
     /// A scroll of the keys window kept within what was last drawn; as asked before any

@@ -8,6 +8,7 @@
 mod actions;
 mod ask;
 mod code;
+mod commands;
 mod loads;
 mod prompt;
 #[cfg(test)]
@@ -33,7 +34,7 @@ use actions::{
     act_in_session, arrived, copy, edit_in_editor, load, loads, perform, save_draft, send, session_action, text_at,
     went,
 };
-use loads::{Loaded, apply_loaded, fetch_models, fetch_projects, fetch_shells};
+use loads::{Loaded, apply_loaded, fetch_commands, fetch_models, fetch_projects, fetch_shells};
 use state::{Action, Key, State};
 use watch::{FromSession, Hear, Open, PreviewReady, cache_dir, cost, end_preview, preview_ready, sync_preview};
 
@@ -149,6 +150,9 @@ pub async fn run(route: &crate::route::Route, token: Token, looks: Looks) -> Res
             sync_preview(&hub, &mut open, &preview_tx, &ready_tx, state.preview_wanted());
             if let Some(of) = state.models_to_ask() {
                 fetch_models(&hub, of, &loaded_tx);
+            }
+            if let Some(of) = state.commands_to_ask() {
+                fetch_commands(&hub, of, &loaded_tx);
             }
             for ask in state.shells_to_ask(saarthi_node::outbox::now_ms()) {
                 fetch_shells(&hub, ask, &loaded_tx);

@@ -27,8 +27,8 @@ use saarthi_core::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::code;
-use super::prompt::{Known, Way, Window, typed, typed_most};
-use super::state::{Asked, Mode, Question, Screen, refused};
+use super::prompt::{Known, Way, Window, typed_for, typed_most};
+use super::state::{Asked, Mode, Question, Screen, Shown, refused};
 use super::theme::{self as t, Ink};
 
 /// Lines of a tool's output or a diff shown when a row is opened whole, at most.
@@ -1007,7 +1007,7 @@ fn words(
     draft: &Draft,
     waiting: &[&PendingInfo],
     mode: &Mode,
-    (hint, here, from): (String, bool, bool),
+    (hint, takes, here, from): (String, &str, bool, bool),
     height: usize,
     (inner, lines): (usize, usize),
 ) -> (usize, Vec<Line<'static>>) {
@@ -1073,7 +1073,7 @@ fn words(
     }
     let hint = if draft.going().is_some() { String::new() } else { hint };
     let most = typed_most(height).min(lines.saturating_sub(out.len()));
-    out.extend(typed(&draft.text, &hint, inner, most));
+    out.extend(typed_for(&draft.text, &hint, takes, inner, most));
     (t::YOUR_PROMPT, out)
 }
 
@@ -1303,7 +1303,16 @@ fn agent_foot(a: Option<&Agent>, cwd: &str, width: usize, now_ms: i64) -> Vec<Li
 }
 
 /// The keys of an open session, the ones that matter most first.
-fn keys_here(own: bool, ended: bool, waiting: &[&PendingInfo], mode: &Mode) -> Vec<(&'static str, &'static str)> {
+fn keys_here(
+    own: bool,
+    ended: bool,
+    waiting: &[&PendingInfo],
+    mode: &Mode,
+    menu: Option<&Shown>,
+) -> Vec<(&'static str, &'static str)> {
+    if let (Some(menu), Mode::Normal) = (menu, mode) {
+        return super::commands::keys(menu);
+    }
     let mut keys = if let Mode::Agents { .. } = mode {
         return vec![("↑↓", "pick"), ("⏎", "its conversation"), ("esc", "back")];
     } else if let Mode::Answer { .. } = mode {
@@ -1333,7 +1342,7 @@ fn keys_here(own: bool, ended: bool, waiting: &[&PendingInfo], mode: &Mode) -> V
 }
 
 /// The open session: its title line, its conversation, the prompts the node holds and those
-/// sent from here, the box at the bottom and the keys under it.
+/// sent from here, the box at the bottom and the keys under it. Where the box is comes back.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     f: &mut Frame,
@@ -1350,8 +1359,9 @@ pub fn draw(
     by: &str,
     trusted: bool,
     way: Way,
+    (menu, takes): (Option<&Shown>, &str),
     now_ms: i64,
-) {
+) -> Rect {
     let suggestion = session.map(|s| s.prompt_suggestion.as_str()).unwrap_or_default();
     let caps = session.map(|s| s.caps.clone()).unwrap_or_default();
     let own = sc.agent.is_none();
@@ -1405,7 +1415,7 @@ pub fn draw(
         notes.iter_mut().for_each(|l| *l = t::ends(std::mem::take(&mut l.spans), Vec::new(), inner).ink(l.style));
         let lines = window.lines().saturating_sub(notes.len());
         let size = (inner, lines);
-        let (word, words) = words(sc, draft, waiting, mode, (hint, caps.dialogs, from), window.height, size);
+        let (word, words) = words(sc, draft, waiting, mode, (hint, takes, caps.dialogs, from), window.height, size);
         let known = known(Some(sc), Some(o), session, machine, waiting, quota, now_ms);
         window.draw(word, words, notes, &known)
     } else {
@@ -1428,7 +1438,7 @@ pub fn draw(
 
     let at_work = agents_said(&sc.agents);
     f.render_widget(
-        Paragraph::new(t::keys(&keys_here(own, session.is_none(), waiting, mode), keys.width as usize)),
+        Paragraph::new(t::keys(&keys_here(own, session.is_none(), waiting, mode, menu), keys.width as usize)),
         keys,
     );
 
@@ -1513,7 +1523,7 @@ pub fn draw(
         ];
         lines.extend(tail);
         f.render_widget(Paragraph::new(lines), body);
-        return;
+        return boxed;
     }
     let view = o.view();
     let of = Of { working, cwd: &cwd, agents: &sc.agents, agent: sc.agent.as_deref() };
@@ -1639,6 +1649,7 @@ pub fn draw(
         }
     }
     f.render_widget(Paragraph::new(out), body);
+    boxed
 }
 
 #[cfg(test)]

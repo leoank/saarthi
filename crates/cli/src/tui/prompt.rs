@@ -378,7 +378,17 @@ impl Window {
 }
 
 /// What is typed, in lines no longer than a book's, the last `most` of them; over those how many there are above. With nothing
-/// typed the `hint`.
+/// typed the `hint`; and behind the cursor what the command that is typed `takes`.
+pub fn typed_for(text: &str, hint: &str, takes: &str, width: usize, most: usize) -> Vec<Line<'static>> {
+    let mut lines = typed(text, hint, width, most);
+    if let Some(last) = lines.last_mut().filter(|_| !takes.is_empty() && !text.is_empty()) {
+        let room = width.min(LINE).saturating_sub(last.width());
+        last.push_span(Span::styled(if room > 1 { t::cut(takes, room) } else { String::new() }, t::dim()));
+    }
+    lines
+}
+
+/// The same with nothing behind the cursor.
 pub fn typed(text: &str, hint: &str, width: usize, most: usize) -> Vec<Line<'static>> {
     let lead = Span::styled(format!("{} ", t::PROMPT), t::place());
     if text.is_empty() {
