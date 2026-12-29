@@ -335,7 +335,7 @@ private fun Standing(r: Raised, sheets: Sheets) {
                             at.value = Offset(x.toFloat(), y.toFloat())
                             r.sides = x.toFloat()..(x + pane.width).toFloat()
                             val bottom = c.maxHeight - foot.toPx()
-                            val from = (under()?.line?.at ?: brim.top).let { if (it.isNaN()) bottom else it }
+                            val from = (under()?.line?.at ?: brim.seen).let { if (it.isNaN()) bottom else it }
                             r.placed(y + 20.dp.toPx(), from.coerceAtLeast(y + 20.dp.toPx()), if (under() == null) brim.speed else 0f)
                             // One that goes is only seen: it is drawn where it was, and is not there for a touch.
                             pane.place(x, if (r.up.value) y else away(c.maxHeight))

@@ -113,7 +113,8 @@ fun SessionScreen(
     var findCount by remember(nodeId, sessionId) { mutableStateOf(0) }
     val clipboard = LocalClipboardManager.current
     // The session's unsent draft is the model's: a prompt that is taken leaves it, whichever screen shows it by then.
-    val text = model.draft(nodeId, sessionId).text
+    // Asked where it is needed: this page is not made anew with every letter.
+    val text = remember(nodeId, sessionId) { { model.draft(nodeId, sessionId).text } }
     // What the hub has of it, typed here or on another client (item 7), again when the link is back.
     LaunchedEffect(nodeId, sessionId, model.conn.link == Link.Connected) { model.loadDraft(nodeId, sessionId) }
     // What was just switched is bright until the next reply has taken it.
@@ -126,7 +127,7 @@ fun SessionScreen(
     var resuming by remember { mutableStateOf(false) }
 
     // Whom what is on the line was begun for. Words kept from before were a prompt.
-    val addressed = remember { Addressed().also { it.typed(text, null) } }
+    val addressed = remember { Addressed().also { it.typed(text(), null) } }
     val waiting = model.pendingFor(s).sortedBy { it.createdMs }
     // One request at a time, the oldest first, and a way to the others.
     var turned by remember { mutableStateOf<String?>(null) }
@@ -139,7 +140,8 @@ fun SessionScreen(
     val asked = asking?.takeIf { if (several != null) at < several.size else typedAnswer(it, "1") != null }
     val to = asked?.let { "${it.id}/$at" }
     fun write(words: String) { model.type(nodeId, sessionId, words); addressed.typed(words, to) }
-    LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) addressed.typed("", null) }
+    LaunchedEffect(text) { snapshotFlow { text().isEmpty() }.collect { if (it) addressed.typed("", null) } }
+    val slash = remember(v) { SlashMenu() }
     // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
     val open = remember(v.version, v.rows) { v.view.openQuestion() }
     // With little height a request takes what else is there.
@@ -191,21 +193,21 @@ fun SessionScreen(
                 ),
             ) }
             }
-            Box(Modifier.weight(1f).comesOver()) {
+            Box(Modifier.weight(1f).comesOver().shuts(slash)) {
                 // *Edit* puts a prompt back on the line, and asks before it takes the place of something.
                 Later(2) {
                     Conversation(
-                        model, v, s, Modifier, edit = { if (text.isBlank() || text == it) write(it) else instead = it },
+                        model, v, s, Modifier, edit = { if (text().isBlank() || text() == it) write(it) else instead = it },
                         reading = reading, beside = if (beside) ({ place.asked = it }) else null,
                         steps = if (beside) null else ({ start -> if (wide) model.showStepsBeside(true) else sheet = start }),
                         find = find, findAt = findAt, found = { n -> findCount = n; if ((findAt ?: 0) >= n) findAt = null },
-                        under = agent != null && !beside,
+                        under = agent != null && !beside, up = slash.pane::up,
                     )
                 }
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
             val rise = rememberRise()
-            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises(rise, asking?.id ?: open.firstOrNull()?.question, s.busy).rim(asks = waiting.isNotEmpty() || open.isNotEmpty()).held(rise)) {
+            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises(rise, asking?.id ?: open.firstOrNull()?.question, s.busy, slash.pane).rim(asks = waiting.isNotEmpty() || open.isNotEmpty()).held(rise)) {
                 // What waits on the person stands over the line, not in the scroll, in the height that is left.
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())
@@ -214,8 +216,10 @@ fun SessionScreen(
                     others = (waiting.size - 1).takeIf { it > 0 }?.let { n -> n to { turned = waiting[(waiting.indexOf(asking) + 1) % waiting.size].id } },
                 )
                 if (waiting.isEmpty() && open.isNotEmpty()) OpenQuestionCard(model, s, open, Modifier.weight(1f, fill = false))
+                Follows(slash, text, waiting.isEmpty() && open.isEmpty() && !model.conn.reconnecting) { runCatching { model.conn.connection?.commandsOf(s.id) }.getOrNull() }
                 PromptBar(
                     text, { write(it) },
+                    slash = slash,
                     controls = !tight,
                     stoppable = s.caps.interrupt,
                     busy = s.busy,
@@ -247,7 +251,7 @@ fun SessionScreen(
                         if (s.backgroundTasks.isNotEmpty()) ShellsLine(s.backgroundTasks) { showShells = true }
                     },
                     send = {
-                        val said = text
+                        val said = text()
                         val answer = asked?.let { typedAnswer(it, said) }
                         if (!addressed.may(to)) model.conn.say(if (several != null && asked != null) "This was begun for something else: send again to answer this question with it" else if (asked != null) "It asks something now: send again to answer it with this" else "The question is gone: send again to say this as a prompt")
                         else if (asked != null && several != null) { model.reply(asked.id).say(several, said); model.draftTaken(nodeId, sessionId, said) }
@@ -267,7 +271,7 @@ fun SessionScreen(
                     outgoing = resuming,
                     mode = modeOf(s),
                     send = {
-                        val said = text
+                        val said = text()
                         resuming = true
                         model.resume(s, said.trim(), { through -> resuming = false; if (through) model.draftTaken(nodeId, sessionId, said) }, openSession)
                     },
@@ -410,14 +414,14 @@ fun SessionScreen(
     }
 
     instead?.let { said ->
-        AsksFirst("put this prompt on the line?", "What you have written there goes: “${text.trim().take(120)}”", keep = "keep what is there", go = "replace it", dismiss = { instead = null }) {
+        AsksFirst("put this prompt on the line?", "What you have written there goes: “${text().trim().take(120)}”", keep = "keep what is there", go = "replace it", dismiss = { instead = null }) {
             instead = null
             write(said)
         }
     }
 
     // What stands on the line goes in once it has stopped, unless another prompt is still on its way.
-    val then = interrupts(text, model.photosOf(s).size, model.outgoing(s)) != Interrupts.Alone
+    val then by remember(s.id) { derivedStateOf { interrupts(text(), model.photosOf(s).size, model.outgoing(s)) != Interrupts.Alone } }
     // It may finish while this is asked: then there is nothing left to stop.
     LaunchedEffect(s.busy) { if (!s.busy) confirmStop = false }
     When({ confirmStop }) {
@@ -427,7 +431,7 @@ fun SessionScreen(
             keep = "let it work", go = if (then) "interrupt and send" else "interrupt it", dismiss = { confirmStop = false },
         ) {
             confirmStop = false
-            model.interrupt(s, text)
+            model.interrupt(s, text())
         }
     }
 

@@ -67,6 +67,13 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.type
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -88,7 +95,7 @@ import uniffi.saarthi_core.unansweredSays
  *  last answer. Under a hairline two halves: what it may do, and what thinks. */
 @Composable
 internal fun PromptBar(
-    text: String,
+    text: () -> String,
     onText: (String) -> Unit,
     stoppable: Boolean,
     busy: Boolean,
@@ -124,9 +131,12 @@ internal fun PromptBar(
     unanswered: Unanswered? = null,
     /** What stands between the pane's headline and its line: queued prompts, background shells. */
     more: @Composable () -> Unit = {},
+    /** What the session takes at a `/`; null where nothing is asked. */
+    slash: SlashMenu? = null,
     send: () -> Unit,
     stop: () -> Unit,
 ) {
+    @Suppress("NAME_SHADOWING") val text = text()
     val p = paint
     val view = LocalView.current
     val sent = { view.tick(); send() }
@@ -208,6 +218,7 @@ internal fun PromptBar(
                 GlyphButton("close", "Take ${photo.name} out", p.textDim, before = 12.dp, after = 12.dp, enabled = !outgoing) { detachPhoto(photo) }
             }
         }
+        SlashOver(slash, !waiting, { field = TextFieldValue(it, TextRange(it.length)); onText(it) }) { Column {
         // The line itself.
         val ghost = dictation.partial.takeIf { dictation.listening && it.isNotBlank() }
         // A tap anywhere on it begins to write: the letters themselves are a small thing to hit.
@@ -240,7 +251,10 @@ internal fun PromptBar(
                         busy -> "and then?"
                         else -> "what next?"
                     },
-                    Modifier.focusRequester(focus),
+                    Modifier.focusRequester(focus).then(if (slash == null) Modifier else Modifier.onFocusChanged { slash.here = it.hasFocus }.onInterceptKeyBeforeSoftKeyboard { k ->
+                        // The menu goes before the keyboard does.
+                        (slash.open && k.key == Key.Back).also { if (it && k.type == KeyEventType.KeyUp) slash.shut() }
+                    }),
                     // Where a request has lines of its own to write on, the place is there.
                     waits = !waiting || answering,
                     shown = shown ?: VisualTransformation.None,
@@ -257,10 +271,14 @@ internal fun PromptBar(
                             }
                         }
                     },
-                )
+                ).also { slash?.hint?.takeIf { it.first == field.text }?.let { (name, what) ->
+                    // Behind the cursor, which has the cell after the name.
+                    Words(what, Modifier.padding(start = with(LocalDensity.current) { (LETTER * (name.length + 1)).sp.toDp() } + 4.dp), color = p.textDim)
+                } }
             }
         }
         if (controls) Controls(mode, pickMode, modeChanged, modelInUse?.takeIf { it.label.isNotEmpty() }, pickModel, modelChanged)
+        } }
     }
     if (attaching) Sheet({ attaching = false }) {
         Spacer(Modifier.height(20.dp))
@@ -277,6 +295,9 @@ internal fun PromptBar(
         Spacer(Modifier.height(20.dp))
     }
 }
+
+/** How wide a letter is. */
+private const val LETTER = 8.4f
 
 /** How many seconds it has listened. */
 @Composable

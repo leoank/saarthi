@@ -364,7 +364,13 @@ private fun Flying(titles: Titles, f: Flight) {
 
 /** Where the pane's border at a page's foot stands, in the window's pixels from its top, or the area's over the tabs; and where that is
  *  seen, and how fast it goes. From there the next one goes on, a session's pane or a sheet. */
-class Brim { var top = Float.NaN; var at = Float.NaN; var speed = 0f }
+class Brim {
+    var top = Float.NaN; var at = Float.NaN; var speed = 0f
+    /** How far over its place a menu has raised it ([Raises]). */
+    var raised = 0f
+    /** Where a sheet comes from. */
+    val seen get() = top - raised
+}
 
 val LocalBrim = staticCompositionLocalOf { Brim() }
 
@@ -416,28 +422,59 @@ fun rememberRise(name: String = "pane"): Rise = remember { Rise(name) }
 fun Modifier.held(rise: Rise): Modifier = graphicsLayer { alpha = rise.holds }
 
 /** A pane at a page's foot that comes, and that moves on as what it is there for changes: [of], with which it holds something else, or
- *  [with], at which only its height does. */
+ *  [with], at which only its height does; or raised [by] a list in it. */
 @Composable
-fun Modifier.rises(rise: Rise, of: Any?, with: Any?): Modifier {
+fun Modifier.rises(rise: Rise, of: Any?, with: Any?, by: Raises? = null): Modifier {
     val brim = LocalBrim.current
     val on = LocalOnPage.current
     val ground = paint.ground
     rise.line.Runs()
     // Behind the page's foot while it comes from below, and on its own ground while it comes from above.
-    return graphicsLayer { clip = true; shape = OverFoot }.layout { m, c ->
+    return (if (by == null) this else raised(by)).graphicsLayer { clip = true; shape = if (by == null) OverFoot else Over(by.under()) }.layout { m, c ->
         val p = m.measure(c)
         layout(p.width, p.height) {
             // A page that goes has said where it stood.
-            val y = coordinates?.takeIf { on?.leaving?.invoke() != true }?.positionInRoot()?.y?.let { rise.placed(it + RIM.toPx(), brim, of, with) } ?: 0f
+            val y = coordinates?.takeIf { on?.leaving?.invoke() != true }?.positionInRoot()?.y?.let { rise.placed(it + RIM.toPx() + (by?.up() ?: 0), brim, of, with) } ?: 0f
+            brim.raised = by?.up()?.toFloat() ?: 0f
             p.place(0, y.roundToInt())
         }
     }.drawBehind { if (rise.off < 0) drawRect(ground, Offset(0f, size.height - 1), Size(size.width, 1 - rise.off)) }
 }
 
-/** Nothing is seen under its own foot, and everything over it. */
-private object OverFoot : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, -100_000f, size.width, size.height))
+/** A pane that rises for a list in its middle and comes down again, while what is under the list stays where it is and what is over the pane is
+ *  not laid anew: the list has its room at all times, behind the pane's foot, and only what is drawn goes. [rows] is how many there are. */
+class Raises(private val rows: () -> Int) {
+    private val way = Way(0f, Tokens.Motion.Page, name = "menu")
+    private var most by mutableIntStateOf(0)
+    private var row by mutableIntStateOf(0)
+
+    /** How far it is up, in whole pixels; read where something is placed or drawn. */
+    fun up(): Int = way.at.roundToInt()
+
+    /** The list may be so high, and has rows of so much. */
+    fun fits(most: Int, row: Int) { this.most = most; this.row = row }
+
+    internal val room get() = most
+    /** So much of the pane is behind its foot. */
+    internal fun under() = most - up()
+    internal fun goes() { val to = (rows() * row).coerceAtMost(most).toFloat(); if (way.goal != to) way.go(to) }
+
+    suspend fun run(there: () -> Unit) = way.run { if (way.at == 0f) there() }
 }
+
+/** The pane that [by] raises. It says that it is as high as without the list. What clips it is to be in here: a screen reader takes that for as
+ *  large as it is laid. */
+private fun Modifier.raised(by: Raises): Modifier = layout { m, c ->
+    val p = m.measure(c)
+    layout(p.width, p.height - by.room) { by.goes(); p.placeWithLayer(0, -by.up()) }
+}
+
+/** Nothing is seen under its own foot, and everything over it. */
+private data class Over(val foot: Int) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, -100_000f, size.width, size.height - foot))
+}
+
+private val OverFoot = Over(0)
 
 /** What is long comes a piece in a frame into the room that it will have, so that a page is there with its first frame and none takes long:
  *  from its head down, or from its [foot] up while there is more of it than there is room ([more]). */

@@ -38,6 +38,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -94,6 +101,8 @@ internal fun Conversation(
     agent: Agent? = null,
     /** Something lies over it, whose place in its own talk the page's border shows. */
     under: Boolean = false,
+    /** How far the pane at its foot has risen over it, in pixels. */
+    up: () -> Int = { 0 },
 ) {
     val scope = rememberCoroutineScope()
     // Every row, from the session's view in the core (ADR-0083): a finished turn folds under
@@ -214,7 +223,18 @@ internal fun Conversation(
     // The calls that stood in the pane: from there each goes up into the talk.
     val inPane = remember(v) { mutableSetOf<Any>() }
     val p = paint
-    Box(modifier.fillMaxSize()) {
+    // It goes up with the pane, and is not laid anew: as far as it has no room left under its end.
+    val goes = Modifier.graphicsLayer {
+        val by = up()
+        if (by > 0) {
+            val last = list.layoutInfo.visibleItemsInfo.lastOrNull()
+            val left = if (last == null || list.canScrollForward) 0 else (list.layoutInfo.viewportEndOffset - last.offset - last.size - list.layoutInfo.afterContentPadding).coerceAtLeast(0)
+            translationY = -(by - left).coerceAtLeast(0).toFloat()
+            clip = true
+            shape = FromHead(-translationY)
+        }
+    }
+    Box(modifier.fillMaxSize().then(goes)) {
         if (rows.size == 0 && sent.isEmpty() && waiting.isEmpty() && !working) {
             Lines { Line(Modifier.step(31.dp)) { Words("Nothing here yet. The conversation appears as its transcript is written.", color = p.textDim, lines = 3) } }
         }
@@ -294,6 +314,11 @@ internal fun Conversation(
             )
         }
     }
+}
+
+/** What went up over the page's head is not seen there. */
+private data class FromHead(val gone: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) = Outline.Rectangle(Rect(0f, gone, size.width, size.height))
 }
 
 /** A quiet line at the head of the conversation, on the page's own ground. */
