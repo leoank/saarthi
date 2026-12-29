@@ -68,13 +68,13 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
             Pick("folder", "kind", projectKinds.first { it.first == kind }.second) { choosing = Choosing.Kind }
             if (accounts.isNotEmpty()) Pick("account", "account", account.ifEmpty { "own login" }, seal = account.ifEmpty { null }, kind = SealKind.Account) { choosing = Choosing.Account }
             Pick("model", "model", (llms.firstOrNull { it.value == llm }?.label ?: llm).lowercase().ifEmpty { "the account's" }) { choosing = Choosing.Model }
-            Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
-            Lines(foot = 11.dp, hang = true) {
+            Piece { Headline(Pane.Prompt, Modifier.padding(top = 27.dp)) }
+            Piece { Lines(foot = 11.dp, hang = true) {
                 Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(brief, { brief = it }, "what is it about?", Modifier.focusRequester(r.focus).staysIn(scroll)) }
                 Line(Modifier.step(32.dp)) { Words("Claude reads the notebook, then asks you one thing at a time. Nothing is made until you agree.", color = p.textDim, lines = 4) }
-            }
+            } }
         }
-        Ends("start the interview", if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", works = starting, enabled = brief.text.isNotBlank()) {
+        Piece { Ends("start the interview", if (LocalNarrow.current) "" else "on ${node?.name.orEmpty()}", works = starting, enabled = brief.text.isNotBlank()) {
             // One line: the command takes the rest of the line as its brief.
             val text = brief.text.trim().replace(Regex("\\s+"), " ")
             val said = brief.text
@@ -85,7 +85,7 @@ class NewProject(val model: YajnaModel, val spawned: (nodeId: String, sessionId:
                 r.close()
                 spawned(lab.nodeId, id)
             }
-        }
+        } }
         val done = { choosing = null }
         when (choosing) {
             Choosing.Book -> ChoiceSheet(Pane.Notebooks, "in which notebook", labs.map { Triple(it.key(), it.namespace, "on ${conn.node(it.nodeId)?.name}, ${shortPath(it.path)}") }, lab.key(), done) { book = it; token = null }

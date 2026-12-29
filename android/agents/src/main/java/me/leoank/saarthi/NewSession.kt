@@ -222,13 +222,13 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
         if (c.mode == "bypassPermissions") Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("Every tool runs without asking.", color = p.bad, lines = 2) } }
         if (profile?.sandboxed == true && agent?.onlyBoxed != true) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("In the ${profile.name} sandbox it cannot ask questions.", color = p.textDim, lines = 2) } }
         if (forkOf != null) Lines(hang = true) { Line(Modifier.step(24.dp)) { Words("The conversation comes with it, its paths moved there. Say what else differs.", color = p.textDim, lines = 3) } }
-        Headline(Pane.Prompt, Modifier.padding(top = 27.dp))
-        Lines(foot = 32.dp) {
+        Piece { Headline(Pane.Prompt, Modifier.padding(top = 27.dp)) }
+        Piece { Lines(foot = 32.dp) {
             Line(Modifier.step(35.dp), sign = { GlyphSign("prompt", p.text) }) { Writing(c.prompt, { c.prompt = it }, if (forkOf != null) "and then?" else "what should it do?", Modifier.focusRequester(focus).staysIn(scroll)) }
-        }
+        } }
     }
     // The shell's own swipes are the tabs' line's here.
-    CompositionLocalProvider(LocalFoot provides Modifier) {
+    Piece { CompositionLocalProvider(LocalFoot provides Modifier) {
         val llm = llms.choices.firstOrNull { it.value == c.llm }
         Controls(
             // A fork goes on as its session ran.
@@ -236,9 +236,9 @@ fun ColumnScope.NewSessionForm(c: NewSessionChoice, nodes: List<NodeInfo>, focus
             // The one it takes when none is picked has its name here too.
             (if (c.llm.isEmpty()) usualModel(llms) else llm?.label?.removeSuffix(LATEST) ?: c.llm)?.let { ModelInUse(it.substringAfterLast('/'), "") }, { choosing = Choosing.Model }, c.llm.isNotEmpty(),
         )
-    }
+    } }
     // Without a prompt the session waits for its first message.
-    Ends(if (forkOf != null) "fork it" else "start it", cannot ?: if (unboxed.isNotEmpty()) "not without a sandbox" else if (spent) "its quota is used up" else ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null && unboxed.isEmpty() && !spent, onClick = start)
+    Piece { Ends(if (forkOf != null) "fork it" else "start it", cannot ?: if (unboxed.isNotEmpty()) "not without a sandbox" else if (spent) "its quota is used up" else ("on ${node.name}" + if (c.prompt.text.isBlank() && forkOf == null && !enlarged) ", to wait" else ""), works = c.starting, enabled = cannot == null && unboxed.isEmpty() && !spent, onClick = start) }
     val done = { choosing = null }
     when (choosing) {
         Choosing.Machine -> ChoiceSheet(Pane.Machines, "on which machine", nodes.sortedBy { it.name }.map { Triple(it.id, it.name, "") }, node.id, done) { id ->

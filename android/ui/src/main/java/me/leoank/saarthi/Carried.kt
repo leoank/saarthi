@@ -500,11 +500,15 @@ class Pieces internal constructor() {
     internal var may by mutableIntStateOf(0)
     internal var asked by mutableIntStateOf(0)
 
-    /** One more while nothing moves; or three in every frame, once it is [shown]. */
+    /** One more while nothing moves; or three in every frame, once it is [shown]. What is asked for while nobody sees it, as when the machine has
+     *  answered, comes so as well. */
     internal suspend fun come(shown: () -> Boolean) {
-        snapshotFlow { asked }.first { it > 0 }
-        while (asked > may) if (shown()) { withFrameNanos { }; may += 3 } else Stir.meanwhile(shown) { may++ }
-        // What comes into it later is no part of its coming.
+        while (true) {
+            snapshotFlow { asked > may || asked > 0 && shown() }.first { it }
+            while (asked > may) if (shown()) { withFrameNanos { }; may += 3 } else Stir.meanwhile(shown) { may++ }
+            if (shown()) break
+        }
+        // What comes into it once it is seen is no part of its coming.
         may = Int.MAX_VALUE
     }
 }
