@@ -917,7 +917,8 @@ the app and the TUI:
   items ([[EXP-20261209-gmkec8]]).
 - `opened.rs`: a session a client has open: its stream, which goes on by itself after a link that broke, older pages, prompts sent and not yet back in
   its events, and a cache on disk of the last 2,000 items, with the seq to go on from and the hub's
-  reading they are of.
+  reading they are of. What a session that is opened missed since comes in one piece, once the stream is quiet for 150 ms, or after 1.5 s; the app lets what
+  comes later into its talk ten times a second at most.
 - `hub.rs`, `types.rs`, `streams.rs`, `error.rs`: the calls, what they answer, what stays open, what goes wrong. They are
   control v2's, through `saarthi-client`, so a call whose answer was lost is made again by itself where that is safe, and a
   prompt or a start by its `request_id`. A hub before 0.30 has no v2, and is said to be too old at the first call.

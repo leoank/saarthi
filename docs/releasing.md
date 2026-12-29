@@ -68,7 +68,7 @@ be written to, of the version that the person has:
    answers `initialize` with, for the menu at a slash.
 4. The filters, the page of models and the machines by hand. What the emulator could not try, a real claude for one, is said with the build.
 
-A build that names what Compose makes, the dusk one, is counted as well: `ADB="adb -s <emulator>" python3 android/counts.py <package> --session <title> --sheet <a line of it that opens one>`. It goes to and fro between two tabs, the form of a new session and that session's
+A build that names what Compose makes, the dusk one, is counted as well: `ADB="adb -s <emulator>" python3 android/counts.py <package> --session <title> --sheet <a line of it that opens one> --writes <title of one that goes on writing>`. It goes to and fro between two tabs, the form of a new session and that session's
 sheets, and the menu at a slash up and down, and fails if a touch makes or measures anew what was there (ADR-0118). It takes no time, so it holds on every machine; what a phone needs for its first frame after a rest only the phone can say.
 
 An app that was put on with `adb install` runs uncompiled until the phone has had a night on its charger, and stutters more than it will. To
