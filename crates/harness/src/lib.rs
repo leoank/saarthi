@@ -110,6 +110,12 @@ pub trait Harness: Send + Sync + 'static {
     /// nothing else passes.
     fn accepts(&self, model: &str, effort: &str) -> bool;
 
+    /// What a prompt switches when it is a command of the harness's own, for whoever may prompt a session and not
+    /// switch that. Rather too much than too little: one who may do both notices nothing.
+    fn switches(&self, _prompt: &str) -> Vec<Switch> {
+        Vec::new()
+    }
+
     /// Its cheapest model, for a turn run only to hear its account's quota windows; `None` when a turn
     /// does not tell them.
     fn probe_model(&self) -> Option<&'static str>;
@@ -489,6 +495,15 @@ pub enum Answer {
     Done,
     Mode(String),
     Output { text: String, cut: bool },
+}
+
+/// What of a session a prompt switches ([`Harness::switches`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Switch {
+    /// Its model or its effort.
+    Model,
+    /// Its permission mode, to this one.
+    Mode(String),
 }
 
 pub trait Driver: Send {

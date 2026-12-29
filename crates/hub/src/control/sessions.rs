@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use saarthi_harness::Switch;
 use saarthi_proto::control::v1::{self, Draft, ForkRequest, Update, update};
 use saarthi_proto::control::v2::failure::Why;
 use saarthi_proto::control::v2::{Bounds, Cursor, Extras, Refused, State, Unsupported, WrongState};
@@ -141,6 +142,7 @@ impl Hub {
             true => self.live.unnamed(&b.node).await,
             false => b.harness.clone(),
         };
+        switches_nothing(&harness, &b.prompt)?;
         let usual = self.db.default_account(&b.node, &harness).await.map_err(internal)?;
         let under = self.under(b.account, usual, "the node's default; pick another or change it", b.model).await?;
         self.may_use_usual(client, &under)?;
@@ -238,7 +240,7 @@ impl Hub {
         self.may_use_usual(client, &under)?;
         let _place = self.may_go_on(client, node, id, account_context(&under.name)).await?;
         if !prompt.is_empty() {
-            self.may_session(client, "Prompt", node, id, json!({})).await?;
+            self.may_prompt(client, node, id, &prompt).await?;
         }
         self.goes_with(node, &session.harness, &under.name, &under.model).await?;
         let account_ = self.account(&under)?;
@@ -318,6 +320,20 @@ impl Hub {
         Ok(known.map(|k| k.held).unwrap_or_default())
     }
 
+    /// Whether a client may send this to a session. A command of the harness's own may switch what only another right
+    /// allows to.
+    async fn may_prompt(&self, client: &Who, node: &str, id: &str, text: &str) -> Result<(), Status> {
+        self.may_session(client, "Prompt", node, id, json!({})).await?;
+        let Some(session) = self.db.session(node, id).await.map_err(internal)? else { return Ok(()) };
+        for switch in saarthi_harness::named(&session.harness).map(|h| h.switches(text)).unwrap_or_default() {
+            match switch {
+                Switch::Model => self.may_session(client, "SetModel", node, id, json!({})).await?,
+                Switch::Mode(mode) => self.may_set_mode(client, node, id, &mode).await?,
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) async fn send_prompt(
         &self,
         client: &Who,
@@ -326,7 +342,7 @@ impl Hub {
         by: &Attempt,
         out: Outgoing,
     ) -> Result<CommandResult, Status> {
-        self.may_session(client, "Prompt", node, id, json!({})).await?;
+        self.may_prompt(client, node, id, &out.text).await?;
         let note = self.sending(node, id, &out.text, !out.attachments.is_empty()).await?;
         let action = Action::Prompt(Prompt { text: out.text, queue: out.queue, attachments: out.attachments });
         let result = self.ask_by(client, by, node, id, action, COMMAND_TIMEOUT).await;
@@ -361,8 +377,8 @@ impl Hub {
         then_prompt: Option<String>,
     ) -> Result<CommandResult, Status> {
         self.may_session(client, "Interrupt", node, id, json!({})).await?;
-        if then_prompt.is_some() {
-            self.may_session(client, "Prompt", node, id, json!({})).await?;
+        if let Some(text) = &then_prompt {
+            self.may_prompt(client, node, id, text).await?;
         }
         self.ask_by(client, by, node, id, Action::Interrupt(Interrupt { then_prompt }), COMMAND_TIMEOUT).await
     }
@@ -431,6 +447,14 @@ impl Hub {
         self.ask(node, id, Action::SetModel(SetModel { model, effort })).await
     }
 
+    async fn may_set_mode(&self, client: &Who, node: &str, id: &str, mode: &str) -> Result<(), Status> {
+        self.may_session(client, "SetPermissionMode", node, id, json!({})).await?;
+        match self.db.session(node, id).await.map_err(internal)? {
+            Some(session) => self.may_change_mode(client, node, &session, mode),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) async fn set_session_mode(
         &self,
         client: &Who,
@@ -438,10 +462,7 @@ impl Hub {
         id: &str,
         mode: String,
     ) -> Result<CommandResult, Status> {
-        self.may_session(client, "SetPermissionMode", node, id, json!({})).await?;
-        if let Some(session) = self.db.session(node, id).await.map_err(internal)? {
-            self.may_change_mode(client, node, &session, &mode)?;
-        }
+        self.may_set_mode(client, node, id, &mode).await?;
         tracing::info!(%client, %node, session = %id, %mode, "a session's mode is switched");
         self.ask(node, id, Action::SetPermissionMode(SetPermissionMode { mode })).await
     }
@@ -629,5 +650,17 @@ impl Hub {
         };
         self.live.publish(Update { body: Some(update::Body::Draft(draft.clone())) });
         Ok(draft)
+    }
+}
+
+/// A start names its model and its mode itself, by which it is allowed or not: no first prompt switches them.
+pub(crate) fn switches_nothing(harness: &str, prompt: &str) -> Result<(), Status> {
+    let switches = saarthi_harness::named(harness).is_some_and(|h| !h.switches(prompt).is_empty());
+    match switches {
+        true => Err(Status::invalid_argument(
+            "a session does not begin with a command that switches its model, its effort or its mode: name them in the \
+             start, or send it once the session is there",
+        )),
+        false => Ok(()),
     }
 }

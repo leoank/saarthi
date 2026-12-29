@@ -19,6 +19,7 @@ use tonic::Status;
 use crate::authz::{account_context, spawn_context};
 use crate::control::{
     Attempt, Begun, Beside, LINE_WAIT, as_a_start_names, goes_on_in, in_its_mode, internal, made_before,
+    switches_nothing,
 };
 use crate::db::{Db, Held};
 use crate::labels::Setter;
@@ -439,6 +440,7 @@ impl Hub {
             parent
         };
         let mut parent = of_nobody(self.source(&r.node_id, &r.session_id).await?);
+        switches_nothing(&parent.harness, &r.prompt)?;
         let both = parent.labels.clone().into_iter().chain(beside.labels.clone()).collect();
         crate::control::check_labels(&both)?;
         let whose = "the session's last; pick another";

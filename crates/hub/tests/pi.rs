@@ -623,6 +623,31 @@ async fn a_command_of_pis_own_is_done_or_refused_and_never_said_to_the_model() {
     laptop.stop().await;
 }
 
+/// Whoever may prompt a session and not switch its model does not do it by a prompt.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_asks_for_the_right_to_what_it_does() {
+    use saarthi_client::v2;
+    let laptop = Laptop::start().await;
+    let hub = laptop.client();
+    let mut s = soon(laptop.starts("do: say ready").into_future()).await.unwrap();
+    soon(s.wait()).await.unwrap();
+    let e = soon(laptop.starts("/model anthropic/claude-opus-5").into_future()).await.err().unwrap();
+    assert!(e.to_string().contains("name them in the start"), "{e}");
+    let text = r#"forbid (principal, action == Saarthi::Action::"SetModel", resource);"#;
+    let forbid = v2::SetPolicyRequest { id: "m".into(), text: text.into() };
+    hub.ask(forbid, |c, r| async move { c.admin().set_policy(r).await }).await.unwrap();
+    let no = |e: saarthi_client::Failure| assert!(e.to_string().contains("SetModel"), "{e}");
+    no(soon(s.send("/model anthropic/claude-opus-5").into_future()).await.unwrap_err());
+    no(soon(s.send("/thinking high").queued().into_future()).await.unwrap_err());
+    no(soon(s.send(" /thinking high").after_interrupt().into_future()).await.unwrap_err());
+    s.kill().await.unwrap();
+    common::until(&s, |s| s.state() == v2::State::Ended).await;
+    no(soon(s.resume().prompt("/thinking high").into_future()).await.unwrap_err());
+    soon(s.resume().prompt("do: say it goes on").into_future()).await.unwrap();
+    assert_eq!(soon(s.wait()).await.unwrap().reply, "it goes on");
+    laptop.stop().await;
+}
+
 /// Everything beside a prompt: broken off, joined, switched, gone on with, carried on elsewhere, counted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_of_pi_is_steered_gone_on_with_forked_and_counted() {

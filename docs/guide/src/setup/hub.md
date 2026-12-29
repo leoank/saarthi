@@ -332,7 +332,10 @@ Every call a client makes is checked by the hub against
 [Cedar](https://www.cedarpolicy.com) policies (ADR-0081): who is asking, what they ask
 (`Prompt`, `Kill`, `Spawn`, `ViewSession`, …), on what (a session, a node, a Claude
 account) and how (a spawn's launch profile and account). A call that does two things is asked for both: words that come with
-an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
+an interrupt or a resume, or a waiting prompt that is sent now, take `Prompt` too; the first of a new session comes with its `Spawn`. **A command that is sent as a prompt takes the right to what it switches**: `/model` and `/effort` of Claude
+Code's, `/model` and `/thinking` of Pi's take `SetModel`; `/plan` and `/config permissionMode=…`, which under `saarthi run` is the mode of that person's every later session, take
+`SetPermissionMode`. A new session or a fork does not begin with one: its start names the model and the mode. Whatever else is typed at a terminal does there what it does for the person at it: `!` and a command
+runs that command at once, without Claude, so give `Prompt` on a session under `saarthi run` only to whom you would let type there. A session that goes on by itself in a mode of its own, as `bypassPermissions`, takes the `Spawn` that a start in that mode there does, for a fork and for a resume. A list or the live updates show
 only what the asker may read.
 
 The hub starts knowing one person, you, as its admin, called `owner` unless you start it with `--owner`: every client in the

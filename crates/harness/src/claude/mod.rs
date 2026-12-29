@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::{AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Terminal};
+use crate::{
+    AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Switch, Terminal,
+};
 
 mod agents;
 mod defaults;
@@ -106,6 +108,30 @@ impl Harness for Claude {
 
     fn accepts(&self, model: &str, effort: &str) -> bool {
         keys::accepts(model, effort)
+    }
+
+    /// Typed at a terminal a space before a command is nothing, and `/config permissionMode=plan` is the mode of the
+    /// person's every session from then on; headless `/plan` is not there, and `/config` leaves the mode alone
+    /// ([[RUN-20261229-393mam]]).
+    fn switches(&self, prompt: &str) -> Vec<Switch> {
+        let (name, words) = prompt.trim().split_once(char::is_whitespace).unwrap_or((prompt.trim(), ""));
+        match name {
+            "/model" | "/effort" | "/fast" | "/advisor" => vec![Switch::Model],
+            "/plan" => vec![Switch::Mode("plan".into())],
+            // What its menu completes it to when it is typed, in any case.
+            _ if name.len() > 1 && "/plan".starts_with(&name.to_lowercase()) => vec![Switch::Mode("plan".into())],
+            "/config" | "/settings" => {
+                let words = words.replace('=', " = ");
+                let words: Vec<_> = words.split_whitespace().collect();
+                let set = |w: &[&str]| match w {
+                    ["model", "=", _] => Some(Switch::Model),
+                    ["permissionMode", "=", mode] => Some(Switch::Mode(mode.to_string())),
+                    _ => None,
+                };
+                words.windows(3).filter_map(set).collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn probe_model(&self) -> Option<&'static str> {
@@ -397,5 +423,27 @@ mod tests {
         // Asked for, a mode is what it runs in, hub or not.
         let plan = Claude.invocation(&Launch { id: "s1", mode: "plan", proxied: true, ..Default::default() });
         assert!(plan.args.join(" ").ends_with("--permission-mode plan"));
+    }
+
+    /// By what each did at a terminal or headless ([[RUN-20261229-393mam]]).
+    #[test]
+    fn what_a_prompt_switches_is_known_beforehand() {
+        let mode = |m: &str| vec![Switch::Mode(m.into())];
+        for (prompt, switches) in [
+            ("/model opus", vec![Switch::Model]),
+            (" /model\topus", vec![Switch::Model]),
+            ("/effort high", vec![Switch::Model]),
+            ("/config verbose=true model=opus", vec![Switch::Model]),
+            ("/config permissionMode=acceptEdits", mode("acceptEdits")),
+            ("/settings permissionMode=plan", mode("plan")),
+            ("/plan do it", mode("plan")),
+            ("/Pla", mode("plan")),
+            ("/config verbose=true", vec![]),
+            ("/etc/hosts is wrong", vec![]),
+            ("/", vec![]),
+            ("what does /model do?", vec![]),
+        ] {
+            assert_eq!(Claude.switches(prompt), switches, "{prompt:?}");
+        }
     }
 }

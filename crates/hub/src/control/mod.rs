@@ -49,7 +49,7 @@ pub(crate) use beside::{Beside, as_a_start_names, goes_on_in, in_its_mode, leave
 pub use once::Once;
 pub(crate) use once::{Attempt, Came, Hash};
 use requests::Decision;
-pub(crate) use sessions::{Begin, Begun, Onward, Outgoing, made_before};
+pub(crate) use sessions::{Begin, Begun, Onward, Outgoing, made_before, switches_nothing};
 
 /// How long the last lines of a session are waited for to come from its node.
 pub(crate) const LINE_WAIT: Duration = Duration::from_secs(5);

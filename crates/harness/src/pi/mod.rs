@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::{
     COMPLETIONS, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, ServedModel, Server,
-    Terminal, fact,
+    Switch, Terminal, fact,
 };
 
 mod facts;
@@ -130,6 +130,13 @@ impl Harness for Pi {
     fn accepts(&self, model: &str, effort: &str) -> bool {
         let model = !model.starts_with('-') && model.chars().all(|c| c.is_ascii_graphic());
         model && (effort.is_empty() || EFFORTS.contains(&effort))
+    }
+
+    fn switches(&self, prompt: &str) -> Vec<Switch> {
+        match prompt.split_whitespace().next() {
+            Some("/model" | "/thinking") => vec![Switch::Model],
+            _ => Vec::new(),
+        }
     }
 
     /// Its accounts have no windows that it tells of.
