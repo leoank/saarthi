@@ -72,11 +72,19 @@ fn turns(c: char) -> bool {
 
 /// What is not to stand in a text of somebody else's: it does not show, or moves what is beside it.
 pub fn hidden(c: char) -> bool {
-    turns(c) || unseen(c)
+    turns(c) || dropped(c)
 }
 
-/// What nobody sees.
-fn unseen(c: char) -> bool {
+/// Whether nobody sees that a character is there, also of those that belong in a text: what joins the letters of a word or the
+/// parts of an emoji, and what chooses its form. The ends of lines are none.
+pub fn unseen(c: char) -> bool {
+    matches!(u32::from(c), 0xAD | 0x34F | 0x61C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
+        | 0x202A..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
+}
+
+/// What nobody sees, and what a text shown to somebody goes without.
+fn dropped(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
@@ -152,7 +160,7 @@ impl Reader {
             '\u{8}' => self.col = self.col.saturating_sub(1),
             '\t' => self.col = (self.col / 8 + 1) * 8,
             c if turns(c) => c.escape_unicode().for_each(|c| self.put(c)),
-            c if unseen(c) => {}
+            c if dropped(c) => {}
             c => {
                 let (col, style) = (self.col, self.style);
                 self.col += 1;

@@ -17,11 +17,12 @@ Names and descriptions are written by whoever wrote the file, which may be a rep
 
 **2. A command** (`SlashCommand`) has its name without the slash, a description, a hint for the words after it (empty where it takes none or nobody says), and whose it is: the agent's own, the person's, the project's, an extension's or a server's (MCP). Whether one is a skill or a file with a prompt Claude Code does not say, so nobody is told.
 
-**3. What does not work is not in it.** The driver leaves out what it refuses itself, and of Claude Code's own a few by name that only answer that they are for elsewhere. Pi's own three that work are put to its list by the driver. The name of a server's prompt is written as it is called (`mcp__notes__recall`), which Claude Code's list does not always do.
+**3. What does not work is not in it, and of two by one name the one that runs is.** Claude Code runs a command of the person's before the project's, and either before its own of that name, and lists that one alone. Of Pi's three the driver does its own.
+The driver leaves out what it refuses itself, and of Claude Code's own a few by name that only answer that they are for elsewhere. Pi's own three that work are put to its list by the driver. The name of a server's prompt is written as it is called (`mcp__notes__recall`), which Claude Code's list does not always do.
 
 **4. A session without a list says why** (`unlisted`) and has no commands, and a client then shows no menu: one at a terminal, one that has ended, one of Codex, one on a node or behind a hub that is too old to know the call. That is no error, as nobody did anything wrong. An older app does not ask. We do not read folders of commands in the agent's place: what it takes of them is its own to say.
 
-**5. All of it is text to show, and never anything that is run.** Hub and node bring it to one form (`saarthi_proto::commands::plain`): a name is one word of at most 100 letters without a slash, or the command is left out; a description is one line of at most 200 letters and a hint of 100, without signs that do not show; 500 commands at most. Picking one puts its name in the box and sends nothing.
+**5. All of it is text to show, and never anything that is run.** Hub and node bring it to one form (`saarthi_proto::commands::plain`): a name is one word of at most 100 letters in which everything shows, without a slash, or the command is left out; a description is one line of at most 200 letters and a hint of 100, without signs that do not show; 500 commands at most, the agent's own first. Picking one puts its name in the box and sends nothing.
 
 **6. Whoever may read the session may read its list** (`ViewSession`). It tells names of files of the person's and the project's, which its conversation does as well.
 

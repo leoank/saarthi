@@ -7,6 +7,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{Claude, EFFORTS, defaults};
+use saarthi_proto::written::unseen;
+
 use crate::{Edit, Intent, Invocation, Keep, Keys, Question, Step, Terminal, View};
 
 /// What Shift+Tab cycles through, in order; bypass is not in it unless the session was started with it
@@ -77,7 +79,7 @@ impl Terminal for Claude {
     /// return, which sends what stands before it, and a tab, which completes a command and is else lost. A backslash at
     /// the end makes the Enter a new line.
     fn typed(&self, prompt: &str) -> Result<String, String> {
-        let prompt = prompt.replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+        let prompt = prompt.replace("\r\n", "\n").replace(['\r', '\u{2028}', '\u{2029}'], "\n").replace('\t', "    ");
         if let Some(c) = prompt.chars().find(|c| c.is_control() && *c != '\n') {
             return Err(format!(
                 "a prompt for a session at a terminal is typed there, and this one has a control character ({:#04x}), \
@@ -86,6 +88,8 @@ impl Terminal for Claude {
             ));
         }
         let mut out = String::with_capacity(prompt.len());
+        // Claude Code takes such a one out of its box, and of some of them asks to look the prompt over again: it then stands
+        // there, and the next is typed behind it ([[RUN-20261229-4d9kmr]]).
         for c in prompt.chars() {
             // What joins the parts of an emoji or the letters of a word stays.
             let joins = matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0020}'..='\u{e007f}');
@@ -100,14 +104,6 @@ impl Terminal for Claude {
         }
         Ok(out)
     }
-}
-
-/// Whether nobody sees that a character is there. Claude Code takes such a one out of its box, and of some of them
-/// asks to look the prompt over again: it then stands there, and the next is typed behind it ([[RUN-20261229-4d9kmr]]).
-pub(super) fn unseen(c: char) -> bool {
-    matches!(u32::from(c), 0xAD | 0x34F | 0x61C | 0x115F..=0x1160 | 0x17B4..=0x17B5 | 0x180B..=0x180F | 0x200B..=0x200F
-        | 0x2028..=0x202E | 0x2060..=0x206F | 0x3164 | 0xFE00..=0xFE0F | 0xFEFF | 0xFFA0 | 0xFFF0..=0xFFFB
-        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0000..=0xE0FFF)
 }
 
 const MODEL: &str = "ANTHROPIC_MODEL";
@@ -293,6 +289,7 @@ mod tests {
             ("\u{feff}/pl\u{200b}an\u{202e}", "/plan"),
             ("/\u{fe0f}pl\u{200d}an", "/plan"),
             ("a path\\", "a path\\ "),
+            ("one\u{2028}two\u{2029}three", "one\ntwo\nthree"),
             (
                 "👩\u{200d}👧 ❤\u{fe0f} 1\u{fe0f}\u{20e3} क्\u{200d}ष می\u{200c}خ",
                 "👩\u{200d}👧 ❤\u{fe0f} 1\u{fe0f}\u{20e3} क्\u{200d}ष می\u{200c}خ",

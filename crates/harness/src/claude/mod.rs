@@ -119,7 +119,7 @@ impl Harness for Claude {
         if origin == Origin::Bare {
             return Vec::new();
         }
-        let prompt: String = prompt.chars().filter(|c| !keys::unseen(*c)).collect();
+        let prompt: String = prompt.chars().filter(|c| !saarthi_proto::written::unseen(*c)).collect();
         let prompt = prompt.trim();
         let (name, words) = prompt.split_once(char::is_whitespace).unwrap_or((prompt, ""));
         let typed = origin == Origin::Wrapped;

@@ -3,9 +3,9 @@
 
 use tonic::Status;
 
-use crate::control::v2::{CommandsResponse, SlashCommand, failure::Why};
+use crate::control::v2::{CommandKind, CommandsResponse, SlashCommand, failure::Why};
 use crate::failure;
-use crate::written::hidden;
+use crate::written::{hidden, unseen};
 
 /// How many are told, and how many letters of each.
 const MOST: usize = 500;
@@ -18,10 +18,17 @@ fn line(text: &str, most: usize) -> String {
     shown.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").chars().take(most).collect()
 }
 
-/// A name is one word, or there is no such command; the rest is a line each.
-pub fn plain(commands: Vec<SlashCommand>) -> CommandsResponse {
+/// A name is one word in which everything shows, or there is no such command; the rest is a line each. The agent's own are told
+/// however many files a project has.
+pub fn plain(mut commands: Vec<SlashCommand>) -> CommandsResponse {
     let named = |c: &SlashCommand| {
-        let odd = |c: char| c.is_whitespace() || hidden(c) || matches!(c, '/' | '\\' | '"' | '\'' | '`' | '<' | '>');
+        // The last is braille with no dot.
+        let odd = |c: char| {
+            c.is_whitespace()
+                || hidden(c)
+                || unseen(c)
+                || matches!(c, '\u{2800}' | '/' | '\\' | '"' | '\'' | '`' | '<' | '>')
+        };
         !c.name.is_empty() && c.name.chars().count() <= NAME && !c.name.contains(odd)
     };
     let one = |c: SlashCommand| SlashCommand {
@@ -29,6 +36,7 @@ pub fn plain(commands: Vec<SlashCommand>) -> CommandsResponse {
         hint: line(&c.hint, HINT),
         ..c
     };
+    commands.sort_by_key(|c| c.kind() != CommandKind::Agent);
     CommandsResponse {
         commands: commands.into_iter().filter(named).take(MOST).map(one).collect(),
         ..Default::default()
@@ -62,7 +70,21 @@ mod tests {
             hint: format!("{description}{description}"),
             ..Default::default()
         };
-        let odd = ["", "a b", "a\nb", "a/b", "../x", "a\u{202e}b", "a\u{1b}[31m", "'x'", &"x".repeat(101)];
+        let odd = [
+            "",
+            "a b",
+            "a\nb",
+            "a/b",
+            "../x",
+            "a\u{202e}b",
+            "a\u{34f}b",
+            "a\u{fe0f}b",
+            "a\u{200d}b",
+            "a\u{2800}b",
+            "a\u{1b}[31m",
+            "'x'",
+            &"x".repeat(101),
+        ];
         let all = odd.iter().map(|n| of(n, "")).chain([
             of("skill:mine", " two\n lines\u{1b}[31m of\u{202e}\u{200b} it\u{7} "),
             of("नमस्ते", &"long ".repeat(200)),
@@ -73,6 +95,9 @@ mod tests {
         assert_eq!(names, ["skill:mine", "नमस्ते", "mcp__my_notes_of-x__recall"]);
         assert_eq!(told[0].description, "two lines[31m of it");
         assert_eq!((told[1].description.chars().count(), told[1].hint.chars().count()), (200, 100));
-        assert_eq!(plain(vec![of("x", ""); 1000]).commands.len(), 500);
+        let mut many = vec![of("x", ""); 1000];
+        many.push(SlashCommand { kind: CommandKind::Agent.into(), ..of("compact", "") });
+        let told = plain(many).commands;
+        assert_eq!((told.len(), told[0].name.as_str()), (500, "compact"));
     }
 }
