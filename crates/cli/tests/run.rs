@@ -5,6 +5,9 @@
 //! daemon restarts says hello to the new one. Each wrapper starts without `SAARTHI_RUN`, so
 //! the tests run the same from inside a `saarthi run` session.
 
+#[path = "../../node/tests/common/program.rs"]
+mod program;
+
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -325,7 +328,6 @@ fn a_nested_saarthi_run_execs_directly_without_rewrapping() {
 
 /// In the place of Claude Code: at a terminal it waits, and beside that it writes down how it was started and answers as `says`.
 fn stand_in(dir: &std::path::Path, says: &str) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let (file, d) = (dir.join("claude"), dir.display());
     let script = format!(
         r#"#!/bin/sh
@@ -345,8 +347,7 @@ echo '{says}'
 wait
 "#
     );
-    std::fs::write(&file, script).unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write_program(&file, script);
     file
 }
 
