@@ -64,11 +64,12 @@ be written to, of the version that the person has:
    model, in a folder that is made, on an account, in a project, in a profile and with another agent; sends a message; forks here and to the
    other machine; ends and resumes; allows and answers. It stops at the first step that ends the app or does not come to its end.
    Then it unfolds the phone and folds it again with each sheet up, with a request that waits and with the keyboard, also while they still move: up to 0.32.0 that ended the app wherever a page had a sheet up, and
-   nobody had tried it. `--shells <prompt>` is one at which the stand-in leaves commands running.
+   nobody had tried it. `--shells <prompt>` is one at which the stand-in leaves commands running, and `--command <name>` one of the commands that it
+   answers `initialize` with, for the menu at a slash.
 4. The filters, the page of models and the machines by hand. What the emulator could not try, a real claude for one, is said with the build.
 
 A build that names what Compose makes, the dusk one, is counted as well: `ADB="adb -s <emulator>" python3 android/counts.py <package> --session <title> --sheet <a line of it that opens one>`. It goes to and fro between two tabs, the form of a new session and that session's
-sheets, and fails if a touch makes or measures anew what was there (ADR-0118). It takes no time, so it holds on every machine; what a phone needs for its first frame after a rest only the phone can say.
+sheets, and the menu at a slash up and down, and fails if a touch makes or measures anew what was there (ADR-0118). It takes no time, so it holds on every machine; what a phone needs for its first frame after a rest only the phone can say.
 
 An app that was put on with `adb install` runs uncompiled until the phone has had a night on its charger, and stutters more than it will. To
 judge it, open it once, close it, and then `adb shell cmd package compile -m speed-profile -f <package>`.

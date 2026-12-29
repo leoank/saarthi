@@ -6,7 +6,8 @@ its end.
 
 `ADB` is the adb to call ("adb -s emulator-5554"). The app has joined a hub that may be written to, with two machines, and
 is on its first tab. What asks is played by a stand-in for claude: --asks is a prompt at which it wants to run a command,
---question one at which it asks which of its --answers is right, --shells one at which it leaves commands running.
+--question one at which it asks which of its --answers is right, --shells one at which it leaves commands running, and --command
+one of several commands that it says a session takes.
 
 The last steps unfold the phone and fold it again with each sheet up, and while it still moves (`wm size`).
 """
@@ -14,7 +15,7 @@ import argparse, os, re, shlex, subprocess, sys, time
 
 a = argparse.ArgumentParser()
 a.add_argument("package")
-for name in "machine", "other", "account", "project", "profile", "asks", "question", "answer", "shells":
+for name in "machine", "other", "account", "project", "profile", "asks", "question", "answer", "shells", "command":
     a.add_argument("--" + name)
 a.add_argument("--agent", action="append", default=[], help="another agent to start, idle")
 a.add_argument("--from", dest="first", default="", help="the step to begin at")
@@ -151,6 +152,54 @@ def message():
     find("You said: Say it once more", wait=15)
 
 
+def box():
+    """What is written on the session's line."""
+    adb("shell", "uiautomator dump /sdcard/trial.xml")
+    return "".join(re.findall(r'<node [^>]* text="([^"]*)"[^>]*EditText', adb("shell", "cat /sdcard/trial.xml")))
+
+
+def typing():
+    return "mInputShown=true" in adb("shell", "dumpsys input_method")
+
+
+def expect(what, is_):
+    if not is_:
+        raise SystemExit(f"FAILED at {step}: {what}, but the line has {box()!r} and there are {[s[0] for s in screen()]}")
+
+
+def command():
+    """The menu at a slash: it narrows, a touch puts one on the line, and what closes it leaves the words and the keyboard."""
+    form(), begin()
+    name = "/" + A.command
+    listed = lambda: sum(s[0].startswith("/") and " " not in s[0] and s[0] != box() for s in screen())
+    tap("what next?")
+    write("/")
+    time.sleep(2)
+    expect("several commands", listed() > 1 and typing())
+    write(A.command[:3])
+    tap(name)
+    expect("it is on the line", box().strip() == name and typing())
+    adb("shell", "input keyevent 123; input keyevent " + "67 " * (len(name) + 1))  # taken back
+    write("/")
+    time.sleep(2)
+    adb("shell", "input keyevent 4")
+    time.sleep(1)
+    expect("back closes the menu alone", box() == "/" and typing() and not listed())
+    write("zzz")
+    expect("it stays closed", box() == "/zzz" and not listed())
+    adb("shell", "input keyevent " + "67 " * 4)
+    write("/zzz")
+    find("No command has that in its name.")
+    adb("shell", "input keyevent " + "67 " * 3)
+    time.sleep(1)
+    for yes in (True, False) * 3:
+        unfold(yes)
+        time.sleep(0.5)
+    time.sleep(1)
+    expect("it is there after folding", listed() > 1)
+    adb("shell", "input keyevent 4")
+
+
 def allow():
     form(), begin(A.asks, then="allow")
     tap("allow")
@@ -280,7 +329,10 @@ if A.project:
 if A.profile and A.account:  # a sandbox wants one
     STEPS.append(("in a profile", lambda: (form(), pick("account", A.account), pick("runs as", A.profile), begin("Count the words"))))
 STEPS += [("agent " + g, lambda g=g: (form(), pick("agent", g), begin(), form(), pick("agent", "claude"), begin())) for g in A.agent]
-STEPS += [("a message", message), ("a fork here", lambda: fork(A.machine))]
+STEPS.append(("a message", message))
+if A.command:
+    STEPS.append(("a slash", command))
+STEPS += [("a fork here", lambda: fork(A.machine))]
 if A.other:
     STEPS.append(("a fork to the other machine", lambda: fork(A.other)))
 STEPS.append(("ended and resumed", end_and_resume))
