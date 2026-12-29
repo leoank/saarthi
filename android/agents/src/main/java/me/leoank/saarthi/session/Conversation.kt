@@ -28,6 +28,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -120,7 +122,6 @@ internal fun Conversation(
     // Follow new items while the person stays at the end. Any scroll that is not ours decides otherwise, by a
     // finger, a wheel or a screen reader: once it settles, follow again if it ended at the bottom, else stop
     // until they come back down or go to the end; and so does opening something in it.
-    val atBottom by remember { derivedStateOf { !list.canScrollForward } }
     val following = remember { Following() }
     var ours by remember { mutableIntStateOf(0) }
     suspend fun move(how: suspend () -> Unit) {
@@ -137,7 +138,6 @@ internal fun Conversation(
     // Again when the room for it changes, as with the keyboard or a taller pane under it: the end
     // stays in sight. Never under a finger: what arrives while the person drags would pull the
     // page back from under it.
-    val room by remember { derivedStateOf { list.layoutInfo.viewportSize.height } }
     suspend fun follow() {
         val held = list.isScrollInProgress && ours == 0
         if (rows.size + sent.size > 0 && following.on && !held && !searching) move { list.scrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE) }
@@ -150,9 +150,11 @@ internal fun Conversation(
         laid[1] = version
         if (rows.size + sent.size > 0 && following.on && !searching && !(list.isScrollInProgress && ours == 0)) list.requestScrollToItem(rows.size + sent.size - 1, Int.MAX_VALUE)
     }
-    LaunchedEffect(room) { follow() }
+    // Asked beside the page: it is another in each frame of the keyboard.
+    val follows by rememberUpdatedState<suspend () -> Unit> { follow() }
+    LaunchedEffect(list) { snapshotFlow { list.layoutInfo.viewportSize.height }.collectLatest { follows() } }
     // And when what is there grows, as a photo does once it is read.
-    LaunchedEffect(atBottom) { if (!atBottom) follow() }
+    LaunchedEffect(list) { snapshotFlow { list.canScrollForward }.collectLatest { if (it) follows() } }
     // What is gone to stands under the line that keeps the last prompt at the head.
     val overHead = with(LocalDensity.current) { (TURN * grown).roundToPx() }
     // Search in the session: every entry whose text has the words, oldest first; the one
@@ -187,13 +189,11 @@ internal fun Conversation(
         derivedStateOf { list.layoutInfo.visibleItemsInfo.let { v -> if (v.isEmpty()) IntRange.EMPTY else v.first().index..v.last().index } }
     }
     // What stands under the conversation says whose steps they are, and has the way to its end.
-    val foot by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
-    LaunchedEffect(foot, version) { reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart }
+    LaunchedEffect(version) { snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index }.collect { foot -> reading.turn = rows.getOrNull((foot ?: rows.size).coerceAtMost(rows.size - 1))?.turnStart } }
     // The ways through the talk: to where a turn begins, the one that is read first, and on from there
     // when it is touched again before the page has come to rest.
-    val away = !atBottom && rows.size > 0
     var aim by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(away, version) {
+    LaunchedEffect(version) {
         fun go(to: Int?) {
             following.on = to == null
             aim = to
@@ -202,7 +202,7 @@ internal fun Conversation(
                 aim = null
             }
         }
-        reading.ways = if (!away) null else Ways(
+        val ways = Ways(
             before = {
                 val from = aim ?: (list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset > 0) 1 else 0)
                 go(turns.lastOrNull { it.row.toInt() < from }?.row?.toInt() ?: 0)
@@ -213,6 +213,8 @@ internal fun Conversation(
             },
             end = { go(null) },
         )
+        // It is not away from its end for the one frame in which that is gone to again.
+        snapshotFlow { list.canScrollForward && rows.size > 0 }.collectLatest { away -> if (away) withFrameNanos { }; reading.ways = if (away) ways else null }
     }
     // The place in the conversation is the lit leaf in the page's upper border, read as it is drawn.
     val whereabouts = LocalWhereabouts.current
@@ -316,7 +318,7 @@ internal fun Conversation(
         if (prompts.size >= 3 && (list.canScrollBackward || list.canScrollForward)) {
             PromptMap(
                 prompts,
-                inView,
+                { inView },
                 jump = { row -> following.on = false; scope.launch { move { list.animateScrollToItem(row - 1) } } },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 56.dp),
             )
@@ -360,7 +362,7 @@ private fun isStep(row: Row): Boolean = row.kind == RowKind.SHOWN && row.item.ro
 /** The person's prompts as ticks down the right edge, those on screen bright: a touch or a
  *  drag shows the nearest prompt beside it, and letting go scrolls there. */
 @Composable
-private fun PromptMap(prompts: List<Pair<Int, String>>, inView: IntRange, jump: (Int) -> Unit, modifier: Modifier) {
+private fun PromptMap(prompts: List<Pair<Int, String>>, inView: () -> IntRange, jump: (Int) -> Unit, modifier: Modifier) {
     var touched by remember { mutableStateOf<Int?>(null) }
     val p = paint
     val bright = p.textSoft
@@ -394,9 +396,10 @@ private fun PromptMap(prompts: List<Pair<Int, String>>, inView: IntRange, jump: 
                     }
                 }
                 .drawBehind {
+                    val seen = inView()
                     prompts.forEachIndexed { k, (row, _) ->
                         val y = size.height * at(k)
-                        val lit = row in inView
+                        val lit = row in seen
                         drawLine(
                             if (lit) bright else dim,
                             start = Offset(size.width - 16.dp.toPx(), y),

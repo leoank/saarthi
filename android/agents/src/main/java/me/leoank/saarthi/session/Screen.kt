@@ -146,10 +146,13 @@ fun SessionScreen(
     // A question its transcript shows open that the hub no longer holds (phase items 26 and 27).
     val open by remember(v) { derivedStateOf { v.version; v.view.openQuestion() } }
     // With little height a request takes what else is there.
-    val tight = (asking != null || open.isNotEmpty()) && tight()
+    val narrow = tightly()
+    val asks = asking != null || open.isNotEmpty()
+    val tight by remember(asks, narrow) { derivedStateOf { asks && narrow.value } }
+    val low = lowly()
     // And so does the menu at a slash, unfolded too.
     val little = short()
-    val tightly by remember(little, slash) { derivedStateOf { little && slash.open } }
+    val tightly by remember(little, slash) { derivedStateOf { little.value && slash.open } }
     // A prompt that is to take the place of what is on the line.
     var instead by remember { mutableStateOf<String?>(null) }
 
@@ -211,7 +214,7 @@ fun SessionScreen(
                 Notices(snackbar, Modifier.align(Alignment.TopCenter))
             }
             val rise = rememberRise()
-            if (!ended) Column(Modifier.within(if (low() || asking != null && model.reply(asking.id).grown) 1f else 0.75f).rises(rise, asking?.id ?: open.firstOrNull()?.question, s.busy, slash.pane).rim(asks = waiting.isNotEmpty() || open.isNotEmpty()).held(rise)) {
+            if (!ended) Column(Modifier.atMost { if (low.value || asking != null && model.reply(asking.id).grown) 1f else 0.75f }.rises(rise, asking?.id ?: open.firstOrNull()?.question, s.busy, slash.pane).rim(asks = waiting.isNotEmpty() || open.isNotEmpty()).held(rise)) {
                 // What waits on the person stands over the line, not in the scroll, in the height that is left.
                 val settling = remember { Settling(SystemClock::uptimeMillis) }
                 settling.show(waiting.map { it.id } + asking?.id.orEmpty())
@@ -457,8 +460,8 @@ private fun Backs(what: () -> Boolean, back: () -> Unit) = OnBack(what(), back)
 private fun NodeInfo.takes(s: SessionInfo) = connected && spawnRoots.isNotEmpty() && (app.isEmpty() || id == s.nodeId)
 
 /** At most a [part] of the height that is left: what was said before a request stays in sight over it. */
-private fun Modifier.within(part: Float) = layout { m, c ->
-    val pane = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight * part).toInt()))
+private fun Modifier.atMost(part: () -> Float) = layout { m, c ->
+    val pane = m.measure(c.copy(minHeight = 0, maxHeight = (c.maxHeight * part()).toInt()))
     layout(pane.width, pane.height) { pane.place(0, 0) }
 }
 
@@ -483,7 +486,7 @@ private fun Head(title: String, where: String, machine: String, others: Int, off
     val folds = lines.size > 1 && lines.size + (if (quota != null) 1 else 0) + (if (lost != null) 1 else 0) >= 3
     var unfolded by rememberSaveable { mutableStateOf(false) }
     // Opened it may be higher than large letters leave room for.
-    Box(if (folds && unfolded) Modifier.within(0.5f).verticalScroll(rememberScrollState()) else Modifier) {
+    Box(if (folds && unfolded) Modifier.atMost { 0.5f }.verticalScroll(rememberScrollState()) else Modifier) {
         // 80 and 100 on the page, whose content begins 46 down. The titles stop before the seal.
         Lines(Modifier.press("About this session, and what it can be asked", onClick = more), foot = if (folds && !tight) 19.dp else 13.dp, hang = true) {
             Line(Modifier.step(34.dp), sign = { GlyphSign("back", p.text) }) { Words(title, Modifier.padding(end = 33.dp).titleOf(page), strong = true, lines = if (!tight && (enlarged || LocalNarrow.current)) 2 else 1) }

@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -180,27 +181,33 @@ private fun OwnWords(text: String, onText: (String) -> Unit, hint: String, send:
 }
 
 /** Whether less height than [most] is left over the keyboard, in dp of the letters' size: what a request may take of a session's screen goes by it.
- *  Only the answer is told: the height is another in each frame in which the keyboard comes, and the whole screen would be made anew with it. */
+ *  Only the answer is told: the height is another in each frame in which the keyboard comes, and the whole screen would be made anew with it. And it
+ *  is asked for where it is needed, as it turns while the keyboard is on its way. */
 @Composable
-private fun under(most: Int): Boolean {
+private fun under(most: Int): State<Boolean> {
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize.height
     val ime = WindowInsets.ime
-    val little by remember(density, window, most) { derivedStateOf { with(density) { (window - ime.getBottom(this)).toDp().value / fontScale } < most } }
-    return little
+    return remember(density, window, most) { derivedStateOf { with(density) { (window - ime.getBottom(this)).toDp().value / fontScale } < most } }
 }
 
 /** Little: what allows and what denies stand beside each other, and the request may take all of it. */
 @Composable
-internal fun low(): Boolean = under(640)
+internal fun low(): Boolean = lowly().value
+
+@Composable
+internal fun lowly(): State<Boolean> = under(640)
 
 /** So little, with large letters, that all steps aside but what is asked, its answers and the line. */
 @Composable
-internal fun tight(): Boolean = under(450)
+internal fun tight(): Boolean = tightly().value
+
+@Composable
+internal fun tightly(): State<Boolean> = under(450)
 
 /** So little that a menu over the line has the head's room too: an unfolded phone with its keyboard. */
 @Composable
-internal fun short(): Boolean = under(560)
+internal fun short(): State<Boolean> = under(560)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
