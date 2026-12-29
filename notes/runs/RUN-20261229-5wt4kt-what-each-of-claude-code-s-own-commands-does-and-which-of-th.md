@@ -43,6 +43,8 @@ script: spikes/57-commands/own.sh           # executable that re-creates this ru
 | the texts for the model, `/review` to `/verify` | a turn, and nothing before it |
 | `CronCreate` with `/config verbose=true` | a minute later words to the model, and no setting |
 
+**After the last review.** The 97 are two kinds now: 11 that do something of the person's without a terminal too, and the rest, which do so at a terminal alone; `/btw`, `/cost`, `/stats`, `/usage`, which leave a panel open there, and `/agents`, whose menu there was not looked at, went to those. `/restart` was put to the list from the program's texts, and was not run. `/color` and `/rename x` were tried at a terminal: a line, and no panel. `/auto-mode-setup` was read: it saves rules of a file into the settings.
+
 **The menu.** `/dir` is `/add-dir`, `/style` is `/output-style`, `/slack` as above; `/bindings`, `/lout`, `/gout` have lines in it and are unknown on Enter. A command of the person's or the project's named `/log`, `/expo`, `/them`, `/des` is first in it and runs.
 
 **Two by one name.** `/compact`, `/tasks`, `/review`, `/context`, `/export` of a project or of the person's ran before Claude Code's own, at a terminal and headless, and the person's before the project's. `initialize` lists the one that runs.

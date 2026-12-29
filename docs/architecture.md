@@ -584,7 +584,7 @@ an entity set that follows nodes, sessions, accounts and people.
 A prompt that is a command of its harness's own is asked for what that switches too, wherever a prompt comes in:
 `Harness::switches` says whether it is the model (`SetModel`) or the mode (`SetPermissionMode`, and what the switch to that
 mode asks), so the hub has no names of commands. One that is done as
-the person themselves, `!` at a terminal and every command of Claude Code's own that is not known to be harmless (`claude/own.rs`), takes `ActAsPerson`, which the default gives to the session's own person alone (ADR-0120).
+the person themselves, `!` at a terminal and every command of Claude Code's own that is not known to be harmless there or, without a terminal, one of the few that do something (`claude/own.rs`), takes `ActAsPerson`, which the default gives to the session's own person alone (ADR-0120).
 A start or a fork that begins with one is refused ([[RUN-20261229-393mam]]).
 
 - What a node calls a session, a request or a shell is an id (`saarthi_proto::ids`: letters, digits, `_` and `-`,

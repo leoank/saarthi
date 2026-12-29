@@ -693,12 +693,12 @@ fn came_to_be(session: &Session) -> Origin {
 /// A start names its model and its mode itself, by which it is allowed or not: no first prompt switches them, and none
 /// acts as the person whom the session is not yet of (ADR-0120).
 pub(crate) fn switches_nothing(harness: &str, prompt: &str) -> Result<(), Status> {
-    let switches = saarthi_harness::named(harness).is_some_and(|h| !h.switches(prompt, Origin::Spawned).is_empty());
-    match switches {
-        true => Err(Status::invalid_argument(
-            "a session does not begin with a command that switches its model, its effort or its mode, or does more \
-             than work on its conversation: name the first three in the start, or send it once the session is there",
-        )),
-        false => Ok(()),
-    }
+    let switches = saarthi_harness::named(harness).map(|h| h.switches(prompt, Origin::Spawned)).unwrap_or_default();
+    let Some(first) = switches.into_iter().max_by_key(|s| matches!(s, Switch::Person(_))) else { return Ok(()) };
+    let name = prompt.split_whitespace().next().unwrap_or_default();
+    Err(Status::invalid_argument(match first {
+        Switch::Model => format!("no session begins with `{name}`: name its model and effort in the start"),
+        Switch::Mode(_) => format!("no session begins with `{name}`: name its mode in the start"),
+        Switch::Person(does) => format!("{does}, so no session begins with it: send it once the session is there"),
+    }))
 }

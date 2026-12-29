@@ -1433,7 +1433,14 @@ async fn a_prompt_that_acts_as_the_person_is_taken_from_the_person_alone() {
     h.over(&below).await;
     hers(send(&a, &below, "/config verbose=true", Now).await.unwrap_err());
     let e = h.asks(&a, async |c| c.sessions().start(h.there("/config verbose=true")).await).await.unwrap_err();
-    assert!(e.message().contains("does not begin with a command"), "{e:?}");
+    assert!(e.message().contains("`/config` writes the settings"), "{e:?}");
+    assert!(e.message().contains("so no session begins with it"), "{e:?}");
+    // A project's own command by a name that does nothing without a terminal is a prompt, for whoever sends it or begins with it.
+    let names = h.asks(&a, async |c| c.sessions().start(h.there("/changelog for 1.2")).await).await.unwrap().session;
+    h.over(&names).await;
+    send(&a, &names, "/debug the failing test", Now).await.unwrap();
+    h.over(&names).await;
+    hers(send(&a, &names, "/insights", Now).await.unwrap_err());
     h.ana.session(&below).kill().await.unwrap();
     while h.ana.session(&below).get().await.unwrap().ended_ms == 0 {
         tokio::time::sleep(Duration::from_millis(20)).await;

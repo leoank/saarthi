@@ -121,7 +121,7 @@ impl Harness for Claude {
     }
 
     /// By the list of its own commands ([`own`]); any other name is a prompt. Typed at a terminal a space before a command is
-    /// nothing, and its menu completes one that is begun. There
+    /// nothing, its menu completes one that is begun, and more of them do something. There
     /// `/config permissionMode=plan` is the mode of the person's every session from then on; headless `/plan` is not
     /// there, and `/config` leaves the mode alone ([[RUN-20261229-393mam]], [[RUN-20261229-4d9kmr]]). What comes by the
     /// mailbox of a session that was started by hand is no command at all.
@@ -160,10 +160,12 @@ impl Harness for Claude {
                 _ => None,
             }));
         }
-        if kinds.contains(&Kind::Person) {
-            out.push(Switch::Person(format!(
-                "`/{name}` is or may become a command of Claude Code's that does more than work on this conversation"
-            )));
+        if kinds.contains(&Kind::Person) || typed && kinds.contains(&Kind::AtTerminal) {
+            let does = match name {
+                "config" | "settings" => "writes the settings of whoever runs the session",
+                _ => "is or may become a command of Claude Code's that does more than work on this conversation",
+            };
+            out.push(Switch::Person(format!("`/{name}` {does}")));
         }
         out
     }
@@ -492,10 +494,16 @@ mod tests {
             ("/set", "", "person"),
             ("/mode", "", "model person"),
             ("/", "", "model plan person"),
-            ("/logout", "person", "person"),
+            ("/logout", "", "person"),
             ("/logo", "", "person"),
-            ("/export out.txt", "person", "person"),
-            ("/plugin marketplace add x/y", "person", "person"),
+            ("/export out.txt", "", "person"),
+            ("/plugin marketplace add x/y", "", "person"),
+            ("/changelog for 1.2", "", "person"),
+            ("/restart", "", "person"),
+            ("/usage", "", "person"),
+            ("/autocompact 200k", "person", "person"),
+            ("/output-style Concise", "person", "person"),
+            ("/insights", "person", "person"),
             ("/slack", "", "person"),
             ("/STYLE", "", "person"),
             ("/logo and more", "", ""),
