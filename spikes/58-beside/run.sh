@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EXP-20261229-7p3mmd: run.sh beside|menu|bare|final. macOS, confined by `sandbox-exec`; `menu` needs tmux. CLAUDE names the program itself.
+# EXP-20261229-7p3mmd: run.sh beside|menu|bare|final|opens. macOS, confined by `sandbox-exec`; `menu` and `opens` need tmux. CLAUDE names the program itself.
 set -euo pipefail
 cd "$(dirname "$0")"
 export YAJNA_RUN_DIR="${YAJNA_RUN_DIR:-$(mktemp -d)}"

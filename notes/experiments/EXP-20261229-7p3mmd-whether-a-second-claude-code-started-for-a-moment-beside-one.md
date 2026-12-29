@@ -67,5 +67,7 @@ Draft, for the owner to approve. It holds, with more to switch off than was thou
 - **H9 was wrong in what matters**: `apiKeyHelper` runs though there is a token, and with Bedrock or telemetry three more helpers do. An empty `apiKeyHelper` and four variables at `0` in our settings keep them all away.
 - H10 held: without a token of its own it would use up a refresh token.
 - H12 held.
+- H14 held for `/config`, `/model`, `/mcp`, `/effort` and `/fast`; `/usage`, `/autocompact` and `/goal` open one as well and are `waiting` too, `/output-style`, `/btw` and `/list-agents` none.
+- H15: there was no panel in which the session was `idle`, so its first half was not met. An interrupt closes all but `/config`, which wants two.
 
 What can go wrong with it: Claude Code drops all of `--settings` without a word when it does not take one of them. A version that no longer takes an empty `apiKeyHelper` would run everybody's hooks at each opening of the menu. The hooks announce themselves on its stream before the answer, so the node can see it, and a test with the real program must look for it at each new version.
