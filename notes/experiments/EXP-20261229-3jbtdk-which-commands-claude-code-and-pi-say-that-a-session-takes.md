@@ -44,10 +44,14 @@ Added after the first run and before the second. H4 was wrong: it is answered at
 - H12. Of Claude's own commands in the list some answer that they are for a terminal, or do nothing here. Sent one by one, each ends its turn right.
 - H13. An MCP prompt of a server whose name has a dot or a blank is `mcp__` and the name with `_` in their place, by which it is called.
 
+Added after the second run and before the third. H10 was wrong: all four followed, the one that was never asked too. What is left that set that session apart is that it was asked in the middle of a turn, or chance.
+- H14. It was chance, or the moment at which the folders were made: sessions that are asked in the middle of a turn have an added skill as those that are not. If not, asking in a turn does harm, and is not to be done.
+- H15. A prompt of a server with an odd name is missing in `initialize` for the moment at which it was asked, and is there a second later.
+
 **What the building rests on**: that a list with descriptions can be had of a running Claude Code without a change to the session (H1 with H3, or H4 being wrong), and of Pi at any time (H8). If H1 fails the menu has names alone for Claude Code.
 
 ## Plan
-`spikes/57-commands`: `claude.py` and `pi.py`, each agent confined with a home of its own and the stand-in for the model, as in `spikes/56-slash`, started as the node starts it. `more.py` is the second run. `mcp.py` is a server with one prompt that can be told to be late.
+`spikes/57-commands`: `claude.py` and `pi.py`, each agent confined with a home of its own and the stand-in for the model, as in `spikes/56-slash`, started as the node starts it. `more.py` is the second run, `turn.py` the third. `mcp.py` is a server with one prompt that can be told to be late.
 
 ## Success criteria
 For each of (a) to (e) the answer whole, and for (b) the stream and the record with and without the question side by side.
