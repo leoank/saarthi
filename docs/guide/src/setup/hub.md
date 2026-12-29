@@ -646,4 +646,4 @@ while the hub was stopped, for the way back. Hub and nodes need not go together.
 other goes on as before, without what is new, and the log on both sides says which it is. Nodes reconnect on their own within seconds and re-send anything
 the hub had not acknowledged; the app reconnects by itself.
 
-**From 0.30 to 0.31**, and back, is on [a page of its own](to-0.31.md): what you will notice, what to look at first, and the order. So is [the way from 0.31 to 0.32 and back](to-0.32.md).
+**From 0.30 to 0.31**, and back, is on [a page of its own](to-0.31.md): what you will notice, what to look at first, and the order. So are [the way from 0.31 to 0.32 and back](to-0.32.md) and [from 0.32 to 0.33](to-0.33.md).
