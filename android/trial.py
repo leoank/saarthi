@@ -169,7 +169,7 @@ def expect(what, is_):
 
 def command():
     """The menu at a slash: it narrows, a touch puts one on the line, and what closes it leaves the words and the keyboard."""
-    form(), begin()
+    form(), begin("Count the words")  # an empty one could not be forked in the next step
     name = "/" + A.command
     listed = lambda: sum(s[0].startswith("/") and " " not in s[0] and s[0] != box() for s in screen())
     tap("what next?")
