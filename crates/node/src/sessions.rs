@@ -55,6 +55,8 @@ pub struct Sessions {
     harnesses: Vec<Runs>,
     ask_claude: Option<AskClaude>,
     no_claude: std::sync::Mutex<Option<String>>,
+    /// Whether that was found out once, one way or the other.
+    claude_known: AtomicBool,
     looking: Mutex<()>,
     /// How often a program was asked for that starts one of them, and answered.
     answered: watch::Sender<u64>,
@@ -203,6 +205,7 @@ impl Sessions {
             harnesses: vec![Runs { harness: Arc::new(Claude), apart: None }],
             ask_claude: None,
             no_claude: Default::default(),
+            claude_known: Default::default(),
             looking: Default::default(),
             begun: Default::default(),
         }
@@ -252,6 +255,7 @@ impl Sessions {
         let Some(ask) = &self.ask_claude else { return };
         let _one = self.looking.lock().await;
         let Some(is_there) = ask().await else { return };
+        self.claude_known.store(true, Ordering::SeqCst);
         let was = std::mem::replace(&mut *self.no_claude.lock().expect("not poisoned"), is_there.clone().err());
         if was != is_there.clone().err() {
             tracing::info!("sessions of claude-code: {}", is_there.err().unwrap_or("they can be started".into()));
@@ -342,8 +346,24 @@ impl Sessions {
         }
     }
 
+    /// Waits for what a node that has just begun is finding out, or asks once more where that could not be told. When it takes
+    /// too long Claude Code is taken to be there.
+    async fn first_look(&self) {
+        let known = || self.claude_known.load(Ordering::SeqCst) || self.ask_claude.is_none();
+        let look = async {
+            drop(self.looking.lock().await);
+            if !known() {
+                self.look_for_claude().await;
+            }
+        };
+        if !known() {
+            let _ = tokio::time::timeout(ANSWERS_IN, look).await;
+        }
+    }
+
     /// Claude Code, unless there is none, for which it is asked once more. Another agent is never started in its place.
     async fn claude_wanted(&self, claude: Arc<dyn Harness>, name: &str) -> Result<Arc<dyn Harness>, Refusal> {
+        self.first_look().await;
         if self.without_claude().is_none() {
             return Ok(claude);
         }

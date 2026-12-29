@@ -10,8 +10,13 @@ use saarthi_client::On;
 use saarthi_node::node::{Hub, Machine, Node, Options, Tuning};
 
 async fn node(home: &Path, addr: &str) -> Node {
-    // The login shell, which writes down each time that it is asked.
-    let shell = format!("#!/bin/sh\necho >> '{}'\nexec /bin/sh \"$@\"\n", home.join("asked").display());
+    node_by(home, addr, "").await
+}
+
+/// One whose login shell has this in its profile.
+async fn node_by(home: &Path, addr: &str, profile: &str) -> Node {
+    // It writes down each time that it is asked.
+    let shell = format!("#!/bin/sh\necho >> '{}'\n{profile}\nexec /bin/sh \"$@\"\n", home.join("asked").display());
     write_program(home.join("sh"), shell);
     let opts = Options {
         hub: Some(Hub::direct(format!("http://{addr}"), "t-node".to_string())),
@@ -30,7 +35,11 @@ async fn offers(addr: &str, these: &[&str]) {
     let said = async {
         loop {
             let nodes = app(addr).nodes().await.unwrap();
-            let names = nodes.first().map(|n| n.harnesses.iter().map(|h| h.name.clone()).collect::<Vec<_>>());
+            // One that is known and has not linked yet offers nothing either.
+            let names = nodes
+                .first()
+                .filter(|n| n.connected)
+                .map(|n| n.harnesses.iter().map(|h| h.name.clone()).collect::<Vec<_>>());
             last.clone_from(&names);
             if names.is_some_and(|n| n == these) {
                 return;
@@ -72,6 +81,21 @@ async fn an_agent_that_comes_or_goes_while_the_node_runs_is_offered_or_not() {
     std::fs::remove_file(home.join("claude")).unwrap();
     app(&addr).start(on()).prompt("go").await.unwrap();
     offers(&addr, &["pi"]).await;
+    drop(node);
+}
+
+/// A node is there before its login shell has said what the machine has: a start that comes in between waits for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_as_the_node_has_just_begun_waits_until_it_is_known_whether_there_is_a_claude() {
+    let (_tmp, home) = common::folder();
+    std::fs::remove_file(home.join("claude")).unwrap();
+    let (_hub, addr) = HubProc::start(&home.join("hub.db"), "127.0.0.1:0");
+    let node = node_by(&home, &addr, "sleep 1").await;
+    common::linked(&app(&addr)).await;
+    let start = app(&addr).start(On::node("test-node").dir(home.to_string_lossy())).prompt("go");
+    let why = start.await.map(|_| ()).unwrap_err().to_string();
+    assert!(why.contains("there is no ") && why.contains("on this machine"), "{why}");
+    assert!(app(&addr).sessions(Default::default()).await.unwrap().is_empty());
     drop(node);
 }
 
