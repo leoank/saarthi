@@ -32,7 +32,10 @@ const KEPT: usize = 2000;
 /// A first open's stored items show at once when the stream has been quiet this long, so a
 /// list lands at the end instead of scrolling through the history as it arrives.
 const QUIET: Duration = Duration::from_millis(150);
-/// What one that was held already missed since comes at once as well, after this at the latest: it may be one that writes without a pause.
+/// What one that was held already missed since comes at once as well, when it has come: what was missed comes in thousands of events a
+/// second and what is said now in tens, so it is over after two looks with no more than so many each. After the last at the latest.
+const LOOK: Duration = Duration::from_millis(50);
+const RUSH: u64 = 10;
 const CATCHES_UP: Duration = Duration::from_millis(1500);
 
 /// A prompt sent from this client, shown until it is in the session's events.
@@ -59,6 +62,39 @@ pub trait OpenedListener: Send + Sync {
     fn on_error(&self, message: String);
 }
 
+/// What a stream says beside the talk: of each only the last counts.
+#[derive(Default)]
+struct Latest {
+    usage: Option<Vec<ModelTotals>>,
+    context: Option<ContextUsage>,
+    queue: Option<Vec<QueuedPrompt>>,
+    model: Option<ModelInUse>,
+}
+
+impl Latest {
+    fn then(&mut self, next: Self) {
+        self.usage = next.usage.or(self.usage.take());
+        self.context = next.context.or(self.context.take());
+        self.queue = next.queue.or(self.queue.take());
+        self.model = next.model.or(self.model.take());
+    }
+
+    fn tell(self, listener: &dyn OpenedListener) {
+        if let Some(usage) = self.usage {
+            listener.on_usage(usage);
+        }
+        if let Some(context) = self.context {
+            listener.on_context(context);
+        }
+        if let Some(queue) = self.queue {
+            listener.on_queue(queue);
+        }
+        if let Some(model) = self.model {
+            listener.on_model(model);
+        }
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     last_seq: u64,
@@ -78,6 +114,10 @@ struct Inner {
     loading: bool,
     /// One that was held gathers what it missed, for as long; what is there of it stays to be read, and older pages may come.
     catching_up: bool,
+    /// What else is to be told, as it stands after all that was gathered.
+    latest: Latest,
+    /// The stream has begun to come.
+    heard: bool,
     /// Something came that the client was not told of.
     untold: bool,
     older_before: Option<u64>,
@@ -153,31 +193,24 @@ impl Feed {
         }
         let heard = i.conversation.push(&e);
         i.last_seq = e.seq;
+        i.heard = true;
         if let Some(usage) = &heard.usage {
             i.usage.clone_from(usage);
         }
         i.echo(&heard.items);
         let new = !heard.items.is_empty() || !heard.agents.is_empty();
-        let changed = new && !i.loading && !i.catching_up;
+        let gathers = i.loading || i.catching_up;
+        let changed = new && !gathers;
         i.untold |= new && !changed;
         i.agents.extend(heard.agents.into_iter().map(|a| (a.id.clone(), a)));
         i.pending.extend(heard.items);
+        i.latest.then(Latest { usage: heard.usage, context: heard.context, queue: heard.queue, model: heard.model });
+        let latest = if gathers { Latest::default() } else { std::mem::take(&mut i.latest) };
         drop(i);
         if changed {
             self.listener.on_changed();
         }
-        if let Some(usage) = heard.usage {
-            self.listener.on_usage(usage);
-        }
-        if let Some(context) = heard.context {
-            self.listener.on_context(context);
-        }
-        if let Some(queue) = heard.queue {
-            self.listener.on_queue(queue);
-        }
-        if let Some(model) = heard.model {
-            self.listener.on_model(model);
-        }
+        latest.tell(&*self.listener);
     }
 }
 
@@ -262,6 +295,7 @@ impl OpenedSession {
             i.stream = None;
             i.loading = i.last_seq == 0;
             i.catching_up = !i.loading;
+            i.heard = false;
             if i.loading {
                 i.pending.clear();
             }
@@ -270,21 +304,30 @@ impl OpenedSession {
         let (gathered, tells) = (self.inner.clone(), listener.clone());
         let since = tokio::time::Instant::now();
         tokio::spawn(async move {
-            let mut seen = usize::MAX;
+            let (mut seen, mut calm) = (usize::MAX, 0);
+            let mut at = at.seq;
             loop {
-                tokio::time::sleep(QUIET).await;
+                tokio::time::sleep(if at == 0 { QUIET } else { LOOK }).await;
                 let mut i = gathered.lock().unwrap();
                 if !i.loading && !i.catching_up {
                     return;
                 }
-                if i.pending.len() == seen || i.catching_up && since.elapsed() >= CATCHES_UP {
+                let over = if i.loading {
+                    i.pending.len() == seen
+                } else {
+                    calm = if i.heard && i.last_seq.saturating_sub(at) <= RUSH { calm + 1 } else { 0 };
+                    at = i.last_seq;
+                    calm == 2 || since.elapsed() >= CATCHES_UP
+                };
+                if over {
                     let tell = i.loading || i.untold;
                     (i.loading, i.catching_up, i.untold) = (false, false, false);
+                    let latest = std::mem::take(&mut i.latest);
                     drop(i);
                     if tell {
                         tells.on_changed();
                     }
-                    return;
+                    return latest.tell(&*tells);
                 }
                 seen = i.pending.len();
             }
@@ -602,6 +645,13 @@ mod tests {
         }
         assert_eq!((s.apply(), s.view.rows(0, 9)[0].item.text.as_str()), (1, "one"));
         assert!(s.inner.lock().unwrap().untold);
+        // Its tokens and the like are told once as well, as they are after all of it.
+        for output in [10, 20] {
+            let usage = Usage { message: "x".into(), model: "m".into(), output, ..Default::default() };
+            feed.on_event(event(10, vec![Body::Usage(usage)]));
+        }
+        let told = s.inner.lock().unwrap().latest.usage.clone().unwrap();
+        assert_eq!(told, s.usage(), "of all of it");
         s.inner.lock().unwrap().catching_up = false;
         s.apply();
         assert_eq!(s.view.items_len(), 9);
