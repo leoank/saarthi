@@ -316,6 +316,12 @@ impl State {
         }
         let was = self.request_here();
         self.live.apply(change);
+        // What needs the person goes first, and once that is answered no key is for a menu that nobody sees come.
+        if let Some(sc) = &self.screen
+            && self.waiting().iter().any(|p| p.session_id == sc.session)
+        {
+            self.menu = None;
+        }
         self.clamp();
         if self.request_here().is_some_and(|now| Some(now) != was) {
             self.slipped = Some(Instant::now());

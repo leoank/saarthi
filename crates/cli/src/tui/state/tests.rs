@@ -1741,7 +1741,7 @@ fn a_list_that_is_on_its_way_or_that_nobody_has_changes_no_key() {
 }
 
 #[test]
-fn the_menu_goes_when_something_needs_the_person_and_comes_with_nothing_but_a_key() {
+fn the_menu_goes_when_something_needs_the_person_and_comes_by_a_key_alone() {
     let mut s = with_a_box();
     slash(&mut s, "/com");
     s.key(Key::Down);
@@ -1751,7 +1751,13 @@ fn the_menu_goes_when_something_needs_the_person_and_comes_with_nothing_but_a_ke
     s.key(Key::Down);
     assert_ne!(s.screen.as_ref().unwrap().choice, cursor, "the key is for what is asked");
     s.apply(Change::PendingClosed { pending_id: "p1".into() });
-    assert_eq!(s.boxed().text, "/com");
+    assert_eq!(
+        (s.boxed().text.as_str(), names(&s)),
+        ("/com", None),
+        "it does not come under a key that was for the answer"
+    );
+    slash(&mut s, "p");
+    assert_eq!(names(&s).unwrap().len(), 2);
     // A prompt that was not taken stands in the box again, and no menu over it.
     let mut s = with_a_box();
     slash(&mut s, "/xyz");
