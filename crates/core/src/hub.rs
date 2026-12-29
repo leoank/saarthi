@@ -12,10 +12,10 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 use tonic::{Response, Status};
 
 use crate::folders::{FolderInfo, Trusted};
-use crate::models;
 use crate::quotas::{self, QuotaInfo, RefusedTurn};
 use crate::sharing::WeekInfo;
 use crate::tailnet::{self, TailnetLogin};
+use crate::{commands, models};
 
 use super::error::{CoreError, error_chain};
 use super::streams::{NotificationListener, ServiceResponse, Subscription, TerminalHandle, TerminalListener};
@@ -259,6 +259,12 @@ impl Hub {
     /// machine before 0.32 has them without that.
     pub async fn tasks(&self, session_id: String) -> Result<Vec<BackgroundTask>, CoreError> {
         Ok(self.hub.session(session_id).tasks().await?.into_iter().map(task).collect())
+    }
+
+    /// Which commands a session takes, for the menu at a `/` in its box ([`crate::commands`]). Asked each time that the menu
+    /// opens, as they change while it runs.
+    pub async fn commands_of(&self, session_id: String) -> Result<commands::CommandList, CoreError> {
+        Ok(self.hub.session(session_id).commands().await?.into())
     }
 
     /// Stops a background shell of a session: a spawned session's at once, another's by asking

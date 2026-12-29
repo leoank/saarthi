@@ -6,6 +6,7 @@
 pub mod agents;
 pub mod asked;
 pub mod code;
+pub mod commands;
 pub mod conversation;
 mod demo;
 pub mod draft;
