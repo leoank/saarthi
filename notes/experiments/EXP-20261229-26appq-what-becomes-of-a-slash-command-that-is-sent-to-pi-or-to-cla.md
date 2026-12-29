@@ -44,8 +44,14 @@ Written on 2026-12-29 before any was tried. Pi 1.11.0, Claude Code 2.1.354. **Re
 
 **What the building rests on**: H2, and that a command can be told from a prompt by what the agent itself lists (`get_commands`, `init`'s `slash_commands`), as a list of ours is out of date with the next version.
 
+Added on 2026-12-29, before the run that is for it: a template of Pi's that was sent stood under the conversation as *sent, not yet in the transcript* for good.
+- H11. Pi's record has a template's text alone, its words put in, and a skill as `<skill name="…">` with the words after it. What was typed is nowhere in it. Claude Code's record of both has the name and the words in tags, and our reader gives `/name words` back.
+- H12. The event `input` of an extension has what was typed, before it is expanded, and `message_start` of the person's message comes **before Pi writes that down**. So an entry that the extension writes then stands right before it in the record.
+- H13. What was typed and the messages come in the same order, also for two that are sent while a turn runs. One that is let go (`clear_queue`, `abort`) or that fails has an `input` and no message.
+- The mend by the extension rests on H12 and H13. If either fails, the sent line goes with the next prompt that can only be it.
+
 ## Plan
-`spikes/56-slash`: the agents as the node starts them, each confined (`spikes/35-pi/confine.sb`), with a home of its own and the stand-in model of `spikes/35-pi/model.py`. `rpc.py` for Pi, `headless.py` for Claude Code, `terminal.py` for Claude Code in a pseudo-terminal, typed as our wrapper types. The log of the stand-in says what came to the model. Then the same through a hub and a node of my own.
+`spikes/56-slash`: the agents as the node starts them, each confined (`spikes/35-pi/confine.sb`), with a home of its own and the stand-in model of `spikes/35-pi/model.py`. `rpc.py` for Pi, `headless.py` for Claude Code, `terminal.py` for Claude Code in a pseudo-terminal, typed as our wrapper types. `record.py` is for H11 to H13. The log of the stand-in says what came to the model. Then the same through a hub and a node of my own.
 
 ## Success criteria
 For each command and way: whether the model was asked and with what text, the lines of the stream, the lines of the record, and what ended the turn or did not.
