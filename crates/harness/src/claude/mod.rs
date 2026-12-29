@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
+use own::Kind;
+use saarthi_proto::written::unseen;
+
 use crate::{
     AskTool, Caps, Driver, Harness, Invocation, Launch, Needs, Observer, Origin, Records, Server, Switch, Terminal,
 };
@@ -16,6 +19,7 @@ mod follows;
 pub mod held;
 pub mod hooks;
 mod keys;
+mod own;
 pub mod past;
 mod records;
 pub mod registry;
@@ -57,6 +61,11 @@ pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Other sessions' messaging sockets: a sandboxed session must not prompt them.
 pub const CC_SOCKS: &str = "/private/tmp/cc-socks";
+
+/// Whether a command of Claude Code's own is one that we looked at.
+pub fn knows(command: &str) -> bool {
+    own::is(command).is_some()
+}
 
 impl Harness for Claude {
     fn id(&self) -> &'static str {
@@ -111,7 +120,8 @@ impl Harness for Claude {
         keys::accepts(model, effort)
     }
 
-    /// Typed at a terminal a space before a command is nothing, and its menu completes one that is begun. There
+    /// By the list of its own commands ([`own`]); any other name is a prompt. Typed at a terminal a space before a command is
+    /// nothing, and its menu completes one that is begun. There
     /// `/config permissionMode=plan` is the mode of the person's every session from then on; headless `/plan` is not
     /// there, and `/config` leaves the mode alone ([[RUN-20261229-393mam]], [[RUN-20261229-4d9kmr]]). What comes by the
     /// mailbox of a session that was started by hand is no command at all.
@@ -119,36 +129,41 @@ impl Harness for Claude {
         if origin == Origin::Bare {
             return Vec::new();
         }
-        let prompt: String = prompt.chars().filter(|c| !saarthi_proto::written::unseen(*c)).collect();
+        let prompt: String = prompt.chars().filter(|c| !unseen(*c)).collect();
         let prompt = prompt.trim();
-        let (name, words) = prompt.split_once(char::is_whitespace).unwrap_or((prompt, ""));
         let typed = origin == Origin::Wrapped;
-        // `/` alone is completed to whatever stands first.
-        let begins = |command: &str| typed && command.starts_with(&name.to_lowercase());
-        let mut out = match name {
-            "/model" | "/effort" | "/fast" | "/advisor" => vec![Switch::Model],
-            "/config" | "/settings" => {
-                let words = words.replace('=', " = ");
-                let words: Vec<_> = words.split_whitespace().collect();
-                let set = |w: &[&str]| match w {
-                    ["model", "=", _] => Some(Switch::Model),
-                    ["permissionMode", "=", mode] => Some(Switch::Mode(mode.to_string())),
-                    _ => None,
-                };
-                words.windows(3).filter_map(set).collect()
-            }
-            _ if name.starts_with('/') && ["/model", "/effort", "/fast"].iter().any(|c| begins(c)) => {
-                vec![Switch::Model]
-            }
-            _ => Vec::new(),
+        if typed && prompt.starts_with('!') {
+            let does = "`!` runs what follows it in the shell at once, as whoever runs the session";
+            return vec![Switch::Person(does.into())];
+        }
+        let (name, words) = prompt.split_once(char::is_whitespace).unwrap_or((prompt, ""));
+        let Some(name) = name.strip_prefix('/') else { return Vec::new() };
+        let kinds: Vec<_> = match own::is(name) {
+            Some(kind) => vec![kind],
+            // Behind a blank it is completed no more, and is unknown.
+            None if typed && words.is_empty() => own::completed(name).collect(),
+            None => Vec::new(),
         };
-        if name.starts_with('/') && (name == "/plan" || begins("/plan")) {
+        let mut out = Vec::new();
+        if kinds.contains(&Kind::Model) {
+            out.push(Switch::Model);
+        }
+        if kinds.contains(&Kind::Plan) {
             out.push(Switch::Mode("plan".into()));
         }
-        if typed && prompt.starts_with('!') {
-            out.push(Switch::Person("`!` runs what follows it in the shell at once, as whoever runs the session"));
-        } else if name.starts_with('/') && ["/config", "/settings"].iter().any(|c| name == *c || begins(c)) {
-            out.push(Switch::Person("`/config` writes the settings of whoever runs the session"));
+        if ["config", "settings"].contains(&name) {
+            let words = words.replace('=', " = ");
+            let words: Vec<_> = words.split_whitespace().collect();
+            out.extend(words.windows(3).filter_map(|w| match w {
+                ["model", "=", _] => Some(Switch::Model),
+                ["permissionMode", "=", mode] => Some(Switch::Mode(mode.to_string())),
+                _ => None,
+            }));
+        }
+        if kinds.contains(&Kind::Person) {
+            out.push(Switch::Person(format!(
+                "`/{name}` is or may become a command of Claude Code's that does more than work on this conversation"
+            )));
         }
         out
     }
@@ -465,6 +480,7 @@ mod tests {
             ("\u{feff}/model opus", "model", "model"),
             ("/effort high", "model", "model"),
             ("/config verbose=true model=opus", "model person", "model person"),
+            ("/config\u{2028}verbose=true", "person", "person"),
             ("/config permissionMode=acceptEdits", "acceptEdits person", "acceptEdits person"),
             ("/settings\u{a0}permissionMode=plan", "plan person", "plan person"),
             ("/config verbose=true", "person", "person"),
@@ -474,8 +490,20 @@ mod tests {
             ("/Pla", "", "plan"),
             ("/Conf", "", "person"),
             ("/set", "", "person"),
-            ("/mode", "", "model"),
+            ("/mode", "", "model person"),
             ("/", "", "model plan person"),
+            ("/logout", "person", "person"),
+            ("/logo", "", "person"),
+            ("/export out.txt", "person", "person"),
+            ("/plugin marketplace add x/y", "person", "person"),
+            ("/slack", "", "person"),
+            ("/STYLE", "", "person"),
+            ("/logo and more", "", ""),
+            ("/compact keep it", "", ""),
+            ("/comp", "", ""),
+            ("/review", "", ""),
+            ("/deploy", "", ""),
+            ("/skill-of-theirs", "", ""),
             ("!touch x", "", "person"),
             ("\t!touch x", "", "person"),
             ("/etc/hosts is wrong", "", ""),

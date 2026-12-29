@@ -28,7 +28,7 @@ put(f"{HOME}/.claude.json", json.dumps({"hasCompletedOnboarding": True, "project
 # The two programs, confined; the environment is the login shell's, as a person has it.
 box = f'exec /usr/bin/sandbox-exec -D ROOT={ROOT} -f {HERE}/confine.sb'
 put(f"{HOME}/bin/pi", f'#!/bin/sh\n{box} {built("pi")}/bin/pi "$@"\n', 0o755)
-exports = {"PATH": f"{HOME}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none",
+exports = {"BROWSER": "/usr/bin/false", "PATH": f"{HOME}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none",
            "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{n}", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 SAID = "".join(f"export {k}='{v}'\n" for k, v in exports.items())
 put(f"{HOME}/.profile", SAID)

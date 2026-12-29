@@ -80,6 +80,10 @@ async fn a_real_claude_says_them_before_its_first_turn_and_in_one() {
         );
         assert!(of("compact").is_some_and(|c| c.kind() == CommandKind::Agent && !c.hint.is_empty()));
         assert!(of("clear").is_none() && of("focus").is_none());
+        // One that this version brings and nobody has looked at yet goes as a prompt (ADR-0120).
+        let own = told.commands.iter().filter(|c| c.kind() == CommandKind::Agent).map(|c| c.name.as_str());
+        let new: Vec<_> = own.filter(|n| !saarthi_harness::claude::knows(n)).collect();
+        assert!(new.is_empty(), "not in crates/harness/src/claude/own.rs: {new:?}");
         if when == "before" {
             s.send("do: slow 3 at work").await.unwrap();
             common::until(&s, |s| s.state() == State::Busy).await;

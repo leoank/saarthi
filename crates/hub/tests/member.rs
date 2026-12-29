@@ -1460,7 +1460,17 @@ async fn a_prompt_that_acts_as_the_person_is_taken_from_the_person_alone() {
         }
     };
     let typed = tokio::time::timeout(Duration::from_secs(20), typed).await.unwrap();
-    for text in ["!ls", "\t!ls", "/config verbose=true", "/conf", "\u{feff}/config verbose=true"] {
+    for text in [
+        "!ls",
+        "\t!ls",
+        "/config verbose=true",
+        "/conf",
+        "/logout",
+        "/logo",
+        "/export out.txt",
+        "/slack",
+        "\u{feff}/config verbose=true",
+    ] {
         hers(send(&h.owner, &typed, text, Now).await.unwrap_err());
     }
     let e = send(&h.ana, &typed, "abc\x15/plan", Now).await.unwrap_err();

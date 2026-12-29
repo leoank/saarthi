@@ -532,7 +532,7 @@ pub enum Switch {
     /// Its permission mode, to this one.
     Mode(String),
     /// None of it: it is done as the person themselves, past the session's mode and rules (ADR-0120). What it does.
-    Person(&'static str),
+    Person(String),
 }
 
 /// Whether a session takes a prompt.

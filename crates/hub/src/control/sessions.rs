@@ -696,8 +696,8 @@ pub(crate) fn switches_nothing(harness: &str, prompt: &str) -> Result<(), Status
     let switches = saarthi_harness::named(harness).is_some_and(|h| !h.switches(prompt, Origin::Spawned).is_empty());
     match switches {
         true => Err(Status::invalid_argument(
-            "a session does not begin with a command that switches its model, its effort or its mode, or writes settings: \
-             name the first three in the start, or send it once the session is there",
+            "a session does not begin with a command that switches its model, its effort or its mode, or does more \
+             than work on its conversation: name the first three in the start, or send it once the session is there",
         )),
         false => Ok(()),
     }

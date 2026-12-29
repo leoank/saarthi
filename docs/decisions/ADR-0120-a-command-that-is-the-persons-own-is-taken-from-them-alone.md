@@ -17,8 +17,15 @@ in: sent, queued, after an interrupt, with a resume. The hub has no names of com
 
 **2. By default it is the session's own person's**, at any device of theirs: *own-commands*. The admin's permit for everything leaves it out. An app and an agent are asked for themselves as well as for their person, and have it not.
 
-**3. What is one**, of Claude Code: a prompt that begins with `!`, at a terminal; `/config` and its other name `/settings`, with whatever its menu completes to them. By the mailbox of a session that was started by hand, headless for `!`, and
-over Pi's RPC these are words, and stay a prompt.
+**3. What is one**, of Claude Code. A prompt that begins with `!`, at a terminal. And **every command of its own but those that are known to be harmless**, as a list of the harmful ones would miss some: `/logout` signs the person out, `/export` writes a file
+anywhere, `/plugin marketplace add` fetches a repository whose hooks then run. `crates/harness/src/claude/own.rs` has the 141 names of 2.1.354, each of one kind ([[RUN-20261229-5wt4kt]]):
+- *words*, 39: they work on this conversation alone (`/compact`, `/context`, `/cost`, `/rename`, `/goal`), or are a text for the model, which has the session's mode and rules (`/review`, `/init`). The right to prompt is enough.
+- *model*, 4, and *plan*: they take the right to the model or to the mode, as before.
+- *person*, all the others, 97. It is also the kind of whatever only opens a menu at the terminal, which is the person's to answer, and of what is in doubt.
+
+At a terminal its menu completes a name that stands alone, from its beginning or from the beginning of a part of it: `/logo` is `/logout`, `/slack` is `/install-slack-app`. Such a beginning is of all kinds that it may become, as the order in that menu changes with use.
+A name that is none of its own is a prompt: a skill, a project's command, a path. One of the person's own named as such a beginning, `/log`, is what runs there, and is refused to others all the same, for want of a list of a terminal's commands; with a word behind it, it is not.
+By the mailbox of a session that was started by hand, headless for `!`, and over Pi's RPC all of these are words, and stay a prompt.
 
 **4. No start and no fork begins with one**, whoever starts: there is no person's session yet, and nothing that it would be good for.
 
@@ -30,6 +37,7 @@ over Pi's RPC these are words, and stay a prompt.
 - **Refusing both to everybody.** The person themselves uses them from the phone.
 
 ## Consequences
+- **A new version of Claude Code can bring a command that we do not know**, which goes as a prompt until somebody looks at it. `spikes/57-commands/own.sh` lists what is new, from its menu and its own word, and runs none of them; an ignored test does so for what a session without a terminal lists.
 - A hub that is started with a policies file of its own has the admin's permit as that file has it. Until it is changed as the default was, its admins may do this on everybody's sessions, and its members not on their own.
 - What stands in the queue was allowed when it was sent, and goes when its turn comes, though whoever sent it lost the right since. So it is with every prompt.
 - On a machine that is shared, a session is the person's who started it and runs as the machine's user. Its person may send it `/config`, and the settings are the machine's user's, unless it runs in a sandbox.

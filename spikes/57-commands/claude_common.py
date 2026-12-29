@@ -26,7 +26,7 @@ put(f"{WORK}/.claude/commands/deep/er.md", "---\ndescription: |\n  Two lines\n  
 put(f"{WORK}/.claude/skills/theirs/SKILL.md", "---\nname: theirs\ndescription: \"Says \\e[31mtheirs\\x07 \\u202e\"\n---\nx\n")
 HOOK = {"hooks": [{"type": "command", "command": f"cat >> {ROOT}/hooks.jsonl; echo >> {ROOT}/hooks.jsonl"}]}
 SETTINGS = json.dumps({"hooks": {k: [HOOK] for k in ("SessionStart", "UserPromptSubmit", "Stop")}})
-ENV = {"CLAUDE_CONFIG_DIR": CONFIG, "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{n}", "DISABLE_AUTOUPDATER": "1",
+ENV = {"BROWSER": "/usr/bin/false", "CLAUDE_CONFIG_DIR": CONFIG, "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{n}", "DISABLE_AUTOUPDATER": "1",
        "CLAUDE_CODE_TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 count = 0
 

@@ -20,7 +20,7 @@ put(f"{CONFIG}/.claude.json", json.dumps({"hasCompletedOnboarding": True, "proje
 put(f"{CONFIG}/skills/mine/SKILL.md", "---\nname: mine\ndescription: Says mine\n---\ndo: say the skill mine was read\n")
 put(f"{CONFIG}/commands/greet.md", "---\ndescription: Greets\n---\ndo: say greeted $1\n")
 put(f"{WORK}/.claude/commands/project.md", "do: say of the project\n")
-ENV = {"CLAUDE_CONFIG_DIR": CONFIG, "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{n}", "DISABLE_AUTOUPDATER": "1",
+ENV = {"BROWSER": "/usr/bin/false", "CLAUDE_CONFIG_DIR": CONFIG, "CLAUDE_CODE_OAUTH_TOKEN": "a-token-that-is-none", "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{n}", "DISABLE_AUTOUPDATER": "1",
        "CLAUDE_CODE_TMPDIR": f"{ROOT}/tmp", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 count = 0
 
