@@ -62,3 +62,4 @@ Draft. [[RUN-20261229-2mnamh]].
 - H10 held, and further than it said: a headless Claude Code does give a `result`, but no turn had begun that it could end.
 - **What the building rested on fell in one half**: Pi does not list its own commands. So the driver has their list, and a test holds it against the list that the installed Pi has.
 - Not foreseen: `/clear` in a headless Claude Code goes on as another session, of which saarthi hears nothing.
+- A review found what the first run did not ask: [[RUN-20261229-393mam]]. A command is also a way round a right, a compaction needs its place among the turns, and an extension's command can hang.

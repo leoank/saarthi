@@ -5,7 +5,7 @@ import glob, http.server, json, os, pty, re, sys, termios, threading, time
 
 from headless import CLAUDE, CONFIG, ENV, SID, WORK, begin, confined, log, note, put, short  # its files are the same
 
-hooks = []
+hooks, modes = [], []
 
 
 class Hook(http.server.BaseHTTPRequestHandler):
@@ -14,6 +14,7 @@ class Hook(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        modes.append(b.get("permission_mode"))
         hooks.append((b["hook_event_name"], b.get("prompt") or b.get("last_assistant_message") or b.get("trigger") or b.get("source") or b.get("reason") or b.get("message") or ""))
         self.send_response(200)
         self.send_header("content-length", "2")
@@ -88,30 +89,31 @@ def tries(t, text, secs=6, esc=False):
         note("after Escape", t.status())
 
 
-t = Terminal(SID % 901)
-time.sleep(6)
-note("at the start", t.status(), hooks, words(t.screen)[-300:])
-os.write(t.fd, b"\r")
-time.sleep(2)
-tries(t, "do: say one")
-tries(t, "/compact")
-tries(t, "do: say two")
-tries(t, "/compact keep the numbers")
-tries(t, "/mine")
-tries(t, "/greet Ada")
-tries(t, "/nosuchthing")
-tries(t, "/etc/hosts is wrong")
-tries(t, "/model", 4)
-tries(t, "do: say into the menu", 4, esc=True)
-tries(t, "/config", 4, esc=True)
-tries(t, "/status", 4, esc=True)
-tries(t, "/context", 5)
-print("\n=== at work")
-t.submit("do: slow 6 a long answer")
-time.sleep(2)
-tries(t, "/compact", 14)
-t.submit("do: slow 6 a long answer")
-time.sleep(2)
-tries(t, "/model", 10, esc=True)
-tries(t, "/clear", 4)
-tries(t, "do: say after it", 5)
+if __name__ == "__main__":
+    t = Terminal(SID % 901)
+    time.sleep(6)
+    note("at the start", t.status(), hooks, words(t.screen)[-300:])
+    os.write(t.fd, b"\r")
+    time.sleep(2)
+    tries(t, "do: say one")
+    tries(t, "/compact")
+    tries(t, "do: say two")
+    tries(t, "/compact keep the numbers")
+    tries(t, "/mine")
+    tries(t, "/greet Ada")
+    tries(t, "/nosuchthing")
+    tries(t, "/etc/hosts is wrong")
+    tries(t, "/model", 4)
+    tries(t, "do: say into the menu", 4, esc=True)
+    tries(t, "/config", 4, esc=True)
+    tries(t, "/status", 4, esc=True)
+    tries(t, "/context", 5)
+    print("\n=== at work")
+    t.submit("do: slow 6 a long answer")
+    time.sleep(2)
+    tries(t, "/compact", 14)
+    t.submit("do: slow 6 a long answer")
+    time.sleep(2)
+    tries(t, "/model", 10, esc=True)
+    tries(t, "/clear", 4)
+    tries(t, "do: say after it", 5)
