@@ -86,10 +86,12 @@ impl Inner {
     /// the node added their paths after the text.
     fn echo(&mut self, items: &[Item]) -> bool {
         let mut any = false;
-        for item in items.iter().filter(|i| i.is_prompt()) {
-            if let Some(k) =
-                self.sending.iter().position(|s| s.text == item.text || s.photos > 0 && item.text.starts_with(&s.text))
-            {
+        for item in items.iter().filter(|i| i.is_prompt() || i.is_command()) {
+            let is = |s: &SentPrompt| {
+                [s.text.as_str(), s.text.trim()].contains(&item.text.as_str())
+                    || s.photos > 0 && item.is_prompt() && item.text.starts_with(&s.text)
+            };
+            if let Some(k) = self.sending.iter().position(is) {
                 self.sending.remove(k);
                 self.delivered.push(item.text.clone());
                 any = true;
@@ -481,6 +483,19 @@ mod tests {
         let (again, _) = open(Some(&path));
         assert_eq!(again.inner.lock().unwrap().last_seq, 7);
         assert_eq!(again.view.items_len(), 1);
+    }
+
+    /// What the agent did itself comes as a notice and no prompt.
+    #[test]
+    fn a_command_that_was_sent_is_delivered_by_its_notice() {
+        let (s, feed) = open(None);
+        for text in ["/compact ", "go"] {
+            s.expect(SentPrompt { text: text.into(), time_ms: 1, note: None, photos: 0 });
+        }
+        feed.on_event(says(5, Role::Notice, "go"));
+        assert_eq!(s.sending().len(), 2, "a notice that is no command says nothing of it");
+        feed.on_event(says(6, Role::Notice, "/compact"));
+        assert_eq!(s.sending().iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["go"]);
     }
 
     #[test]

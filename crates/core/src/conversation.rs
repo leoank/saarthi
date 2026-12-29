@@ -158,6 +158,11 @@ impl Item {
         self.role == Role::User && self.parent.is_empty()
     }
 
+    /// Whether it may be a command of the person's that the agent did itself: shown as a notice with what was sent.
+    pub fn is_command(&self) -> bool {
+        self.role == Role::System && self.parent.is_empty() && self.text.starts_with('/')
+    }
+
     /// Whether a turn begins with it.
     pub(crate) fn begins(&self) -> bool {
         matches!(self.role, Role::User | Role::Message) && self.parent.is_empty() && !self.within

@@ -426,11 +426,13 @@ pub(super) fn went(open: &Open, state: &mut State, action: Action, got: Result<S
 /// How far a machine's clock may be behind this one's.
 const CLOCKS_MS: i64 = 5_000;
 
-/// Whether the conversation has `text` as a prompt of the person's since `ms`.
+/// Whether the conversation has `text` as a prompt of the person's since `ms`, or as a command that the agent did.
 fn has(o: &OpenedSession, text: &str, ms: i64) -> bool {
     let view = o.view();
     let mut at = view.prompts().into_iter().rev().filter(|p| p.text.trim() == text);
+    let mut did = view.find(text.into()).into_iter().rev().filter_map(|f| view.item(f.index));
     at.any(|p| view.rows(p.row, 1).first().is_some_and(|r| r.item.time_ms >= ms - CLOCKS_MS))
+        || did.any(|i| i.is_command() && i.text == text.trim() && i.time_ms >= ms - CLOCKS_MS)
 }
 
 /// A prompt of which nobody knew whether it arrived leaves the box when the open session shows it, or its queue.

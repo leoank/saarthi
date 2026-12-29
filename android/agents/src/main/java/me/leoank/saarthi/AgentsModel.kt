@@ -113,9 +113,10 @@ class OpenSession(val nodeId: String, val id: String, first: SessionInfo, intern
     /** How far it goes. */
     internal fun lastSeq(): ULong = view.len().let { n -> if (n == 0u) 0uL else view.rows(n - 1u, 1u).firstOrNull()?.item?.seq ?: 0uL }
 
-    /** What people said in it after [seq] that has [words]. */
+    /** What people said in it after [seq] that has [words]; a command that the agent did itself is a notice with those very words. */
     internal fun said(words: String, seq: ULong): List<String> =
-        view.find(words).filter { it.seq > seq }.mapNotNull { view.item(it.index) }.filter { it.role == uniffi.saarthi_core.Role.USER }.map { it.text }
+        view.find(words).filter { it.seq > seq }.mapNotNull { view.item(it.index) }
+            .filter { it.role == uniffi.saarthi_core.Role.USER || it.role == uniffi.saarthi_core.Role.SYSTEM && it.text.startsWith("/") && it.text == words.trim() }.map { it.text }
 
     internal fun changed(rows: UInt) {
         this.rows = rows.toInt()
